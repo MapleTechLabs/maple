@@ -5,7 +5,10 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatLoad, formatPercent } from "@maple/ui/lib/format"
 import { Button, LinkButton } from "@maple/views/kit/Button"
+import { EmptyMessage } from "@maple/views/kit/Empty"
 import { Skeleton } from "@maple/views/kit/Skeleton"
+import { HStack } from "@maple/views/kit/Stack"
+import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, Predicate } from "effect"
 import { formatBusyCores, formatBytesUsedOfTotal, severityLevel } from "../kit/format"
@@ -41,31 +44,47 @@ export type HeaderInputs<M> = Readonly<{
 	onWiden: M
 }>
 
-const NoData = <M>(h: Html.H<M>, inputs: HeaderInputs<M>): HostHeaderParts<M> => ({
-	...PageHeroParts(h, {
+const NoData = <M>(h: Html.H<M>, inputs: HeaderInputs<M>): HostHeaderParts<M> => {
+	const hero = PageHeroParts(h, {
 		kind: "Host",
 		title: inputs.hostName,
 		mono: true,
-		description:
-			"This host sent no metrics in this window. It may have stopped reporting earlier: try a wider range, or go back to the hosts list.",
-	}),
-	actions: Arr.filter(
-		[
-			inputs.canWiden
-				? Button(h, { variant: "outline", size: "sm" }, ["Show last 7 days"]).on(
-						"click",
-						inputs.onWiden,
-					)
-				: null,
-			LinkButton(
-				h,
-				{ variant: "outline", size: "sm", href: hrefOf(AppRoute.InfraHosts({ search: {} })) },
-				["Back to hosts"],
+	})
+	return {
+		title: hero.title,
+		actions: [],
+		body: EmptyMessage(h, {
+			dashed: true,
+			className: "flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-left",
+		}).children(
+			Typography(h, { size: "sm", tone: "muted", className: "min-w-0 flex-1" }).children(
+				"This host sent no metrics in this window. It may have stopped reporting earlier — try a wider range or follow the checks below.",
 			),
-		],
-		Predicate.isNotNull,
-	),
-})
+			HStack(h, { gap: "2", wrap: true, className: "shrink-0" }).children(
+				...Arr.filter(
+					[
+						inputs.canWiden
+							? Button(h, { variant: "outline", size: "sm" }, ["Show last 7 days"]).on(
+									"click",
+									inputs.onWiden,
+								)
+							: null,
+						LinkButton(
+							h,
+							{
+								variant: "outline",
+								size: "sm",
+								href: hrefOf(AppRoute.InfraHosts({ search: {} })),
+							},
+							["Back to hosts"],
+						),
+					],
+					Predicate.isNotNull,
+				),
+			),
+		),
+	}
+}
 
 export const HostDetailHeader = <M>(h: Html.H<M>, inputs: HeaderInputs<M>): HostHeaderParts<M> => {
 	const summary = inputs.summary

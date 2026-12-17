@@ -98,10 +98,6 @@ export const silentRequests = Layer.mergeAll(
 	Outbox.silent,
 )
 
-/** Every service the explorer needs, app requests dropped. */
-export const metricsBrowseFixtureLayer = (answers: MetricsBrowseAnswers) =>
-	Layer.mergeAll(browseData(answers), silentRequests)
-
 /** The explorer's reads with the real app requests, for the shell lab's island. */
 export const metricsBrowseIslandLayers = (answers: MetricsBrowseAnswers) =>
 	[browseData(answers), ...appRequestsLayer] as const

@@ -26,8 +26,10 @@ describe.skipIf(!chdbRequired() && !chdbAvailable())("MCP telemetry on chDB", ()
 			}),
 		)
 		expect(response.isError, markdown(response)).not.toBe(true)
-		// Log search fetches the page and its exact total concurrently.
-		expect(live.readCount() - before).toBe(tool === "search_logs" ? 2 : 1)
+		// Log search fetches the page and its exact total concurrently; a metrics query also
+		// reads the unit its metric declares.
+		const twoReads = tool === "search_logs" || args.source === "metrics"
+		expect(live.readCount() - before).toBe(twoReads ? 2 : 1)
 		return response.structuredContent
 	}
 

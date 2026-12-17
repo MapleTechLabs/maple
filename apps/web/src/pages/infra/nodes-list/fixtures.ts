@@ -7,7 +7,7 @@ import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { RefreshInfra } from "../../../queries/infra"
 import { ListInfraNodes, ListNodeFacets, RetryInfraNodes } from "../../../queries/kubernetes"
-import { fixtureInfraWindow, fixtureIngestKey, silentRequests } from "../hosts-list/fixtures"
+import { fixtureInfraWindow, fixtureIngestKey } from "../hosts-list/fixtures"
 import type { NodesAnswers, NodesSearch } from "./fixture-data"
 
 const answered = <A>(
@@ -29,9 +29,6 @@ export const nodesData = (answers: NodesAnswers) =>
 		RefreshInfra.toLayer(() => Effect.void),
 		RetryInfraNodes.toLayer(() => Effect.void),
 	)
-
-/** Every service the nodes list needs, app requests dropped. */
-export const nodesFixtureLayer = (answers: NodesAnswers) => Layer.mergeAll(nodesData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const nodesIslandLayers = (answers: NodesAnswers) => [nodesData(answers), ...appRequestsLayer] as const

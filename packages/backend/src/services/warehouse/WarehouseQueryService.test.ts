@@ -144,6 +144,14 @@ const decodeJwtPayload = (token: string): Record<string, unknown> =>
 		unknown
 	>
 
+const isolatedRead = () =>
+	WarehouseQueryService.use((service) =>
+		service.compiledQueryBounded(
+			makeTenant(),
+			scopedSql("SELECT 1 FROM traces WHERE OrgId = 'org_test'"),
+			{ requireOrgCredentials: true, responseLimits: { maxRows: 1000, maxBytes: 5000000 } },
+		),
+	)
 describe("WarehouseQueryService raw-SQL provider routing", () => {
 	it.effect("substitutes a scoped JWT for the Tinybird SDK token", () => {
 		let captured: ResolvedWarehouseConfig | undefined
@@ -178,6 +186,7 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 			assert.notStrictEqual(captured.token, "managed-token")
 			assert.strictEqual(decodeJwtPayload(captured.token).workspace_id, "test-workspace")
 			assert.deepStrictEqual(responseLimits, { maxRows: 1000, maxBytes: 5_000_000 })
+			yield* isolatedRead()
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -339,6 +348,9 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 			)
 			assert.instanceOf(error, WarehouseConfigError)
 			assert.include(error.message, "single-org self-hosted mode")
+			const denied = yield* Effect.flip(isolatedRead())
+			assert.instanceOf(denied, WarehouseConfigError)
+			assert.include(denied.message, "organization-scoped")
 			assert.isFalse(constructed)
 		}).pipe(Effect.provide(layer))
 	})

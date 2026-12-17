@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Option, Record as Rec } from "effect"
 import { type Model } from "./chart"
 import { ChartSpec, specCache, type TimeseriesAxisSpec } from "./chart-spec"
 import { resolveColor, type ThemeColors } from "./theme-colors"
@@ -45,6 +45,8 @@ export interface AreaChartInputs {
 	readonly showTooltip?: boolean
 	/** `visible` under the plot, `top` above it, `right` beside it; otherwise the legend hoists (nothing here). */
 	readonly legend?: "hidden" | "visible" | "right" | "top"
+	/** Room above the plot for marker labels (`ChartSpec.QueryBuilderArea.marginTop`). */
+	readonly marginTop?: number | undefined
 	readonly legendClickAction?: "hide" | "isolate" | undefined
 	/** A mark beside each series' name in the compact legend, by the series' label. */
 	readonly seriesMarks?: Readonly<Record<string, SeriesMark>> | undefined
@@ -117,20 +119,48 @@ export const areaChartParts = (model: Model, inputs: AreaChartInputs) => {
 			...(foreground === "" ? undefined : { foreground }),
 		},
 		...(focusedKey === null ? undefined : { focusedKey }),
-		...(inputs.partialBadge === undefined ? undefined : { partialBadge: inputs.partialBadge }),
+		...Option.match(Option.fromUndefinedOr(inputs.partialBadge), {
+			onNone: () => undefined,
+			onSome: (partialBadge) => ({ partialBadge }),
+		}),
 		unit: inputs.unit ?? null,
-		...(inputs.rateBasis === undefined ? undefined : { rateBasis: inputs.rateBasis }),
+		...Option.match(Option.fromUndefinedOr(inputs.rateBasis), {
+			onNone: () => undefined,
+			onSome: (rateBasis) => ({ rateBasis }),
+		}),
 		timeZone: inputs.timeZone ?? null,
 		nowMs: inputs.nowMs,
 		containerWidth: model.containerWidth,
 		gradientPrefix: `qbArea-${inputs.chartId}`,
 		showTooltip: inputs.showTooltip ?? true,
-		...(inputs.mark === undefined ? undefined : { mark: inputs.mark }),
-		...(inputs.stacked === undefined ? undefined : { stacked: inputs.stacked }),
-		...(inputs.curveType === undefined ? undefined : { curve: inputs.curveType }),
-		...(inputs.showPoints === undefined ? undefined : { showPoints: inputs.showPoints }),
-		...(inputs.axis === undefined ? undefined : { axis: inputs.axis }),
-		...(inputs.seriesLabels === undefined ? undefined : { seriesLabels: inputs.seriesLabels }),
+		...Option.match(Option.fromUndefinedOr(inputs.mark), {
+			onNone: () => undefined,
+			onSome: (mark) => ({ mark }),
+		}),
+		...Option.match(Option.fromUndefinedOr(inputs.stacked), {
+			onNone: () => undefined,
+			onSome: (stacked) => ({ stacked }),
+		}),
+		...Option.match(Option.fromUndefinedOr(inputs.curveType), {
+			onNone: () => undefined,
+			onSome: (curveType) => ({ curve: curveType }),
+		}),
+		...Option.match(Option.fromUndefinedOr(inputs.showPoints), {
+			onNone: () => undefined,
+			onSome: (showPoints) => ({ showPoints }),
+		}),
+		...Option.match(Option.fromUndefinedOr(inputs.axis), {
+			onNone: () => undefined,
+			onSome: (axis) => ({ axis }),
+		}),
+		...Option.match(Option.fromUndefinedOr(inputs.seriesLabels), {
+			onNone: () => undefined,
+			onSome: (seriesLabels) => ({ seriesLabels }),
+		}),
+		...Option.match(Option.fromUndefinedOr(inputs.marginTop), {
+			onNone: () => undefined,
+			onSome: (marginTop) => ({ marginTop }),
+		}),
 	})
 	return { legend, spec }
 }

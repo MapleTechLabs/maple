@@ -12,7 +12,7 @@ import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
 import type { FieldIds, FieldState } from "@maple/views/kit/field.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { CATEGORY_LABELS } from "../model/kit/code-review-format"
 import { RULES_COPY } from "./copy"
 import {
@@ -89,7 +89,9 @@ export const TextareaField = <M>(
 				"aria-describedby": ids.description ?? "",
 				"aria-labelledby": ids.label,
 				...stateAttrs(state),
-				maxlength: options.maxLength === undefined ? undefined : String(options.maxLength),
+				maxlength: Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(options.maxLength), String),
+				),
 				placeholder: options.placeholder,
 			})
 			.value(form.state[options.name])

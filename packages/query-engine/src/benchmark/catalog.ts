@@ -131,6 +131,22 @@ export const pipeFixtures: ReadonlyArray<PipeFixture> = [
 		params: { service: "ap", service_match_mode: "contains", span_name_match_mode: "contains" },
 		allCapabilities: true,
 	},
+	{
+		pipe: "list_traces",
+		label: "any-span",
+		params: {
+			service: "api",
+			attribute_filters: [{ key: "span.kind", value: "Server", mode: "equals" }],
+			any_span_attribute_filters: [
+				{ key: "db.system", value: "postgresql", mode: "equals" },
+				{ key: "cache.hit", mode: "exists", negated: true },
+			],
+			any_span_resource_filters: [{ key: "k8s.pod.name", value: "pay-1", mode: "equals" }],
+			limit: 20,
+			offset: 20,
+		},
+		allCapabilities: true,
+	},
 	{ pipe: "list_traces", label: "trace-id", params: { trace_id: TRACE_ID } },
 	{ pipe: "list_traces", label: "ok-only", params: { has_error: false } },
 	{ pipe: "span_search", label: "ok-only", params: { span_name: "GET /v1/x", has_error: false } },
@@ -160,6 +176,16 @@ export const pipeFixtures: ReadonlyArray<PipeFixture> = [
 		allCapabilities: true,
 	},
 	{ pipe: "slow_traces", label: "default", params: { service: "api", deployment_env: "production" } },
+	{
+		pipe: "slow_traces",
+		label: "kind-status",
+		params: { service: "api", span_kind: "Server", status_code: "Error" },
+	},
+	{
+		pipe: "traces_duration_stats",
+		label: "kind-status",
+		params: { service: "api", span_kind: "Server", status_code: "Error" },
+	},
 	{ pipe: "span_search", label: "default", params: { search: "timeout" }, allCapabilities: true },
 	{
 		pipe: "top_operations",
@@ -1047,6 +1073,35 @@ export const querySpecFixtures: ReadonlyArray<QuerySpecFixture> = [
 			filters: TRACES_FILTERS,
 		},
 	},
+	{
+		// Every trace, rooted or not: the index-paged stage 1 of traceListQuery.
+		label: "traces-list-grouped-any-root",
+		query: {
+			kind: "list",
+			source: "traces",
+			groupByTrace: true,
+			limit: 50,
+			root: "any",
+			filters: { serviceName: service("api") },
+		},
+		// Reads that group the trace index take a day at most.
+		startTime: SHORT_START_TIME,
+		endTime: SHORT_END_TIME,
+	},
+	{
+		label: "traces-list-grouped-span-count",
+		startTime: SHORT_START_TIME,
+		endTime: SHORT_END_TIME,
+		query: {
+			kind: "list",
+			source: "traces",
+			groupByTrace: true,
+			limit: 50,
+			sortBy: "spanCount",
+			minSpanCount: 20,
+			filters: TRACES_FILTERS,
+		},
+	},
 	// NB: `{kind: "list", source: "logs"}` is a declared QuerySpec variant that
 	// `QueryEngineService.execute` does not implement — log lists only reach the
 	// warehouse through the `list_logs` pipe, covered above.
@@ -1066,6 +1121,13 @@ export const querySpecFixtures: ReadonlyArray<QuerySpecFixture> = [
 		label: "traces-facets-single-dimension",
 		route: "facets:single-dimension",
 		query: { kind: "facets", source: "traces", facet: "spanName", filters: TRACES_FILTERS },
+	},
+	{
+		label: "traces-facets-root",
+		route: "facets:root",
+		query: { kind: "facets", source: "traces", facet: "root", filters: { serviceName: service("api") } },
+		startTime: SHORT_START_TIME,
+		endTime: SHORT_END_TIME,
 	},
 	{
 		label: "logs-facets",
@@ -1430,6 +1492,21 @@ export function routeCoverage(): ReadonlyMap<string, { true: number; false: numb
 			}),
 		)
 	}
+
+	// The grouped trace list pages over root spans or, for rootless traces and span counts,
+	// over `trace_index`: two stage-1 shapes.
+	Arr.forEach(querySpecFixtures, ({ query }) => {
+		if (query.source !== "traces" || query.kind !== "list" || query.groupByTrace !== true) return
+		record(
+			"traceListReadsIndex",
+			CH.traceListReadsIndex({
+				sortBy: query.sortBy,
+				root: query.root,
+				minSpanCount: query.minSpanCount,
+				maxSpanCount: query.maxSpanCount,
+			}),
+		)
+	})
 
 	// `useProductEvents` picks the page-view source: the `product_events` rollup, or raw
 	// `session_events`. Read off the fixture labels rather than re-deriving it —

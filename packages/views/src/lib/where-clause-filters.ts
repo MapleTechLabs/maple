@@ -6,7 +6,7 @@ import {
 	type Operator,
 	type ParsedClause,
 } from "@maple/domain/where-clause"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, identity, Option } from "effect"
 
 // The signal-agnostic half of a where clause: operators, `attr.*` / `resource.*` predicates and
 // `(a OR b)` groups. Each signal (traces, logs) maps its own named fields on top.
@@ -15,7 +15,7 @@ import { Array as Arr, String as Str } from "effect"
  * How an attribute filter compares. Absent means equality; `exists` carries an
  * empty value. `!=`, `!contains` and `!exists` are the same modes with `negated`.
  */
-export type AttributeMatchMode = "contains" | "exists" | "gt" | "gte" | "lt" | "lte"
+export type AttributeMatchMode = "contains" | "has" | "exists" | "gt" | "gte" | "lt" | "lte"
 
 // URL search carries these, so a key may be present and undefined.
 export interface AttributeFilterEntryLeaf {
@@ -40,6 +40,8 @@ const ATTRIBUTE_OPERATORS = {
 	"!=": { negated: true },
 	contains: { matchMode: "contains" },
 	"!contains": { matchMode: "contains", negated: true },
+	has: { matchMode: "has" },
+	"!has": { matchMode: "has", negated: true },
 	exists: { matchMode: "exists" },
 	"!exists": { matchMode: "exists", negated: true },
 	">": { matchMode: "gt" },
@@ -50,6 +52,7 @@ const ATTRIBUTE_OPERATORS = {
 
 const MATCH_MODE_OPERATORS = {
 	contains: ["contains", "!contains"],
+	has: ["has", "!has"],
 	exists: ["exists", "!exists"],
 	gt: [">", ">"],
 	gte: [">=", ">="],
@@ -112,20 +115,31 @@ export interface ExactAttributeFilterEntry extends ExactAttributeFilterLeaf {
 const toExactLeaf = (entry: AttributeFilterEntryLeaf): ExactAttributeFilterLeaf => ({
 	key: entry.key,
 	value: entry.value,
-	...(entry.matchMode !== undefined && { matchMode: entry.matchMode }),
-	...(entry.negated !== undefined && { negated: entry.negated }),
+	...Option.match(Option.fromUndefinedOr(entry.matchMode), {
+		onNone: () => undefined,
+		onSome: (matchMode) => ({ matchMode }),
+	}),
+	...Option.match(Option.fromUndefinedOr(entry.negated), {
+		onNone: () => undefined,
+		onSome: (negated) => ({ negated }),
+	}),
 })
 
 /** Entries for the URL search: drops the `undefined` keys a parsed clause may carry. */
 export const toExactAttributeFilters = (
 	entries: ReadonlyArray<AttributeFilterEntry> | undefined,
 ): ReadonlyArray<ExactAttributeFilterEntry> | undefined =>
-	entries === undefined
-		? undefined
-		: Arr.map(entries, (entry) => ({
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(entries), (entries) =>
+			Arr.map(entries, (entry) => ({
 				...toExactLeaf(entry),
-				...(entry.or !== undefined && { or: Arr.map(entry.or, toExactLeaf) }),
-			}))
+				...Option.match(Option.fromUndefinedOr(entry.or), {
+					onNone: () => undefined,
+					onSome: (alternatives) => ({ or: Arr.map(alternatives, toExactLeaf) }),
+				}),
+			})),
+		),
+	)
 
 /** What every signal's parsed clause carries: the two attribute maps. */
 export interface AttributeMaps {
@@ -141,8 +155,8 @@ export interface NamedClause {
 	/** The normalized key (`service.name`, `severity`, ...). */
 	readonly key: string
 	readonly warnings: string[]
-	/** The clause as an attribute predicate on its key as typed (the fallback for unknown keys). */
-	readonly pushAttribute: () => void
+	/** The clause as an attribute predicate on `key`, by default its key as typed (the fallback for unknown keys). */
+	readonly pushAttribute: (key?: string) => void
 	/** Reports the operators a named field takes and drops the clause. */
 	readonly unsupported: (supported: string) => void
 }
@@ -155,6 +169,8 @@ export function parseFilterClauses<F extends AttributeMaps>(
 	whereClause: string | undefined,
 	empty: () => F,
 	applyNamed: (parsed: F, named: NamedClause) => F,
+	/** The filter key of an `attr.<key>` clause, where a signal reads some bare keys as its own fields. */
+	attributeFilterKey: (attributeKey: string) => string = identity,
 ): { filters: F; warnings: string[] } {
 	if (!whereClause || !Str.trim(whereClause)) return { filters: empty(), warnings: [] }
 
@@ -186,7 +202,7 @@ export function parseFilterClauses<F extends AttributeMaps>(
 			})
 		}
 		if (Str.startsWith("attr.")(key)) {
-			push(parsed.attributeFilters, Str.trim(Str.slice(5)(typedKey)))
+			push(parsed.attributeFilters, attributeFilterKey(Str.trim(Str.slice(5)(typedKey))))
 			return parsed
 		}
 		if (Str.startsWith("resource.")(key)) {
@@ -197,7 +213,7 @@ export function parseFilterClauses<F extends AttributeMaps>(
 			clause,
 			key,
 			warnings,
-			pushAttribute: () => push(parsed.attributeFilters, typedKey),
+			pushAttribute: (attributeKey = typedKey) => push(parsed.attributeFilters, attributeKey),
 			unsupported: (supported) =>
 				warnings.push(`${clause.key} supports only ${supported}; ignoring ${clause.operator}`),
 		})
@@ -227,13 +243,15 @@ export function parseFilterClauses<F extends AttributeMaps>(
 					value !== undefined &&
 					!(Arr.isArray(value) && value.length === 0),
 			)
-			const map =
+			const map: keyof AttributeMaps | undefined =
 				alone.attributeFilters.length === 1 && alone.resourceAttributeFilters.length === 0
 					? "attributeFilters"
 					: alone.resourceAttributeFilters.length === 1 && alone.attributeFilters.length === 0
 						? "resourceAttributeFilters"
 						: undefined
-			const entry = map === undefined ? undefined : alone[map][0]
+			const entry = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(map), (map) => alone[map][0]),
+			)
 			if (memberWarnings.length > 0 || setsOtherField || map === undefined || entry === undefined) {
 				members.length = 0
 				warnings.push(`OR group ignored: only attribute filters can be OR-ed: ${label}`)
@@ -277,6 +295,8 @@ export function attributeChipText(
 			return { label, value: entry.value }
 		case "contains":
 			return { label, value: entry.value, operator: negated ? "does not contain" : "contains" }
+		case "has":
+			return { label, value: entry.value, operator: negated ? "does not have" : "has" }
 		case "exists":
 			return { label, value: "", operator: negated ? "is not set" : "is set" }
 		default:

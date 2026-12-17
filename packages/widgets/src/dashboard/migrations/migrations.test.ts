@@ -58,11 +58,8 @@ const firstWidget = (document: Record<string, unknown>): Record<string, unknown>
 }
 
 describe("the migration chain", () => {
-	// The chain no longer runs all the way to the current version, and that is the
-	// design rather than a gap: the v2 -> v3 step is a one-shot backfill
-	// (`upgrade-to-v3.ts`), not a chain entry, so the chain stops at 2 while
-	// current is 3. What must still hold is contiguity from 1 — a hole in the
-	// chain silently skips a document.
+	// A one-time backfill upgraded v2 to v3. The chain stops at v2 and must
+	// stay contiguous from v1 so no document skips a migration.
 	it("is contiguous from 1", () => {
 		let expected = 1
 		for (const migration of DASHBOARD_MIGRATIONS) {

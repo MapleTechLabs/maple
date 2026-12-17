@@ -12,6 +12,11 @@ export const MetricExemplarEntry = Schema.Struct({
 	traceId: Schema.String,
 	spanId: Schema.String,
 	serviceName: Schema.String,
+	/**
+	 * The attributes the SDK's view dropped from the datapoint and kept on the exemplar (the
+	 * route, the user tier). Absent when it kept none.
+	 */
+	filteredAttributes: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 })
 
 export const GetMetricExemplarsOutput = Schema.Struct({

@@ -5,9 +5,8 @@ import type * as Policy from "@maple/domain/policy"
 import { DashboardId } from "@maple/domain/http"
 import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Stream } from "effect"
-import { appRequestsLayer, LeavePage, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	LiveWidgetBoard,
@@ -39,11 +38,11 @@ const fixtureData = (c: WidgetCase) =>
 					? Effect.fail(PREVIEW_FAILURE)
 					: Effect.never,
 		),
-		// The Foldkit baselines draw with the theme and chart library already read.
+		// Start with the theme and chart library loaded.
 		ReadThemeColors.toLayer(() => Stream.make({})),
 		LoadChartRuntime.toLayer(() => Effect.succeed({})),
 		ReadSessionGrants.toLayer(() => Effect.succeed<ReadonlyArray<Policy.Permission>>(c.grants ?? EDITOR)),
-		// The lookups never answer: the baselines draw before any arrived.
+		// Keep the lookups pending.
 		ReadWidgetMetricKeys.toLayer(() => Effect.never),
 		ReadWidgetMetricUnits.toLayer(() => Effect.never),
 		ReadWidgetVariableOptions.toLayer(() => Effect.never),
@@ -55,16 +54,6 @@ const fixtureData = (c: WidgetCase) =>
 		GenerateListQueryId.toLayer(() => Effect.never),
 		GenerateEditorId.toLayer(() => Effect.never),
 		FetchPromqlDiscovery.toLayer(() => Effect.never),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const widgetFixtureLayer = (c: WidgetCase) =>
-	Layer.mergeAll(
-		fixtureData(c),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		LeavePage.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The editor's props in `orgId` at UTC, with a session, on a desktop. */

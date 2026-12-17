@@ -29,7 +29,7 @@ import {
 import { type Clock, errorTone, percentText, projectHref } from "../model/vercel/view-parts"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
-import { ColumnHead, DataTable, NUMERIC_CELL, ROW_LINK_CLASS, SkeletonRows } from "../../../kit/DataTable"
+import { ColumnHead, DataTable, NUMERIC_CELL, DataTableRowLink, SkeletonRows } from "../../../kit/DataTable"
 import { RelativeTime } from "../../../kit/RelativeTime"
 
 type H<M> = Html.H<M>
@@ -131,9 +131,8 @@ const Numeric = <M>(h: H<M>, width: string, text: string, className: string, tit
 	h.div.attrs({ class: cn(NUMERIC_CELL, width, className), title }).children(text)
 
 const Row = <M>(h: H<M>, view: VercelProjectRow, health: ProjectHealth, time: TimeSearch, clock: Clock) =>
-	h.a
+	DataTableRowLink(h, projectHref(view.projectId, time))
 		.key(view.projectId)
-		.attrs({ class: ROW_LINK_CLASS, href: projectHref(view.projectId, time) })
 		.children(
 			HStack(h, { gap: "2", className: NAME }).children(
 				StatusDot(h, { tone: HEALTH_TONE[health] }),

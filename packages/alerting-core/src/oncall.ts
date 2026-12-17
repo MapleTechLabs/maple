@@ -304,9 +304,10 @@ const sameSource = (a: OnCallSource, b: OnCallSource): boolean =>
 		? b.kind === "override" && a.overrideId === b.overrideId
 		: b.kind === "layer" && a.layerIndex === b.layerIndex
 
-// The same underlying shift: one override, or one rotation shift's piece of a layer.
+// The same underlying shift: one override, or one rotation shift's piece of a layer. Within one
+// source no two shifts or window pieces start together, so the start names the shift.
 const samePiece = (a: Piece, b: Piece): boolean =>
-	sameSource(a.source, b.source) && a.full.startMs === b.full.startMs && a.full.endMs === b.full.endMs
+	sameSource(a.source, b.source) && a.full.startMs === b.full.startMs
 
 const toShift = ({ userId, startMs, endMs, source }: Piece): OnCallShift => ({
 	userId,
@@ -372,11 +373,11 @@ const renderPieces = (
 		(o) => o.endsAt > fromMs && o.startsAt < endMs && isPresent(o.userId),
 	)
 
-	// Every boundary in play, so the winner is constant on each elementary segment.
+	// Every boundary in play, so the winner is constant on each elementary segment. Shifts and
+	// overrides are clipped to the range, so its own ends would only add segments nobody covers.
 	const boundaries = Arr.dedupeAdjacent(
 		Arr.sort(
 			Arr.flatten([
-				[fromMs, endMs],
 				Arr.flatMap(Arr.flatten(layers), (s) => [s.startMs, s.endMs]),
 				Arr.flatMap(activeOverrides, (o) => [
 					Num.ReducerMax.combine(o.startsAt, fromMs),

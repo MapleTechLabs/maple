@@ -32,7 +32,6 @@ export const cloudResourceServicesRowSchema = Schema.Struct({
 	/** Sample-weighted entry-point spans in the window. */
 	requests: CHNumber,
 })
-export type CloudResourceServicesOutput = typeof cloudResourceServicesRowSchema.Type
 
 const SEPARATOR = "\u001f"
 

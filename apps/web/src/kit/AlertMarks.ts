@@ -60,7 +60,10 @@ export const AlertStatusBadge = <M>(
 		h,
 		{
 			tone: meta.tone,
-			...(meta.strong !== undefined && { strong: meta.strong }),
+			...Option.match(Option.fromUndefinedOr(meta.strong), {
+				onNone: () => undefined,
+				onSome: (strong) => ({ strong }),
+			}),
 			className: options.className,
 		},
 		options.label ?? meta.label,

@@ -1,9 +1,11 @@
+import { uiRuntimeChecks } from "../../scripts/ui-runtime-plugin.mjs"
 import { fileURLToPath } from "node:url"
 import { configDefaults, defineConfig } from "vitest/config"
 
 const APP_SWAP = "src/app-swap/**/*.test.ts"
 
 export default defineConfig({
+	plugins: [uiRuntimeChecks({ test: true })],
 	resolve: { tsconfigPaths: true },
 	test: {
 		// Scenes render without a DOM: no DOM environment is needed.

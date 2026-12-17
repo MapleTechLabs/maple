@@ -12,6 +12,7 @@ import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
 import { PromqlBadQueryError, PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
 import {
 	checkResultSize,
+	encodeExemplars,
 	encodeQueryResult,
 	limitQueryResult,
 	errorBody,
@@ -289,6 +290,14 @@ export const HttpV2PrometheusLive = HttpApiBuilder.group(MapleApiV2, "prometheus
 			return Rec.fromEntries([...found])
 		})
 
+		const exemplars = Effect.fn("PrometheusApi.exemplars")(function* (params: Params) {
+			const tenant = yield* CurrentTenant.Context
+			const query = yield* parseQuery(params.query)
+			const window = yield* discoveryWindow(params, HOUR_MS)
+			const found = yield* promql.exemplars(tenant, { query, ...window })
+			return { data: encodeExemplars(found.data), warnings: found.warnings }
+		})
+
 		const formatQuery = Effect.fn("PrometheusApi.formatQuery")(function* (params: Params) {
 			const query = yield* parseQuery(params.query)
 			const parsed = parse(query)
@@ -318,8 +327,10 @@ export const HttpV2PrometheusLive = HttpApiBuilder.group(MapleApiV2, "prometheus
 			)
 			.handle("metadata", ({ query }) => respond(metadata(query)))
 			.handle("buildInfo", () => respond(Effect.succeed(BUILD_INFO)))
-			.handle("exemplars", () => respond(Effect.succeed([])))
-			.handle("exemplarsPost", () => respond(Effect.succeed([])))
+			.handle("exemplars", ({ query }) => respondWithWarnings(exemplars(query)))
+			.handle("exemplarsPost", ({ query, payload }) =>
+				respondWithWarnings(exemplars(merged(query, payload))),
+			)
 			.handle("formatQuery", ({ query }) => respond(formatQuery(query)))
 			.handle("formatQueryPost", ({ query, payload }) => respond(formatQuery(merged(query, payload))))
 			.handle("rules", () => respond(Effect.succeed({ groups: [] })))

@@ -338,8 +338,11 @@ const pageColumns = (
 					label: "Conversions",
 					width: "w-28",
 					from: "full" as const,
-					...(eventName !== undefined && {
-						tooltip: `Sessions that started on this page and fired ${eventName}`,
+					...Option.match(Option.fromUndefinedOr(eventName), {
+						onNone: () => undefined,
+						onSome: (eventName) => ({
+							tooltip: `Sessions that started on this page and fired ${eventName}`,
+						}),
 					}),
 					text: (row: SearchConsoleLandingPage) =>
 						row.conversions === null ? EMPTY_VALUE : formatNumber(row.conversions),
@@ -437,7 +440,7 @@ const searchTable = <Row extends SearchMetrics>(
 				width: column.width,
 				className: cn("shrink-0", column.isOwnStart === true && OWN_START),
 				align: "right",
-				sort: column.sortKey === undefined ? undefined : sortHead(column.sortKey),
+				sort: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(column.sortKey), sortHead)),
 				tooltip: column.tooltip,
 				hidden: hiddenBelow(column)?.head,
 				isTable: true,

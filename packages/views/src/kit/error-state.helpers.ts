@@ -33,25 +33,6 @@ const liveRandom = Context.get(Context.empty(), Random.Random)
 // The error state: a failure's glyph, sentence and retry. The failure is already the
 // `displayError` body (`data/load-failure.ts`).
 
-export type ErrorStateOptions<M> = Readonly<{
-	failure: LoadFailure
-	title?: string | undefined
-	onRetry?: M | undefined
-	/** Keep the auto-retry but draw no button: a page-level strip already offers Try again. */
-	hidesRetryButton?: boolean | undefined
-	/** Replaces the failure's own message, when it names another subject than this one. */
-	message?: string | undefined
-	/** `quiet`: one muted line (the title) under a page-level error that already explains it. */
-	variant?: "panel" | "row" | "inline" | "quiet" | undefined
-	/** Overrides the glyph `failureKind` derives from the failure. */
-	kind?: FailureKind | undefined
-	/** A sentence after the message, e.g. what the failure leaves untouched. */
-	note?: string | undefined
-	/** A way forward that does not need the load, drawn beside Try again. */
-	secondaryAction?: Readonly<{ label: string; onClick: M }> | undefined
-	className?: string | undefined
-}>
-
 /** What the reader can do about it: wait (`outage`), change the request (`fixable`), or get access. */
 export type FailureKind = "outage" | "fixable" | "access"
 

@@ -15,7 +15,6 @@ import { cn } from "@maple/ui/lib/utils"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { AppRoute, hrefOf } from "../../../route"
-import { textLinkClass } from "@maple/views/kit/text-link.helpers"
 import { ColumnHead, DataTable, NUMERIC_CELL } from "../../../kit/DataTable"
 import { WorkloadMessage as Message } from "./def"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
@@ -31,7 +30,7 @@ import { Meter } from "@maple/views/kit/Meter"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { TextLinkButton } from "@maple/views/kit/TextLink"
+import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 
 type H = Html.H<Message>
@@ -43,7 +42,7 @@ const MANY_ROWS = 10_000
 const LOCK_WARN = 0.2
 const LOCK_CRIT = 0.5
 const APP_GAP = 5
-const CHEVRON = "flex w-4 shrink-0 justify-center"
+const CHEVRON = { as: "span", align: "stretch", justify: "center", className: "w-4 shrink-0" } as const
 
 /** The app side's p95, red once it is `APP_GAP` times the database's. */
 export const appP95Tone = (db: number | null, app: number | undefined): string =>
@@ -124,8 +123,8 @@ const statementRow = <M>(
 						formatPercent(row.executionShare),
 					),
 				),
-			h.span
-				.class(cn(CHEVRON, isPeeked ? "text-foreground" : "text-muted-foreground"))
+			HStack(h, CHEVRON)
+				.class(isPeeked ? "text-foreground" : "text-muted-foreground")
 				.attr("aria-hidden", "true")
 				.children(Icon(h, "ChevronRightIcon", { size: 14 })),
 		)
@@ -164,7 +163,7 @@ export const TopQueries = <M>(h: Html.H<M>, inputs: TopQueriesInputs<M>) => {
 				head(h, "Rows", "w-16", "right", "hidden md:flex"),
 				head(h, "Lock", "w-[56px]", "right"),
 				head(h, "Total time", "w-28", undefined, "hidden md:flex"),
-				h.span.class(CHEVRON),
+				HStack(h, CHEVRON),
 			],
 			[
 				...Arr.map(shown, (row) =>
@@ -269,21 +268,20 @@ export const AppWaitCallout = (
 			}).children(
 				Figure(h, formatLatency(wait.appP95Ms), "app p95", "text-severity-error"),
 				Figure(h, formatLatency(wait.dbP95Ms), "database"),
-				h.a
-					.class(textLinkClass("primary", true, "ml-auto text-xs @2xl:ml-0"))
-					.attr(
-						"href",
-						hrefOf(
-							AppRoute.Traces({
-								search: {
-									...timeSearch,
-									services: [wait.service],
-									minDurationMs: Num.round(wait.appP95Ms, 0),
-								},
-							}),
-						),
-					)
-					.children("Slow traces"),
+				TextLink(h, {
+					isMono: true,
+					size: "xs",
+					className: "ml-auto @2xl:ml-0",
+					href: hrefOf(
+						AppRoute.Traces({
+							search: {
+								...timeSearch,
+								services: [wait.service],
+								minDurationMs: Num.round(wait.appP95Ms, 0),
+							},
+						}),
+					),
+				}).children("Slow traces"),
 			),
 		),
 	)

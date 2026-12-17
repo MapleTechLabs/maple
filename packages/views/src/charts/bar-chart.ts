@@ -53,6 +53,10 @@ export interface BarChartInputs {
 	readonly legend?: "hidden" | "visible" | "right" | "top" | undefined
 	readonly legendClickAction?: "hide" | "isolate" | undefined
 	readonly seriesStats?: boolean | undefined
+	/** Report the plot's geometry (`Chart.Model.plot`) for an overlay the page draws beside the chart. */
+	readonly reportPlot?: boolean | undefined
+	/** Room above the plot for marker labels (`ChartSpec.QueryBuilderBar.marginTop`). */
+	readonly marginTop?: number | undefined
 	/** A mark beside each series' name in the compact legend, by the series' label. */
 	readonly seriesMarks?: Readonly<Record<string, SeriesMark>> | undefined
 	/** Optional compact secondary text beside each series' name (e.g. share "%"). */
@@ -155,6 +159,10 @@ export const barChartParts = (model: Model, inputs: BarChartInputs) => {
 		...Option.match(Option.fromUndefinedOr(inputs.axis), {
 			onNone: () => undefined,
 			onSome: (axis) => ({ axis }),
+		}),
+		...Option.match(Option.fromUndefinedOr(inputs.marginTop), {
+			onNone: () => undefined,
+			onSome: (marginTop) => ({ marginTop }),
 		}),
 	})
 	const legend: TimeseriesLegendInputs = {

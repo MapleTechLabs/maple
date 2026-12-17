@@ -22,7 +22,7 @@ import { DashboardPage } from "../../../kit/DashboardPage"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
 import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
-import { RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
+import { ReadInstallIngestKey, RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
 import {
 	PodMetric,
 	ReadPodRestarts,
@@ -31,6 +31,7 @@ import {
 	RetryPodSummary,
 } from "../../../queries/kubernetes"
 import { ClickableHeroChip, effectiveTimeSearch } from "../kit/DetailPivots"
+import { InstallModal } from "../kit/InstallModal"
 import {
 	FrameControls,
 	FrameFields,
@@ -51,6 +52,8 @@ export type PodDetailProps = typeof PodDetailProps.Type
 
 export const PodDetailMessage = UiSchema.TaggedEnum({
 	ClickedRetrySummary: {},
+	ClickedOpenInstall: {},
+	ClosedInstall: {},
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { metric: PodMetric, message: Chart.Message },
 	ClickedReload: {},
@@ -63,6 +66,7 @@ const Msg = PodDetailMessage
 
 const PodDetailModel = Schema.Struct({
 	charts: Schema.Record(Schema.String, Chart.Model),
+	isInstallOpen: Schema.Boolean,
 	...FrameFields,
 })
 
@@ -155,9 +159,11 @@ const navigate = (podName: string, search: PodDetailProps["search"]) =>
 const INIT_CHART = Chart.init()
 
 export const PodDetailPageNoDeps = PodDetailDef.make({
-	init: ($) => $.set({ charts: {}, ...initFrame() }),
+	init: ($) => $.set({ charts: {}, isInstallOpen: false, ...initFrame() }),
 	update: {
 		ClickedRetrySummary: ($) => $.run(RetryPodSummary.make({})),
+		ClickedOpenInstall: ($) => $.evolve({ isInstallOpen: true }),
+		ClosedInstall: ($) => $.evolve({ isInstallOpen: false }),
 		GotLinkedCursor: ($, { message }) =>
 			LinkedCursorMessage.match(message, {
 				CompletedMountLinkedCursor: () => $.model,
@@ -284,6 +290,9 @@ export const PodDetailPageNoDeps = PodDetailDef.make({
 						hero.body,
 						SummaryArea(h, queries.summary, queries.restarts, Msg.ClickedRetrySummary()),
 						MetricsArea(h, {
+							podName: props.podName,
+							namespace,
+							timeSearch,
 							summary,
 							series: {
 								cpu_limit: queries.cpu_limit,
@@ -300,11 +309,22 @@ export const PodDetailPageNoDeps = PodDetailDef.make({
 									: null,
 							runtime: isChartReady ? ChartRuntime.Ready() : ChartRuntime.Loading(),
 							timeZone: props.context.timeZone,
+							onOpenInstall: Msg.ClickedOpenInstall(),
 							onChart: (metric, message) => Msg.GotChartMessage({ metric, message }),
 							onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
 						}),
 						ContainerRestarts(h, queries.restarts),
 					),
+					InstallModal(h, {
+						key: "infra-pod-install",
+						props: {
+							id: "infra-pod-install",
+							orgId: props.context.orgId,
+							defaultTab: "kubernetes",
+							open: model.isInstallOpen,
+						},
+						onEmit: { RequestedClose: () => Msg.ClosedInstall() },
+					}),
 				],
 			),
 		)
@@ -318,6 +338,7 @@ export const PodDetailPage = PodDetailPageNoDeps.pipe(
 		ReadPodRestarts.layer,
 		RetryPodSummary.layer,
 		ReadPodSeries.layer,
+		ReadInstallIngestKey.layer,
 		LoadChartRuntime.layer,
 		ReadThemeColors.layer,
 		RefreshInfra.layer,

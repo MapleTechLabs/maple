@@ -46,6 +46,9 @@ export const loadInfraSurfaces = (orgId: string) =>
 			orgId,
 			maybeSurfaces: Option.fromNullOr(response.surfaces),
 			integrations: Rec.map(response.integrations, (isConnected) => isConnected === true),
+			isComplete:
+				response.surfaces !== null &&
+				Rec.every(response.integrations, (isConnected) => isConnected !== null),
 		})
 	}).pipe(failed(ShellMessage.FailedLoadInfraSurfaces({ orgId })))
 

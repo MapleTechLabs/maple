@@ -65,6 +65,7 @@ import { AwsEventsRouter } from "@/routes/webhooks/aws-events.http"
 import { GcpSecurityEventsRouter } from "@/routes/webhooks/gcp-security.http"
 import { HttpQueryEngineLive } from "@/routes/internal/query-engine.http"
 import { HttpSessionReplaysInternalLive } from "@/routes/internal/session-replays.http"
+import { ShadowInternalRouter } from "@/routes/shadow-internal.http"
 import { ScraperInternalRouter } from "@/routes/scraper-internal.http"
 import { UptimeHeartbeatRouter, UptimeInternalRouter } from "@/routes/uptime-internal.http"
 import { ChatCallbackRouter } from "@/routes/chat-integration.http"
@@ -100,6 +101,7 @@ import { HttpV2GcpIntegrationsLive } from "@/routes/v2/integrations-gcp.http"
 import { HttpV2PlanetScaleIntegrationsLive } from "@/routes/v2/integrations.http"
 import { HttpV2InvestigationsLive } from "@/routes/v2/investigations.http"
 import { HttpV2AgentFeedbackLive } from "@/routes/v2/agent-feedback.http"
+import { HttpV2SmartAlertsLive } from "@/routes/v2/smart-alerts.http"
 import { HttpV2McpConnectionsLive } from "@/routes/v2/mcp-connections.http"
 import { HttpV2MobileDevicesLive } from "@/routes/v2/mobile-devices.http"
 import { HttpV2OrganizationLive } from "@/routes/v2/organization.http"
@@ -293,6 +295,7 @@ const ApiV2Routes = HttpApiBuilder.layer(MapleApiV2).pipe(
 			HttpV2MobileDevicesLive,
 			HttpV2McpConnectionsLive,
 			HttpV2AgentFeedbackLive,
+			HttpV2SmartAlertsLive,
 			HttpV2SessionReplaysLive,
 			HttpV2UsersLive,
 			HttpV2TracesLive,
@@ -323,6 +326,7 @@ const RawRoutes = rawRoutes<Layer.Success<ApiPortsLayer>>()(
 		AwsEventsRouter,
 		GcpSecurityEventsRouter,
 		ScraperInternalRouter,
+		ShadowInternalRouter,
 		UptimeInternalRouter,
 		UptimeHeartbeatRouter,
 		VcsWebhookRouter,

@@ -159,11 +159,13 @@ const MarkdownPreview = (h: H, preset: WidgetPresetDefinition) => {
 		preset.display.title,
 		"flex flex-col gap-1 overflow-hidden p-1",
 		Arr.map(lines, (line) =>
-			h.div
-				.class(
-					`truncate text-4xs ${Str.startsWith("#")(line) ? "font-semibold" : "text-muted-foreground"}`,
-				)
-				.children(Str.replace(/[*`]/g, "")(Str.replace(/^#+\s*/, "")(line))),
+			Typography(h, {
+				as: "div",
+				truncate: true,
+				size: "4xs",
+				weight: Str.startsWith("#")(line) ? "semibold" : undefined,
+				tone: Str.startsWith("#")(line) ? undefined : "muted",
+			}).children(Str.replace(/[*`]/g, "")(Str.replace(/^#+\s*/, "")(line))),
 		),
 	)
 }

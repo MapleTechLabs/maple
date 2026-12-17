@@ -7,7 +7,7 @@ import {
 	CloudFindingsListResponse as ListSchema,
 } from "@maple/domain/http"
 import { cloudFindingConsoleUrl } from "@maple/domain/cloud-security"
-import { Number as Num, Array as Arr, Order, Schema } from "effect"
+import { Number as Num, Array as Arr, Order, Schema, Option } from "effect"
 
 // Cloud security findings for `/lab/security?state=cloud*` and the Cloud tab's scene tests: one
 // production AWS account in two regions, with a GuardDuty threat on a host that serves checkout,
@@ -501,7 +501,9 @@ export const gcpDeniedOverview = (nowMs: number): CloudSecurityOverviewResponse 
 /** The Event Threat Detection grant on the project, with SCC's own finding trimmed. */
 export const gcpFindingDetailOf = (nowMs: number): CloudFindingDetailResponse => {
 	const wire = GCP_WIRES[0]
-	const finding = wire === undefined ? undefined : findingOf(nowMs, wire)
+	const finding = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(wire), (wire) => findingOf(nowMs, wire)),
+	)
 	return decodeDetail({
 		telemetryMatched: true,
 		finding: {

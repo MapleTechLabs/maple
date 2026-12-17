@@ -1,7 +1,8 @@
 import { statSync } from "node:fs"
+import { Effect } from "effect"
 import { afterEach, describe, expect, inject, it } from "vitest"
 import { buildPgliteSnapshot, snapshotPath } from "../../test/pglite-snapshot"
-import { cleanupTestDbs, createTestDb, type TestDb } from "./test-pglite"
+import { cleanupTestDbs, createTestDb, makeReusableTestDb, type TestDb } from "./test-pglite"
 
 const databases: TestDb[] = []
 afterEach(() => cleanupTestDbs(databases))
@@ -34,5 +35,26 @@ describe("PGlite test fixture", () => {
 		expect((await first.pglite.query("SELECT * FROM fixture_isolation")).rows).toEqual([
 			{ value: "first" },
 		])
+	})
+
+	it("empties every table but the migration ledger on each fresh, and keeps the schema", async () => {
+		const reusable = makeReusableTestDb()
+		databases.push(reusable.db)
+		const db = await Effect.runPromise(reusable.fresh)
+		const migrations = await db.pglite.query<{ n: number }>(
+			"SELECT count(*)::int AS n FROM _effect_orm_migrations",
+		)
+		await db.pglite.exec(`
+			INSERT INTO alert_destinations (id, org_id, name, type, config_json, secret_ciphertext, secret_iv, secret_tag, created_at, updated_at, created_by, updated_by)
+			VALUES ('d1', 'org', 'Inbox', 'email', '{}'::jsonb, '', '', '', now(), now(), 'u', 'u');
+		`)
+		await Effect.runPromise(reusable.fresh)
+		const left = await db.pglite.query<{ n: number }>("SELECT count(*)::int AS n FROM alert_destinations")
+		const kept = await db.pglite.query<{ n: number }>(
+			"SELECT count(*)::int AS n FROM _effect_orm_migrations",
+		)
+		expect(left.rows).toEqual([{ n: 0 }])
+		expect(kept.rows).toEqual(migrations.rows)
+		expect(migrations.rows[0]?.n ?? 0).toBeGreaterThan(0)
 	})
 })

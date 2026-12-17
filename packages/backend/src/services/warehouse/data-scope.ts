@@ -1,6 +1,6 @@
 import { escapeClickHouseString } from "@maple-dev/effect-orm/sql"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Context, Effect, Option } from "effect"
+import { Array as Arr, Context, Effect, Option, Record as Rec, String as Str } from "effect"
 
 // How a namespace-limited role's reads are kept to its namespaces in the warehouse
 // (`docs/custom-roles.md`). A datasource that is not listed here cannot be read by one at all.
@@ -64,6 +64,7 @@ export const SCOPED_DATASOURCES: ReadonlyMap<string, ScopeColumn> = new Map([
 	]),
 	...column("resource", [
 		"logs",
+		"metric_resources",
 		"metrics_exponential_histogram",
 		"metrics_gauge",
 		"metrics_histogram",
@@ -73,6 +74,77 @@ export const SCOPED_DATASOURCES: ReadonlyMap<string, ScopeColumn> = new Map([
 	]),
 	...column("locator", ["trace_index"]),
 ])
+
+// The only columns a read may answer with from a locator: a trace's id and its first and last span start.
+const LOCATOR_TIMES_ONLY =
+	/^(?:\s*(?:[a-z_]+\.TraceId AS traceId|min\([a-z_]+\.MinTimestamp\) AS timestamp|max\([a-z_]+\.MaxTimestamp\) AS endTimestamp),?)+\s*$/
+
+// Per locator: each innermost SELECT that reads it, and any mention of it as a table that is not
+// `FROM locator`. Built once, on first use: both run on every limited read.
+const locatorPatterns = new Map<string, { readonly reads: RegExp; readonly elsewhere: RegExp }>()
+const patternsOf = (locator: string) => {
+	const known = locatorPatterns.get(locator)
+	if (known !== undefined) return known
+	const built = {
+		reads: new RegExp(`(IN \\()?SELECT((?:(?!SELECT)[\\s\\S])*?)FROM ${locator}\\b`, "g"),
+		elsewhere: new RegExp(`(?<!FROM )\\b${locator}\\b(?!\\.)`),
+	}
+	locatorPatterns.set(locator, built)
+	return built
+}
+
+/**
+ * What a compiled statement answers with from `locator`: the select list of each innermost
+ * SELECT that reads it and is neither a seek into another table (`IN (SELECT … FROM locator`)
+ * nor a trace's times. Pass the statement without its string literals.
+ */
+export const locatorAnswers = (statement: string, locator: string): ReadonlyArray<string> =>
+	Arr.flatMap(
+		Arr.fromIterable(Str.matchAll(patternsOf(locator).reads)(statement)),
+		([, seek, selected = ""]) =>
+			seek !== undefined || LOCATOR_TIMES_ONLY.test(selected) ? [] : [Str.trim(selected)],
+	)
+
+/**
+ * The columns of each locator that only say where a trace's spans live. Every other column of
+ * its definition is a measure: it describes traces of every namespace (`locatorMeasureColumns`).
+ */
+export const LOCATOR_KEY_COLUMNS = {
+	trace_index: [
+		"OrgId",
+		"TraceId",
+		"ServiceName",
+		"Bucket",
+		"MinTimestamp",
+		"MaxTimestamp",
+		"RetentionDays",
+	],
+} satisfies Record<string, ReadonlyArray<string>>
+
+/** The measures among `columns`, a locator's columns as its definition lists them. */
+export const locatorMeasureColumns = (
+	locator: string,
+	columns: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
+	const keys = Arr.flatMap(Rec.toEntries(LOCATOR_KEY_COLUMNS), ([name, listed]) =>
+		name === locator ? listed : [],
+	)
+	return Arr.filter(columns, (name) => !keys.includes(name))
+}
+
+/** Matches any of `columns` named as a word, however it is qualified. Case matters: `spanCount` is an alias. */
+export const columnsNamed = (columns: ReadonlyArray<string>): RegExp =>
+	columns.length === 0 ? /(?!)/ : new RegExp(`\\b(?:${Arr.join(columns, "|")})\\b`)
+
+/**
+ * Whether a namespace-limited role must be refused `statement` for its use of `locator`, which is
+ * read unfiltered: it answers with the locator's rows, reads it other than as `FROM locator` (a
+ * join), or names one of its `measures` anywhere. Pass the statement without its string literals.
+ */
+export const locatorExposed = (statement: string, locator: string, measures: RegExp): boolean =>
+	locatorAnswers(statement, locator).length > 0 ||
+	patternsOf(locator).elsewhere.test(statement) ||
+	measures.test(statement)
 
 const NAMESPACE_SQL = {
 	namespace: "ServiceNamespace",

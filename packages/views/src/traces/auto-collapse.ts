@@ -56,7 +56,8 @@ function collectAncestorIdsFromIndex(nodeById: Map<string, SpanNode>, spanId: st
 	let current = nodeById.get(spanId)
 	while (current?.parentSpanId) {
 		const parent = nodeById.get(current.parentSpanId)
-		if (!parent) break
+		// A span that is its own parent, or a parent cycle, would never end the walk.
+		if (!parent || parent.spanId === spanId || ancestors.has(parent.spanId)) break
 		ancestors.add(parent.spanId)
 		current = parent
 	}

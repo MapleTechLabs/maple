@@ -8,15 +8,18 @@ import * as T from "@maple-dev/effect-orm/clickhouse"
 import { from, fromUnion, param, unionAll, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import {
-	type INFRA_ROLLUP_METRICS,
+	INFRA_METRIC_ALIASES,
+	type InfraMetric,
 	type INFRA_ROLLUP_POINT_KEYS,
 	type INFRA_ROLLUP_RESOURCE_KEYS,
+	infraMetricNames,
+	infraMetricVariants,
 } from "@maple/domain/infra-rollup"
 import { orgIdParam } from "../tables"
 import { edgeCondition, hourGrain, utcInteriorConditions } from "./rollup-splice"
 import { finiteOrZero } from "./format"
 
-export type InfraMetric = (typeof INFRA_ROLLUP_METRICS)[number]
+export type { InfraMetric }
 export type InfraResourceKey = (typeof INFRA_ROLLUP_RESOURCE_KEYS)[number]
 export type InfraPointKey = (typeof INFRA_ROLLUP_POINT_KEYS)[number]
 
@@ -87,14 +90,46 @@ export const rawInfraSeries = ($: RawColumns): InfraSeries => ({
 	point: keyed($.Attributes),
 })
 
+const sqlList = (values: ReadonlyArray<string>) =>
+	`[${Arr.join(
+		Arr.map(values, (value) => `'${value}'`),
+		", ",
+	)}]`
+
+/**
+ * How `table` reads the metric name for `metrics`: every alias as its canonical name. Qualified, since the
+ * select names it `MetricName` too, and the filter reads the column itself, which the sort key orders by.
+ */
+const metricNameOf = (table: string, metrics: ReadonlyArray<InfraMetric>) => {
+	const column = CH.rawExpr(`${table}.MetricName`, T.string)
+	const aliases = Arr.flatMap(metrics, (metric) =>
+		Arr.map(INFRA_METRIC_ALIASES[metric] ?? [], (alias) => ({ alias, metric })),
+	)
+	return {
+		filter: CH.inList(column, infraMetricNames(metrics)),
+		canonical: Arr.isReadonlyArrayNonEmpty(aliases)
+			? CH.rawExpr(
+					`transform(${table}.MetricName, ${sqlList(Arr.map(aliases, (a) => a.alias))}, ${sqlList(
+						Arr.map(aliases, (a) => a.metric),
+					)}, ${table}.MetricName)`,
+					T.string,
+				)
+			: column,
+	}
+}
+
+const rawSource = (table: InfraTable) => (table === "sum" ? Datasources.metricsSum : Datasources.metricsGauge)
+
 /** One table's raw points per series; on the hourly tier only the partial hours the rollup leaves out. */
 const rawPartials = <RK extends InfraResourceKey, PK extends InfraPointKey>(
 	table: InfraTable,
 	opts: InfraPartialsOpts<RK, PK>,
-) =>
-	from(table === "sum" ? Datasources.metricsSum : Datasources.metricsGauge)
+) => {
+	const source = rawSource(table)
+	const metricName = metricNameOf(source.name, opts.metrics)
+	return from(source)
 		.select(($) => ({
-			MetricName: $.MetricName,
+			MetricName: metricName.canonical,
 			Resource: keysMap("ResourceAttributes", opts.resourceKeys),
 			Point: keysMap("Attributes", opts.pointKeys),
 			Total: CH.sum($.Value),
@@ -112,23 +147,25 @@ const rawPartials = <RK extends InfraResourceKey, PK extends InfraPointKey>(
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
-			CH.inList($.MetricName, opts.metrics),
+			metricName.filter,
 			// The start floored to the second, as the splice floors it: with the exact bound, a start just
 			// past an hour would drop that hour's first points from raw but keep them in the rollup.
 			CH.rawCond(`TimeUnix >= ${hourGrain.startDt}`),
 			$.TimeUnix.lte(param.dateTime("endTime")),
 			CH.whenTrue(opts.tier === "hourly", () => edgeCondition("TimeUnix")),
-			...opts.where(rawInfraSeries($)),
+			...opts.where({ ...rawInfraSeries($), metricName: metricName.canonical }),
 		])
 		.groupBy("MetricName", "Resource", "Point")
+}
 
 /** The same per series from the rollup's whole hours. */
 const hourlyPartials = <RK extends InfraResourceKey, PK extends InfraPointKey>(
 	opts: InfraPartialsOpts<RK, PK>,
-) =>
-	from(Datasources.infraMetricsHourly)
+) => {
+	const metricName = metricNameOf(Datasources.infraMetricsHourly.name, opts.metrics)
+	return from(Datasources.infraMetricsHourly)
 		.select(($) => ({
-			MetricName: $.MetricName,
+			MetricName: metricName.canonical,
 			// Qualified, so the column is read and not the alias of the same name.
 			Resource: keysMap("infra_metrics_hourly.Resource", opts.resourceKeys),
 			Point: keysMap("infra_metrics_hourly.Point", opts.pointKeys),
@@ -148,11 +185,16 @@ const hourlyPartials = <RK extends InfraResourceKey, PK extends InfraPointKey>(
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
 			CH.inList($.MetricType, opts.tables === "both" ? ["sum", "gauge"] : [opts.tables]),
-			CH.inList($.MetricName, opts.metrics),
+			metricName.filter,
 			...utcInteriorConditions($.Hour),
-			...opts.where({ metricName: $.MetricName, resource: keyed($.Resource), point: keyed($.Point) }),
+			...opts.where({
+				metricName: metricName.canonical,
+				resource: keyed($.Resource),
+				point: keyed($.Point),
+			}),
 		])
 		.groupBy("MetricName", "Resource", "Point")
+}
 
 const unionOf = <RK extends InfraResourceKey, PK extends InfraPointKey>(
 	opts: InfraPartialsOpts<RK, PK>,
@@ -218,3 +260,61 @@ export const meanIf = ($: PartialColumns, cond: CH.Condition) =>
 
 /** `maxIf(Value, cond)` over raw points, as partials: 0 where nothing matched. */
 export const peakIf = ($: PartialColumns, cond: CH.Condition) => finiteOrZero(CH.maxIf($.Peak, cond))
+
+/** A raw point read through `infraPoints`: the metric under its canonical name, the resource by any key. */
+export interface InfraPoint {
+	readonly TimeUnix: CH.Expr<DateTime.Utc>
+	readonly MetricName: CH.Expr<string>
+	readonly Value: CH.Expr<number>
+	readonly resource: KeyedMap<string>
+}
+
+export interface InfraPointsOpts {
+	readonly tables: InfraTables
+	readonly metrics: ReadonlyArray<InfraMetric>
+	/** Point filters, applied in each table; the org and the window are applied already. */
+	readonly where: (
+		point: Pick<InfraPoint, "MetricName" | "resource">,
+	) => ReadonlyArray<CH.Condition | undefined>
+}
+
+const tableRawPoints = (table: InfraTable, opts: InfraPointsOpts) => {
+	const source = rawSource(table)
+	// A chart of a share plots its variants too: a pod sends one of them.
+	const metricName = metricNameOf(source.name, Arr.dedupe(Arr.flatMap(opts.metrics, infraMetricVariants)))
+	return from(source)
+		.select(($) => ({
+			TimeUnix: $.TimeUnix,
+			MetricName: metricName.canonical,
+			Value: $.Value,
+			ResourceAttributes: $.ResourceAttributes,
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			metricName.filter,
+			$.TimeUnix.gte(param.dateTime("startTime")),
+			$.TimeUnix.lte(param.dateTime("endTime")),
+			...opts.where({ MetricName: metricName.canonical, resource: keyed($.ResourceAttributes) }),
+		])
+}
+
+/** The raw points of `metrics` over the window, from the tables `opts.tables` names, every spelling as one. */
+export const infraPoints = (opts: InfraPointsOpts, alias = "infra_points") => ({
+	query: fromUnion(
+		opts.tables === "both"
+			? unionAll(tableRawPoints("sum", opts), tableRawPoints("gauge", opts))
+			: unionAll(tableRawPoints(opts.tables, opts)),
+		alias,
+	),
+	point: ($: {
+		readonly TimeUnix: CH.Expr<DateTime.Utc>
+		readonly MetricName: CH.Expr<string>
+		readonly Value: CH.Expr<number>
+		readonly ResourceAttributes: unknown
+	}): InfraPoint => ({
+		TimeUnix: $.TimeUnix,
+		MetricName: $.MetricName,
+		Value: $.Value,
+		resource: typedKeys($.ResourceAttributes),
+	}),
+})

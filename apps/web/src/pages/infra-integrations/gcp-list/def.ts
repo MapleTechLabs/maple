@@ -4,7 +4,7 @@
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/kit/charts/Chart"
-import { Schema } from "effect"
+import { Schema, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { GcpStatus as GcpStatusRead } from "../model/gcp/data"
 import { GCP_CLOUD_SQL_INVENTORY_QUERY } from "../model/gcp/inventory"
@@ -96,9 +96,12 @@ export const GcpListDef = Html.component({
 			query: ReadGcpFleet,
 			args: ({ props, model, queries }) => {
 				const collecting = collectingOf(queries.window, valueOf(queries.status), model.tickedMs)
-				return collecting === undefined
-					? undefined
-					: { orgId: props.context.orgId, ...collecting.window }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(collecting), (collecting) => ({
+						orgId: props.context.orgId,
+						...collecting.window,
+					})),
+				)
 			},
 		},
 		// The view is settled only once the fleet lands: no sparklines for a view it may leave.

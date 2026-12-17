@@ -2,7 +2,6 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
-import { cn } from "@maple/ui/lib/utils"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { Icon } from "@maple/views/kit/Icon"
@@ -17,11 +16,11 @@ import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { docsUrl } from "../../../kit/docs"
 import { NO_KEYS, serverKey, type SetupKeys } from "../../../kit/guided-setup"
-import { isOwnService, TEST_TRACE_SERVICE } from "../../../kit/own-services"
+import { TEST_TRACE_SERVICE } from "../../../kit/own-services"
 import { ingestUrl } from "../../../platform/ingest-url"
 import { CredentialRow } from "../../../kit/CredentialRow"
 import { ConnectInstructions, FrameworkIconStrip, FrameworkPicker } from "../../../kit/GuidedSetup"
-import { INLINE_LINK_CLASS, SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
+import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { AgentHandoff } from "../../onboarding/quick-start/AgentHandoff"
 import { MappingDialog, MappingDialogEvents } from "./MappingDialog"
 import {
@@ -31,6 +30,7 @@ import {
 	frameworkOf,
 	type IngestionCtx,
 	IngestionTabMessage as Msg,
+	ownServiceRows,
 } from "./model"
 import { ingestKeyRows } from "./view-keys"
 import { deleteMappingDialog, mappingsSection, recommendationsSection } from "./view-mappings"
@@ -40,9 +40,7 @@ type H = Html.H<Msg>
 
 /** The org's own (non-`demo-`, non-`maple-test`) services and their span rate. */
 const connectionOf = (ctx: IngestionCtx) => {
-	const overview = ctx.queries.overview
-	const rows = AsyncResult.isSuccess(overview) ? overview.value : []
-	const real = Arr.filter(rows, (row) => isOwnService(row.serviceName))
+	const real = ownServiceRows(ctx.queries.overview)
 	const keys = ctx.queries.keys
 	return {
 		isConnected: real.length > 0,
@@ -128,13 +126,13 @@ const endpointAndKeysSection = (h: H, ctx: IngestionCtx) => {
 			title: canViewPublicKey(ctx.props) ? "Endpoint & keys" : "Endpoint",
 			description: ["Point your OTLP exporter at the endpoint and authenticate with an ingest key."],
 			padded: false,
-			actions: h.a
-				.attrs({
-					href: docsUrl("instrumentation"),
-					target: "_blank",
-					rel: "noopener noreferrer",
-					class: cn("inline-flex items-center gap-1 text-xs whitespace-nowrap", INLINE_LINK_CLASS),
-				})
+			actions: TextLink(h, {
+				href: docsUrl("instrumentation"),
+				size: "xs",
+				weight: "normal",
+				className: "whitespace-nowrap",
+			})
+				.attrs({ target: "_blank", rel: "noopener noreferrer" })
 				.children("Docs", Icon(h, "ExternalLinkIcon", { size: 12 })),
 		},
 		[

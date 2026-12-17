@@ -1,3 +1,4 @@
+import { uiRuntimeChecks } from "../../scripts/ui-runtime-plugin.mjs"
 import path from "node:path"
 import tailwindcss from "@tailwindcss/vite"
 import { Schema, Record as Rec, String as Str } from "effect"
@@ -137,6 +138,7 @@ export default defineConfig(({ mode }) => {
 		resolve: { tsconfigPaths: true },
 		define,
 		plugins: [
+			uiRuntimeChecks(),
 			tailwindcss(),
 			// `/version.json`, which open tabs poll to offer a reload after a deploy (shell/version.ts).
 			versionManifest(process.env.VITE_COMMIT_SHA?.trim() || ""),

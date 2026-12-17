@@ -32,21 +32,6 @@ const GAUGE_METRIC_NAMES = ["cloudflare.worker.duration", "cloudflare.worker.cpu
  */
 const WORKER_SERVICE_PREFIX = "cloudflare-worker/"
 
-export interface CloudflareServiceCountersOutput {
-	readonly serviceName: string
-	/** Worker invocations. */
-	readonly requests: number
-	/** Worker invocation errors. */
-	readonly errorCount: number
-}
-
-export interface CloudflareServiceLatencyOutput {
-	readonly serviceName: string
-	/** Wall-time duration p99. */
-	readonly latencyP99Ms: number
-	readonly cpuP99Ms: number
-}
-
 /** Counter rollup over `metrics_sum`, one row per Worker pseudo-service. */
 export function cloudflareServiceCountersSQL() {
 	return from(Datasources.metricsSum)

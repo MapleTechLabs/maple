@@ -12,14 +12,11 @@ import { HStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { Number as Num, Array as Arr } from "effect"
 import type { BreakdownTotal } from "../model/cloudflare/data"
 import { type Sort, sortRowsByField } from "../../../kit/table-sort"
 import { ColumnHead, DataTable, DataTableEmpty } from "../../../kit/DataTable"
 import type { BreakdownSortKey, DimensionDef } from "./derive"
-
-const ROW_CLASS = hstackClass({ gap: "4", className: stripClass("hoverRow") })
 
 /** The row's background filled to its share. */
 const shareBarStyle = (share: number): string | undefined => {
@@ -111,9 +108,9 @@ export const BreakdownTable = <M>(h: Html.H<M>, options: BreakdownTableOptions<M
 		sorted.length === 0
 			? [DataTableEmpty(h, [options.emptyMessage])]
 			: Arr.map(sorted, (row) =>
-					h.div
+					HStack(h, { gap: "4", className: stripClass("hoverRow") })
 						.key(row.key)
-						.attrs({ class: ROW_CLASS, style: shareBarStyle(row.share) })
+						.attrs({ style: shareBarStyle(row.share) })
 						.children(
 							h.div.class("w-0 min-w-56 flex-1 truncate").children(KeyCell(h, options, row)),
 							h.div

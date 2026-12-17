@@ -481,6 +481,106 @@ SELECT
         LIMIT 200
         FORMAT JSON
 
+-- builder:attribute-keys:resourceAttributeKeysQuery:logs  [7fd92d77]
+SELECT
+          attribute_keys_hourly.AttributeKey AS attributeKey,
+          sum(attribute_keys_hourly.UsageCount) AS usageCount
+        FROM attribute_keys_hourly
+        WHERE attribute_keys_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_keys_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_keys_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_keys_hourly.AttributeScope = (if((SELECT count() FROM (SELECT
+          attribute_keys_hourly.Hour AS hour
+        FROM attribute_keys_hourly
+        WHERE attribute_keys_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_keys_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_keys_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_keys_hourly.AttributeScope = 'log_resource'
+        LIMIT 1)) > 0, 'log_resource', 'resource'))
+        GROUP BY attributeKey
+        ORDER BY usageCount DESC
+        LIMIT 50
+        FORMAT JSON
+
+-- builder:attribute-keys:resourceAttributeKeysQuery:metrics  [7fd92d77]
+SELECT
+          attribute_keys_hourly.AttributeKey AS attributeKey,
+          sum(attribute_keys_hourly.UsageCount) AS usageCount
+        FROM attribute_keys_hourly
+        WHERE attribute_keys_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_keys_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_keys_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_keys_hourly.AttributeScope = (if((SELECT count() FROM (SELECT
+          attribute_keys_hourly.Hour AS hour
+        FROM attribute_keys_hourly
+        WHERE attribute_keys_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_keys_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_keys_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_keys_hourly.AttributeScope = 'metric_resource'
+        LIMIT 1)) > 0, 'metric_resource', 'resource'))
+        GROUP BY attributeKey
+        ORDER BY usageCount DESC
+        LIMIT 50
+        FORMAT JSON
+
+-- builder:attribute-keys:resourceAttributeKeysQuery:traces  [6cac4985]
+SELECT
+          attribute_keys_hourly.AttributeKey AS attributeKey,
+          sum(attribute_keys_hourly.UsageCount) AS usageCount
+        FROM attribute_keys_hourly
+        WHERE attribute_keys_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_keys_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_keys_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_keys_hourly.AttributeScope = 'resource'
+        GROUP BY attributeKey
+        ORDER BY usageCount DESC
+        LIMIT 50
+        FORMAT JSON
+
+-- builder:attribute-keys:resourceAttributeValuesQuery:logs  [a21c6ca8]
+SELECT
+          attribute_values_hourly.AttributeValue AS attributeValue,
+          sum(attribute_values_hourly.UsageCount) AS usageCount
+        FROM attribute_values_hourly
+        WHERE attribute_values_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_values_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_values_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_values_hourly.AttributeScope = (if((SELECT count() FROM (SELECT
+          attribute_keys_hourly.Hour AS hour
+        FROM attribute_keys_hourly
+        WHERE attribute_keys_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_keys_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_keys_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_keys_hourly.AttributeScope = 'log_resource'
+        LIMIT 1)) > 0, 'log_resource', 'resource'))
+          AND attribute_values_hourly.AttributeKey = 'host.name'
+        GROUP BY attributeValue
+        ORDER BY usageCount DESC
+        LIMIT 50
+        FORMAT JSON
+
+-- builder:attribute-keys:resourceAttributeValuesQuery:metrics  [a21c6ca8]
+SELECT
+          attribute_values_hourly.AttributeValue AS attributeValue,
+          sum(attribute_values_hourly.UsageCount) AS usageCount
+        FROM attribute_values_hourly
+        WHERE attribute_values_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_values_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_values_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_values_hourly.AttributeScope = (if((SELECT count() FROM (SELECT
+          attribute_keys_hourly.Hour AS hour
+        FROM attribute_keys_hourly
+        WHERE attribute_keys_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_keys_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_keys_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_keys_hourly.AttributeScope = 'metric_resource'
+        LIMIT 1)) > 0, 'metric_resource', 'resource'))
+          AND attribute_values_hourly.AttributeKey = 'host.name'
+        GROUP BY attributeValue
+        ORDER BY usageCount DESC
+        LIMIT 50
+        FORMAT JSON
+
 -- builder:attribute-keys:serviceScopedAttributeKeysQuery:default  [c0eaf78e]
 SELECT
           arrayJoin(mapKeys(sampled.attrs)) AS attributeKey,
@@ -2638,6 +2738,60 @@ SELECT
           AND traces.Timestamp <= '2026-01-03 14:15:00'
         FORMAT JSON
 
+-- builder:errors:traceSpanSignalsQuery:default  [0721685e]
+SELECT
+          traces.SpanId AS spanId,
+          toString(traces.Timestamp) AS spanStart,
+          traces.SampleRate AS sampleRate,
+          toUInt32(length(EventsName)) AS eventCount,
+          toJSONString(arrayMap(n -> substring(n, 1, 120), arraySlice(EventsName, 1, 8))) AS eventNames,
+          toUInt32(countEqual(EventsName, 'exception')) AS exceptionCount,
+          substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.type'], 1, 300) AS exceptionType,
+          substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.message'], 1, 300) AS exceptionMessage
+        FROM traces
+        WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND traces.OrgId = 'org_sql_catalog'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId = '0af7651916cd43dd8448eb211c80319c')
+          AND (notEmpty(traces.EventsName) OR traces.SampleRate > 1)
+        ORDER BY spanStart ASC
+        LIMIT 5001
+        FORMAT JSON
+
+-- builder:errors:traceSpanSignalsQuery:narrowByTime  [261eacbe]
+SELECT
+          traces.SpanId AS spanId,
+          toString(traces.Timestamp) AS spanStart,
+          traces.SampleRate AS sampleRate,
+          toUInt32(length(EventsName)) AS eventCount,
+          toJSONString(arrayMap(n -> substring(n, 1, 120), arraySlice(EventsName, 1, 8))) AS eventNames,
+          toUInt32(countEqual(EventsName, 'exception')) AS exceptionCount,
+          substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.type'], 1, 300) AS exceptionType,
+          substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.message'], 1, 300) AS exceptionMessage
+        FROM traces
+        WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND traces.OrgId = 'org_sql_catalog'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64('2026-01-01 10:30:00', 9))
+          AND trace_index.Bucket <= toDateTime64('2026-01-03 14:15:00', 9))
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND (notEmpty(traces.EventsName) OR traces.SampleRate > 1)
+        ORDER BY spanStart ASC
+        LIMIT 5001
+        FORMAT JSON
+
 -- builder:errors:traceTimeProbeQuery:default  [12f190a8]
 SELECT
           trace_index.TraceId AS traceId,
@@ -2650,7 +2804,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:infra:hostDetailSummaryQuery:default  [93a28442]
+-- builder:infra:hostDetailSummaryQuery:default  [e889df60]
 SELECT
           host.hostName AS hostName,
           host.osType AS osType,
@@ -2664,7 +2818,7 @@ SELECT
           host.memoryPct AS memoryPct,
           ifNull(ifNotFinite(disk.diskPct, 0), 0) AS diskPct,
           host.load15 AS load15,
-          ifNull(ifNotFinite(absolute.cpuCores, 0), 0) AS cpuCores,
+          if(ifNull(ifNotFinite(absolute.cpuCores, 0), 0) > 0, ifNull(ifNotFinite(absolute.cpuCores, 0), 0), ifNull(ifNotFinite(cores.cpuCores, 0), 0)) AS cpuCores,
           ifNull(ifNotFinite(absolute.memoryUsedBytes, 0), 0) AS memoryUsedBytes,
           ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes,
           ifNull(ifNotFinite(disk.diskUsedBytes, 0), 0) AS diskUsedBytes,
@@ -2678,14 +2832,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider'], 'cloud.region', infra_metrics_hourly.Resource['cloud.region'], 'maple_source_id', infra_metrics_hourly.Resource['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', infra_metrics_hourly.Point['cpu.mode'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'state', infra_metrics_hourly.Point['state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state'], 'state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -2710,7 +2864,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider'], 'cloud.region', ResourceAttributes['cloud.region'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -2767,7 +2921,7 @@ SELECT
         FROM (SELECT
           arrayElement(usage_partials.Resource, 'host.name') AS hostName,
           coalesce(nullIf(arrayElement(usage_partials.Point, 'system.filesystem.mountpoint'), ''), arrayElement(usage_partials.Point, 'mountpoint')) AS mountpoint,
-          coalesce(nullIf(arrayElement(usage_partials.Point, 'system.device'), ''), arrayElement(usage_partials.Point, 'device')) AS device,
+          coalesce(nullIf(arrayElement(usage_partials.Point, 'system.device.name'), ''), coalesce(nullIf(arrayElement(usage_partials.Point, 'system.device'), ''), arrayElement(usage_partials.Point, 'device'))) AS device,
           coalesce(nullIf(arrayElement(usage_partials.Point, 'system.filesystem.state'), ''), arrayElement(usage_partials.Point, 'state')) AS state,
           argMax(usage_partials.Latest, usage_partials.LastSeen) AS bytes,
           max(usage_partials.LastSeen) AS sampleTime
@@ -2775,7 +2929,7 @@ SELECT
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state'], 'system.filesystem.state', infra_metrics_hourly.Point['system.filesystem.state'], 'mountpoint', infra_metrics_hourly.Point['mountpoint'], 'system.filesystem.mountpoint', infra_metrics_hourly.Point['system.filesystem.mountpoint'], 'device', infra_metrics_hourly.Point['device'], 'system.device', infra_metrics_hourly.Point['system.device']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('system.filesystem.state', infra_metrics_hourly.Point['system.filesystem.state'], 'state', infra_metrics_hourly.Point['state'], 'system.filesystem.mountpoint', infra_metrics_hourly.Point['system.filesystem.mountpoint'], 'mountpoint', infra_metrics_hourly.Point['mountpoint'], 'system.device.name', infra_metrics_hourly.Point['system.device.name'], 'system.device', infra_metrics_hourly.Point['system.device'], 'device', infra_metrics_hourly.Point['device']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -2803,7 +2957,7 @@ UNION ALL
 SELECT
           metrics_sum.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state'], 'system.filesystem.state', Attributes['system.filesystem.state'], 'mountpoint', Attributes['mountpoint'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'device', Attributes['device'], 'system.device', Attributes['system.device']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('system.filesystem.state', Attributes['system.filesystem.state'], 'state', Attributes['state'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'mountpoint', Attributes['mountpoint'], 'system.device.name', Attributes['system.device.name'], 'system.device', Attributes['system.device'], 'device', Attributes['device']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_sum.Value) AS Total,
           count() AS Samples,
           max(metrics_sum.Value) AS Peak,
@@ -2834,7 +2988,7 @@ UNION ALL
 SELECT
           arrayElement(utilization_partials.Resource, 'host.name') AS hostName,
           coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.filesystem.mountpoint'), ''), arrayElement(utilization_partials.Point, 'mountpoint')) AS mountpoint,
-          coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.device'), ''), arrayElement(utilization_partials.Point, 'device')) AS device,
+          coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.device.name'), ''), coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.device'), ''), arrayElement(utilization_partials.Point, 'device'))) AS device,
           max(utilization_partials.LastSeen) AS sampleTime,
           argMax(utilization_partials.Latest, utilization_partials.LastSeen) AS usedFraction,
           0 AS usedBytes,
@@ -2843,7 +2997,7 @@ SELECT
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state'], 'system.filesystem.state', infra_metrics_hourly.Point['system.filesystem.state'], 'mountpoint', infra_metrics_hourly.Point['mountpoint'], 'system.filesystem.mountpoint', infra_metrics_hourly.Point['system.filesystem.mountpoint'], 'device', infra_metrics_hourly.Point['device'], 'system.device', infra_metrics_hourly.Point['system.device']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('system.filesystem.state', infra_metrics_hourly.Point['system.filesystem.state'], 'state', infra_metrics_hourly.Point['state'], 'system.filesystem.mountpoint', infra_metrics_hourly.Point['system.filesystem.mountpoint'], 'mountpoint', infra_metrics_hourly.Point['mountpoint'], 'system.device.name', infra_metrics_hourly.Point['system.device.name'], 'system.device', infra_metrics_hourly.Point['system.device'], 'device', infra_metrics_hourly.Point['device']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -2871,7 +3025,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state'], 'system.filesystem.state', Attributes['system.filesystem.state'], 'mountpoint', Attributes['mountpoint'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'device', Attributes['device'], 'system.device', Attributes['system.device']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('system.filesystem.state', Attributes['system.filesystem.state'], 'state', Attributes['state'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'mountpoint', Attributes['mountpoint'], 'system.device.name', Attributes['system.device.name'], 'system.device', Attributes['system.device'], 'device', Attributes['device']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -2903,13 +3057,13 @@ SELECT
         LEFT JOIN (SELECT
           arrayElement(absolute_partials.Resource, 'host.name') AS hostName,
           ifNull(ifNotFinite(sumIf(absolute_partials.Total, absolute_partials.MetricName = 'system.cpu.logical.count') / sumIf(absolute_partials.Samples, absolute_partials.MetricName = 'system.cpu.logical.count'), 0), 0) AS cpuCores,
-          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) AS memoryUsedBytes,
-          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
+          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) AS memoryUsedBytes,
+          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', infra_metrics_hourly.Point['cpu.mode'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'state', infra_metrics_hourly.Point['state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state'], 'state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -2935,7 +3089,7 @@ UNION ALL
 SELECT
           metrics_sum.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_sum.Value) AS Total,
           count() AS Samples,
           max(metrics_sum.Value) AS Peak,
@@ -2961,7 +3115,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -2985,9 +3139,39 @@ SELECT
         GROUP BY MetricName, Resource, Point
 ) AS absolute_partials
         GROUP BY hostName) AS absolute ON host.hostName = absolute.hostName
+        LEFT JOIN (SELECT
+          core_points.hostName AS hostName,
+          toFloat64(uniqExact(core_points.core)) AS cpuCores
+        FROM (
+SELECT
+          metrics_gauge.ResourceAttributes['host.name'] AS hostName,
+          replaceRegexpOne(coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])), '^cpu', '') AS core
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.MetricName = 'system.cpu.utilization'
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND metrics_gauge.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
+UNION ALL
+SELECT
+          metrics_sum.ResourceAttributes['host.name'] AS hostName,
+          replaceRegexpOne(coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])), '^cpu', '') AS core
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.MetricName = 'system.cpu.time'
+          AND metrics_sum.ResourceAttributes['host.name'] != ''
+          AND metrics_sum.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
+) AS core_points
+        WHERE core_points.core != ''
+        GROUP BY hostName) AS cores ON host.hostName = cores.hostName
         FORMAT JSON
 
--- builder:infra:hostDetailSummaryQuery:rawTier  [e0923cc1]
+-- builder:infra:hostDetailSummaryQuery:rawTier  [b7168cdd]
 SELECT
           host.hostName AS hostName,
           host.osType AS osType,
@@ -3001,7 +3185,7 @@ SELECT
           host.memoryPct AS memoryPct,
           ifNull(ifNotFinite(disk.diskPct, 0), 0) AS diskPct,
           host.load15 AS load15,
-          ifNull(ifNotFinite(absolute.cpuCores, 0), 0) AS cpuCores,
+          if(ifNull(ifNotFinite(absolute.cpuCores, 0), 0) > 0, ifNull(ifNotFinite(absolute.cpuCores, 0), 0), ifNull(ifNotFinite(cores.cpuCores, 0), 0)) AS cpuCores,
           ifNull(ifNotFinite(absolute.memoryUsedBytes, 0), 0) AS memoryUsedBytes,
           ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes,
           ifNull(ifNotFinite(disk.diskUsedBytes, 0), 0) AS diskUsedBytes,
@@ -3015,14 +3199,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider'], 'cloud.region', ResourceAttributes['cloud.region'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3078,7 +3262,7 @@ SELECT
         FROM (SELECT
           arrayElement(usage_partials.Resource, 'host.name') AS hostName,
           coalesce(nullIf(arrayElement(usage_partials.Point, 'system.filesystem.mountpoint'), ''), arrayElement(usage_partials.Point, 'mountpoint')) AS mountpoint,
-          coalesce(nullIf(arrayElement(usage_partials.Point, 'system.device'), ''), arrayElement(usage_partials.Point, 'device')) AS device,
+          coalesce(nullIf(arrayElement(usage_partials.Point, 'system.device.name'), ''), coalesce(nullIf(arrayElement(usage_partials.Point, 'system.device'), ''), arrayElement(usage_partials.Point, 'device'))) AS device,
           coalesce(nullIf(arrayElement(usage_partials.Point, 'system.filesystem.state'), ''), arrayElement(usage_partials.Point, 'state')) AS state,
           argMax(usage_partials.Latest, usage_partials.LastSeen) AS bytes,
           max(usage_partials.LastSeen) AS sampleTime
@@ -3086,7 +3270,7 @@ SELECT
 SELECT
           metrics_sum.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state'], 'system.filesystem.state', Attributes['system.filesystem.state'], 'mountpoint', Attributes['mountpoint'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'device', Attributes['device'], 'system.device', Attributes['system.device']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('system.filesystem.state', Attributes['system.filesystem.state'], 'state', Attributes['state'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'mountpoint', Attributes['mountpoint'], 'system.device.name', Attributes['system.device.name'], 'system.device', Attributes['system.device'], 'device', Attributes['device']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_sum.Value) AS Total,
           count() AS Samples,
           max(metrics_sum.Value) AS Peak,
@@ -3116,7 +3300,7 @@ UNION ALL
 SELECT
           arrayElement(utilization_partials.Resource, 'host.name') AS hostName,
           coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.filesystem.mountpoint'), ''), arrayElement(utilization_partials.Point, 'mountpoint')) AS mountpoint,
-          coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.device'), ''), arrayElement(utilization_partials.Point, 'device')) AS device,
+          coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.device.name'), ''), coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.device'), ''), arrayElement(utilization_partials.Point, 'device'))) AS device,
           max(utilization_partials.LastSeen) AS sampleTime,
           argMax(utilization_partials.Latest, utilization_partials.LastSeen) AS usedFraction,
           0 AS usedBytes,
@@ -3125,7 +3309,7 @@ SELECT
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state'], 'system.filesystem.state', Attributes['system.filesystem.state'], 'mountpoint', Attributes['mountpoint'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'device', Attributes['device'], 'system.device', Attributes['system.device']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('system.filesystem.state', Attributes['system.filesystem.state'], 'state', Attributes['state'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'mountpoint', Attributes['mountpoint'], 'system.device.name', Attributes['system.device.name'], 'system.device', Attributes['system.device'], 'device', Attributes['device']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3156,13 +3340,13 @@ SELECT
         LEFT JOIN (SELECT
           arrayElement(absolute_partials.Resource, 'host.name') AS hostName,
           ifNull(ifNotFinite(sumIf(absolute_partials.Total, absolute_partials.MetricName = 'system.cpu.logical.count') / sumIf(absolute_partials.Samples, absolute_partials.MetricName = 'system.cpu.logical.count'), 0), 0) AS cpuCores,
-          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) AS memoryUsedBytes,
-          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
+          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) AS memoryUsedBytes,
+          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
         FROM (
 SELECT
           metrics_sum.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_sum.Value) AS Total,
           count() AS Samples,
           max(metrics_sum.Value) AS Peak,
@@ -3187,7 +3371,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3210,9 +3394,39 @@ SELECT
         GROUP BY MetricName, Resource, Point
 ) AS absolute_partials
         GROUP BY hostName) AS absolute ON host.hostName = absolute.hostName
+        LEFT JOIN (SELECT
+          core_points.hostName AS hostName,
+          toFloat64(uniqExact(core_points.core)) AS cpuCores
+        FROM (
+SELECT
+          metrics_gauge.ResourceAttributes['host.name'] AS hostName,
+          replaceRegexpOne(coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])), '^cpu', '') AS core
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.MetricName = 'system.cpu.utilization'
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND metrics_gauge.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
+UNION ALL
+SELECT
+          metrics_sum.ResourceAttributes['host.name'] AS hostName,
+          replaceRegexpOne(coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])), '^cpu', '') AS core
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.MetricName = 'system.cpu.time'
+          AND metrics_sum.ResourceAttributes['host.name'] != ''
+          AND metrics_sum.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
+) AS core_points
+        WHERE core_points.core != ''
+        GROUP BY hostName) AS cores ON host.hostName = cores.hostName
         FORMAT JSON
 
--- builder:infra:hostFilesystemsQuery:default  [2def4f16]
+-- builder:infra:hostFilesystemsQuery:default  [52c528f2]
 SELECT
           filesystem_points.mountpoint AS mountpoint,
           filesystem_points.device AS device,
@@ -3222,7 +3436,7 @@ SELECT
 SELECT
           metrics_sum.ResourceAttributes['host.name'] AS hostName,
           coalesce(nullIf(metrics_sum.Attributes['system.filesystem.mountpoint'], ''), metrics_sum.Attributes['mountpoint']) AS mountpoint,
-          coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device']) AS device,
+          coalesce(nullIf(metrics_sum.Attributes['system.device.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device'])) AS device,
           metrics_sum.TimeUnix AS sampleTime,
           ifNull(ifNotFinite(sumIf(metrics_sum.Value, coalesce(nullIf(metrics_sum.Attributes['system.filesystem.state'], ''), metrics_sum.Attributes['state']) = 'used') / sum(metrics_sum.Value), 0), 0) AS usedFraction
         FROM metrics_sum
@@ -3240,7 +3454,7 @@ UNION ALL
 SELECT
           metrics_gauge.ResourceAttributes['host.name'] AS hostName,
           coalesce(nullIf(metrics_gauge.Attributes['system.filesystem.mountpoint'], ''), metrics_gauge.Attributes['mountpoint']) AS mountpoint,
-          coalesce(nullIf(metrics_gauge.Attributes['system.device'], ''), metrics_gauge.Attributes['device']) AS device,
+          coalesce(nullIf(metrics_gauge.Attributes['system.device.name'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.device'], ''), metrics_gauge.Attributes['device'])) AS device,
           metrics_gauge.TimeUnix AS sampleTime,
           metrics_gauge.Value AS usedFraction
         FROM metrics_gauge
@@ -3258,7 +3472,7 @@ SELECT
         LIMIT 20
         FORMAT JSON
 
--- builder:infra:hostFilesystemTimeseriesQuery:default  [10471ce8]
+-- builder:infra:hostFilesystemTimeseriesQuery:default  [3b28642c]
 SELECT
           toStartOfInterval(filesystem_points.sampleTime, INTERVAL 300 SECOND) AS bucket,
           filesystem_points.mountpoint AS attributeValue,
@@ -3267,7 +3481,7 @@ SELECT
 SELECT
           metrics_sum.ResourceAttributes['host.name'] AS hostName,
           coalesce(nullIf(metrics_sum.Attributes['system.filesystem.mountpoint'], ''), metrics_sum.Attributes['mountpoint']) AS mountpoint,
-          coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device']) AS device,
+          coalesce(nullIf(metrics_sum.Attributes['system.device.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device'])) AS device,
           metrics_sum.TimeUnix AS sampleTime,
           ifNull(ifNotFinite(sumIf(metrics_sum.Value, coalesce(nullIf(metrics_sum.Attributes['system.filesystem.state'], ''), metrics_sum.Attributes['state']) = 'used') / sum(metrics_sum.Value), 0), 0) AS usedFraction
         FROM metrics_sum
@@ -3285,7 +3499,7 @@ UNION ALL
 SELECT
           metrics_gauge.ResourceAttributes['host.name'] AS hostName,
           coalesce(nullIf(metrics_gauge.Attributes['system.filesystem.mountpoint'], ''), metrics_gauge.Attributes['mountpoint']) AS mountpoint,
-          coalesce(nullIf(metrics_gauge.Attributes['system.device'], ''), metrics_gauge.Attributes['device']) AS device,
+          coalesce(nullIf(metrics_gauge.Attributes['system.device.name'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.device'], ''), metrics_gauge.Attributes['device'])) AS device,
           metrics_gauge.TimeUnix AS sampleTime,
           metrics_gauge.Value AS usedFraction
         FROM metrics_gauge
@@ -3302,7 +3516,7 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:infra:hostFilesystemTotalsQuery:default  [bd5777bd]
+-- builder:infra:hostFilesystemTotalsQuery:default  [8fc4adc2]
 SELECT
           scrapes.mountpoint AS mountpoint,
           if(ifNotFinite(maxIf(scrapes.totalBytes, scrapes.stateCount = 2), 0) = ifNotFinite(minIf(scrapes.totalBytes, scrapes.stateCount = 2), 0), ifNotFinite(maxIf(scrapes.totalBytes, scrapes.stateCount = 2), 0), 0) AS totalBytes
@@ -3315,7 +3529,7 @@ SELECT
         FROM (SELECT
           metrics_sum.ResourceAttributes['host.name'] AS hostName,
           coalesce(nullIf(metrics_sum.Attributes['system.filesystem.mountpoint'], ''), metrics_sum.Attributes['mountpoint']) AS mountpoint,
-          coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device']) AS device,
+          coalesce(nullIf(metrics_sum.Attributes['system.device.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device'])) AS device,
           coalesce(nullIf(metrics_sum.Attributes['system.filesystem.state'], ''), metrics_sum.Attributes['state']) AS state,
           metrics_sum.TimeUnix AS sampleTime,
           max(metrics_sum.Value) AS bytes
@@ -3363,7 +3577,7 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:infra:hostNetworkTimeseriesQuery:default  [5df913df]
+-- builder:infra:hostNetworkTimeseriesQuery:default  [5e839879]
 SELECT
           series_rates.bucket AS bucket,
           series_rates.direction AS attributeValue,
@@ -3385,7 +3599,7 @@ SELECT
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_sum.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
           AND metrics_sum.MetricName = 'system.network.io'
-          AND coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device']) NOT IN ('lo', 'lo0')) AS deltas
+          AND coalesce(nullIf(metrics_sum.Attributes['network.interface.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device']))) NOT IN ('lo', 'lo0')) AS deltas
         WHERE deltas.TimeUnix >= '2026-01-01 10:30:00'
           AND deltas.elapsedSeconds > 0
         GROUP BY bucket, direction, series) AS series_rates
@@ -3445,7 +3659,7 @@ SELECT
         LIMIT 1
 FORMAT JSON
 
--- builder:infra:listHostsQuery:rawTier  [76664c69]
+-- builder:infra:listHostsQuery:rawTier  [73e0eeec]
 SELECT
           hosts.hostName AS hostName,
           hosts.osType AS osType,
@@ -3456,7 +3670,7 @@ SELECT
           hosts.memoryPct AS memoryPct,
           ifNull(ifNotFinite(disk.diskPct, 0), 0) AS diskPct,
           hosts.load15 AS load15,
-          ifNull(ifNotFinite(absolute.cpuCores, 0), 0) AS cpuCores,
+          if(ifNull(ifNotFinite(absolute.cpuCores, 0), 0) > 0, ifNull(ifNotFinite(absolute.cpuCores, 0), 0), ifNull(ifNotFinite(cores.cpuCores, 0), 0)) AS cpuCores,
           ifNull(ifNotFinite(absolute.memoryUsedBytes, 0), 0) AS memoryUsedBytes,
           ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes,
           ifNull(ifNotFinite(disk.diskUsedBytes, 0), 0) AS diskUsedBytes,
@@ -3467,14 +3681,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3534,7 +3748,7 @@ SELECT
         FROM (SELECT
           arrayElement(usage_partials.Resource, 'host.name') AS hostName,
           coalesce(nullIf(arrayElement(usage_partials.Point, 'system.filesystem.mountpoint'), ''), arrayElement(usage_partials.Point, 'mountpoint')) AS mountpoint,
-          coalesce(nullIf(arrayElement(usage_partials.Point, 'system.device'), ''), arrayElement(usage_partials.Point, 'device')) AS device,
+          coalesce(nullIf(arrayElement(usage_partials.Point, 'system.device.name'), ''), coalesce(nullIf(arrayElement(usage_partials.Point, 'system.device'), ''), arrayElement(usage_partials.Point, 'device'))) AS device,
           coalesce(nullIf(arrayElement(usage_partials.Point, 'system.filesystem.state'), ''), arrayElement(usage_partials.Point, 'state')) AS state,
           argMax(usage_partials.Latest, usage_partials.LastSeen) AS bytes,
           max(usage_partials.LastSeen) AS sampleTime
@@ -3542,7 +3756,7 @@ SELECT
 SELECT
           metrics_sum.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state'], 'system.filesystem.state', Attributes['system.filesystem.state'], 'mountpoint', Attributes['mountpoint'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'device', Attributes['device'], 'system.device', Attributes['system.device']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('system.filesystem.state', Attributes['system.filesystem.state'], 'state', Attributes['state'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'mountpoint', Attributes['mountpoint'], 'system.device.name', Attributes['system.device.name'], 'system.device', Attributes['system.device'], 'device', Attributes['device']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_sum.Value) AS Total,
           count() AS Samples,
           max(metrics_sum.Value) AS Peak,
@@ -3571,14 +3785,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3612,7 +3826,7 @@ UNION ALL
 SELECT
           arrayElement(utilization_partials.Resource, 'host.name') AS hostName,
           coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.filesystem.mountpoint'), ''), arrayElement(utilization_partials.Point, 'mountpoint')) AS mountpoint,
-          coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.device'), ''), arrayElement(utilization_partials.Point, 'device')) AS device,
+          coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.device.name'), ''), coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.device'), ''), arrayElement(utilization_partials.Point, 'device'))) AS device,
           max(utilization_partials.LastSeen) AS sampleTime,
           argMax(utilization_partials.Latest, utilization_partials.LastSeen) AS usedFraction,
           0 AS usedBytes,
@@ -3621,7 +3835,7 @@ SELECT
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state'], 'system.filesystem.state', Attributes['system.filesystem.state'], 'mountpoint', Attributes['mountpoint'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'device', Attributes['device'], 'system.device', Attributes['system.device']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('system.filesystem.state', Attributes['system.filesystem.state'], 'state', Attributes['state'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'mountpoint', Attributes['mountpoint'], 'system.device.name', Attributes['system.device.name'], 'system.device', Attributes['system.device'], 'device', Attributes['device']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3650,14 +3864,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3692,13 +3906,13 @@ SELECT
         LEFT JOIN (SELECT
           arrayElement(absolute_partials.Resource, 'host.name') AS hostName,
           ifNull(ifNotFinite(sumIf(absolute_partials.Total, absolute_partials.MetricName = 'system.cpu.logical.count') / sumIf(absolute_partials.Samples, absolute_partials.MetricName = 'system.cpu.logical.count'), 0), 0) AS cpuCores,
-          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) AS memoryUsedBytes,
-          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
+          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) AS memoryUsedBytes,
+          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
         FROM (
 SELECT
           metrics_sum.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_sum.Value) AS Total,
           count() AS Samples,
           max(metrics_sum.Value) AS Peak,
@@ -3722,7 +3936,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3744,10 +3958,120 @@ SELECT
         GROUP BY MetricName, Resource, Point
 ) AS absolute_partials
         GROUP BY hostName) AS absolute ON hosts.hostName = absolute.hostName
+        LEFT JOIN (SELECT
+          core_points.hostName AS hostName,
+          toFloat64(uniqExact(core_points.core)) AS cpuCores
+        FROM (
+SELECT
+          metrics_gauge.ResourceAttributes['host.name'] AS hostName,
+          replaceRegexpOne(coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])), '^cpu', '') AS core
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.MetricName = 'system.cpu.utilization'
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND metrics_gauge.ResourceAttributes['host.name'] IN (SELECT
+          page.hostName AS hostName
+        FROM (SELECT
+          arrayElement(host_partials.Resource, 'host.name') AS hostName,
+          any(arrayElement(host_partials.Resource, 'os.type')) AS osType,
+          any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
+          any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
+          max(host_partials.LastSeen) AS lastSeen,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
+        FROM (
+SELECT
+          metrics_gauge.MetricName AS MetricName,
+          CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_gauge.Value) AS Total,
+          count() AS Samples,
+          max(metrics_gauge.Value) AS Peak,
+          min(metrics_gauge.Value) AS Floor,
+          sumIf(metrics_gauge.Value, metrics_gauge.Value > 0) AS PositiveTotal,
+          countIf(metrics_gauge.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_gauge.TimeUnix) AS FirstSeen,
+          max(metrics_gauge.TimeUnix) AS LastSeen,
+          argMin(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Earliest,
+          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Latest,
+          argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
+        GROUP BY MetricName, Resource, Point
+) AS host_partials
+        GROUP BY hostName
+        ORDER BY lastSeen DESC, hostName ASC
+        LIMIT 50
+        OFFSET 50) AS page)
+UNION ALL
+SELECT
+          metrics_sum.ResourceAttributes['host.name'] AS hostName,
+          replaceRegexpOne(coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])), '^cpu', '') AS core
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.MetricName = 'system.cpu.time'
+          AND metrics_sum.ResourceAttributes['host.name'] != ''
+          AND metrics_sum.ResourceAttributes['host.name'] IN (SELECT
+          page.hostName AS hostName
+        FROM (SELECT
+          arrayElement(host_partials.Resource, 'host.name') AS hostName,
+          any(arrayElement(host_partials.Resource, 'os.type')) AS osType,
+          any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
+          any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
+          max(host_partials.LastSeen) AS lastSeen,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
+        FROM (
+SELECT
+          metrics_gauge.MetricName AS MetricName,
+          CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_gauge.Value) AS Total,
+          count() AS Samples,
+          max(metrics_gauge.Value) AS Peak,
+          min(metrics_gauge.Value) AS Floor,
+          sumIf(metrics_gauge.Value, metrics_gauge.Value > 0) AS PositiveTotal,
+          countIf(metrics_gauge.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_gauge.TimeUnix) AS FirstSeen,
+          max(metrics_gauge.TimeUnix) AS LastSeen,
+          argMin(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Earliest,
+          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Latest,
+          argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
+        GROUP BY MetricName, Resource, Point
+) AS host_partials
+        GROUP BY hostName
+        ORDER BY lastSeen DESC, hostName ASC
+        LIMIT 50
+        OFFSET 50) AS page)
+) AS core_points
+        WHERE core_points.core != ''
+        GROUP BY hostName) AS cores ON hosts.hostName = cores.hostName
         ORDER BY lastSeen DESC, hostName ASC
         FORMAT JSON
 
--- builder:infra:listHostsQuery:searchPaged  [6b67bc96]
+-- builder:infra:listHostsQuery:searchPaged  [ff0bc8cd]
 SELECT
           hosts.hostName AS hostName,
           hosts.osType AS osType,
@@ -3758,7 +4082,7 @@ SELECT
           hosts.memoryPct AS memoryPct,
           ifNull(ifNotFinite(disk.diskPct, 0), 0) AS diskPct,
           hosts.load15 AS load15,
-          ifNull(ifNotFinite(absolute.cpuCores, 0), 0) AS cpuCores,
+          if(ifNull(ifNotFinite(absolute.cpuCores, 0), 0) > 0, ifNull(ifNotFinite(absolute.cpuCores, 0), 0), ifNull(ifNotFinite(cores.cpuCores, 0), 0)) AS cpuCores,
           ifNull(ifNotFinite(absolute.memoryUsedBytes, 0), 0) AS memoryUsedBytes,
           ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes,
           ifNull(ifNotFinite(disk.diskUsedBytes, 0), 0) AS diskUsedBytes,
@@ -3769,14 +4093,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', infra_metrics_hourly.Point['cpu.mode'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'state', infra_metrics_hourly.Point['state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state'], 'state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -3802,7 +4126,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3863,7 +4187,7 @@ SELECT
         FROM (SELECT
           arrayElement(usage_partials.Resource, 'host.name') AS hostName,
           coalesce(nullIf(arrayElement(usage_partials.Point, 'system.filesystem.mountpoint'), ''), arrayElement(usage_partials.Point, 'mountpoint')) AS mountpoint,
-          coalesce(nullIf(arrayElement(usage_partials.Point, 'system.device'), ''), arrayElement(usage_partials.Point, 'device')) AS device,
+          coalesce(nullIf(arrayElement(usage_partials.Point, 'system.device.name'), ''), coalesce(nullIf(arrayElement(usage_partials.Point, 'system.device'), ''), arrayElement(usage_partials.Point, 'device'))) AS device,
           coalesce(nullIf(arrayElement(usage_partials.Point, 'system.filesystem.state'), ''), arrayElement(usage_partials.Point, 'state')) AS state,
           argMax(usage_partials.Latest, usage_partials.LastSeen) AS bytes,
           max(usage_partials.LastSeen) AS sampleTime
@@ -3871,7 +4195,7 @@ SELECT
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state'], 'system.filesystem.state', infra_metrics_hourly.Point['system.filesystem.state'], 'mountpoint', infra_metrics_hourly.Point['mountpoint'], 'system.filesystem.mountpoint', infra_metrics_hourly.Point['system.filesystem.mountpoint'], 'device', infra_metrics_hourly.Point['device'], 'system.device', infra_metrics_hourly.Point['system.device']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('system.filesystem.state', infra_metrics_hourly.Point['system.filesystem.state'], 'state', infra_metrics_hourly.Point['state'], 'system.filesystem.mountpoint', infra_metrics_hourly.Point['system.filesystem.mountpoint'], 'mountpoint', infra_metrics_hourly.Point['mountpoint'], 'system.device.name', infra_metrics_hourly.Point['system.device.name'], 'system.device', infra_metrics_hourly.Point['system.device'], 'device', infra_metrics_hourly.Point['device']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -3901,14 +4225,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', infra_metrics_hourly.Point['cpu.mode'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'state', infra_metrics_hourly.Point['state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state'], 'state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -3934,7 +4258,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -3966,7 +4290,7 @@ UNION ALL
 SELECT
           metrics_sum.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state'], 'system.filesystem.state', Attributes['system.filesystem.state'], 'mountpoint', Attributes['mountpoint'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'device', Attributes['device'], 'system.device', Attributes['system.device']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('system.filesystem.state', Attributes['system.filesystem.state'], 'state', Attributes['state'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'mountpoint', Attributes['mountpoint'], 'system.device.name', Attributes['system.device.name'], 'system.device', Attributes['system.device'], 'device', Attributes['device']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_sum.Value) AS Total,
           count() AS Samples,
           max(metrics_sum.Value) AS Peak,
@@ -3996,14 +4320,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', infra_metrics_hourly.Point['cpu.mode'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'state', infra_metrics_hourly.Point['state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state'], 'state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -4029,7 +4353,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -4064,7 +4388,7 @@ UNION ALL
 SELECT
           arrayElement(utilization_partials.Resource, 'host.name') AS hostName,
           coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.filesystem.mountpoint'), ''), arrayElement(utilization_partials.Point, 'mountpoint')) AS mountpoint,
-          coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.device'), ''), arrayElement(utilization_partials.Point, 'device')) AS device,
+          coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.device.name'), ''), coalesce(nullIf(arrayElement(utilization_partials.Point, 'system.device'), ''), arrayElement(utilization_partials.Point, 'device'))) AS device,
           max(utilization_partials.LastSeen) AS sampleTime,
           argMax(utilization_partials.Latest, utilization_partials.LastSeen) AS usedFraction,
           0 AS usedBytes,
@@ -4073,7 +4397,7 @@ SELECT
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state'], 'system.filesystem.state', infra_metrics_hourly.Point['system.filesystem.state'], 'mountpoint', infra_metrics_hourly.Point['mountpoint'], 'system.filesystem.mountpoint', infra_metrics_hourly.Point['system.filesystem.mountpoint'], 'device', infra_metrics_hourly.Point['device'], 'system.device', infra_metrics_hourly.Point['system.device']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('system.filesystem.state', infra_metrics_hourly.Point['system.filesystem.state'], 'state', infra_metrics_hourly.Point['state'], 'system.filesystem.mountpoint', infra_metrics_hourly.Point['system.filesystem.mountpoint'], 'mountpoint', infra_metrics_hourly.Point['mountpoint'], 'system.device.name', infra_metrics_hourly.Point['system.device.name'], 'system.device', infra_metrics_hourly.Point['system.device'], 'device', infra_metrics_hourly.Point['device']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -4103,14 +4427,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', infra_metrics_hourly.Point['cpu.mode'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'state', infra_metrics_hourly.Point['state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state'], 'state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -4136,7 +4460,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -4168,7 +4492,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state'], 'system.filesystem.state', Attributes['system.filesystem.state'], 'mountpoint', Attributes['mountpoint'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'device', Attributes['device'], 'system.device', Attributes['system.device']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('system.filesystem.state', Attributes['system.filesystem.state'], 'state', Attributes['state'], 'system.filesystem.mountpoint', Attributes['system.filesystem.mountpoint'], 'mountpoint', Attributes['mountpoint'], 'system.device.name', Attributes['system.device.name'], 'system.device', Attributes['system.device'], 'device', Attributes['device']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -4198,14 +4522,14 @@ SELECT
           any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
           any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
           max(host_partials.LastSeen) AS lastSeen,
-          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND arrayElement(host_partials.Point, 'state') = 'idle')), 1), 0) AS cpuPct,
-          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND arrayElement(host_partials.Point, 'state') = 'used')), 0), 0) AS memoryPct,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
           ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', infra_metrics_hourly.Point['cpu.mode'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'state', infra_metrics_hourly.Point['state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state'], 'state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -4231,7 +4555,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -4267,13 +4591,13 @@ SELECT
         LEFT JOIN (SELECT
           arrayElement(absolute_partials.Resource, 'host.name') AS hostName,
           ifNull(ifNotFinite(sumIf(absolute_partials.Total, absolute_partials.MetricName = 'system.cpu.logical.count') / sumIf(absolute_partials.Samples, absolute_partials.MetricName = 'system.cpu.logical.count'), 0), 0) AS cpuCores,
-          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) AS memoryUsedBytes,
-          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
+          ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) AS memoryUsedBytes,
+          if((ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0 AND ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) > 0), ifNull(ifNotFinite(ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.usage' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0) / ifNull(ifNotFinite(sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')) / sumIf(absolute_partials.Samples, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used')), 0), 0), 0), 0), 0) AS memoryTotalBytes
         FROM (
 SELECT
           infra_metrics_hourly.MetricName AS MetricName,
           CAST(map('host.name', infra_metrics_hourly.Resource['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', infra_metrics_hourly.Point['cpu.mode'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'state', infra_metrics_hourly.Point['state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state'], 'state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
           sum(infra_metrics_hourly.Samples) AS Samples,
           max(infra_metrics_hourly.Peak) AS Peak,
@@ -4298,7 +4622,7 @@ UNION ALL
 SELECT
           metrics_sum.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_sum.Value) AS Total,
           count() AS Samples,
           max(metrics_sum.Value) AS Peak,
@@ -4323,7 +4647,7 @@ UNION ALL
 SELECT
           metrics_gauge.MetricName AS MetricName,
           CAST(map('host.name', ResourceAttributes['host.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map('state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
           count() AS Samples,
           max(metrics_gauge.Value) AS Peak,
@@ -4346,39 +4670,223 @@ SELECT
         GROUP BY MetricName, Resource, Point
 ) AS absolute_partials
         GROUP BY hostName) AS absolute ON hosts.hostName = absolute.hostName
+        LEFT JOIN (SELECT
+          core_points.hostName AS hostName,
+          toFloat64(uniqExact(core_points.core)) AS cpuCores
+        FROM (
+SELECT
+          metrics_gauge.ResourceAttributes['host.name'] AS hostName,
+          replaceRegexpOne(coalesce(nullIf(metrics_gauge.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.logical_number'], ''), metrics_gauge.Attributes['cpu'])), '^cpu', '') AS core
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.MetricName = 'system.cpu.utilization'
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND metrics_gauge.ResourceAttributes['host.name'] IN (SELECT
+          page.hostName AS hostName
+        FROM (SELECT
+          arrayElement(host_partials.Resource, 'host.name') AS hostName,
+          any(arrayElement(host_partials.Resource, 'os.type')) AS osType,
+          any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
+          any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
+          max(host_partials.LastSeen) AS lastSeen,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
+        FROM (
+SELECT
+          infra_metrics_hourly.MetricName AS MetricName,
+          CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map('cpu.mode', infra_metrics_hourly.Point['cpu.mode'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'state', infra_metrics_hourly.Point['state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state'], 'state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          sum(infra_metrics_hourly.Total) AS Total,
+          sum(infra_metrics_hourly.Samples) AS Samples,
+          max(infra_metrics_hourly.Peak) AS Peak,
+          min(infra_metrics_hourly.Floor) AS Floor,
+          sum(infra_metrics_hourly.PositiveTotal) AS PositiveTotal,
+          sum(infra_metrics_hourly.PositiveSamples) AS PositiveSamples,
+          min(infra_metrics_hourly.PositiveFloor) AS PositiveFloor,
+          min(FirstSeen) AS FirstSeen,
+          max(LastSeen) AS LastSeen,
+          argMinMerge(Earliest) AS Earliest,
+          argMaxMerge(Latest) AS Latest,
+          argMaxMerge(PeakAt) AS PeakAt
+        FROM infra_metrics_hourly
+        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
+          AND infra_metrics_hourly.MetricType IN ('gauge')
+          AND infra_metrics_hourly.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Resource['host.name'] != ''
+          AND positionCaseInsensitive(infra_metrics_hourly.Resource['host.name'], 'ip-10') > 0
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          metrics_gauge.MetricName AS MetricName,
+          CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_gauge.Value) AS Total,
+          count() AS Samples,
+          max(metrics_gauge.Value) AS Peak,
+          min(metrics_gauge.Value) AS Floor,
+          sumIf(metrics_gauge.Value, metrics_gauge.Value > 0) AS PositiveTotal,
+          countIf(metrics_gauge.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_gauge.TimeUnix) AS FirstSeen,
+          max(metrics_gauge.TimeUnix) AS LastSeen,
+          argMin(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Earliest,
+          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Latest,
+          argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
+        GROUP BY MetricName, Resource, Point
+) AS host_partials
+        GROUP BY hostName
+        ORDER BY lastSeen DESC, hostName ASC
+        LIMIT 50
+        OFFSET 50) AS page)
+UNION ALL
+SELECT
+          metrics_sum.ResourceAttributes['host.name'] AS hostName,
+          replaceRegexpOne(coalesce(nullIf(metrics_sum.Attributes['cpu.logical_number'], ''), coalesce(nullIf(metrics_sum.Attributes['system.cpu.logical_number'], ''), metrics_sum.Attributes['cpu'])), '^cpu', '') AS core
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix >= '2026-01-03 14:15:00' - INTERVAL 3600 SECOND
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.MetricName = 'system.cpu.time'
+          AND metrics_sum.ResourceAttributes['host.name'] != ''
+          AND metrics_sum.ResourceAttributes['host.name'] IN (SELECT
+          page.hostName AS hostName
+        FROM (SELECT
+          arrayElement(host_partials.Resource, 'host.name') AS hostName,
+          any(arrayElement(host_partials.Resource, 'os.type')) AS osType,
+          any(arrayElement(host_partials.Resource, 'host.arch')) AS hostArch,
+          any(arrayElement(host_partials.Resource, 'cloud.provider')) AS cloudProvider,
+          max(host_partials.LastSeen) AS lastSeen,
+          greatest(1 - ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.cpu.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle')), 1), 0) AS cpuPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')) / sumIf(host_partials.Samples, (host_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(host_partials.Point, 'system.memory.state'), ''), arrayElement(host_partials.Point, 'state')) = 'used')), 0), 0) AS memoryPct,
+          ifNull(ifNotFinite(sumIf(host_partials.Total, host_partials.MetricName = 'system.cpu.load_average.15m') / sumIf(host_partials.Samples, host_partials.MetricName = 'system.cpu.load_average.15m'), 0), 0) AS load15
+        FROM (
+SELECT
+          infra_metrics_hourly.MetricName AS MetricName,
+          CAST(map('host.name', infra_metrics_hourly.Resource['host.name'], 'os.type', infra_metrics_hourly.Resource['os.type'], 'host.arch', infra_metrics_hourly.Resource['host.arch'], 'cloud.provider', infra_metrics_hourly.Resource['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map('cpu.mode', infra_metrics_hourly.Point['cpu.mode'], 'system.cpu.state', infra_metrics_hourly.Point['system.cpu.state'], 'state', infra_metrics_hourly.Point['state'], 'system.memory.state', infra_metrics_hourly.Point['system.memory.state'], 'state', infra_metrics_hourly.Point['state']), 'Map(LowCardinality(String), String)') AS Point,
+          sum(infra_metrics_hourly.Total) AS Total,
+          sum(infra_metrics_hourly.Samples) AS Samples,
+          max(infra_metrics_hourly.Peak) AS Peak,
+          min(infra_metrics_hourly.Floor) AS Floor,
+          sum(infra_metrics_hourly.PositiveTotal) AS PositiveTotal,
+          sum(infra_metrics_hourly.PositiveSamples) AS PositiveSamples,
+          min(infra_metrics_hourly.PositiveFloor) AS PositiveFloor,
+          min(FirstSeen) AS FirstSeen,
+          max(LastSeen) AS LastSeen,
+          argMinMerge(Earliest) AS Earliest,
+          argMaxMerge(Latest) AS Latest,
+          argMaxMerge(PeakAt) AS PeakAt
+        FROM infra_metrics_hourly
+        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
+          AND infra_metrics_hourly.MetricType IN ('gauge')
+          AND infra_metrics_hourly.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Resource['host.name'] != ''
+          AND positionCaseInsensitive(infra_metrics_hourly.Resource['host.name'], 'ip-10') > 0
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          metrics_gauge.MetricName AS MetricName,
+          CAST(map('host.name', ResourceAttributes['host.name'], 'os.type', ResourceAttributes['os.type'], 'host.arch', ResourceAttributes['host.arch'], 'cloud.provider', ResourceAttributes['cloud.provider']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map('cpu.mode', Attributes['cpu.mode'], 'system.cpu.state', Attributes['system.cpu.state'], 'state', Attributes['state'], 'system.memory.state', Attributes['system.memory.state'], 'state', Attributes['state']), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_gauge.Value) AS Total,
+          count() AS Samples,
+          max(metrics_gauge.Value) AS Peak,
+          min(metrics_gauge.Value) AS Floor,
+          sumIf(metrics_gauge.Value, metrics_gauge.Value > 0) AS PositiveTotal,
+          countIf(metrics_gauge.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_gauge.TimeUnix) AS FirstSeen,
+          max(metrics_gauge.TimeUnix) AS LastSeen,
+          argMin(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Earliest,
+          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Latest,
+          argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
+        GROUP BY MetricName, Resource, Point
+) AS host_partials
+        GROUP BY hostName
+        ORDER BY lastSeen DESC, hostName ASC
+        LIMIT 50
+        OFFSET 50) AS page)
+) AS core_points
+        WHERE core_points.core != ''
+        GROUP BY hostName) AS cores ON hosts.hostName = cores.hostName
         ORDER BY lastSeen DESC, hostName ASC
         FORMAT JSON
 
--- builder:infra:listNodesQuery:default  [6fe8973a]
+-- builder:infra:listNodesQuery:default  [34e90265]
 SELECT
-          metrics_gauge.ResourceAttributes['k8s.node.name'] AS nodeName,
-          anyIf(metrics_gauge.ResourceAttributes['k8s.node.uid'], metrics_gauge.ResourceAttributes['k8s.node.uid'] != '') AS nodeUid,
-          anyIf(metrics_gauge.ResourceAttributes['k8s.cluster.name'], metrics_gauge.ResourceAttributes['k8s.cluster.name'] != '') AS clusterName,
-          anyIf(coalesce(nullIf(metrics_gauge.ResourceAttributes['deployment.environment.name'], ''), metrics_gauge.ResourceAttributes['deployment.environment']), coalesce(nullIf(metrics_gauge.ResourceAttributes['deployment.environment.name'], ''), metrics_gauge.ResourceAttributes['deployment.environment']) != '') AS environment,
-          anyIf(metrics_gauge.ResourceAttributes['k8s.kubelet.version'], metrics_gauge.ResourceAttributes['k8s.kubelet.version'] != '') AS kubeletVersion,
-          max(metrics_gauge.TimeUnix) AS lastSeen,
-          ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.cpu.usage'), 0), 0) AS cpuUsage,
-          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_cpu'), 0) AS cpuAllocatable,
-          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.cpu.usage'), 0), 0) / ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_cpu'), 0), 0), 0) AS cpuUtilization,
-          ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.memory.working_set'), 0), 0) AS memoryUsage,
-          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_memory'), 0) AS memoryAllocatable,
-          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.memory.working_set'), 0), 0) / ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_memory'), 0), 0), 0) AS memoryUtilization,
-          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.uptime'), 0) AS uptime
+          arrayElement(infra_points.ResourceAttributes, 'k8s.node.name') AS nodeName,
+          anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.node.uid'), arrayElement(infra_points.ResourceAttributes, 'k8s.node.uid') != '') AS nodeUid,
+          anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.cluster.name'), arrayElement(infra_points.ResourceAttributes, 'k8s.cluster.name') != '') AS clusterName,
+          anyIf(coalesce(nullIf(arrayElement(infra_points.ResourceAttributes, 'deployment.environment.name'), ''), arrayElement(infra_points.ResourceAttributes, 'deployment.environment')), coalesce(nullIf(arrayElement(infra_points.ResourceAttributes, 'deployment.environment.name'), ''), arrayElement(infra_points.ResourceAttributes, 'deployment.environment')) != '') AS environment,
+          anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version'), arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version') != '') AS kubeletVersion,
+          max(infra_points.TimeUnix) AS lastSeen,
+          ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.cpu.usage'), 0), 0) AS cpuUsage,
+          ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_cpu'), 0) AS cpuAllocatable,
+          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.cpu.usage'), 0), 0) / ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_cpu'), 0), 0), 0) AS cpuUtilization,
+          ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.memory.working_set'), 0), 0) AS memoryUsage,
+          ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_memory'), 0) AS memoryAllocatable,
+          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.memory.working_set'), 0), 0) / ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_memory'), 0), 0), 0) AS memoryUtilization,
+          ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.uptime'), 0) AS uptime
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          transform(metrics_sum.MetricName, ['k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory'], ['k8s.node.allocatable_cpu', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory', 'k8s.node.allocatable_memory'], metrics_sum.MetricName) AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          transform(metrics_gauge.MetricName, ['k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory'], ['k8s.node.allocatable_cpu', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory', 'k8s.node.allocatable_memory'], metrics_gauge.MetricName) AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.node.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = ''
-          AND metrics_gauge.MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory')
+) AS infra_points
         GROUP BY nodeName
-        HAVING countIf(metrics_gauge.MetricName = 'k8s.node.cpu.usage') > 0
+        HAVING countIf(infra_points.MetricName = 'k8s.node.cpu.usage') > 0
         ORDER BY lastSeen DESC
         LIMIT 200
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsQuery:default  [9616d705]
+-- builder:infra:listPodsQuery:default  [e21aac86]
 SELECT
           pods.podName AS podName,
           pods.namespace AS namespace,
@@ -4421,19 +4929,19 @@ SELECT
           max(pod_partials.LastSeen) AS lastSeen,
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS cpuUsage,
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0) AS cpuLimitPct,
-          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0) AS memoryLimitPct,
+          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')) / sumIf(pod_partials.Samples, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0) AS memoryLimitPct,
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), 0) AS cpuRequestPct,
-          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.memory_request_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0) AS memoryRequestPct,
+          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName IN ('k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization')) / sumIf(pod_partials.Samples, pod_partials.MetricName IN ('k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization')), 0), 0) AS memoryRequestPct,
           ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS cpuUsagePeak,
           ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0) AS cpuLimitPctPeak,
-          ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0) AS memoryLimitPctPeak,
-          greatest(ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0)) AS saturation,
+          ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0) AS memoryLimitPctPeak,
+          greatest(ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0)) AS saturation,
           ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0), 0) AS memoryBytesPeak,
-          ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) AS memoryLimitBytes,
+          if(((((ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) > 0) AND greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) > least(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) * 1.000000001) OR (sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) = 0)) OR (sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) = 0)), 0, greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0))) AS memoryLimitBytes,
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)), 0), 0), 0) AS cpuLimitCores
         FROM (
 SELECT
-          infra_metrics_hourly.MetricName AS MetricName,
+          transform(infra_metrics_hourly.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], infra_metrics_hourly.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', infra_metrics_hourly.Resource['k8s.pod.name'], 'k8s.namespace.name', infra_metrics_hourly.Resource['k8s.namespace.name'], 'k8s.node.name', infra_metrics_hourly.Resource['k8s.node.name'], 'k8s.cluster.name', infra_metrics_hourly.Resource['k8s.cluster.name'], 'deployment.environment', infra_metrics_hourly.Resource['deployment.environment'], 'deployment.environment.name', infra_metrics_hourly.Resource['deployment.environment.name'], 'k8s.deployment.name', infra_metrics_hourly.Resource['k8s.deployment.name'], 'k8s.statefulset.name', infra_metrics_hourly.Resource['k8s.statefulset.name'], 'k8s.daemonset.name', infra_metrics_hourly.Resource['k8s.daemonset.name'], 'k8s.job.name', infra_metrics_hourly.Resource['k8s.job.name'], 'k8s.pod.qos_class', infra_metrics_hourly.Resource['k8s.pod.qos_class'], 'k8s.pod.uid', infra_metrics_hourly.Resource['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', infra_metrics_hourly.Resource['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
@@ -4450,15 +4958,40 @@ SELECT
           argMaxMerge(PeakAt) AS PeakAt
         FROM infra_metrics_hourly
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType IN ('gauge')
-          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
+          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
           AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
         GROUP BY MetricName, Resource, Point
 UNION ALL
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -4475,7 +5008,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
@@ -4489,7 +5022,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsQuery:rawTier  [c6200fe0]
+-- builder:infra:listPodsQuery:rawTier  [83daa6b7]
 SELECT
           pods.podName AS podName,
           pods.namespace AS namespace,
@@ -4532,19 +5065,43 @@ SELECT
           max(pod_partials.LastSeen) AS lastSeen,
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS cpuUsage,
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0) AS cpuLimitPct,
-          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0) AS memoryLimitPct,
+          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')) / sumIf(pod_partials.Samples, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0) AS memoryLimitPct,
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), 0) AS cpuRequestPct,
-          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.memory_request_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0) AS memoryRequestPct,
+          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName IN ('k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization')) / sumIf(pod_partials.Samples, pod_partials.MetricName IN ('k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization')), 0), 0) AS memoryRequestPct,
           ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS cpuUsagePeak,
           ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0) AS cpuLimitPctPeak,
-          ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0) AS memoryLimitPctPeak,
-          greatest(ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0)) AS saturation,
+          ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0) AS memoryLimitPctPeak,
+          greatest(ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0)) AS saturation,
           ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0), 0) AS memoryBytesPeak,
-          ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) AS memoryLimitBytes,
+          if(((((ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) > 0) AND greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) > least(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) * 1.000000001) OR (sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) = 0)) OR (sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) = 0)), 0, greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0))) AS memoryLimitBytes,
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)), 0), 0), 0) AS cpuLimitCores
         FROM (
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -4561,7 +5118,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
@@ -4574,7 +5131,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsQuery:scopedFiltered  [ee0b4230]
+-- builder:infra:listPodsQuery:scopedFiltered  [9d2144e9]
 SELECT
           pods.podName AS podName,
           pods.namespace AS namespace,
@@ -4617,19 +5174,19 @@ SELECT
           max(pod_partials.LastSeen) AS lastSeen,
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS cpuUsage,
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0) AS cpuLimitPct,
-          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0) AS memoryLimitPct,
+          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')) / sumIf(pod_partials.Samples, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0) AS memoryLimitPct,
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), 0) AS cpuRequestPct,
-          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.memory_request_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0) AS memoryRequestPct,
+          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName IN ('k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization')) / sumIf(pod_partials.Samples, pod_partials.MetricName IN ('k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization')), 0), 0) AS memoryRequestPct,
           ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS cpuUsagePeak,
           ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0) AS cpuLimitPctPeak,
-          ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0) AS memoryLimitPctPeak,
-          greatest(ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0)) AS saturation,
+          ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0) AS memoryLimitPctPeak,
+          greatest(ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0)) AS saturation,
           ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0), 0) AS memoryBytesPeak,
-          ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) AS memoryLimitBytes,
+          if(((((ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) > 0) AND greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) > least(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) * 1.000000001) OR (sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) = 0)) OR (sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) = 0)), 0, greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0))) AS memoryLimitBytes,
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)), 0), 0), 0) AS cpuLimitCores
         FROM (
 SELECT
-          infra_metrics_hourly.MetricName AS MetricName,
+          transform(infra_metrics_hourly.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], infra_metrics_hourly.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', infra_metrics_hourly.Resource['k8s.pod.name'], 'k8s.namespace.name', infra_metrics_hourly.Resource['k8s.namespace.name'], 'k8s.node.name', infra_metrics_hourly.Resource['k8s.node.name'], 'k8s.cluster.name', infra_metrics_hourly.Resource['k8s.cluster.name'], 'deployment.environment', infra_metrics_hourly.Resource['deployment.environment'], 'deployment.environment.name', infra_metrics_hourly.Resource['deployment.environment.name'], 'k8s.deployment.name', infra_metrics_hourly.Resource['k8s.deployment.name'], 'k8s.statefulset.name', infra_metrics_hourly.Resource['k8s.statefulset.name'], 'k8s.daemonset.name', infra_metrics_hourly.Resource['k8s.daemonset.name'], 'k8s.job.name', infra_metrics_hourly.Resource['k8s.job.name'], 'k8s.pod.qos_class', infra_metrics_hourly.Resource['k8s.pod.qos_class'], 'k8s.pod.uid', infra_metrics_hourly.Resource['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', infra_metrics_hourly.Resource['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
@@ -4646,8 +5203,8 @@ SELECT
           argMaxMerge(PeakAt) AS PeakAt
         FROM infra_metrics_hourly
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType IN ('gauge')
-          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
+          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
           AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
@@ -4657,7 +5214,35 @@ SELECT
         GROUP BY MetricName, Resource, Point
 UNION ALL
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+          AND positionCaseInsensitive(metrics_sum.ResourceAttributes['k8s.pod.name'], 'checkout') > 0
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] NOT IN ('node-a')
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -4674,7 +5259,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
@@ -4692,7 +5277,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsSummaryQuery:filtered  [64e48952]
+-- builder:infra:listPodsSummaryQuery:filtered  [60b65c28]
 SELECT
           countIf(pods.lastSeen >= '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS livePods,
           countIf(pods.lastSeen < '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS endedPods,
@@ -4703,11 +5288,11 @@ SELECT
           arrayElement(pod_partials.Resource, 'k8s.pod.name') AS podName,
           max(pod_partials.LastSeen) AS lastSeen,
           ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS cpuUsagePeak,
-          greatest(ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0)) AS saturation,
-          sumIf(pod_partials.Samples, pod_partials.MetricName IN ('k8s.pod.cpu_limit_utilization', 'k8s.pod.memory_limit_utilization')) AS limitSamples
+          greatest(ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0)) AS saturation,
+          sumIf(pod_partials.Samples, (pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization' OR pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization'))) AS limitSamples
         FROM (
 SELECT
-          infra_metrics_hourly.MetricName AS MetricName,
+          transform(infra_metrics_hourly.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], infra_metrics_hourly.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', infra_metrics_hourly.Resource['k8s.pod.name']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
@@ -4724,8 +5309,8 @@ SELECT
           argMaxMerge(PeakAt) AS PeakAt
         FROM infra_metrics_hourly
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType IN ('gauge')
-          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
+          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
           AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
@@ -4734,7 +5319,34 @@ SELECT
         GROUP BY MetricName, Resource, Point
 UNION ALL
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+          AND metrics_sum.ResourceAttributes['k8s.cluster.name'] IN ('eu-1')
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -4751,7 +5363,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
@@ -4763,7 +5375,7 @@ SELECT
         GROUP BY podName) AS pods
         FORMAT JSON
 
--- builder:infra:listPodsSummaryQuery:rawTier  [ad986229]
+-- builder:infra:listPodsSummaryQuery:rawTier  [33c15fa3]
 SELECT
           countIf(pods.lastSeen >= '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS livePods,
           countIf(pods.lastSeen < '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS endedPods,
@@ -4774,11 +5386,37 @@ SELECT
           arrayElement(pod_partials.Resource, 'k8s.pod.name') AS podName,
           max(pod_partials.LastSeen) AS lastSeen,
           ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS cpuUsagePeak,
-          greatest(ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0)) AS saturation,
-          sumIf(pod_partials.Samples, pod_partials.MetricName IN ('k8s.pod.cpu_limit_utilization', 'k8s.pod.memory_limit_utilization')) AS limitSamples
+          greatest(ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0)) AS saturation,
+          sumIf(pod_partials.Samples, (pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization' OR pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization'))) AS limitSamples
         FROM (
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+          AND metrics_sum.ResourceAttributes['k8s.cluster.name'] IN ('eu-1')
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -4795,7 +5433,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
@@ -4806,7 +5444,7 @@ SELECT
         GROUP BY podName) AS pods
         FORMAT JSON
 
--- builder:infra:listWorkloadsQuery:deployments  [a71fdb2e]
+-- builder:infra:listWorkloadsQuery:deployments  [6152a826]
 SELECT
           workloads.workloadName AS workloadName,
           workloads.namespace AS namespace,
@@ -4832,7 +5470,7 @@ SELECT
           series.namespace AS namespace,
           series.clusterName AS clusterName,
           any(series.environment) AS environment,
-          uniqIf(series.podUid, series.metric IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization')) AS podCount,
+          uniqIf(series.podUid, series.metric IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization')) AS podCount,
           max(series.lastSeen) AS lastSeen,
           ifNotFinite(maxIf(series.latest, series.metric = 'k8s.deployment.desired'), 0) AS desiredReplicas,
           ifNotFinite(maxIf(series.latest, series.metric = 'k8s.deployment.available'), 0) AS readyReplicas,
@@ -4842,11 +5480,11 @@ SELECT
           ifNull(ifNotFinite(sumIf(greatest(series.latest - series.earliest, 0), series.metric = 'k8s.container.restarts'), 0), 0) AS restarts,
           argMax(if(((series.metric = 'k8s.container.restarts' AND series.latest > series.earliest) AND series.lastReason != ''), series.lastReason, ''), if(((series.metric = 'k8s.container.restarts' AND series.latest > series.earliest) AND series.lastReason != ''), series.restartedAt, 0)) AS lastTerminatedReason,
           ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu_limit_utilization'), 0) AS peakCpuLimitPct,
-          ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0) AS peakMemoryLimitPct,
-          greatest(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) AS saturation,
+          ifNotFinite(maxIf(series.peak, series.metric IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0) AS peakMemoryLimitPct,
+          greatest(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(maxIf(series.peak, series.metric IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0)) AS saturation,
           ifNull(ifNotFinite(sumIf(series.latest, (series.metric = 'k8s.pod.cpu.usage' AND series.lastSeen >= '2026-01-03 14:15:00' - INTERVAL 300 SECOND)), 0), 0) AS cpuUsage,
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu_limit_utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.cpu.usage') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.cpu_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu_limit_utilization'), 0)), 0), 0), 0) AS cpuLimitCores,
-          ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.usage') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) AS memoryLimitBytes
+          if(((((ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.usage') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.working_set') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) > 0) AND greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.usage') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.working_set') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) > least(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.usage') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.working_set') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) * 1.000000001) OR (sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory_limit_utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.usage') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) = 0)) OR (sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.limit.utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.working_set') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) = 0)), 0, greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.usage') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.working_set') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0))) AS memoryLimitBytes
         FROM (SELECT
           arrayElement(workload_partials.Resource, 'k8s.deployment.name') AS workloadName,
           arrayElement(workload_partials.Resource, 'k8s.namespace.name') AS namespace,
@@ -4866,7 +5504,7 @@ SELECT
           min(workload_partials.PositiveFloor) AS positiveFloor
         FROM (
 SELECT
-          infra_metrics_hourly.MetricName AS MetricName,
+          transform(infra_metrics_hourly.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.container.restarts', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.desired', 'k8s.deployment.available', 'k8s.deployment.available'], infra_metrics_hourly.MetricName) AS MetricName,
           CAST(map('k8s.deployment.name', infra_metrics_hourly.Resource['k8s.deployment.name'], 'k8s.namespace.name', infra_metrics_hourly.Resource['k8s.namespace.name'], 'k8s.cluster.name', infra_metrics_hourly.Resource['k8s.cluster.name'], 'k8s.pod.uid', infra_metrics_hourly.Resource['k8s.pod.uid'], 'k8s.container.name', infra_metrics_hourly.Resource['k8s.container.name'], 'k8s.container.status.last_terminated_reason', infra_metrics_hourly.Resource['k8s.container.status.last_terminated_reason'], 'deployment.environment', infra_metrics_hourly.Resource['deployment.environment'], 'deployment.environment.name', infra_metrics_hourly.Resource['deployment.environment.name']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
@@ -4883,8 +5521,8 @@ SELECT
           argMaxMerge(PeakAt) AS PeakAt
         FROM infra_metrics_hourly
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType IN ('gauge')
-          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.available')
+          AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
+          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set', 'k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.desired', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.available', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods')
           AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.deployment.name'] != ''
@@ -4892,7 +5530,33 @@ SELECT
         GROUP BY MetricName, Resource, Point
 UNION ALL
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.container.restarts', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.desired', 'k8s.deployment.available', 'k8s.deployment.available'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'k8s.container.name', ResourceAttributes['k8s.container.name'], 'k8s.container.status.last_terminated_reason', ResourceAttributes['k8s.container.status.last_terminated_reason'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set', 'k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.desired', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.available', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_sum.ResourceAttributes['k8s.deployment.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.container.restarts', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.desired', 'k8s.deployment.available', 'k8s.deployment.available'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'k8s.container.name', ResourceAttributes['k8s.container.name'], 'k8s.container.status.last_terminated_reason', ResourceAttributes['k8s.container.status.last_terminated_reason'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -4909,7 +5573,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.available')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set', 'k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.desired', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.available', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
@@ -4924,7 +5588,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listWorkloadsQuery:rawTier  [4376c9e9]
+-- builder:infra:listWorkloadsQuery:rawTier  [7797b877]
 SELECT
           workloads.workloadName AS workloadName,
           workloads.namespace AS namespace,
@@ -4950,7 +5614,7 @@ SELECT
           series.namespace AS namespace,
           series.clusterName AS clusterName,
           any(series.environment) AS environment,
-          uniqIf(series.podUid, series.metric IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization')) AS podCount,
+          uniqIf(series.podUid, series.metric IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization')) AS podCount,
           max(series.lastSeen) AS lastSeen,
           ifNotFinite(maxIf(series.latest, series.metric = 'k8s.deployment.desired'), 0) AS desiredReplicas,
           ifNotFinite(maxIf(series.latest, series.metric = 'k8s.deployment.available'), 0) AS readyReplicas,
@@ -4960,11 +5624,11 @@ SELECT
           ifNull(ifNotFinite(sumIf(greatest(series.latest - series.earliest, 0), series.metric = 'k8s.container.restarts'), 0), 0) AS restarts,
           argMax(if(((series.metric = 'k8s.container.restarts' AND series.latest > series.earliest) AND series.lastReason != ''), series.lastReason, ''), if(((series.metric = 'k8s.container.restarts' AND series.latest > series.earliest) AND series.lastReason != ''), series.restartedAt, 0)) AS lastTerminatedReason,
           ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu_limit_utilization'), 0) AS peakCpuLimitPct,
-          ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0) AS peakMemoryLimitPct,
-          greatest(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) AS saturation,
+          ifNotFinite(maxIf(series.peak, series.metric IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0) AS peakMemoryLimitPct,
+          greatest(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(maxIf(series.peak, series.metric IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0)) AS saturation,
           ifNull(ifNotFinite(sumIf(series.latest, (series.metric = 'k8s.pod.cpu.usage' AND series.lastSeen >= '2026-01-03 14:15:00' - INTERVAL 300 SECOND)), 0), 0) AS cpuUsage,
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu_limit_utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.cpu.usage') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.cpu_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.cpu_limit_utilization'), 0)), 0), 0), 0) AS cpuLimitCores,
-          ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.usage') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) AS memoryLimitBytes
+          if(((((ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.usage') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.working_set') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) > 0) AND greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.usage') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.working_set') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) > least(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.usage') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.working_set') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) * 1.000000001) OR (sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory_limit_utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.usage') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) = 0)) OR (sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.limit.utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.working_set') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) = 0)), 0, greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.usage') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.usage') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.usage') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.working_set') = sumIf(series.positiveSamples, series.metric = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(series.peak, series.metric = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.working_set') / minIf(series.positiveFloor, series.metric = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.working_set') / sumIf(series.positiveTotal, series.metric = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0))) AS memoryLimitBytes
         FROM (SELECT
           arrayElement(workload_partials.Resource, 'k8s.deployment.name') AS workloadName,
           arrayElement(workload_partials.Resource, 'k8s.namespace.name') AS namespace,
@@ -4984,7 +5648,32 @@ SELECT
           min(workload_partials.PositiveFloor) AS positiveFloor
         FROM (
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.container.restarts', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.desired', 'k8s.deployment.available', 'k8s.deployment.available'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'k8s.container.name', ResourceAttributes['k8s.container.name'], 'k8s.container.status.last_terminated_reason', ResourceAttributes['k8s.container.status.last_terminated_reason'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set', 'k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.desired', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.available', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.deployment.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.container.restarts', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.desired', 'k8s.deployment.available', 'k8s.deployment.available'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'k8s.container.name', ResourceAttributes['k8s.container.name'], 'k8s.container.status.last_terminated_reason', ResourceAttributes['k8s.container.status.last_terminated_reason'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -5001,7 +5690,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.available')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set', 'k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count', 'k8s.deployment.desired', 'k8s.deployment.pod.desired', 'k8s.deployment.desired_pods', 'k8s.deployment.available', 'k8s.deployment.pod.available', 'k8s.deployment.available_pods')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.deployment.name'] != ''
@@ -5015,29 +5704,51 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:nodeDetailSummaryQuery:default  [4048ad5b]
+-- builder:infra:nodeDetailSummaryQuery:default  [97dd6c67]
 SELECT
-          metrics_gauge.ResourceAttributes['k8s.node.name'] AS nodeName,
-          anyIf(metrics_gauge.ResourceAttributes['k8s.node.uid'], metrics_gauge.ResourceAttributes['k8s.node.uid'] != '') AS nodeUid,
-          anyIf(metrics_gauge.ResourceAttributes['k8s.kubelet.version'], metrics_gauge.ResourceAttributes['k8s.kubelet.version'] != '') AS kubeletVersion,
-          anyIf(coalesce(nullIf(metrics_gauge.ResourceAttributes['container.runtime.name'], ''), metrics_gauge.ResourceAttributes['container.runtime']), coalesce(nullIf(metrics_gauge.ResourceAttributes['container.runtime.name'], ''), metrics_gauge.ResourceAttributes['container.runtime']) != '') AS containerRuntime,
-          argMax(metrics_gauge.ResourceAttributes['maple_source_id'], metrics_gauge.TimeUnix) AS sourceId,
-          min(metrics_gauge.TimeUnix) AS firstSeen,
-          max(metrics_gauge.TimeUnix) AS lastSeen,
-          ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.cpu.usage'), 0), 0) AS cpuUsage,
-          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_cpu'), 0) AS cpuAllocatable,
-          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.cpu.usage'), 0), 0) / ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_cpu'), 0), 0), 0) AS cpuUtilization,
-          ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.memory.working_set'), 0), 0) AS memoryUsage,
-          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_memory'), 0) AS memoryAllocatable,
-          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.memory.working_set'), 0), 0) / ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_memory'), 0), 0), 0) AS memoryUtilization,
-          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.uptime'), 0) AS uptime
+          arrayElement(infra_points.ResourceAttributes, 'k8s.node.name') AS nodeName,
+          anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.node.uid'), arrayElement(infra_points.ResourceAttributes, 'k8s.node.uid') != '') AS nodeUid,
+          anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version'), arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version') != '') AS kubeletVersion,
+          anyIf(coalesce(nullIf(arrayElement(infra_points.ResourceAttributes, 'container.runtime.name'), ''), arrayElement(infra_points.ResourceAttributes, 'container.runtime')), coalesce(nullIf(arrayElement(infra_points.ResourceAttributes, 'container.runtime.name'), ''), arrayElement(infra_points.ResourceAttributes, 'container.runtime')) != '') AS containerRuntime,
+          argMax(arrayElement(infra_points.ResourceAttributes, 'maple_source_id'), infra_points.TimeUnix) AS sourceId,
+          min(infra_points.TimeUnix) AS firstSeen,
+          max(infra_points.TimeUnix) AS lastSeen,
+          ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.cpu.usage'), 0), 0) AS cpuUsage,
+          ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_cpu'), 0) AS cpuAllocatable,
+          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.cpu.usage'), 0), 0) / ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_cpu'), 0), 0), 0) AS cpuUtilization,
+          ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.memory.working_set'), 0), 0) AS memoryUsage,
+          ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_memory'), 0) AS memoryAllocatable,
+          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.memory.working_set'), 0), 0) / ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_memory'), 0), 0), 0) AS memoryUtilization,
+          ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.uptime'), 0) AS uptime
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          transform(metrics_sum.MetricName, ['k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory'], ['k8s.node.allocatable_cpu', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory', 'k8s.node.allocatable_memory'], metrics_sum.MetricName) AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          transform(metrics_gauge.MetricName, ['k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory'], ['k8s.node.allocatable_cpu', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory', 'k8s.node.allocatable_memory'], metrics_gauge.MetricName) AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND metrics_gauge.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+          AND metrics_gauge.ResourceAttributes['k8s.node.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = ''
-          AND metrics_gauge.MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory')
+          AND metrics_gauge.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+) AS infra_points
         GROUP BY nodeName
         FORMAT JSON
 
@@ -5091,39 +5802,85 @@ SELECT
         LIMIT 50
 FORMAT JSON
 
--- builder:infra:nodeGaugeTimeseriesQuery:default  [17477b3b]
+-- builder:infra:nodeGaugeTimeseriesQuery:default  [0f484091]
 SELECT
-          toStartOfInterval(metrics_gauge.TimeUnix, INTERVAL 300 SECOND) AS bucket,
+          toStartOfInterval(infra_points.TimeUnix, INTERVAL 300 SECOND) AS bucket,
           '' AS attributeValue,
-          avg(metrics_gauge.Value) AS avgValue
+          avg(infra_points.Value) AS avgValue
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          metrics_sum.MetricName AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.node.cpu.usage')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          metrics_gauge.MetricName AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.node.cpu.usage')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND metrics_gauge.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+          AND metrics_gauge.ResourceAttributes['k8s.node.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = ''
-          AND metrics_gauge.MetricName = 'k8s.node.cpu.utilization'
+          AND metrics_gauge.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+) AS infra_points
         GROUP BY bucket
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:infra:nodeGaugeTimeseriesQuery:utilization  [f4c7789a]
+-- builder:infra:nodeGaugeTimeseriesQuery:utilization  [3bb29ff0]
 SELECT
-          toStartOfInterval(metrics_gauge.TimeUnix, INTERVAL 300 SECOND) AS bucket,
+          toStartOfInterval(infra_points.TimeUnix, INTERVAL 300 SECOND) AS bucket,
           '' AS attributeValue,
-          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.memory.working_set'), 0), 0) / ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_memory'), 0), 0), 0) AS avgValue
+          ifNull(ifNotFinite(ifNull(ifNotFinite(avgIf(infra_points.Value, infra_points.MetricName = 'k8s.node.memory.working_set'), 0), 0) / ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_memory'), 0), 0), 0) AS avgValue
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          transform(metrics_sum.MetricName, ['k8s.node.memory.allocatable', 'k8s.node.allocatable.memory'], ['k8s.node.allocatable_memory', 'k8s.node.allocatable_memory'], metrics_sum.MetricName) AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.node.memory.working_set', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          transform(metrics_gauge.MetricName, ['k8s.node.memory.allocatable', 'k8s.node.allocatable.memory'], ['k8s.node.allocatable_memory', 'k8s.node.allocatable_memory'], metrics_gauge.MetricName) AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.node.memory.working_set', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND metrics_gauge.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+          AND metrics_gauge.ResourceAttributes['k8s.node.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = ''
-          AND metrics_gauge.MetricName IN ('k8s.node.memory.working_set', 'k8s.node.allocatable_memory')
+          AND metrics_gauge.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
+) AS infra_points
         GROUP BY bucket
+        HAVING countIf(infra_points.MetricName = 'k8s.node.memory.working_set') > 0
+          AND ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_memory'), 0) > 0
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:infra:podDetailSummaryQuery:default  [d3d21c0d]
+-- builder:infra:podDetailSummaryQuery:default  [8108ef55]
 SELECT
           arrayElement(pod_partials.Resource, 'k8s.pod.name') AS podName,
           any(arrayElement(pod_partials.Resource, 'k8s.namespace.name')) AS namespace,
@@ -5141,16 +5898,16 @@ SELECT
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS cpuUsage,
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0), 0) AS memoryUsage,
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0) AS cpuLimitPct,
-          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0) AS memoryLimitPct,
+          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')) / sumIf(pod_partials.Samples, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0) AS memoryLimitPct,
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), 0) AS cpuRequestPct,
-          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.memory_request_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0) AS memoryRequestPct,
+          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName IN ('k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization')) / sumIf(pod_partials.Samples, pod_partials.MetricName IN ('k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization')), 0), 0) AS memoryRequestPct,
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)), 0), 0), 0) AS cpuLimitCores,
-          ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) AS memoryLimitBytes,
+          if(((((ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) > 0) AND greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) > least(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) * 1.000000001) OR (sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) = 0)) OR (sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) = 0)), 0, greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0))) AS memoryLimitBytes,
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0)), 0), 0), 0) AS cpuRequestCores,
-          ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)), 0), 0), 0) AS memoryRequestBytes
+          if(((((ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)), 0), 0), 0) > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.request.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)), 0), 0), 0) > 0) AND greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.request.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)), 0), 0), 0)) > least(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.request.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)), 0), 0), 0)) * 1.000000001) OR (sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)), 0), 0), 0) = 0)) OR (sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.request.utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.request.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)), 0), 0), 0) = 0)), 0, greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.request.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)), 0), 0), 0))) AS memoryRequestBytes
         FROM (
 SELECT
-          infra_metrics_hourly.MetricName AS MetricName,
+          transform(infra_metrics_hourly.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], infra_metrics_hourly.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', infra_metrics_hourly.Resource['k8s.pod.name'], 'k8s.namespace.name', infra_metrics_hourly.Resource['k8s.namespace.name'], 'k8s.node.name', infra_metrics_hourly.Resource['k8s.node.name'], 'k8s.cluster.name', infra_metrics_hourly.Resource['k8s.cluster.name'], 'deployment.environment', infra_metrics_hourly.Resource['deployment.environment'], 'deployment.environment.name', infra_metrics_hourly.Resource['deployment.environment.name'], 'k8s.deployment.name', infra_metrics_hourly.Resource['k8s.deployment.name'], 'k8s.statefulset.name', infra_metrics_hourly.Resource['k8s.statefulset.name'], 'k8s.daemonset.name', infra_metrics_hourly.Resource['k8s.daemonset.name'], 'k8s.job.name', infra_metrics_hourly.Resource['k8s.job.name'], 'k8s.pod.qos_class', infra_metrics_hourly.Resource['k8s.pod.qos_class'], 'k8s.pod.uid', infra_metrics_hourly.Resource['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', infra_metrics_hourly.Resource['eks.amazonaws.com/compute-type'], 'k8s.pod.start_time', infra_metrics_hourly.Resource['k8s.pod.start_time'], 'maple_source_id', infra_metrics_hourly.Resource['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
@@ -5167,8 +5924,8 @@ SELECT
           argMaxMerge(PeakAt) AS PeakAt
         FROM infra_metrics_hourly
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType IN ('gauge')
-          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
+          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
           AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] = 'checkout-7d9f'
@@ -5176,7 +5933,33 @@ SELECT
         GROUP BY MetricName, Resource, Point
 UNION ALL
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type'], 'k8s.pod.start_time', ResourceAttributes['k8s.pod.start_time'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = 'checkout-7d9f'
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'prod'
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type'], 'k8s.pod.start_time', ResourceAttributes['k8s.pod.start_time'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -5193,7 +5976,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
@@ -5204,7 +5987,7 @@ SELECT
         GROUP BY podName
         FORMAT JSON
 
--- builder:infra:podDetailSummaryQuery:rawTier  [1e7f1613]
+-- builder:infra:podDetailSummaryQuery:rawTier  [5dde2589]
 SELECT
           arrayElement(pod_partials.Resource, 'k8s.pod.name') AS podName,
           any(arrayElement(pod_partials.Resource, 'k8s.namespace.name')) AS namespace,
@@ -5222,16 +6005,41 @@ SELECT
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS cpuUsage,
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0), 0) AS memoryUsage,
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0) AS cpuLimitPct,
-          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0) AS memoryLimitPct,
+          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')) / sumIf(pod_partials.Samples, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0) AS memoryLimitPct,
           ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), 0) AS cpuRequestPct,
-          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.memory_request_utilization') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0) AS memoryRequestPct,
+          ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName IN ('k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization')) / sumIf(pod_partials.Samples, pod_partials.MetricName IN ('k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization')), 0), 0) AS memoryRequestPct,
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)), 0), 0), 0) AS cpuLimitCores,
-          ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) AS memoryLimitBytes,
+          if(((((ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) > 0) AND greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) > least(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) * 1.000000001) OR (sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) = 0)) OR (sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) = 0)), 0, greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0))) AS memoryLimitBytes,
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.cpu_request_utilization'), 0)), 0), 0), 0) AS cpuRequestCores,
-          ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)), 0), 0), 0) AS memoryRequestBytes
+          if(((((ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)), 0), 0), 0) > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.request.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)), 0), 0), 0) > 0) AND greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.request.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)), 0), 0), 0)) > least(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.request.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)), 0), 0), 0)) * 1.000000001) OR (sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)), 0), 0), 0) = 0)) OR (sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.request.utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.request.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)), 0), 0), 0) = 0)), 0, greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory_request_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.usage') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory_request_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)) * 1.000000001) AND sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(pod_partials.PositiveSamples, pod_partials.MetricName = 'k8s.pod.memory.request.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), 0), ifNotFinite(minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(pod_partials.PositiveFloor, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0), ifNotFinite(sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(pod_partials.PositiveTotal, pod_partials.MetricName = 'k8s.pod.memory.request.utilization'), 0)), 0), 0), 0))) AS memoryRequestBytes
         FROM (
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type'], 'k8s.pod.start_time', ResourceAttributes['k8s.pod.start_time'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = 'checkout-7d9f'
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'prod'
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type'], 'k8s.pod.start_time', ResourceAttributes['k8s.pod.start_time'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -5248,7 +6056,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = 'checkout-7d9f'
@@ -5410,64 +6218,125 @@ SELECT
         LIMIT 10
 FORMAT JSON
 
--- builder:infra:podGaugeTimeseriesQuery:default  [17477b3b]
+-- builder:infra:podGaugeTimeseriesQuery:default  [e0786e9d]
 SELECT
-          toStartOfInterval(metrics_gauge.TimeUnix, INTERVAL 300 SECOND) AS bucket,
+          toStartOfInterval(infra_points.TimeUnix, INTERVAL 300 SECOND) AS bucket,
           '' AS attributeValue,
-          avg(metrics_gauge.Value) AS avgValue
+          avg(infra_points.Value) AS avgValue
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          metrics_sum.MetricName AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = 'api-7d9f8b6c5-x2n4k'
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'backend'
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          metrics_gauge.MetricName AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = 'api-7d9f8b6c5-x2n4k'
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'backend'
-          AND metrics_gauge.MetricName = 'k8s.pod.cpu.utilization'
+) AS infra_points
         GROUP BY bucket
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:infra:podRestartsQuery:default  [b489a972]
+-- builder:infra:podRestartsQuery:default  [caf0c9e6]
 SELECT
-          metrics_gauge.ResourceAttributes['k8s.pod.name'] AS podName,
-          metrics_gauge.ResourceAttributes['k8s.namespace.name'] AS namespace,
-          metrics_gauge.ResourceAttributes['k8s.container.name'] AS containerName,
-          ifNotFinite(greatest(argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) - argMin(metrics_gauge.Value, metrics_gauge.TimeUnix), 0), 0) AS restarts,
-          ifNotFinite(argMax(metrics_gauge.Value, metrics_gauge.TimeUnix), 0) AS totalRestarts,
-          argMax(metrics_gauge.ResourceAttributes['k8s.container.status.last_terminated_reason'], metrics_gauge.TimeUnix) AS lastTerminatedReason
+          arrayElement(infra_points.ResourceAttributes, 'k8s.pod.name') AS podName,
+          arrayElement(infra_points.ResourceAttributes, 'k8s.namespace.name') AS namespace,
+          arrayElement(infra_points.ResourceAttributes, 'k8s.container.name') AS containerName,
+          ifNotFinite(greatest(argMax(infra_points.Value, infra_points.TimeUnix) - argMin(infra_points.Value, infra_points.TimeUnix), 0), 0) AS restarts,
+          ifNotFinite(argMax(infra_points.Value, infra_points.TimeUnix), 0) AS totalRestarts,
+          argMax(arrayElement(infra_points.ResourceAttributes, 'k8s.container.status.last_terminated_reason'), infra_points.TimeUnix) AS lastTerminatedReason
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          transform(metrics_sum.MetricName, ['k8s.container.restart.count', 'k8s.container.restart_count'], ['k8s.container.restarts', 'k8s.container.restarts'], metrics_sum.MetricName) AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'backend'
+          AND metrics_sum.ResourceAttributes['k8s.deployment.name'] = 'api'
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          transform(metrics_gauge.MetricName, ['k8s.container.restart.count', 'k8s.container.restart_count'], ['k8s.container.restarts', 'k8s.container.restarts'], metrics_gauge.MetricName) AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND metrics_gauge.MetricName = 'k8s.container.restarts'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'backend'
           AND metrics_gauge.ResourceAttributes['k8s.deployment.name'] = 'api'
+) AS infra_points
         GROUP BY podName, namespace, containerName
         ORDER BY restarts DESC, totalRestarts DESC
         LIMIT 50
         FORMAT JSON
 
--- builder:infra:podRestartsQuery:podNames  [4976b882]
+-- builder:infra:podRestartsQuery:podNames  [0c62fbf2]
 SELECT
-          metrics_gauge.ResourceAttributes['k8s.pod.name'] AS podName,
-          metrics_gauge.ResourceAttributes['k8s.namespace.name'] AS namespace,
-          metrics_gauge.ResourceAttributes['k8s.container.name'] AS containerName,
-          ifNotFinite(greatest(argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) - argMin(metrics_gauge.Value, metrics_gauge.TimeUnix), 0), 0) AS restarts,
-          ifNotFinite(argMax(metrics_gauge.Value, metrics_gauge.TimeUnix), 0) AS totalRestarts,
-          argMax(metrics_gauge.ResourceAttributes['k8s.container.status.last_terminated_reason'], metrics_gauge.TimeUnix) AS lastTerminatedReason
+          arrayElement(infra_points.ResourceAttributes, 'k8s.pod.name') AS podName,
+          arrayElement(infra_points.ResourceAttributes, 'k8s.namespace.name') AS namespace,
+          arrayElement(infra_points.ResourceAttributes, 'k8s.container.name') AS containerName,
+          ifNotFinite(greatest(argMax(infra_points.Value, infra_points.TimeUnix) - argMin(infra_points.Value, infra_points.TimeUnix), 0), 0) AS restarts,
+          ifNotFinite(argMax(infra_points.Value, infra_points.TimeUnix), 0) AS totalRestarts,
+          argMax(arrayElement(infra_points.ResourceAttributes, 'k8s.container.status.last_terminated_reason'), infra_points.TimeUnix) AS lastTerminatedReason
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          transform(metrics_sum.MetricName, ['k8s.container.restart.count', 'k8s.container.restart_count'], ['k8s.container.restarts', 'k8s.container.restarts'], metrics_sum.MetricName) AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] IN ('api-7d9f8b6c5-x2n4k', 'worker-5c8d7f9b4-q7m2p')
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          transform(metrics_gauge.MetricName, ['k8s.container.restart.count', 'k8s.container.restart_count'], ['k8s.container.restarts', 'k8s.container.restarts'], metrics_gauge.MetricName) AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND metrics_gauge.MetricName = 'k8s.container.restarts'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] IN ('api-7d9f8b6c5-x2n4k', 'worker-5c8d7f9b4-q7m2p')
+) AS infra_points
         GROUP BY podName, namespace, containerName
         ORDER BY restarts DESC, totalRestarts DESC
         LIMIT 500
         FORMAT JSON
 
--- builder:infra:workloadDetailSummaryQuery:default  [802a50ec]
+-- builder:infra:workloadDetailSummaryQuery:default  [08bfc317]
 SELECT
           arrayElement(workload_partials.Resource, 'k8s.deployment.name') AS workloadName,
           any(arrayElement(workload_partials.Resource, 'k8s.namespace.name')) AS namespace,
@@ -5476,14 +6345,14 @@ SELECT
           min(workload_partials.FirstSeen) AS firstSeen,
           max(workload_partials.LastSeen) AS lastSeen,
           ifNull(ifNotFinite(sumIf(workload_partials.Total, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization') / sumIf(workload_partials.Samples, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0) AS avgCpuLimitPct,
-          ifNull(ifNotFinite(sumIf(workload_partials.Total, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization') / sumIf(workload_partials.Samples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0) AS avgMemoryLimitPct,
+          ifNull(ifNotFinite(sumIf(workload_partials.Total, workload_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')) / sumIf(workload_partials.Samples, workload_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0) AS avgMemoryLimitPct,
           ifNull(ifNotFinite(sumIf(workload_partials.Total, workload_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(workload_partials.Samples, workload_partials.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS avgCpuUsage,
           ifNull(ifNotFinite(sumIf(workload_partials.Total, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.Samples, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0), 0) AS avgMemoryUsage,
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.cpu.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)), 0), 0), 0) AS cpuLimitCores,
-          ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) AS memoryLimitBytes
+          if(((((ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) > 0) AND greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) > least(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) * 1.000000001) OR (sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) = 0)) OR (sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) = 0)), 0, greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0))) AS memoryLimitBytes
         FROM (
 SELECT
-          infra_metrics_hourly.MetricName AS MetricName,
+          transform(infra_metrics_hourly.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], infra_metrics_hourly.MetricName) AS MetricName,
           CAST(map('k8s.deployment.name', infra_metrics_hourly.Resource['k8s.deployment.name'], 'k8s.namespace.name', infra_metrics_hourly.Resource['k8s.namespace.name'], 'k8s.pod.uid', infra_metrics_hourly.Resource['k8s.pod.uid'], 'maple_source_id', infra_metrics_hourly.Resource['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(infra_metrics_hourly.Total) AS Total,
@@ -5500,8 +6369,8 @@ SELECT
           argMaxMerge(PeakAt) AS PeakAt
         FROM infra_metrics_hourly
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType IN ('gauge')
-          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
+          AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
           AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.deployment.name'] = 'checkout'
@@ -5509,7 +6378,33 @@ SELECT
         GROUP BY MetricName, Resource, Point
 UNION ALL
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_sum.ResourceAttributes['k8s.deployment.name'] = 'checkout'
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'prod'
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -5526,7 +6421,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
@@ -5537,7 +6432,7 @@ SELECT
         GROUP BY workloadName
         FORMAT JSON
 
--- builder:infra:workloadDetailSummaryQuery:rawTier  [b7eee288]
+-- builder:infra:workloadDetailSummaryQuery:rawTier  [c718a961]
 SELECT
           arrayElement(workload_partials.Resource, 'k8s.deployment.name') AS workloadName,
           any(arrayElement(workload_partials.Resource, 'k8s.namespace.name')) AS namespace,
@@ -5546,14 +6441,39 @@ SELECT
           min(workload_partials.FirstSeen) AS firstSeen,
           max(workload_partials.LastSeen) AS lastSeen,
           ifNull(ifNotFinite(sumIf(workload_partials.Total, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization') / sumIf(workload_partials.Samples, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0) AS avgCpuLimitPct,
-          ifNull(ifNotFinite(sumIf(workload_partials.Total, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization') / sumIf(workload_partials.Samples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0) AS avgMemoryLimitPct,
+          ifNull(ifNotFinite(sumIf(workload_partials.Total, workload_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')) / sumIf(workload_partials.Samples, workload_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0) AS avgMemoryLimitPct,
           ifNull(ifNotFinite(sumIf(workload_partials.Total, workload_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(workload_partials.Samples, workload_partials.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS avgCpuUsage,
           ifNull(ifNotFinite(sumIf(workload_partials.Total, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.Samples, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0), 0) AS avgMemoryUsage,
           ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.cpu.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0)), 0), 0), 0) AS cpuLimitCores,
-          ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) AS memoryLimitBytes
+          if(((((ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) > 0) AND greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) > least(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0)) * 1.000000001) OR (sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0) = 0)) OR (sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization') > 0 AND ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0) = 0)), 0, greatest(ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.usage') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.usage'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.usage') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.usage') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0)), 0), 0), 0), ifNull(ifNotFinite(if(((least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) > 0 AND greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) <= least(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)) * 1.000000001) AND sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.working_set') = sumIf(workload_partials.PositiveSamples, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization')), greatest(ifNotFinite(ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.working_set'), 0) / ifNotFinite(maxIf(workload_partials.Peak, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), 0), ifNotFinite(minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.working_set') / minIf(workload_partials.PositiveFloor, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0), ifNotFinite(sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.working_set') / sumIf(workload_partials.PositiveTotal, workload_partials.MetricName = 'k8s.pod.memory.limit.utilization'), 0)), 0), 0), 0))) AS memoryLimitBytes
         FROM (
 SELECT
-          metrics_gauge.MetricName AS MetricName,
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.deployment.name'] = 'checkout'
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'prod'
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           CAST(map('k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'maple_source_id', ResourceAttributes['maple_source_id']), 'Map(LowCardinality(String), String)') AS Resource,
           CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
           sum(metrics_gauge.Value) AS Total,
@@ -5570,7 +6490,7 @@ SELECT
           argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
           AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.deployment.name'] = 'checkout'
@@ -5657,34 +6577,74 @@ SELECT
         LIMIT 10
 FORMAT JSON
 
--- builder:infra:workloadGaugeTimeseriesQuery:default  [17477b3b]
+-- builder:infra:workloadGaugeTimeseriesQuery:default  [e0786e9d]
 SELECT
-          toStartOfInterval(metrics_gauge.TimeUnix, INTERVAL 300 SECOND) AS bucket,
+          toStartOfInterval(infra_points.TimeUnix, INTERVAL 300 SECOND) AS bucket,
           '' AS attributeValue,
-          avg(metrics_gauge.Value) AS avgValue
+          avg(infra_points.Value) AS avgValue
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          metrics_sum.MetricName AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.deployment.name'] = 'api'
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'backend'
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          metrics_gauge.MetricName AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.deployment.name'] = 'api'
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'backend'
-          AND metrics_gauge.MetricName = 'k8s.pod.cpu.utilization'
+) AS infra_points
         GROUP BY bucket
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:infra:workloadGaugeTimeseriesQuery:groupedByPod  [c5c669fe]
+-- builder:infra:workloadGaugeTimeseriesQuery:groupedByPod  [fc34bf75]
 SELECT
-          toStartOfInterval(metrics_gauge.TimeUnix, INTERVAL 300 SECOND) AS bucket,
-          metrics_gauge.ResourceAttributes['k8s.pod.name'] AS attributeValue,
-          avg(metrics_gauge.Value) AS avgValue
+          toStartOfInterval(infra_points.TimeUnix, INTERVAL 300 SECOND) AS bucket,
+          arrayElement(infra_points.ResourceAttributes, 'k8s.pod.name') AS attributeValue,
+          avg(infra_points.Value) AS avgValue
+        FROM (
+SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          metrics_sum.MetricName AS MetricName,
+          metrics_sum.Value AS Value,
+          metrics_sum.ResourceAttributes AS ResourceAttributes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.memory.usage')
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['k8s.statefulset.name'] = 'clickhouse'
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] = 'data'
+UNION ALL
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          metrics_gauge.MetricName AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.pod.memory.usage')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.statefulset.name'] = 'clickhouse'
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'data'
-          AND metrics_gauge.MetricName = 'k8s.pod.memory.usage'
+) AS infra_points
         GROUP BY bucket, attributeValue
         ORDER BY bucket ASC
         FORMAT JSON
@@ -5854,7 +6814,7 @@ SELECT
           AND service_operations_minutely.DeploymentEnv = 'production'
         FORMAT JSON
 
--- builder:logs:getLogByKeyQuery:byRecordIdentity  [08558874]
+-- builder:logs:getLogByKeyQuery:byRecordIdentity  [e7f4f22c]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -5864,6 +6824,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -5876,7 +6838,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:logs:getLogByKeyQuery:bySpan  [8c492059]
+-- builder:logs:getLogByKeyQuery:bySpan  [f5ef3ca1]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -5886,6 +6848,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -6813,14 +7777,100 @@ SELECT
         ORDER BY lastSeen DESC
         FORMAT JSON
 
--- builder:metrics:metricExemplarsQuery:cell  [e82dc705]
+-- builder:metrics:listMetricsWithTemporalityQuery:one metric  [8ed8cfa2]
+SELECT
+          metric_catalog.MetricName AS metricName,
+          metric_catalog.MetricType AS metricType,
+          metric_catalog.ServiceName AS serviceName,
+          argMaxIf(MetricDescription, Hour, MetricDescription != '') AS metricDescription,
+          argMaxIf(MetricUnit, Hour, MetricUnit != '') AS metricUnit,
+          sum(metric_catalog.DataPointCount) AS dataPointCount,
+          min(metric_catalog.FirstSeen) AS firstSeen,
+          max(metric_catalog.LastSeen) AS lastSeen,
+          any(metric_catalog.IsMonotonic) AS isMonotonic,
+          groupBitOr(Temporalities) AS temporalities,
+          toUInt8(countIf(Temporalities = 0) > 0) AS temporalityUnknown,
+          toUnixTimestamp(minIf(Hour, Temporalities = 0)) AS unknownFromSec,
+          toUnixTimestamp(maxIf(Hour, Temporalities = 0)) AS unknownToSec
+        FROM metric_catalog
+        WHERE metric_catalog.OrgId = 'org_sql_catalog'
+          AND metric_catalog.Hour >= toStartOfInterval(toDateTime('2026-01-01 10:30:00'), INTERVAL 3600 SECOND)
+          AND metric_catalog.Hour <= '2026-01-03 14:15:00'
+          AND metric_catalog.MetricType = 'histogram'
+          AND metric_catalog.MetricName = 'http.server.request.duration'
+        GROUP BY metricName, metricType, serviceName
+        ORDER BY lastSeen DESC, metricName ASC, metricType ASC, serviceName ASC
+        LIMIT 100
+        OFFSET 0
+        FORMAT JSON
+
+-- builder:metrics:listMetricsWithTemporalityQuery:org-wide  [a773dabd]
+SELECT
+          metric_catalog.MetricName AS metricName,
+          metric_catalog.MetricType AS metricType,
+          metric_catalog.ServiceName AS serviceName,
+          argMaxIf(MetricDescription, Hour, MetricDescription != '') AS metricDescription,
+          argMaxIf(MetricUnit, Hour, MetricUnit != '') AS metricUnit,
+          sum(metric_catalog.DataPointCount) AS dataPointCount,
+          min(metric_catalog.FirstSeen) AS firstSeen,
+          max(metric_catalog.LastSeen) AS lastSeen,
+          any(metric_catalog.IsMonotonic) AS isMonotonic,
+          groupBitOr(Temporalities) AS temporalities,
+          toUInt8(countIf(Temporalities = 0) > 0) AS temporalityUnknown,
+          toUnixTimestamp(minIf(Hour, Temporalities = 0)) AS unknownFromSec,
+          toUnixTimestamp(maxIf(Hour, Temporalities = 0)) AS unknownToSec
+        FROM metric_catalog
+        WHERE metric_catalog.OrgId = 'org_sql_catalog'
+          AND metric_catalog.Hour >= toStartOfInterval(toDateTime('2026-01-01 10:30:00'), INTERVAL 3600 SECOND)
+          AND metric_catalog.Hour <= '2026-01-03 14:15:00'
+        GROUP BY metricName, metricType, serviceName
+        ORDER BY lastSeen DESC, metricName ASC, metricType ASC, serviceName ASC
+        LIMIT 100
+        OFFSET 0
+        FORMAT JSON
+
+-- builder:metrics:metricDeclaredUnitsQuery:one service  [f76432c8]
+SELECT
+          metric_catalog.MetricUnit AS metricUnit,
+          max(metric_catalog.LastSeen) AS lastSeen
+        FROM metric_catalog
+        WHERE metric_catalog.OrgId = 'org_sql_catalog'
+          AND metric_catalog.Hour >= toStartOfInterval(toDateTime('2026-01-01 10:30:00'), INTERVAL 3600 SECOND)
+          AND metric_catalog.Hour <= '2026-01-03 14:15:00'
+          AND metric_catalog.MetricType = 'histogram'
+          AND metric_catalog.ServiceName = 'api'
+          AND metric_catalog.MetricName = 'http.server.request.duration'
+          AND metric_catalog.MetricUnit != ''
+        GROUP BY metricUnit
+        ORDER BY lastSeen DESC, metricUnit ASC
+        LIMIT 50
+        FORMAT JSON
+
+-- builder:metrics:metricDeclaredUnitsQuery:org-wide  [7522034b]
+SELECT
+          metric_catalog.MetricUnit AS metricUnit,
+          max(metric_catalog.LastSeen) AS lastSeen
+        FROM metric_catalog
+        WHERE metric_catalog.OrgId = 'org_sql_catalog'
+          AND metric_catalog.Hour >= toStartOfInterval(toDateTime('2026-01-01 10:30:00'), INTERVAL 3600 SECOND)
+          AND metric_catalog.Hour <= '2026-01-03 14:15:00'
+          AND metric_catalog.MetricType = 'histogram'
+          AND metric_catalog.MetricName = 'http.server.request.duration'
+          AND metric_catalog.MetricUnit != ''
+        GROUP BY metricUnit
+        ORDER BY lastSeen DESC, metricUnit ASC
+        LIMIT 50
+        FORMAT JSON
+
+-- builder:metrics:metricExemplarsQuery:cell  [23788966]
 SELECT
           kept.bucket AS bucket,
           kept.timestamp AS timestamp,
           kept.value AS value,
           kept.traceId AS traceId,
           kept.spanId AS spanId,
-          kept.serviceName AS serviceName
+          kept.serviceName AS serviceName,
+          kept.filteredAttributes AS filteredAttributes
         FROM (SELECT
           ranked.bucket AS bucket,
           ranked.timestamp AS timestamp,
@@ -6828,6 +7878,7 @@ SELECT
           ranked.traceId AS traceId,
           ranked.spanId AS spanId,
           ranked.serviceName AS serviceName,
+          ranked.filteredAttributes AS filteredAttributes,
           ranked.exemplarRank AS exemplarRank
         FROM (SELECT
           distinct_exemplars.bucket AS bucket,
@@ -6836,6 +7887,7 @@ SELECT
           distinct_exemplars.traceId AS traceId,
           distinct_exemplars.spanId AS spanId,
           distinct_exemplars.serviceName AS serviceName,
+          distinct_exemplars.filteredAttributes AS filteredAttributes,
           row_number() OVER (PARTITION BY bucket ORDER BY value DESC) AS exemplarRank
         FROM (SELECT
           min(unrolled.exportedAt) AS firstExportedAt,
@@ -6844,7 +7896,8 @@ SELECT
           unrolled.value AS value,
           unrolled.traceId AS traceId,
           unrolled.spanId AS spanId,
-          any(unrolled.serviceName) AS serviceName
+          any(unrolled.serviceName) AS serviceName,
+          argMin(filteredAttributes, (exportedAt, toString(filteredAttributes))) AS filteredAttributes
         FROM (SELECT
           metrics_histogram.TimeUnix AS exportedAt,
           toStartOfInterval(metrics_histogram.TimeUnix, INTERVAL 300 SECOND) AS bucket,
@@ -6853,12 +7906,14 @@ SELECT
           ExemplarsTimestamp[eIdx] AS timestamp,
           ExemplarsValue[eIdx] AS value,
           ExemplarsTraceId[eIdx] AS traceId,
-          ExemplarsSpanId[eIdx] AS spanId
+          ExemplarsSpanId[eIdx] AS spanId,
+          ExemplarsFilteredAttributes[eIdx] AS filteredAttributes
         FROM metrics_histogram
         WHERE metrics_histogram.MetricName = 'http.server.request.duration'
           AND metrics_histogram.OrgId = 'org_sql_catalog'
           AND metrics_histogram.TimeUnix >= '2026-01-01 10:30:00' - INTERVAL 300 SECOND
           AND metrics_histogram.TimeUnix <= '2026-01-03 14:15:00'
+          AND bitAnd(Flags, 1) = 0
           AND notEmpty(ExemplarsTraceId) AND traceId != '' AND isFinite(value)) AS unrolled
         GROUP BY traceId, spanId, timestamp, value) AS distinct_exemplars
         WHERE distinct_exemplars.firstExportedAt >= '2026-01-01 10:30:00'
@@ -6870,21 +7925,23 @@ SELECT
         LIMIT 500) AS kept
         ORDER BY value DESC
 
--- builder:metrics:metricExemplarsQuery:chart  [0ade86a6]
+-- builder:metrics:metricExemplarsQuery:chart  [d0bff93f]
 SELECT
           kept.bucket AS bucket,
           kept.timestamp AS timestamp,
           kept.value AS value,
           kept.traceId AS traceId,
           kept.spanId AS spanId,
-          kept.serviceName AS serviceName
+          kept.serviceName AS serviceName,
+          kept.filteredAttributes AS filteredAttributes
         FROM (SELECT
           covered.bucket AS bucket,
           covered.timestamp AS timestamp,
           covered.value AS value,
           covered.traceId AS traceId,
           covered.spanId AS spanId,
-          covered.serviceName AS serviceName
+          covered.serviceName AS serviceName,
+          covered.filteredAttributes AS filteredAttributes
         FROM (SELECT
           per_bucket.bucket AS bucket,
           per_bucket.timestamp AS timestamp,
@@ -6892,6 +7949,7 @@ SELECT
           per_bucket.traceId AS traceId,
           per_bucket.spanId AS spanId,
           per_bucket.serviceName AS serviceName,
+          per_bucket.filteredAttributes AS filteredAttributes,
           per_bucket.exemplarRank AS exemplarRank,
           row_number() OVER (ORDER BY exemplarRank ASC, value DESC) AS coverRank
         FROM (SELECT
@@ -6901,6 +7959,7 @@ SELECT
           ranked.traceId AS traceId,
           ranked.spanId AS spanId,
           ranked.serviceName AS serviceName,
+          ranked.filteredAttributes AS filteredAttributes,
           ranked.exemplarRank AS exemplarRank
         FROM (SELECT
           distinct_exemplars.bucket AS bucket,
@@ -6909,6 +7968,7 @@ SELECT
           distinct_exemplars.traceId AS traceId,
           distinct_exemplars.spanId AS spanId,
           distinct_exemplars.serviceName AS serviceName,
+          distinct_exemplars.filteredAttributes AS filteredAttributes,
           row_number() OVER (PARTITION BY bucket ORDER BY value DESC) AS exemplarRank
         FROM (SELECT
           min(unrolled.exportedAt) AS firstExportedAt,
@@ -6917,7 +7977,8 @@ SELECT
           unrolled.value AS value,
           unrolled.traceId AS traceId,
           unrolled.spanId AS spanId,
-          any(unrolled.serviceName) AS serviceName
+          any(unrolled.serviceName) AS serviceName,
+          argMin(filteredAttributes, (exportedAt, toString(filteredAttributes))) AS filteredAttributes
         FROM (SELECT
           metrics_histogram.TimeUnix AS exportedAt,
           toStartOfInterval(metrics_histogram.TimeUnix, INTERVAL 300 SECOND) AS bucket,
@@ -6926,12 +7987,14 @@ SELECT
           ExemplarsTimestamp[eIdx] AS timestamp,
           ExemplarsValue[eIdx] AS value,
           ExemplarsTraceId[eIdx] AS traceId,
-          ExemplarsSpanId[eIdx] AS spanId
+          ExemplarsSpanId[eIdx] AS spanId,
+          ExemplarsFilteredAttributes[eIdx] AS filteredAttributes
         FROM metrics_histogram
         WHERE metrics_histogram.MetricName = 'http.server.request.duration'
           AND metrics_histogram.OrgId = 'org_sql_catalog'
           AND metrics_histogram.TimeUnix >= '2026-01-01 10:30:00' - INTERVAL 300 SECOND
           AND metrics_histogram.TimeUnix <= '2026-01-03 14:15:00'
+          AND bitAnd(Flags, 1) = 0
           AND notEmpty(ExemplarsTraceId) AND traceId != '' AND isFinite(value)) AS unrolled
         GROUP BY traceId, spanId, timestamp, value) AS distinct_exemplars
         WHERE distinct_exemplars.firstExportedAt >= '2026-01-01 10:30:00') AS ranked
@@ -6940,6 +8003,39 @@ SELECT
         ORDER BY covered.coverRank ASC
         LIMIT 1500) AS kept
         ORDER BY value DESC
+
+-- builder:metrics:metricTemporalityRawQuery:histogram of one service  [71acbecb]
+SELECT
+          groupBitOr(toUInt8(multiIf(AggregationTemporality = 1, 1, AggregationTemporality = 2, 2, 0))) AS temporalities
+        FROM metrics_histogram
+        WHERE metrics_histogram.OrgId = 'org_sql_catalog'
+          AND metrics_histogram.ServiceName = 'api'
+          AND metrics_histogram.MetricName = 'http.server.request.duration'
+          AND metrics_histogram.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_histogram.TimeUnix <= '2026-01-03 14:15:00'
+        FORMAT JSON
+
+-- builder:metrics:metricTemporalityRawQuery:sum  [2bd32107]
+SELECT
+          groupBitOr(toUInt8(multiIf(AggregationTemporality = 1, 1, AggregationTemporality = 2, 2, 0))) AS temporalities
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName = 'http.server.request.duration'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+        FORMAT JSON
+
+-- builder:metrics:metricTemporalityRawQuery:sum, unknown hours only  [9f2dfebc]
+SELECT
+          groupBitOr(toUInt8(multiIf(AggregationTemporality = 1, 1, AggregationTemporality = 2, 2, 0))) AS temporalities
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName = 'http.server.request.duration'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (metrics_sum.TimeUnix >= fromUnixTimestamp(1767265200))
+          AND (metrics_sum.TimeUnix < fromUnixTimestamp(1767272400))
+        FORMAT JSON
 
 -- builder:person-properties:personPropertyKeysQuery:user  [2e94188c]
 SELECT
@@ -8767,6 +9863,53 @@ SELECT
         LIMIT 50000
         FORMAT JSON
 
+-- builder:promql:promqlExemplarsQuery:default  [a4211bc0]
+SELECT
+          slotted.metricName AS metricName,
+          (toString(slotted.labelKey)) AS labelKey,
+          any(slotted.serviceName) AS serviceName,
+          any(slotted.attributes) AS attributes,
+          any(slotted.resourceAttributes) AS resourceAttributes,
+          (groupArray(toFloat64(slotted.pickedAt))) AS timestamps,
+          (groupArray(slotted.pickedValue)) AS values,
+          (groupArray(slotted.pickedTraceId)) AS traceIds,
+          (groupArray(slotted.pickedSpanId)) AS spanIds
+        FROM (SELECT
+          exemplars.metricName AS metricName,
+          exemplars.labelKey AS labelKey,
+          (intDiv(exemplars.at - (1767263400000), 12000)) AS slot,
+          any(exemplars.serviceName) AS serviceName,
+          any(exemplars.attributes) AS attributes,
+          any(exemplars.resourceAttributes) AS resourceAttributes,
+          (argMax(exemplars.at, (exemplars.value, exemplars.at, exemplars.traceId, exemplars.spanId))) AS pickedAt,
+          (argMax(exemplars.value, (exemplars.value, exemplars.at, exemplars.traceId, exemplars.spanId))) AS pickedValue,
+          (argMax(exemplars.traceId, (exemplars.value, exemplars.at, exemplars.traceId, exemplars.spanId))) AS pickedTraceId,
+          (argMax(exemplars.spanId, (exemplars.value, exemplars.at, exemplars.traceId, exemplars.spanId))) AS pickedSpanId
+        FROM (SELECT
+          (concat(metrics_histogram.MetricName, '', metrics_histogram.MetricUnit)) AS metricName,
+          (cityHash64(((if((arrayFirst(_t -> _t.1 = 'job', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))))))).5) != '', (arrayFirst(_t -> _t.1 = 'job', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))))))).5), if((metrics_histogram.ResourceAttributes['service.namespace']) != '', concat((metrics_histogram.ResourceAttributes['service.namespace']), '/', (if(metrics_histogram.ResourceAttributes['service.name'] != '', metrics_histogram.ResourceAttributes['service.name'], metrics_histogram.ServiceName))), (if(metrics_histogram.ResourceAttributes['service.name'] != '', metrics_histogram.ResourceAttributes['service.name'], metrics_histogram.ServiceName))))), (if((arrayFirst(_t -> _t.1 = 'instance', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))))))).5) != '', (arrayFirst(_t -> _t.1 = 'instance', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))))))).5), metrics_histogram.ResourceAttributes['service.instance.id'])), arrayMap(_t -> (_t.1, _t.5), (arrayFilter((_t, _u) -> _u = 1 AND _t.1 NOT IN ('job', 'instance'), (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))))))))))))))) AS labelKey,
+          metrics_histogram.ServiceName AS serviceName,
+          metrics_histogram.Attributes AS attributes,
+          metrics_histogram.ResourceAttributes AS resourceAttributes,
+          (arrayJoin(arrayEnumerate(ExemplarsTraceId))) AS eIdx,
+          (toUnixTimestamp64Milli(ExemplarsTimestamp[eIdx])) AS eAt,
+          (if(eAt > 0, eAt, toUnixTimestamp64Milli(metrics_histogram.TimeUnix))) AS at,
+          (ExemplarsValue[eIdx]) AS value,
+          (ExemplarsTraceId[eIdx]) AS traceId,
+          (ExemplarsSpanId[eIdx]) AS spanId
+        FROM metrics_histogram
+        WHERE metrics_histogram.OrgId = 'org_sql_catalog'
+          AND (metrics_histogram.MetricName IN ('http.server.duration') AND ((metrics_histogram.MetricName, metrics_histogram.MetricUnit) IN ((('http.server.duration', 's')))))
+          AND (metrics_histogram.TimeUnix >= fromUnixTimestamp64Milli(toInt64((1767263400000))))
+          AND (metrics_histogram.TimeUnix <= fromUnixTimestamp64Milli(toInt64((1767449700000) + 300000)))
+          AND (notEmpty(ExemplarsTraceId) AND traceId != '' AND isFinite(value))
+          AND (at >= (1767263400000) AND at <= (1767449700000))) AS exemplars
+        GROUP BY metricName, labelKey, slot) AS slotted
+        GROUP BY metricName, labelKey
+        ORDER BY metricName ASC, labelKey ASC
+        LIMIT 101
+        FORMAT JSON
+
 -- builder:promql:promqlIdentityValuesQuery:default  [3b900682]
 SELECT
           (if((metrics_sum.Attributes['job']) != '', (metrics_sum.Attributes['job']), if((metrics_sum.ResourceAttributes['service.namespace']) != '', concat((metrics_sum.ResourceAttributes['service.namespace']), '/', (if(metrics_sum.ResourceAttributes['service.name'] != '', metrics_sum.ResourceAttributes['service.name'], metrics_sum.ServiceName))), (if(metrics_sum.ResourceAttributes['service.name'] != '', metrics_sum.ResourceAttributes['service.name'], metrics_sum.ServiceName))))) AS value
@@ -9358,6 +10501,503 @@ SELECT
           AND ((metrics_sum.MetricName, metrics_sum.MetricUnit) IN ((('http.server.requests', '1'))))
           AND (metrics_sum.TimeUnix > fromUnixTimestamp64Milli(toInt64((1767263400000))))
           AND (metrics_sum.TimeUnix <= fromUnixTimestamp64Milli(toInt64((1767449700000))))) AS scan) AS sampled) AS keyed) AS windowed
+        WHERE windowed.stale = 0) AS placed
+        GROUP BY sk, end) AS buckets
+        GROUP BY series
+        LIMIT 1001
+        FORMAT JSON
+
+-- builder:promql:promqlSelectorQuery:target_info  [c3d731e8]
+SELECT
+          (toString(buckets.sk)) AS series,
+          any(buckets.MetricName) AS metricName,
+          any(buckets.ServiceName) AS serviceName,
+          any(buckets.Attributes) AS attributes,
+          any(buckets.ResourceAttributes) AS resourceAttributes,
+          (toString(any(buckets.le))) AS le,
+          (groupArray(toFloat64(buckets.end))) AS end,
+          (groupArray(toFloat64(buckets.firstT))) AS firstT,
+          (groupArray(toString(toFloat64(buckets.firstV)))) AS firstV,
+          (groupArray(toFloat64(buckets.lastT))) AS lastT,
+          (groupArray(toString(toFloat64(buckets.lastV)))) AS lastV,
+          (groupArray(toFloat64(buckets.prevT))) AS prevT,
+          (groupArray(toString(toFloat64(buckets.prevV)))) AS prevV,
+          (groupArray(toFloat64(buckets.count))) AS count,
+          (groupArray(toString(toFloat64(buckets.sum)))) AS sum,
+          (groupArray(toString(toFloat64(buckets.min)))) AS min,
+          (groupArray(toString(toFloat64(buckets.max)))) AS max,
+          (groupArray(toString(toFloat64(buckets.sumSquares)))) AS sumSquares,
+          (groupArray(toString(toFloat64(buckets.resetSum)))) AS resetSum,
+          (groupArray(toFloat64(buckets.resets))) AS resets,
+          (groupArray(toFloat64(buckets.changes))) AS changes,
+          (groupArray(toFloat64(buckets.sumT))) AS sumT,
+          (groupArray(toFloat64(buckets.sumTT))) AS sumTT,
+          (groupArray(toString(toFloat64(buckets.sumTV)))) AS sumTV,
+          (groupArray(toFloat64(buckets.staleT))) AS staleT,
+          (groupArray(arrayMap(x -> toString(x), buckets.values))) AS values
+        FROM (SELECT
+          placed.sk AS sk,
+          placed.end AS end,
+          any(placed.MetricName) AS MetricName,
+          any(placed.ServiceName) AS ServiceName,
+          any(placed.Attributes) AS Attributes,
+          any(placed.ResourceAttributes) AS ResourceAttributes,
+          any(placed.le) AS le,
+          min(placed.t) AS firstT,
+          argMin(placed.v, placed.t) AS firstV,
+          max(placed.t) AS lastT,
+          argMax(placed.v, placed.t) AS lastV,
+          (if(count() >= 2, argMax(placed.pt, placed.t), max(placed.t))) AS prevT,
+          (if(count() >= 2, argMax(placed.pv, placed.t), argMax(placed.v, placed.t))) AS prevV,
+          count() AS count,
+          sum(placed.v) AS sum,
+          (if(countIf(NOT isNaN(placed.v)) = 0, nan, minIf(placed.v, NOT isNaN(placed.v)))) AS min,
+          (if(countIf(NOT isNaN(placed.v)) = 0, nan, maxIf(placed.v, NOT isNaN(placed.v)))) AS max,
+          (sum(placed.v * placed.v)) AS sumSquares,
+          (sumIf(placed.pv, placed.pairIn = 1 AND placed.v < placed.pv)) AS resetSum,
+          (countIf(placed.pairIn = 1 AND placed.v < placed.pv)) AS resets,
+          (countIf(placed.pairIn = 1 AND (NOT (placed.v = placed.pv OR (isNaN(placed.v) AND isNaN(placed.pv)))))) AS changes,
+          argMax(placed.staleT, placed.t) AS staleT,
+          (sum(placed.ts)) AS sumT,
+          (sum(placed.ts * placed.ts)) AS sumTT,
+          (sum(placed.ts * placed.v)) AS sumTV,
+          (emptyArrayFloat64()) AS values
+        FROM (SELECT
+          windowed.sk AS sk,
+          windowed.MetricName AS MetricName,
+          windowed.ServiceName AS ServiceName,
+          windowed.Attributes AS Attributes,
+          windowed.ResourceAttributes AS ResourceAttributes,
+          windowed.le AS le,
+          windowed.t AS t,
+          windowed.v AS v,
+          windowed.pv AS pv,
+          windowed.pt AS pt,
+          windowed.staleT AS staleT,
+          ((1767263400000) + toInt64(ceil((windowed.t - (1767263400000)) / 60000)) * 60000) AS end,
+          (windowed.n = 2 AND ((1767263400000) + toInt64(ceil((windowed.pt - (1767263400000)) / 60000)) * 60000) = ((1767263400000) + toInt64(ceil((windowed.t - (1767263400000)) / 60000)) * 60000)) AS pairIn,
+          ((windowed.t - (1767263400000)) / 1000) AS ts
+        FROM (SELECT
+          keyed.sk AS sk,
+          keyed.MetricName AS MetricName,
+          keyed.ServiceName AS ServiceName,
+          keyed.Attributes AS Attributes,
+          keyed.ResourceAttributes AS ResourceAttributes,
+          keyed.le AS le,
+          keyed.t AS t,
+          keyed.stale AS stale,
+          (if(lagInFrame(keyed.stale, 1, keyed.stale) OVER (PARTITION BY keyed.sk ORDER BY keyed.t DESC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) = 1, toFloat64(lagInFrame(keyed.t, 1, keyed.t) OVER (PARTITION BY keyed.sk ORDER BY keyed.t DESC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)), 0)) AS staleT,
+          (if((0) = 1, (sum((if(keyed.stale = 1, 0, keyed.raw))) OVER (PARTITION BY keyed.sk ORDER BY keyed.t ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) + (2 * sum(abs((if(keyed.stale = 1, 0, keyed.raw)))) OVER (PARTITION BY keyed.sk))), keyed.raw)) AS v,
+          (if((0) = 1, (sum((if(keyed.stale = 1, 0, keyed.raw))) OVER (PARTITION BY keyed.sk ORDER BY keyed.t ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) + (2 * sum(abs((if(keyed.stale = 1, 0, keyed.raw)))) OVER (PARTITION BY keyed.sk))) - keyed.raw, lagInFrame(keyed.raw, 1, keyed.raw) OVER (PARTITION BY keyed.sk, keyed.stale ORDER BY keyed.t ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW))) AS pv,
+          lagInFrame(keyed.t, 1, keyed.t) OVER (PARTITION BY keyed.sk, keyed.stale ORDER BY keyed.t ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS pt,
+          count() OVER (PARTITION BY keyed.sk, keyed.stale ORDER BY keyed.t ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS n
+        FROM (SELECT
+          reported.sk AS sk,
+          any(reported.MetricName) AS MetricName,
+          any(reported.ServiceName) AS ServiceName,
+          any(reported.Attributes) AS Attributes,
+          any(reported.ResourceAttributes) AS ResourceAttributes,
+          reported.t AS t,
+          any(reported.isDelta) AS isDelta,
+          any(reported.stale) AS stale,
+          any(reported.le) AS le,
+          any(reported.raw) AS raw
+        FROM (SELECT
+          (cityHash64(sampled.MetricName, ((if((arrayFirst(_t -> _t.1 = 'job', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5) != '', (arrayFirst(_t -> _t.1 = 'job', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5), if((sampled.ResourceAttributes['service.namespace']) != '', concat((sampled.ResourceAttributes['service.namespace']), '/', (if(sampled.ResourceAttributes['service.name'] != '', sampled.ResourceAttributes['service.name'], sampled.ServiceName))), (if(sampled.ResourceAttributes['service.name'] != '', sampled.ResourceAttributes['service.name'], sampled.ServiceName))))), (if((arrayFirst(_t -> _t.1 = 'instance', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5) != '', (arrayFirst(_t -> _t.1 = 'instance', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5), sampled.ResourceAttributes['service.instance.id'])), arrayMap(_t -> (_t.1, _t.5), (arrayFilter((_t, _u) -> _u = 1 AND _t.1 NOT IN ('job', 'instance'), (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))))))))))))), sampled.pair[1])) AS sk,
+          sampled.MetricName AS MetricName,
+          sampled.ServiceName AS ServiceName,
+          sampled.Attributes AS Attributes,
+          sampled.ResourceAttributes AS ResourceAttributes,
+          sampled.t AS t,
+          sampled.isDelta AS isDelta,
+          sampled.stale AS stale,
+          (sampled.pair[1]) AS le,
+          (sampled.pair[2]) AS raw
+        FROM (SELECT
+          scan.MetricName AS MetricName,
+          scan.ServiceName AS ServiceName,
+          scan.Attributes AS Attributes,
+          scan.ResourceAttributes AS ResourceAttributes,
+          scan.t AS t,
+          scan.isDelta AS isDelta,
+          scan.stale AS stale,
+          scan.pair AS pair
+        FROM (SELECT
+          ('target_info') AS MetricName,
+          buckets.service AS ServiceName,
+          buckets.labels AS Attributes,
+          (CAST(map(), 'Map(String, String)')) AS ResourceAttributes,
+          (arrayJoin(arrayFilter(_t -> _t > (1767263400000) AND _t <= (1767449700000), arrayDistinct([buckets.first, buckets.last])))) AS t,
+          (0) AS isDelta,
+          (0) AS stale,
+          ([toFloat64(0), toFloat64(1)]) AS pair,
+          (toInt64(0)) AS scale,
+          (toInt64(0)) AS offset,
+          (emptyArrayFloat64()) AS counts,
+          (toFloat64(0)) AS below,
+          (toInt64(0)) AS m,
+          (toFloat64(0)) AS lowExp,
+          (toFloat64(0)) AS highExp,
+          (emptyArrayFloat64()) AS bounds,
+          (emptyArrayFloat64()) AS seriesBounds
+        FROM (SELECT
+          reports.service AS service,
+          reports.labels AS labels,
+          reports.bucket AS bucket,
+          min(reports.first) AS first,
+          max(reports.last) AS last
+        FROM (SELECT
+          (if(resources.ResourceAttributes['service.name'] != '', resources.ResourceAttributes['service.name'], resources.ServiceName)) AS service,
+          (mapFromArrays(arrayConcat(['job', 'instance'], mapKeys((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), resources.ResourceAttributes))))), arrayConcat([(if(((map('job', resources.Job, 'instance', resources.Instance))['job']) != '', ((map('job', resources.Job, 'instance', resources.Instance))['job']), if((resources.ResourceAttributes['service.namespace']) != '', concat((resources.ResourceAttributes['service.namespace']), '/', (if(resources.ResourceAttributes['service.name'] != '', resources.ResourceAttributes['service.name'], resources.ServiceName))), (if(resources.ResourceAttributes['service.name'] != '', resources.ResourceAttributes['service.name'], resources.ServiceName))))), (if(((map('job', resources.Job, 'instance', resources.Instance))['instance']) != '', ((map('job', resources.Job, 'instance', resources.Instance))['instance']), resources.ResourceAttributes['service.instance.id']))], mapValues((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), resources.ResourceAttributes))))))) AS labels,
+          resources.bucket AS bucket,
+          resources.first AS first,
+          resources.last AS last
+        FROM (
+SELECT
+          metric_resources.ServiceName AS ServiceName,
+          metric_resources.Job AS Job,
+          metric_resources.Instance AS Instance,
+          metric_resources.ResourceAttributes AS ResourceAttributes,
+          (toInt64(toUnixTimestamp(metric_resources.Bucket)) * 1000) AS bucket,
+          (toUnixTimestamp64Milli(metric_resources.FirstSeen)) AS first,
+          (toUnixTimestamp64Milli(metric_resources.LastSeen)) AS last
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)))
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))
+          AND (metric_resources.Bucket >= (SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))))
+UNION ALL
+SELECT
+          metrics_sum.ServiceName AS ServiceName,
+          (metrics_sum.Attributes['job']) AS Job,
+          (metrics_sum.Attributes['instance']) AS Instance,
+          metrics_sum.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_sum.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_sum.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_sum.TimeUnix))) AS last
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND (metrics_sum.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_sum.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (metrics_sum.TimeUnix < (SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))))
+          AND ((SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))) > toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)))
+          AND (bitAnd(Flags, 1) = 0)
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
+UNION ALL
+SELECT
+          metrics_gauge.ServiceName AS ServiceName,
+          (metrics_gauge.Attributes['job']) AS Job,
+          (metrics_gauge.Attributes['instance']) AS Instance,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_gauge.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_gauge.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_gauge.TimeUnix))) AS last
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND (metrics_gauge.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_gauge.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (metrics_gauge.TimeUnix < (SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))))
+          AND ((SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))) > toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)))
+          AND (bitAnd(Flags, 1) = 0)
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
+UNION ALL
+SELECT
+          metrics_histogram.ServiceName AS ServiceName,
+          (metrics_histogram.Attributes['job']) AS Job,
+          (metrics_histogram.Attributes['instance']) AS Instance,
+          metrics_histogram.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_histogram.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_histogram.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_histogram.TimeUnix))) AS last
+        FROM metrics_histogram
+        WHERE metrics_histogram.OrgId = 'org_sql_catalog'
+          AND (metrics_histogram.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_histogram.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (metrics_histogram.TimeUnix < (SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))))
+          AND ((SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))) > toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)))
+          AND (bitAnd(Flags, 1) = 0)
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
+UNION ALL
+SELECT
+          metrics_exponential_histogram.ServiceName AS ServiceName,
+          (metrics_exponential_histogram.Attributes['job']) AS Job,
+          (metrics_exponential_histogram.Attributes['instance']) AS Instance,
+          metrics_exponential_histogram.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_exponential_histogram.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_exponential_histogram.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_exponential_histogram.TimeUnix))) AS last
+        FROM metrics_exponential_histogram
+        WHERE metrics_exponential_histogram.OrgId = 'org_sql_catalog'
+          AND (metrics_exponential_histogram.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_exponential_histogram.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (metrics_exponential_histogram.TimeUnix < (SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))))
+          AND ((SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))) > toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)))
+          AND (bitAnd(Flags, 1) = 0)
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
+) AS resources
+        WHERE (arrayExists(_k -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), mapKeys(resources.ResourceAttributes)))) AS reports
+        GROUP BY service, labels, bucket) AS buckets) AS scan) AS sampled) AS reported
+        GROUP BY sk, t) AS keyed) AS windowed
+        WHERE windowed.stale = 0) AS placed
+        GROUP BY sk, end) AS buckets
+        GROUP BY series
+        LIMIT 1001
+        FORMAT JSON
+
+-- builder:promql:promqlSelectorQuery:target_info without the rollup  [3dc4636d]
+SELECT
+          (toString(buckets.sk)) AS series,
+          any(buckets.MetricName) AS metricName,
+          any(buckets.ServiceName) AS serviceName,
+          any(buckets.Attributes) AS attributes,
+          any(buckets.ResourceAttributes) AS resourceAttributes,
+          (toString(any(buckets.le))) AS le,
+          (groupArray(toFloat64(buckets.end))) AS end,
+          (groupArray(toFloat64(buckets.firstT))) AS firstT,
+          (groupArray(toString(toFloat64(buckets.firstV)))) AS firstV,
+          (groupArray(toFloat64(buckets.lastT))) AS lastT,
+          (groupArray(toString(toFloat64(buckets.lastV)))) AS lastV,
+          (groupArray(toFloat64(buckets.prevT))) AS prevT,
+          (groupArray(toString(toFloat64(buckets.prevV)))) AS prevV,
+          (groupArray(toFloat64(buckets.count))) AS count,
+          (groupArray(toString(toFloat64(buckets.sum)))) AS sum,
+          (groupArray(toString(toFloat64(buckets.min)))) AS min,
+          (groupArray(toString(toFloat64(buckets.max)))) AS max,
+          (groupArray(toString(toFloat64(buckets.sumSquares)))) AS sumSquares,
+          (groupArray(toString(toFloat64(buckets.resetSum)))) AS resetSum,
+          (groupArray(toFloat64(buckets.resets))) AS resets,
+          (groupArray(toFloat64(buckets.changes))) AS changes,
+          (groupArray(toFloat64(buckets.sumT))) AS sumT,
+          (groupArray(toFloat64(buckets.sumTT))) AS sumTT,
+          (groupArray(toString(toFloat64(buckets.sumTV)))) AS sumTV,
+          (groupArray(toFloat64(buckets.staleT))) AS staleT,
+          (groupArray(arrayMap(x -> toString(x), buckets.values))) AS values
+        FROM (SELECT
+          placed.sk AS sk,
+          placed.end AS end,
+          any(placed.MetricName) AS MetricName,
+          any(placed.ServiceName) AS ServiceName,
+          any(placed.Attributes) AS Attributes,
+          any(placed.ResourceAttributes) AS ResourceAttributes,
+          any(placed.le) AS le,
+          min(placed.t) AS firstT,
+          argMin(placed.v, placed.t) AS firstV,
+          max(placed.t) AS lastT,
+          argMax(placed.v, placed.t) AS lastV,
+          (if(count() >= 2, argMax(placed.pt, placed.t), max(placed.t))) AS prevT,
+          (if(count() >= 2, argMax(placed.pv, placed.t), argMax(placed.v, placed.t))) AS prevV,
+          count() AS count,
+          sum(placed.v) AS sum,
+          (if(countIf(NOT isNaN(placed.v)) = 0, nan, minIf(placed.v, NOT isNaN(placed.v)))) AS min,
+          (if(countIf(NOT isNaN(placed.v)) = 0, nan, maxIf(placed.v, NOT isNaN(placed.v)))) AS max,
+          (sum(placed.v * placed.v)) AS sumSquares,
+          (sumIf(placed.pv, placed.pairIn = 1 AND placed.v < placed.pv)) AS resetSum,
+          (countIf(placed.pairIn = 1 AND placed.v < placed.pv)) AS resets,
+          (countIf(placed.pairIn = 1 AND (NOT (placed.v = placed.pv OR (isNaN(placed.v) AND isNaN(placed.pv)))))) AS changes,
+          argMax(placed.staleT, placed.t) AS staleT,
+          (sum(placed.ts)) AS sumT,
+          (sum(placed.ts * placed.ts)) AS sumTT,
+          (sum(placed.ts * placed.v)) AS sumTV,
+          (emptyArrayFloat64()) AS values
+        FROM (SELECT
+          windowed.sk AS sk,
+          windowed.MetricName AS MetricName,
+          windowed.ServiceName AS ServiceName,
+          windowed.Attributes AS Attributes,
+          windowed.ResourceAttributes AS ResourceAttributes,
+          windowed.le AS le,
+          windowed.t AS t,
+          windowed.v AS v,
+          windowed.pv AS pv,
+          windowed.pt AS pt,
+          windowed.staleT AS staleT,
+          ((1767263400000) + toInt64(ceil((windowed.t - (1767263400000)) / 60000)) * 60000) AS end,
+          (windowed.n = 2 AND ((1767263400000) + toInt64(ceil((windowed.pt - (1767263400000)) / 60000)) * 60000) = ((1767263400000) + toInt64(ceil((windowed.t - (1767263400000)) / 60000)) * 60000)) AS pairIn,
+          ((windowed.t - (1767263400000)) / 1000) AS ts
+        FROM (SELECT
+          keyed.sk AS sk,
+          keyed.MetricName AS MetricName,
+          keyed.ServiceName AS ServiceName,
+          keyed.Attributes AS Attributes,
+          keyed.ResourceAttributes AS ResourceAttributes,
+          keyed.le AS le,
+          keyed.t AS t,
+          keyed.stale AS stale,
+          (if(lagInFrame(keyed.stale, 1, keyed.stale) OVER (PARTITION BY keyed.sk ORDER BY keyed.t DESC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) = 1, toFloat64(lagInFrame(keyed.t, 1, keyed.t) OVER (PARTITION BY keyed.sk ORDER BY keyed.t DESC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)), 0)) AS staleT,
+          (if((0) = 1, (sum((if(keyed.stale = 1, 0, keyed.raw))) OVER (PARTITION BY keyed.sk ORDER BY keyed.t ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) + (2 * sum(abs((if(keyed.stale = 1, 0, keyed.raw)))) OVER (PARTITION BY keyed.sk))), keyed.raw)) AS v,
+          (if((0) = 1, (sum((if(keyed.stale = 1, 0, keyed.raw))) OVER (PARTITION BY keyed.sk ORDER BY keyed.t ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) + (2 * sum(abs((if(keyed.stale = 1, 0, keyed.raw)))) OVER (PARTITION BY keyed.sk))) - keyed.raw, lagInFrame(keyed.raw, 1, keyed.raw) OVER (PARTITION BY keyed.sk, keyed.stale ORDER BY keyed.t ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW))) AS pv,
+          lagInFrame(keyed.t, 1, keyed.t) OVER (PARTITION BY keyed.sk, keyed.stale ORDER BY keyed.t ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS pt,
+          count() OVER (PARTITION BY keyed.sk, keyed.stale ORDER BY keyed.t ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS n
+        FROM (SELECT
+          reported.sk AS sk,
+          any(reported.MetricName) AS MetricName,
+          any(reported.ServiceName) AS ServiceName,
+          any(reported.Attributes) AS Attributes,
+          any(reported.ResourceAttributes) AS ResourceAttributes,
+          reported.t AS t,
+          any(reported.isDelta) AS isDelta,
+          any(reported.stale) AS stale,
+          any(reported.le) AS le,
+          any(reported.raw) AS raw
+        FROM (SELECT
+          (cityHash64(sampled.MetricName, ((if((arrayFirst(_t -> _t.1 = 'job', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5) != '', (arrayFirst(_t -> _t.1 = 'job', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5), if((sampled.ResourceAttributes['service.namespace']) != '', concat((sampled.ResourceAttributes['service.namespace']), '/', (if(sampled.ResourceAttributes['service.name'] != '', sampled.ResourceAttributes['service.name'], sampled.ServiceName))), (if(sampled.ResourceAttributes['service.name'] != '', sampled.ResourceAttributes['service.name'], sampled.ServiceName))))), (if((arrayFirst(_t -> _t.1 = 'instance', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5) != '', (arrayFirst(_t -> _t.1 = 'instance', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5), sampled.ResourceAttributes['service.instance.id'])), arrayMap(_t -> (_t.1, _t.5), (arrayFilter((_t, _u) -> _u = 1 AND _t.1 NOT IN ('job', 'instance'), (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))))))))))))), sampled.pair[1])) AS sk,
+          sampled.MetricName AS MetricName,
+          sampled.ServiceName AS ServiceName,
+          sampled.Attributes AS Attributes,
+          sampled.ResourceAttributes AS ResourceAttributes,
+          sampled.t AS t,
+          sampled.isDelta AS isDelta,
+          sampled.stale AS stale,
+          (sampled.pair[1]) AS le,
+          (sampled.pair[2]) AS raw
+        FROM (SELECT
+          scan.MetricName AS MetricName,
+          scan.ServiceName AS ServiceName,
+          scan.Attributes AS Attributes,
+          scan.ResourceAttributes AS ResourceAttributes,
+          scan.t AS t,
+          scan.isDelta AS isDelta,
+          scan.stale AS stale,
+          scan.pair AS pair
+        FROM (SELECT
+          ('target_info') AS MetricName,
+          buckets.service AS ServiceName,
+          buckets.labels AS Attributes,
+          (CAST(map(), 'Map(String, String)')) AS ResourceAttributes,
+          (arrayJoin(arrayFilter(_t -> _t > (1767263400000) AND _t <= (1767449700000), arrayDistinct([buckets.first, buckets.last])))) AS t,
+          (0) AS isDelta,
+          (0) AS stale,
+          ([toFloat64(0), toFloat64(1)]) AS pair,
+          (toInt64(0)) AS scale,
+          (toInt64(0)) AS offset,
+          (emptyArrayFloat64()) AS counts,
+          (toFloat64(0)) AS below,
+          (toInt64(0)) AS m,
+          (toFloat64(0)) AS lowExp,
+          (toFloat64(0)) AS highExp,
+          (emptyArrayFloat64()) AS bounds,
+          (emptyArrayFloat64()) AS seriesBounds
+        FROM (SELECT
+          reports.service AS service,
+          reports.labels AS labels,
+          reports.bucket AS bucket,
+          min(reports.first) AS first,
+          max(reports.last) AS last
+        FROM (SELECT
+          (if(resources.ResourceAttributes['service.name'] != '', resources.ResourceAttributes['service.name'], resources.ServiceName)) AS service,
+          (mapFromArrays(arrayConcat(['job', 'instance'], mapKeys((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), resources.ResourceAttributes))))), arrayConcat([(if(((map('job', resources.Job, 'instance', resources.Instance))['job']) != '', ((map('job', resources.Job, 'instance', resources.Instance))['job']), if((resources.ResourceAttributes['service.namespace']) != '', concat((resources.ResourceAttributes['service.namespace']), '/', (if(resources.ResourceAttributes['service.name'] != '', resources.ResourceAttributes['service.name'], resources.ServiceName))), (if(resources.ResourceAttributes['service.name'] != '', resources.ResourceAttributes['service.name'], resources.ServiceName))))), (if(((map('job', resources.Job, 'instance', resources.Instance))['instance']) != '', ((map('job', resources.Job, 'instance', resources.Instance))['instance']), resources.ResourceAttributes['service.instance.id']))], mapValues((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), resources.ResourceAttributes))))))) AS labels,
+          resources.bucket AS bucket,
+          resources.first AS first,
+          resources.last AS last
+        FROM (
+SELECT
+          metrics_sum.ServiceName AS ServiceName,
+          (metrics_sum.Attributes['job']) AS Job,
+          (metrics_sum.Attributes['instance']) AS Instance,
+          metrics_sum.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_sum.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_sum.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_sum.TimeUnix))) AS last
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND (metrics_sum.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_sum.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (bitAnd(Flags, 1) = 0)
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
+UNION ALL
+SELECT
+          metrics_gauge.ServiceName AS ServiceName,
+          (metrics_gauge.Attributes['job']) AS Job,
+          (metrics_gauge.Attributes['instance']) AS Instance,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_gauge.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_gauge.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_gauge.TimeUnix))) AS last
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND (metrics_gauge.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_gauge.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (bitAnd(Flags, 1) = 0)
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
+UNION ALL
+SELECT
+          metrics_histogram.ServiceName AS ServiceName,
+          (metrics_histogram.Attributes['job']) AS Job,
+          (metrics_histogram.Attributes['instance']) AS Instance,
+          metrics_histogram.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_histogram.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_histogram.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_histogram.TimeUnix))) AS last
+        FROM metrics_histogram
+        WHERE metrics_histogram.OrgId = 'org_sql_catalog'
+          AND (metrics_histogram.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_histogram.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (bitAnd(Flags, 1) = 0)
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
+UNION ALL
+SELECT
+          metrics_exponential_histogram.ServiceName AS ServiceName,
+          (metrics_exponential_histogram.Attributes['job']) AS Job,
+          (metrics_exponential_histogram.Attributes['instance']) AS Instance,
+          metrics_exponential_histogram.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_exponential_histogram.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_exponential_histogram.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_exponential_histogram.TimeUnix))) AS last
+        FROM metrics_exponential_histogram
+        WHERE metrics_exponential_histogram.OrgId = 'org_sql_catalog'
+          AND (metrics_exponential_histogram.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_exponential_histogram.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (bitAnd(Flags, 1) = 0)
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
+) AS resources
+        WHERE (arrayExists(_k -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), mapKeys(resources.ResourceAttributes)))) AS reports
+        GROUP BY service, labels, bucket) AS buckets) AS scan) AS sampled) AS reported
+        GROUP BY sk, t) AS keyed) AS windowed
         WHERE windowed.stale = 0) AS placed
         GROUP BY sk, end) AS buckets
         GROUP BY series
@@ -11056,7 +12696,7 @@ ORDER BY metricServiceName ASC, metricName ASC
 LIMIT 10000
 FORMAT JSON
 
--- builder:service-infra:serviceWorkloadsSQL:default  [e9f241ba]
+-- builder:service-infra:serviceWorkloadsSQL:default  [b1398b84]
 SELECT
           swm.serviceName AS serviceName,
           swm.workloadKind AS workloadKind,
@@ -11078,19 +12718,26 @@ SELECT
           AND service_platforms_hourly.ServiceName IN ('api', 'checkout')
         GROUP BY serviceName) AS swm
         LEFT JOIN (SELECT
-          multiIf(metrics_gauge.ResourceAttributes['k8s.deployment.name'] != '', 'deployment', metrics_gauge.ResourceAttributes['k8s.statefulset.name'] != '', 'statefulset', metrics_gauge.ResourceAttributes['k8s.daemonset.name'] != '', 'daemonset', 'unknown') AS workloadKind,
-          multiIf(metrics_gauge.ResourceAttributes['k8s.deployment.name'] != '', metrics_gauge.ResourceAttributes['k8s.deployment.name'], metrics_gauge.ResourceAttributes['k8s.statefulset.name'] != '', metrics_gauge.ResourceAttributes['k8s.statefulset.name'], metrics_gauge.ResourceAttributes['k8s.daemonset.name'] != '', metrics_gauge.ResourceAttributes['k8s.daemonset.name'], '') AS workloadName,
-          metrics_gauge.ResourceAttributes['k8s.namespace.name'] AS namespace,
-          max(metrics_gauge.ResourceAttributes['k8s.cluster.name']) AS clusterName,
-          uniq(metrics_gauge.ResourceAttributes['k8s.pod.uid']) AS podCount,
-          avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization') AS avgCpuLimitPct,
-          avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization') AS avgMemoryLimitPct
+          multiIf(arrayElement(infra_points.ResourceAttributes, 'k8s.deployment.name') != '', 'deployment', arrayElement(infra_points.ResourceAttributes, 'k8s.statefulset.name') != '', 'statefulset', arrayElement(infra_points.ResourceAttributes, 'k8s.daemonset.name') != '', 'daemonset', 'unknown') AS workloadKind,
+          multiIf(arrayElement(infra_points.ResourceAttributes, 'k8s.deployment.name') != '', arrayElement(infra_points.ResourceAttributes, 'k8s.deployment.name'), arrayElement(infra_points.ResourceAttributes, 'k8s.statefulset.name') != '', arrayElement(infra_points.ResourceAttributes, 'k8s.statefulset.name'), arrayElement(infra_points.ResourceAttributes, 'k8s.daemonset.name') != '', arrayElement(infra_points.ResourceAttributes, 'k8s.daemonset.name'), '') AS workloadName,
+          arrayElement(infra_points.ResourceAttributes, 'k8s.namespace.name') AS namespace,
+          max(arrayElement(infra_points.ResourceAttributes, 'k8s.cluster.name')) AS clusterName,
+          uniq(arrayElement(infra_points.ResourceAttributes, 'k8s.pod.uid')) AS podCount,
+          avgIf(infra_points.Value, infra_points.MetricName = 'k8s.pod.cpu_limit_utilization') AS avgCpuLimitPct,
+          avgIf(infra_points.Value, infra_points.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')) AS avgMemoryLimitPct
+        FROM (
+SELECT
+          metrics_gauge.TimeUnix AS TimeUnix,
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization'], ['k8s.pod.cpu_limit_utilization'], metrics_gauge.MetricName) AS MetricName,
+          metrics_gauge.Value AS Value,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.memory_limit_utilization')
           AND metrics_gauge.ResourceAttributes['k8s.pod.uid'] != ''
+) AS infra_points
         GROUP BY workloadKind, workloadName, namespace) AS wm ON ((swm.workloadKind = wm.workloadKind AND swm.workloadName = wm.workloadName) AND swm.namespace = wm.namespace)
         WHERE swm.workloadName != ''
         ORDER BY serviceName ASC, workloadName ASC
@@ -11159,7 +12806,7 @@ SELECT
         GROUP BY hourTs
         FORMAT JSON
 
--- builder:service-map-rollup:serviceMapResolutionsRollupSQL:default  [0db269c7]
+-- builder:service-map-rollup:serviceMapResolutionsRollupSQL:default  [f5ce68fe]
 SELECT
           p.OrgId AS OrgId,
           toStartOfHour(p.Timestamp) AS Hour,
@@ -11173,14 +12820,29 @@ SELECT
           traces.TraceId AS TraceId,
           traces.SpanId AS SpanId,
           traces.ServiceName AS ServiceName,
-          traces.SpanAttributes['server.address'] AS ServerAddress,
+          multiIf(
+              SpanAttributes['server.address'] != '', SpanAttributes['server.address'],
+              SpanAttributes['net.peer.name'] != '', SpanAttributes['net.peer.name'],
+              replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              '') AS ServerAddress,
           coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS DeploymentEnv
         FROM traces
         WHERE traces.SpanKind IN ('Client', 'Producer')
           AND traces.Timestamp >= '2026-01-01 10:30:00'
           AND traces.Timestamp < '2026-01-03 14:15:00'
           AND traces.OrgId = 'org_sql_catalog'
-          AND traces.SpanAttributes['server.address'] != '') AS p
+          AND (SpanAttributes['server.address'] != '' OR SpanAttributes['net.peer.name'] != '' OR SpanAttributes['http.host'] != '' OR SpanAttributes['url.full'] != '' OR SpanAttributes['http.url'] != '' OR SpanAttributes['url.authority'] != '')
+          AND multiIf(
+              SpanAttributes['server.address'] != '', SpanAttributes['server.address'],
+              SpanAttributes['net.peer.name'] != '', SpanAttributes['net.peer.name'],
+              replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              '') != '') AS p
         INNER JOIN (SELECT
           traces.TraceId AS TraceId,
           traces.ParentSpanId AS ParentSpanId,
@@ -11194,7 +12856,7 @@ SELECT
         GROUP BY OrgId, Hour, SourceService, ParentServerAddress, ResolvedTargetService, DeploymentEnv
         FORMAT JSON
 
--- builder:service-map:dbQueryVolumeQuery:allDatabases  [b673faec]
+-- builder:service-map:dbQueryVolumeQuery:allDatabases  [8a77f824]
 SELECT
           shape.serviceName AS serviceName,
           shape.dbSystem AS dbSystem,
@@ -11222,7 +12884,7 @@ SELECT
         FROM (
 SELECT
           service_map_db_query_shapes_hourly.ServiceName AS bService,
-          service_map_db_query_shapes_hourly.DbSystem AS bSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS bSystem,
           if(match(service_map_db_query_shapes_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_query_shapes_hourly.DbNamespace) AS bNamespace,
           service_map_db_query_shapes_hourly.QueryKey AS queryKey,
           any(service_map_db_query_shapes_hourly.QueryLabel) AS bLabel,
@@ -11241,7 +12903,7 @@ SELECT
 UNION ALL
 SELECT
           traces.ServiceName AS bService,
-          coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS bSystem,
+          transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS bSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS bNamespace,
           coalesce(
   nullIf(SpanAttributes['db.query.fingerprint'], ''),
@@ -11288,7 +12950,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- builder:service-map:dbQueryVolumeQuery:scoped  [44d613e3]
+-- builder:service-map:dbQueryVolumeQuery:scoped  [da262ea6]
 SELECT
           shape.serviceName AS serviceName,
           shape.dbSystem AS dbSystem,
@@ -11316,7 +12978,7 @@ SELECT
         FROM (
 SELECT
           service_map_db_query_shapes_hourly.ServiceName AS bService,
-          service_map_db_query_shapes_hourly.DbSystem AS bSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS bSystem,
           if(match(service_map_db_query_shapes_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_query_shapes_hourly.DbNamespace) AS bNamespace,
           service_map_db_query_shapes_hourly.QueryKey AS queryKey,
           any(service_map_db_query_shapes_hourly.QueryLabel) AS bLabel,
@@ -11331,14 +12993,14 @@ SELECT
         WHERE service_map_db_query_shapes_hourly.OrgId = 'org_sql_catalog'
           AND service_map_db_query_shapes_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_query_shapes_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND service_map_db_query_shapes_hourly.DbSystem = 'postgresql'
+          AND transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
           AND service_map_db_query_shapes_hourly.ServiceName = 'api'
           AND service_map_db_query_shapes_hourly.DeploymentEnv = 'production'
         GROUP BY bService, bSystem, bNamespace, queryKey
 UNION ALL
 SELECT
           traces.ServiceName AS bService,
-          coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS bSystem,
+          transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS bSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS bNamespace,
           coalesce(
   nullIf(SpanAttributes['db.query.fingerprint'], ''),
@@ -11377,7 +13039,7 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
           AND traces.ServiceName = 'api'
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'
         GROUP BY bService, bSystem, bNamespace, queryKey
@@ -11387,7 +13049,7 @@ SELECT
         LIMIT 20
         FORMAT JSON
 
--- builder:service-map:serviceDbEdgesForServiceQuery:default  [210f8682]
+-- builder:service-map:serviceDbEdgesForServiceQuery:default  [4135be41]
 SELECT
           edges.sourceService AS sourceService,
           edges.dbSystem AS dbSystem,
@@ -11401,7 +13063,7 @@ SELECT
         FROM (
 SELECT
           service_map_db_edges_hourly.ServiceName AS sourceService,
-          service_map_db_edges_hourly.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(service_map_db_edges_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_edges_hourly.DbNamespace) AS dbNamespace,
           sum(service_map_db_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_hourly.ErrorCount) AS bucketErrorCount,
@@ -11419,7 +13081,7 @@ SELECT
 UNION ALL
 SELECT
           service_map_db_edges_minutely.ServiceName AS sourceService,
-          service_map_db_edges_minutely.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           service_map_db_edges_minutely.DbNamespace AS dbNamespace,
           sum(service_map_db_edges_minutely.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_minutely.ErrorCount) AS bucketErrorCount,
@@ -11444,7 +13106,7 @@ SELECT
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
-          coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS dbSystem,
+          transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS dbNamespace,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
@@ -11473,7 +13135,7 @@ SELECT
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDbEdgesSQL:default  [6a23e07b]
+-- builder:service-map:serviceDbEdgesSQL:default  [72bc72d6]
 SELECT
           edges.sourceService AS sourceService,
           edges.dbSystem AS dbSystem,
@@ -11487,7 +13149,7 @@ SELECT
         FROM (
 SELECT
           service_map_db_edges_hourly.ServiceName AS sourceService,
-          service_map_db_edges_hourly.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(service_map_db_edges_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_edges_hourly.DbNamespace) AS dbNamespace,
           sum(service_map_db_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_hourly.ErrorCount) AS bucketErrorCount,
@@ -11504,7 +13166,7 @@ SELECT
 UNION ALL
 SELECT
           service_map_db_edges_minutely.ServiceName AS sourceService,
-          service_map_db_edges_minutely.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           service_map_db_edges_minutely.DbNamespace AS dbNamespace,
           sum(service_map_db_edges_minutely.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_minutely.ErrorCount) AS bucketErrorCount,
@@ -11528,7 +13190,7 @@ SELECT
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
-          coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS dbSystem,
+          transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS dbNamespace,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
@@ -11557,7 +13219,7 @@ SELECT
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDbEdgesSQL:env-scoped  [23ac4af0]
+-- builder:service-map:serviceDbEdgesSQL:env-scoped  [c2c5e7f9]
 SELECT
           edges.sourceService AS sourceService,
           edges.dbSystem AS dbSystem,
@@ -11571,7 +13233,7 @@ SELECT
         FROM (
 SELECT
           service_map_db_edges_hourly.ServiceName AS sourceService,
-          service_map_db_edges_hourly.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(service_map_db_edges_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_edges_hourly.DbNamespace) AS dbNamespace,
           sum(service_map_db_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_hourly.ErrorCount) AS bucketErrorCount,
@@ -11589,7 +13251,7 @@ SELECT
 UNION ALL
 SELECT
           service_map_db_edges_minutely.ServiceName AS sourceService,
-          service_map_db_edges_minutely.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           service_map_db_edges_minutely.DbNamespace AS dbNamespace,
           sum(service_map_db_edges_minutely.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_minutely.ErrorCount) AS bucketErrorCount,
@@ -11614,7 +13276,7 @@ SELECT
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
-          coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS dbSystem,
+          transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS dbNamespace,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
@@ -11644,7 +13306,7 @@ SELECT
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDbQuerySpansQuery:default  [274db5ff]
+-- builder:service-map:serviceDbQuerySpansQuery:default  [b1042160]
 SELECT
           traces.TraceId AS traceId,
           traces.SpanId AS spanId,
@@ -11657,7 +13319,7 @@ SELECT
           AND traces.Timestamp <= toDateTime('2026-01-03 14:15:00')
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
           AND if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) IN ('orders')
           AND multiIf(
   SpanAttributes['db.query.fingerprint'] != '', SpanAttributes['db.query.fingerprint'],
@@ -11677,7 +13339,7 @@ SELECT
         LIMIT 5
         FORMAT JSON
 
--- builder:service-map:serviceDbQuerySummarySQL:default  [6c2cc268]
+-- builder:service-map:serviceDbQuerySummarySQL:default  [c8fd1f67]
 SELECT
           sum(branches.bCount) AS queryCount,
           sum(branches.bEst) AS estimatedQueryCount,
@@ -11701,7 +13363,7 @@ SELECT
         WHERE service_map_db_query_shapes_hourly.OrgId = 'org_sql_catalog'
           AND service_map_db_query_shapes_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_query_shapes_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND service_map_db_query_shapes_hourly.DbSystem = 'postgresql'
+          AND transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
 UNION ALL
 SELECT
           count() AS bCount,
@@ -11718,11 +13380,11 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
 ) AS branches
         FORMAT JSON
 
--- builder:service-map:serviceDbQueryTimeseriesSQL:hourly-buckets  [f4a3fb65]
+-- builder:service-map:serviceDbQueryTimeseriesSQL:hourly-buckets  [1f03681e]
 SELECT
           buckets.bucket AS bucket,
           sum(buckets.bCount) AS queryCount,
@@ -11745,7 +13407,7 @@ SELECT
         WHERE service_map_db_query_shapes_hourly.OrgId = 'org_sql_catalog'
           AND service_map_db_query_shapes_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_query_shapes_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND service_map_db_query_shapes_hourly.DbSystem = 'postgresql'
+          AND transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
         GROUP BY bucket
 UNION ALL
 SELECT
@@ -11763,7 +13425,7 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
         GROUP BY bucket
 ) AS buckets
         GROUP BY bucket
@@ -11771,7 +13433,7 @@ SELECT
         LIMIT 2000
         FORMAT JSON
 
--- builder:service-map:serviceDbQueryTimeseriesSQL:sub-hour-buckets  [c38631df]
+-- builder:service-map:serviceDbQueryTimeseriesSQL:sub-hour-buckets  [8efdf1e0]
 SELECT
           toStartOfInterval(toDateTime(traces.Timestamp), INTERVAL 300 SECOND) AS bucket,
           count() AS queryCount,
@@ -11787,13 +13449,13 @@ SELECT
           AND traces.Timestamp <= toDateTime('2026-01-03 14:15:00')
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
         GROUP BY bucket
         ORDER BY bucket ASC
         LIMIT 2000
         FORMAT JSON
 
--- builder:service-map:serviceDbTopQueriesSQL:default  [eaaad583]
+-- builder:service-map:serviceDbTopQueriesSQL:default  [e3ef11d2]
 SELECT
           shape.queryKey AS queryKey,
           if(sampleStatement != '', substring(trimBoth(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(sampleStatement, '\'[^\']*\'', '?'), '(?i)\\bin\\s*\\([^)]*\\)', 'IN (?)'), '[0-9]+(\\.[0-9]+)?', '?'), '\\s+', ' ')), 1, 220), fallbackLabel) AS queryLabel,
@@ -11840,7 +13502,7 @@ SELECT
         WHERE service_map_db_query_shapes_hourly.OrgId = 'org_sql_catalog'
           AND service_map_db_query_shapes_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_query_shapes_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND service_map_db_query_shapes_hourly.DbSystem = 'postgresql'
+          AND transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
         GROUP BY queryKey
 UNION ALL
 SELECT
@@ -11884,7 +13546,7 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
         GROUP BY queryKey
 ) AS shapes
         GROUP BY queryKey) AS shape
@@ -12167,7 +13829,7 @@ SELECT
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceExternalEdgesSQL:default  [5eb951e4]
+-- builder:service-map:serviceExternalEdgesSQL:default  [dee49017]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetType AS targetType,
@@ -12183,7 +13845,7 @@ SELECT
 SELECT
           service_external_edges_hourly.ServiceName AS sourceService,
           service_external_edges_hourly.TargetType AS targetType,
-          service_external_edges_hourly.TargetSystem AS targetSystem,
+          transform(TargetSystem, ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc']) AS targetSystem,
           service_external_edges_hourly.TargetName AS targetName,
           sum(service_external_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_external_edges_hourly.ErrorCount) AS bucketErrorCount,
@@ -12201,9 +13863,33 @@ SELECT
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), 'messaging', (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), 'rpc', 'http') AS targetType,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), traces.SpanAttributes['messaging.system'], (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), traces.SpanAttributes['rpc.system'], '') AS targetSystem,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), if(coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '', coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']), traces.SpanAttributes['messaging.system']), (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), if(traces.SpanAttributes['rpc.service'] != '', traces.SpanAttributes['rpc.service'], traces.SpanAttributes['rpc.system']), if(traces.SpanAttributes['server.address'] != '', traces.SpanAttributes['server.address'], if(traces.SpanAttributes['http.host'] != '', traces.SpanAttributes['http.host'], traces.SpanAttributes['url.authority']))) AS targetName,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''), 'messaging',
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''), 'rpc',
+            'http'
+          ) AS targetType,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''), SpanAttributes['messaging.system'],
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''), transform(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']), ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc']),
+            ''
+          ) AS targetSystem,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''),
+              if(coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '', coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']), SpanAttributes['messaging.system']),
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''),
+              multiIf(
+                SpanAttributes['rpc.service'] != '', SpanAttributes['rpc.service'],
+                if(lower(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system'])) = 'jsonrpc', '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$')) != '', if(lower(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system'])) = 'jsonrpc', '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$')),
+                transform(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']), ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc'])),
+            multiIf(
+              SpanAttributes['server.address'] != '', SpanAttributes['server.address'],
+              SpanAttributes['net.peer.name'] != '', SpanAttributes['net.peer.name'],
+              replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              trimBoth(SpanAttributes['peer.service']))
+          ) AS targetName,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
           sum(traces.Duration / 1000000) AS bucketDurationSumMs,
@@ -12218,25 +13904,45 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = ''
-          AND ((((((traces.SpanAttributes['server.address'] != '' OR traces.SpanAttributes['http.host'] != '') OR traces.SpanAttributes['url.authority'] != '') OR coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '') OR traces.SpanAttributes['messaging.system'] != '') OR traces.SpanAttributes['rpc.service'] != '') OR traces.SpanAttributes['rpc.system'] != '')
+          AND (
+               SpanAttributes['server.address'] != ''
+            OR SpanAttributes['net.peer.name'] != ''
+            OR SpanAttributes['http.host'] != ''
+            OR SpanAttributes['url.full'] != ''
+            OR SpanAttributes['http.url'] != ''
+            OR SpanAttributes['url.authority'] != ''
+            OR SpanAttributes['peer.service'] != ''
+            OR SpanAttributes['messaging.system'] != ''
+            OR SpanAttributes['rpc.service'] != ''
+            OR SpanAttributes['rpc.system.name'] != ''
+            OR SpanAttributes['rpc.system'] != ''
+            OR coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != ''
+          )
         GROUP BY sourceService, targetType, targetSystem, targetName
         HAVING targetName != ''
 ) AS edges
-        WHERE NOT ((edges.targetType = 'http' AND edges.targetName IN (SELECT
+        WHERE NOT ((edges.targetType = 'http' AND (edges.targetName IN (SELECT
           service_address_resolutions_hourly.ParentServerAddress AS ParentServerAddress
         FROM service_address_resolutions_hourly
         WHERE service_address_resolutions_hourly.OrgId = 'org_sql_catalog'
           AND service_address_resolutions_hourly.SourceService = 'web'
           AND service_address_resolutions_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND service_address_resolutions_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND service_address_resolutions_hourly.Hour < toStartOfHour(addSeconds(toDateTime('2026-01-03 14:15:00'), 3599))
           AND service_address_resolutions_hourly.ParentServerAddress != ''
-        GROUP BY ParentServerAddress)))
+        GROUP BY ParentServerAddress) OR edges.targetName IN (SELECT
+          service_map_edges_hourly.TargetService AS TargetService
+        FROM service_map_edges_hourly
+        WHERE service_map_edges_hourly.OrgId = 'org_sql_catalog'
+          AND service_map_edges_hourly.SourceService = 'web'
+          AND service_map_edges_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_map_edges_hourly.Hour < toStartOfHour(addSeconds(toDateTime('2026-01-03 14:15:00'), 3599))
+        GROUP BY TargetService))))
         GROUP BY sourceService, targetType, targetSystem, targetName
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceExternalEdgesSQL:env-scoped  [29394199]
+-- builder:service-map:serviceExternalEdgesSQL:env-scoped  [71c7f87e]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetType AS targetType,
@@ -12252,7 +13958,7 @@ SELECT
 SELECT
           service_external_edges_hourly.ServiceName AS sourceService,
           service_external_edges_hourly.TargetType AS targetType,
-          service_external_edges_hourly.TargetSystem AS targetSystem,
+          transform(TargetSystem, ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc']) AS targetSystem,
           service_external_edges_hourly.TargetName AS targetName,
           sum(service_external_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_external_edges_hourly.ErrorCount) AS bucketErrorCount,
@@ -12271,9 +13977,33 @@ SELECT
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), 'messaging', (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), 'rpc', 'http') AS targetType,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), traces.SpanAttributes['messaging.system'], (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), traces.SpanAttributes['rpc.system'], '') AS targetSystem,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), if(coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '', coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']), traces.SpanAttributes['messaging.system']), (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), if(traces.SpanAttributes['rpc.service'] != '', traces.SpanAttributes['rpc.service'], traces.SpanAttributes['rpc.system']), if(traces.SpanAttributes['server.address'] != '', traces.SpanAttributes['server.address'], if(traces.SpanAttributes['http.host'] != '', traces.SpanAttributes['http.host'], traces.SpanAttributes['url.authority']))) AS targetName,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''), 'messaging',
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''), 'rpc',
+            'http'
+          ) AS targetType,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''), SpanAttributes['messaging.system'],
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''), transform(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']), ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc']),
+            ''
+          ) AS targetSystem,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''),
+              if(coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '', coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']), SpanAttributes['messaging.system']),
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''),
+              multiIf(
+                SpanAttributes['rpc.service'] != '', SpanAttributes['rpc.service'],
+                if(lower(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system'])) = 'jsonrpc', '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$')) != '', if(lower(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system'])) = 'jsonrpc', '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$')),
+                transform(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']), ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc'])),
+            multiIf(
+              SpanAttributes['server.address'] != '', SpanAttributes['server.address'],
+              SpanAttributes['net.peer.name'] != '', SpanAttributes['net.peer.name'],
+              replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              trimBoth(SpanAttributes['peer.service']))
+          ) AS targetName,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
           sum(traces.Duration / 1000000) AS bucketDurationSumMs,
@@ -12288,21 +14018,42 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = ''
-          AND ((((((traces.SpanAttributes['server.address'] != '' OR traces.SpanAttributes['http.host'] != '') OR traces.SpanAttributes['url.authority'] != '') OR coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '') OR traces.SpanAttributes['messaging.system'] != '') OR traces.SpanAttributes['rpc.service'] != '') OR traces.SpanAttributes['rpc.system'] != '')
+          AND (
+               SpanAttributes['server.address'] != ''
+            OR SpanAttributes['net.peer.name'] != ''
+            OR SpanAttributes['http.host'] != ''
+            OR SpanAttributes['url.full'] != ''
+            OR SpanAttributes['http.url'] != ''
+            OR SpanAttributes['url.authority'] != ''
+            OR SpanAttributes['peer.service'] != ''
+            OR SpanAttributes['messaging.system'] != ''
+            OR SpanAttributes['rpc.service'] != ''
+            OR SpanAttributes['rpc.system.name'] != ''
+            OR SpanAttributes['rpc.system'] != ''
+            OR coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != ''
+          )
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'
         GROUP BY sourceService, targetType, targetSystem, targetName
         HAVING targetName != ''
 ) AS edges
-        WHERE NOT ((edges.targetType = 'http' AND edges.targetName IN (SELECT
+        WHERE NOT ((edges.targetType = 'http' AND (edges.targetName IN (SELECT
           service_address_resolutions_hourly.ParentServerAddress AS ParentServerAddress
         FROM service_address_resolutions_hourly
         WHERE service_address_resolutions_hourly.OrgId = 'org_sql_catalog'
           AND service_address_resolutions_hourly.SourceService = 'web'
           AND service_address_resolutions_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND service_address_resolutions_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND service_address_resolutions_hourly.Hour < toStartOfHour(addSeconds(toDateTime('2026-01-03 14:15:00'), 3599))
           AND service_address_resolutions_hourly.ParentServerAddress != ''
           AND service_address_resolutions_hourly.DeploymentEnv = 'production'
-        GROUP BY ParentServerAddress)))
+        GROUP BY ParentServerAddress) OR edges.targetName IN (SELECT
+          service_map_edges_hourly.TargetService AS TargetService
+        FROM service_map_edges_hourly
+        WHERE service_map_edges_hourly.OrgId = 'org_sql_catalog'
+          AND service_map_edges_hourly.SourceService = 'web'
+          AND service_map_edges_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_map_edges_hourly.Hour < toStartOfHour(addSeconds(toDateTime('2026-01-03 14:15:00'), 3599))
+          AND service_map_edges_hourly.DeploymentEnv = 'production'
+        GROUP BY TargetService))))
         GROUP BY sourceService, targetType, targetSystem, targetName
         ORDER BY callCount DESC
         LIMIT 200
@@ -14912,7 +16663,26 @@ SELECT
         ORDER BY bytes DESC
         FORMAT JSON
 
--- builder:traces:traceListQuery:grouped  [647906ff]
+-- builder:traces:spanLinkedFromQuery:one-span  [730a7858]
+SELECT
+          span_links.TraceId AS traceId,
+          span_links.SpanId AS spanId,
+          span_links.ServiceName AS serviceName,
+          span_links.SpanName AS spanName,
+          span_links.SpanKind AS spanKind,
+          span_links.Timestamp AS timestamp,
+          span_links.LinkedSpanId AS linkedSpanId
+        FROM span_links
+        WHERE span_links.OrgId = 'org_sql_catalog'
+          AND span_links.LinkedTraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND span_links.LinkedSpanId = '00f067aa0ba902b7'
+          AND span_links.Timestamp >= '2026-01-01 10:30:00'
+          AND span_links.Timestamp <= '2026-01-03 14:15:00'
+        ORDER BY timestamp DESC, traceId ASC, spanId ASC
+        LIMIT 51
+        FORMAT JSON
+
+-- builder:traces:traceListQuery:grouped  [f3ad125c]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -14929,7 +16699,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
@@ -14956,6 +16727,140 @@ SELECT
         GROUP BY traceId
         ORDER BY startSecond DESC, traceId DESC
         LIMIT 25
+        FORMAT JSON
+
+-- builder:traces:traceListQuery:index-missing-root  [d0c33ead]
+SELECT
+          traces.TraceId AS traceId,
+          min(traces.Timestamp) AS startTime,
+          toDateTime(min(traces.Timestamp)) AS startSecond,
+          fromUnixTimestamp64Nano(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration))) AS endTime,
+          intDiv(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) - min(toUnixTimestamp64Nano(traces.Timestamp)), 1000) AS durationMicros,
+          intDiv(argMin(traces.Duration, (if(ParentSpanId = '', 0, 1), Timestamp)), 1000) AS rootDurationMicros,
+          count() AS spanCount,
+          arrayDistinct(arrayPushFront(arraySort(groupUniqArray(traces.ServiceName)), argMin(traces.ServiceName, (if(ParentSpanId = '', 0, 1), Timestamp)))) AS services,
+          argMin(traces.SpanName, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanName,
+          argMin(traces.SpanKind, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanKind,
+          argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanStatusCode,
+          argMin(if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpMethod,
+          argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
+          argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
+          argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId IN (SELECT traceId FROM (SELECT
+          trace_index.TraceId AS traceId,
+          min(trace_index.MinTimestamp) AS ts,
+          sum(trace_index.SpanCount) AS spans
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
+        GROUP BY traceId
+        HAVING min(trace_index.MinTimestamp) >= '2026-01-01 10:30:00'
+          AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
+          AND min(trace_index.AllSpansCounted) = 1
+          AND max(trace_index.HasRoot) = 0
+          AND countIf(trace_index.ServiceName = 'api') > 0
+        ORDER BY ts DESC, traceId DESC
+        LIMIT 25))
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9))
+        GROUP BY traceId
+        ORDER BY startTime DESC, traceId DESC
+        LIMIT 25
+        FORMAT JSON
+
+-- builder:traces:traceListQuery:index-span-count  [243c65fa]
+SELECT
+          traces.TraceId AS traceId,
+          min(traces.Timestamp) AS startTime,
+          toDateTime(min(traces.Timestamp)) AS startSecond,
+          fromUnixTimestamp64Nano(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration))) AS endTime,
+          intDiv(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) - min(toUnixTimestamp64Nano(traces.Timestamp)), 1000) AS durationMicros,
+          intDiv(argMin(traces.Duration, (if(ParentSpanId = '', 0, 1), Timestamp)), 1000) AS rootDurationMicros,
+          count() AS spanCount,
+          arrayDistinct(arrayPushFront(arraySort(groupUniqArray(traces.ServiceName)), argMin(traces.ServiceName, (if(ParentSpanId = '', 0, 1), Timestamp)))) AS services,
+          argMin(traces.SpanName, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanName,
+          argMin(traces.SpanKind, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanKind,
+          argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanStatusCode,
+          argMin(if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpMethod,
+          argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
+          argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
+          argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId IN (SELECT traceId FROM (SELECT
+          trace_index.TraceId AS traceId,
+          min(trace_index.MinTimestamp) AS ts,
+          sum(trace_index.SpanCount) AS spans
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
+          AND TraceId IN (SELECT traceId FROM (SELECT
+          trace_list_mv.TraceId AS traceId,
+          trace_list_mv.Timestamp AS ts,
+          trace_list_mv.Duration AS d
+        FROM trace_list_mv
+        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
+          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
+          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
+          AND trace_list_mv.ServiceName = 'api'))
+        GROUP BY traceId
+        HAVING min(trace_index.MinTimestamp) >= '2026-01-01 10:30:00'
+          AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
+          AND min(trace_index.AllSpansCounted) = 1
+          AND max(trace_index.HasRoot) = 1
+          AND sum(trace_index.SpanCount) >= 20
+          AND sum(trace_index.SpanCount) <= 5000
+        ORDER BY spans DESC, ts DESC, traceId DESC
+        LIMIT 25
+        OFFSET 25))
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9))
+        GROUP BY traceId
+        ORDER BY spanCount DESC, startTime DESC, traceId DESC
+        LIMIT 25
+        FORMAT JSON
+
+-- builder:traces:traceRootFacetQuery:default  [f50d23f3]
+SELECT
+          trace_roots.root AS name,
+          count() AS count
+        FROM (SELECT
+          trace_index.TraceId AS traceId,
+          multiIf(min(trace_index.AllSpansCounted) = 0, 'unknown', max(trace_index.HasRoot) = 1, 'stored', 'missing') AS root
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
+        GROUP BY traceId
+        HAVING min(trace_index.MinTimestamp) >= '2026-01-01 10:30:00'
+          AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
+          AND countIf(trace_index.ServiceName = 'api') > 0) AS trace_roots
+        GROUP BY name
+        ORDER BY count DESC, name ASC
         FORMAT JSON
 
 -- builder:traces:traceServicesByTraceIdsQuery:page-enrichment  [f148fef7]
@@ -26636,7 +28541,7 @@ SELECT
         LIMIT 1000
         FORMAT JSON
 
--- pipe:list_logs:default:baseline  [874573ce]
+-- pipe:list_logs:default:baseline  [5fe1ebb6]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -26646,6 +28551,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -26669,7 +28576,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_logs:default:bloom  [874573ce]
+-- pipe:list_logs:default:bloom  [5fe1ebb6]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -26679,6 +28586,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -26702,7 +28611,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_logs:default:text  [874573ce]
+-- pipe:list_logs:default:text  [5fe1ebb6]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -26712,6 +28621,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -26735,7 +28646,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_logs:searched:baseline  [c13e7b4c]
+-- pipe:list_logs:searched:baseline  [2fd4fc94]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -26745,6 +28656,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -26776,7 +28689,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_logs:searched:bloom  [6f15929c]
+-- pipe:list_logs:searched:bloom  [b490d9a4]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -26786,6 +28699,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -26817,7 +28732,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_logs:searched:text  [1062ed9c]
+-- pipe:list_logs:searched:text  [00076a44]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -26827,6 +28742,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -26858,12 +28775,12 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_metrics:default:baseline  [4f9da06a]
+-- pipe:list_metrics:default:baseline  [dca7e7e6]
 SELECT
           metric_catalog.MetricName AS metricName,
           metric_catalog.MetricType AS metricType,
           metric_catalog.ServiceName AS serviceName,
-          any(metric_catalog.MetricDescription) AS metricDescription,
+          argMaxIf(MetricDescription, Hour, MetricDescription != '') AS metricDescription,
           argMaxIf(MetricUnit, Hour, MetricUnit != '') AS metricUnit,
           sum(metric_catalog.DataPointCount) AS dataPointCount,
           min(metric_catalog.FirstSeen) AS firstSeen,
@@ -26877,6 +28794,222 @@ SELECT
         ORDER BY lastSeen DESC, metricName ASC, metricType ASC, serviceName ASC
         LIMIT 100
         OFFSET 0
+        FORMAT JSON
+
+-- pipe:list_traces:any-span:baseline  [a6088d31]
+SELECT
+          traces.TraceId AS traceId,
+          traces.Timestamp AS startTime,
+          traces.Timestamp AS endTime,
+          intDiv(traces.Duration, 1000) AS durationMicros,
+          toUInt64(1) AS spanCount,
+          [traces.ServiceName] AS services,
+          traces.SpanId AS rootSpanId,
+          traces.SpanName AS rootSpanName,
+          traces.SpanKind AS rootSpanKind,
+          traces.StatusCode AS rootSpanStatusCode,
+          traces.StatusMessage AS rootSpanStatusMessage,
+          if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']) AS rootHttpMethod,
+          traces.SpanAttributes['http.route'] AS rootHttpRoute,
+          if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']) AS rootHttpStatusCode,
+          toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])) AS rootSpanAttributes,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS rootDeploymentEnv,
+          traces.ResourceAttributes['service.version'] AS rootServiceVersion,
+          if(traces.StatusCode = 'Error', 1, 0) AS hasError
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId, traces.SpanId) IN (SELECT service, bucket, traceId, spanId FROM (SELECT
+          traces.ServiceName AS service,
+          toStartOfFiveMinutes(traces.Timestamp) AS bucket,
+          traces.TraceId AS traceId,
+          traces.SpanId AS spanId,
+          traces.Timestamp AS ts
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND traces.ServiceName = 'api'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND SpanKind = 'Server'
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql')
+          AND TraceId NOT IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (mapContains(SpanAttributes, 'cache.hit') AND SpanAttributes['cache.hit'] != '')
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql'))
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND ResourceAttributes['k8s.pod.name'] = 'pay-1')
+        ORDER BY ts DESC, traceId DESC, spanId DESC
+        LIMIT 20
+        OFFSET 20))
+        ORDER BY startTime DESC
+        LIMIT 20
+        FORMAT JSON
+
+-- pipe:list_traces:any-span:bloom  [bc0ffae9]
+SELECT
+          traces.TraceId AS traceId,
+          traces.Timestamp AS startTime,
+          traces.Timestamp AS endTime,
+          intDiv(traces.Duration, 1000) AS durationMicros,
+          toUInt64(1) AS spanCount,
+          [traces.ServiceName] AS services,
+          traces.SpanId AS rootSpanId,
+          traces.SpanName AS rootSpanName,
+          traces.SpanKind AS rootSpanKind,
+          traces.StatusCode AS rootSpanStatusCode,
+          traces.StatusMessage AS rootSpanStatusMessage,
+          if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']) AS rootHttpMethod,
+          traces.SpanAttributes['http.route'] AS rootHttpRoute,
+          if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']) AS rootHttpStatusCode,
+          toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])) AS rootSpanAttributes,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS rootDeploymentEnv,
+          traces.ResourceAttributes['service.version'] AS rootServiceVersion,
+          if(traces.StatusCode = 'Error', 1, 0) AS hasError
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId, traces.SpanId) IN (SELECT service, bucket, traceId, spanId FROM (SELECT
+          traces.ServiceName AS service,
+          toStartOfFiveMinutes(traces.Timestamp) AS bucket,
+          traces.TraceId AS traceId,
+          traces.SpanId AS spanId,
+          traces.Timestamp AS ts
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND traces.ServiceName = 'api'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND SpanKind = 'Server'
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (((has(mapKeys(SpanAttributes), 'db.system') OR has(mapKeys(SpanAttributes), 'db.system.name')) AND has(mapValues(SpanAttributes), 'postgresql')) AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql'))
+          AND TraceId NOT IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (has(mapKeys(SpanAttributes), 'cache.hit') AND (mapContains(SpanAttributes, 'cache.hit') AND SpanAttributes['cache.hit'] != ''))
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (((has(mapKeys(SpanAttributes), 'db.system') OR has(mapKeys(SpanAttributes), 'db.system.name')) AND has(mapValues(SpanAttributes), 'postgresql')) AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql')))
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND ((has(mapKeys(ResourceAttributes), 'k8s.pod.name') AND has(mapValues(ResourceAttributes), 'pay-1')) AND ResourceAttributes['k8s.pod.name'] = 'pay-1'))
+        ORDER BY ts DESC, traceId DESC, spanId DESC
+        LIMIT 20
+        OFFSET 20))
+        ORDER BY startTime DESC
+        LIMIT 20
+        FORMAT JSON
+
+-- pipe:list_traces:any-span:text  [df364efd]
+SELECT
+          traces.TraceId AS traceId,
+          traces.Timestamp AS startTime,
+          traces.Timestamp AS endTime,
+          intDiv(traces.Duration, 1000) AS durationMicros,
+          toUInt64(1) AS spanCount,
+          [traces.ServiceName] AS services,
+          traces.SpanId AS rootSpanId,
+          traces.SpanName AS rootSpanName,
+          traces.SpanKind AS rootSpanKind,
+          traces.StatusCode AS rootSpanStatusCode,
+          traces.StatusMessage AS rootSpanStatusMessage,
+          if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']) AS rootHttpMethod,
+          traces.SpanAttributes['http.route'] AS rootHttpRoute,
+          if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']) AS rootHttpStatusCode,
+          toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])) AS rootSpanAttributes,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS rootDeploymentEnv,
+          traces.ResourceAttributes['service.version'] AS rootServiceVersion,
+          if(traces.StatusCode = 'Error', 1, 0) AS hasError
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId, traces.SpanId) IN (SELECT service, bucket, traceId, spanId FROM (SELECT
+          traces.ServiceName AS service,
+          toStartOfFiveMinutes(traces.Timestamp) AS bucket,
+          traces.TraceId AS traceId,
+          traces.SpanId AS spanId,
+          traces.Timestamp AS ts
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND traces.ServiceName = 'api'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND SpanKind = 'Server'
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND ((has(SpanAttributeItems, concat('db.system', char(31), 'postgresql')) OR has(SpanAttributeItems, concat('db.system.name', char(31), 'postgresql'))) AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql'))
+          AND TraceId NOT IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (has(mapKeys(SpanAttributes), 'cache.hit') AND (mapContains(SpanAttributes, 'cache.hit') AND SpanAttributes['cache.hit'] != ''))
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND ((has(SpanAttributeItems, concat('db.system', char(31), 'postgresql')) OR has(SpanAttributeItems, concat('db.system.name', char(31), 'postgresql'))) AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql')))
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (has(ResourceAttributeItems, concat('k8s.pod.name', char(31), 'pay-1')) AND ResourceAttributes['k8s.pod.name'] = 'pay-1'))
+        ORDER BY ts DESC, traceId DESC, spanId DESC
+        LIMIT 20
+        OFFSET 20))
+        ORDER BY startTime DESC
+        LIMIT 20
         FORMAT JSON
 
 -- pipe:list_traces:contains-match:baseline  [746c8cd3]
@@ -29046,6 +31179,25 @@ SELECT
         LIMIT 10
         FORMAT JSON
 
+-- pipe:slow_traces:kind-status:baseline  [89986220]
+SELECT
+          trace_list_mv.TraceId AS traceId,
+          trace_list_mv.SpanName AS spanName,
+          trace_list_mv.ServiceName AS serviceName,
+          trace_list_mv.Duration / 1000000 AS durationMs,
+          trace_list_mv.StatusCode AS statusCode,
+          trace_list_mv.Timestamp AS timestamp
+        FROM trace_list_mv
+        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
+          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
+          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
+          AND trace_list_mv.ServiceName = 'api'
+          AND trace_list_mv.SpanKind = 'Server'
+          AND trace_list_mv.StatusCode = 'Error'
+        ORDER BY durationMs DESC
+        LIMIT 10
+        FORMAT JSON
+
 -- pipe:span_attribute_keys:default:baseline  [6cac4985]
 SELECT
           attribute_keys_hourly.AttributeKey AS attributeKey,
@@ -29417,6 +31569,28 @@ SELECT
         WHERE trace_list_mv.OrgId = 'org_sql_catalog'
           AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
           AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
+) AS duration_tiers
+        FORMAT JSON
+
+-- pipe:traces_duration_stats:kind-status:baseline  [c97b2c91]
+SELECT
+          minIf(durationMin, traceCount > 0) / 1000000 AS minDurationMs,
+          maxIf(durationMax, traceCount > 0) / 1000000 AS maxDurationMs,
+          ifNull(ifNotFinite(arrayElement(quantilesTDigestMerge(0.5, 0.95)(durationQuantiles), 1) / 1000000, 0), 0) AS p50DurationMs,
+          ifNull(ifNotFinite(arrayElement(quantilesTDigestMerge(0.5, 0.95)(durationQuantiles), 2) / 1000000, 0), 0) AS p95DurationMs
+        FROM (
+SELECT
+          count() AS traceCount,
+          min(trace_list_mv.Duration) AS durationMin,
+          max(trace_list_mv.Duration) AS durationMax,
+          quantilesTDigestState(0.5, 0.95)(Duration) AS durationQuantiles
+        FROM trace_list_mv
+        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
+          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
+          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
+          AND trace_list_mv.ServiceName = 'api'
+          AND trace_list_mv.SpanKind = 'Server'
+          AND trace_list_mv.StatusCode = 'Error'
 ) AS duration_tiers
         FORMAT JSON
 
@@ -30683,7 +32857,7 @@ SELECT
         LIMIT 10000
         FORMAT JSON
 
--- spec:metrics-sparklines:baseline  [ba044f0b]
+-- spec:metrics-sparklines:baseline  [35a9ebc5]
 SELECT
           toStartOfInterval(metrics_sum.TimeUnix, INTERVAL 3600 SECOND) AS bucket,
           metrics_sum.MetricName AS metricName,
@@ -30695,6 +32869,7 @@ SELECT
           AND metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND bitAnd(Flags, 1) = 0
         GROUP BY bucket, metricName
         ORDER BY bucket ASC
         LIMIT 10000
@@ -31053,7 +33228,7 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- spec:metrics-timeseries-rate-grouped-by-several-keys:baseline  [8f2f78ce]
+-- spec:metrics-timeseries-rate-grouped-by-several-keys:baseline  [221cd76c]
 SELECT
           per_series.bucket AS bucket,
           per_series.groupName AS groupName,
@@ -31071,6 +33246,7 @@ SELECT
           AND metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00' - INTERVAL 300 SECOND
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND bitAnd(Flags, 1) = 0
 )
 SELECT
           toStartOfInterval(with_deltas.TimeUnix, INTERVAL 300 SECOND) AS bucket,
@@ -31085,7 +33261,7 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- spec:metrics-timeseries-rate:baseline  [0f1f979f]
+-- spec:metrics-timeseries-rate:baseline  [eafeceef]
 SELECT
           per_series.bucket AS bucket,
           per_series.groupName AS groupName,
@@ -31103,6 +33279,7 @@ SELECT
           AND metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00' - INTERVAL 3600 SECOND
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND bitAnd(Flags, 1) = 0
 )
 SELECT
           toStartOfInterval(with_deltas.TimeUnix, INTERVAL 3600 SECOND) AS bucket,
@@ -31658,6 +33835,25 @@ SELECT
         GROUP BY name
         ORDER BY count DESC
         LIMIT 10
+        FORMAT JSON
+
+-- spec:traces-facets-root:baseline  [f50d23f3]
+SELECT
+          trace_roots.root AS name,
+          count() AS count
+        FROM (SELECT
+          trace_index.TraceId AS traceId,
+          multiIf(min(trace_index.AllSpansCounted) = 0, 'unknown', max(trace_index.HasRoot) = 1, 'stored', 'missing') AS root
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-03 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
+        GROUP BY traceId
+        HAVING min(trace_index.MinTimestamp) >= '2026-01-03 10:30:00'
+          AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
+          AND countIf(trace_index.ServiceName = 'api') > 0) AS trace_roots
+        GROUP BY name
+        ORDER BY count DESC, name ASC
         FORMAT JSON
 
 -- spec:traces-facets-single-dimension:baseline  [3729296f]
@@ -32389,7 +34585,57 @@ SELECT
 ) AS errorCount_tiers
 FORMAT JSON
 
--- spec:traces-list-grouped-attr-fallback:baseline  [1b847137]
+-- spec:traces-list-grouped-any-root:baseline  [152f4ad5]
+SELECT
+          traces.TraceId AS traceId,
+          min(traces.Timestamp) AS startTime,
+          toDateTime(min(traces.Timestamp)) AS startSecond,
+          fromUnixTimestamp64Nano(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration))) AS endTime,
+          intDiv(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) - min(toUnixTimestamp64Nano(traces.Timestamp)), 1000) AS durationMicros,
+          intDiv(argMin(traces.Duration, (if(ParentSpanId = '', 0, 1), Timestamp)), 1000) AS rootDurationMicros,
+          count() AS spanCount,
+          arrayDistinct(arrayPushFront(arraySort(groupUniqArray(traces.ServiceName)), argMin(traces.ServiceName, (if(ParentSpanId = '', 0, 1), Timestamp)))) AS services,
+          argMin(traces.SpanName, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanName,
+          argMin(traces.SpanKind, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanKind,
+          argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanStatusCode,
+          argMin(if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpMethod,
+          argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
+          argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
+          argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-03 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId IN (SELECT traceId FROM (SELECT
+          trace_index.TraceId AS traceId,
+          min(trace_index.MinTimestamp) AS ts,
+          sum(trace_index.SpanCount) AS spans
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-03 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
+        GROUP BY traceId
+        HAVING min(trace_index.MinTimestamp) >= '2026-01-03 10:30:00'
+          AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
+          AND countIf(trace_index.ServiceName = 'api') > 0
+        ORDER BY ts DESC, traceId DESC
+        LIMIT 50))
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-03 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9))
+        GROUP BY traceId
+        ORDER BY startTime DESC, traceId DESC
+        LIMIT 50
+        FORMAT JSON
+
+-- spec:traces-list-grouped-attr-fallback:baseline  [1fe23dcf]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -32406,7 +34652,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
@@ -32427,7 +34674,7 @@ SELECT
           AND traces.Timestamp <= '2026-01-03 14:15:00'
           AND traces.ServiceName = 'api'
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) IN ('production')
-          AND SpanAttributes['user.id'] = 'u1'
+          AND if(SpanAttributes['user.id'] != '', SpanAttributes['user.id'], SpanAttributes['enduser.id']) = 'u1'
           AND traces.ParentSpanId = ''
         ORDER BY ts DESC, traceId DESC
         LIMIT 50))
@@ -32438,7 +34685,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- spec:traces-list-grouped-attr-fallback:bloom  [680841f5]
+-- spec:traces-list-grouped-attr-fallback:bloom  [39ba5d4b]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -32455,7 +34702,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
@@ -32476,7 +34724,7 @@ SELECT
           AND traces.Timestamp <= '2026-01-03 14:15:00'
           AND traces.ServiceName = 'api'
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) IN ('production')
-          AND ((has(mapKeys(SpanAttributes), 'user.id') AND has(mapValues(SpanAttributes), 'u1')) AND SpanAttributes['user.id'] = 'u1')
+          AND (((has(mapKeys(SpanAttributes), 'user.id') OR has(mapKeys(SpanAttributes), 'enduser.id')) AND has(mapValues(SpanAttributes), 'u1')) AND if(SpanAttributes['user.id'] != '', SpanAttributes['user.id'], SpanAttributes['enduser.id']) = 'u1')
           AND traces.ParentSpanId = ''
         ORDER BY ts DESC, traceId DESC
         LIMIT 50))
@@ -32487,7 +34735,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- spec:traces-list-grouped-attr-fallback:text  [34338b59]
+-- spec:traces-list-grouped-attr-fallback:text  [b7e17203]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -32504,7 +34752,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
@@ -32525,7 +34774,7 @@ SELECT
           AND traces.Timestamp <= '2026-01-03 14:15:00'
           AND traces.ServiceName = 'api'
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) IN ('production')
-          AND (has(SpanAttributeItems, concat('user.id', char(31), 'u1')) AND SpanAttributes['user.id'] = 'u1')
+          AND ((has(SpanAttributeItems, concat('user.id', char(31), 'u1')) OR has(SpanAttributeItems, concat('enduser.id', char(31), 'u1'))) AND if(SpanAttributes['user.id'] != '', SpanAttributes['user.id'], SpanAttributes['enduser.id']) = 'u1')
           AND traces.ParentSpanId = ''
         ORDER BY ts DESC, traceId DESC
         LIMIT 50))
@@ -32536,7 +34785,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- spec:traces-list-grouped-duration-sort:baseline  [29842b0d]
+-- spec:traces-list-grouped-duration-sort:baseline  [6804a53e]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -32553,7 +34802,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
@@ -32584,7 +34834,69 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- spec:traces-list-grouped:baseline  [6cfe44b8]
+-- spec:traces-list-grouped-span-count:baseline  [15ed37ff]
+SELECT
+          traces.TraceId AS traceId,
+          min(traces.Timestamp) AS startTime,
+          toDateTime(min(traces.Timestamp)) AS startSecond,
+          fromUnixTimestamp64Nano(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration))) AS endTime,
+          intDiv(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) - min(toUnixTimestamp64Nano(traces.Timestamp)), 1000) AS durationMicros,
+          intDiv(argMin(traces.Duration, (if(ParentSpanId = '', 0, 1), Timestamp)), 1000) AS rootDurationMicros,
+          count() AS spanCount,
+          arrayDistinct(arrayPushFront(arraySort(groupUniqArray(traces.ServiceName)), argMin(traces.ServiceName, (if(ParentSpanId = '', 0, 1), Timestamp)))) AS services,
+          argMin(traces.SpanName, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanName,
+          argMin(traces.SpanKind, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanKind,
+          argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanStatusCode,
+          argMin(if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpMethod,
+          argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
+          argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
+          argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-03 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId IN (SELECT traceId FROM (SELECT
+          trace_index.TraceId AS traceId,
+          min(trace_index.MinTimestamp) AS ts,
+          sum(trace_index.SpanCount) AS spans
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-03 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
+          AND TraceId IN (SELECT traceId FROM (SELECT
+          trace_list_mv.TraceId AS traceId,
+          trace_list_mv.Timestamp AS ts,
+          trace_list_mv.Duration AS d
+        FROM trace_list_mv
+        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
+          AND trace_list_mv.Timestamp >= '2026-01-03 10:30:00'
+          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
+          AND trace_list_mv.ServiceName = 'api'
+          AND trace_list_mv.DeploymentEnv = 'production'))
+        GROUP BY traceId
+        HAVING min(trace_index.MinTimestamp) >= '2026-01-03 10:30:00'
+          AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
+          AND min(trace_index.AllSpansCounted) = 1
+          AND max(trace_index.HasRoot) = 1
+          AND sum(trace_index.SpanCount) >= 20
+        ORDER BY spans DESC, ts DESC, traceId DESC
+        LIMIT 50))
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-03 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9))
+        GROUP BY traceId
+        ORDER BY spanCount DESC, startTime DESC, traceId DESC
+        LIMIT 50
+        FORMAT JSON
+
+-- spec:traces-list-grouped:baseline  [64e50b23]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -32601,7 +34913,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
@@ -32631,7 +34944,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- spec:traces-list-grouped:bloom  [6cfe44b8]
+-- spec:traces-list-grouped:bloom  [64e50b23]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -32648,7 +34961,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
@@ -32678,7 +34992,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- spec:traces-list-grouped:text  [6cfe44b8]
+-- spec:traces-list-grouped:text  [64e50b23]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -32695,7 +35009,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)

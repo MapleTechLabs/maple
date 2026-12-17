@@ -4,7 +4,7 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Record as Rec, Result } from "effect"
+import { Array as Arr, Effect, Record as Rec, Result, Option } from "effect"
 import { NOW, ORG } from "../../../kit/alert-test-rows"
 import type { HubModel } from "./def"
 import { hubFixtureProps, hubSeed } from "./fixtures"
@@ -128,10 +128,12 @@ const seedOf = (s: Seeded, options: Given) => {
 		namespaces: valueOf(options.namespaces),
 		slos: valueOf(options.slos),
 		chains: valueOf(options.chains),
-		schedules:
-			schedules === undefined
-				? undefined
-				: { schedules, readAtMs: options.schedulesReadAtMs ?? options.model?.nowMs ?? NOW },
+		schedules: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(schedules), (schedules) => ({
+				schedules,
+				readAtMs: options.schedulesReadAtMs ?? options.model?.nowMs ?? NOW,
+			})),
+		),
 		members: options.members,
 		silences: valueOf(options.silences),
 		windows: valueOf(options.windows),

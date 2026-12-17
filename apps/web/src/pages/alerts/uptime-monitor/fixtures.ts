@@ -5,9 +5,8 @@ import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer, Stream } from "effect"
 import { NOW } from "../../../kit/alert-test-rows"
-import { appRequestsLayer, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { AlertDestinationRows, RetrieveUptimeMonitor } from "../../../queries/alerts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { AlertIncidentRows } from "../../../queries/overview"
@@ -61,14 +60,6 @@ const fixtureData = (answers: UptimeAnswers) => {
 		CheckMonitorNow.toLayer(() => Effect.never),
 	)
 }
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const uptimeMonitorFixtureLayer = (answers: UptimeAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
 
 /** The page's props in `orgId` at UTC on a desktop viewport, on a session. */
 export const uptimeMonitorFixtureProps = (orgId: string, answers: UptimeAnswers) => ({

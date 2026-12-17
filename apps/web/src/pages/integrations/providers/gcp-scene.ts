@@ -10,7 +10,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { FleetRead } from "../../infra-integrations/model/gcp/data"
 import type { LogVolume } from "../../infra-integrations/model/gcp/integration/gcp-schema"
 import { gcpNothingSeen } from "../../infra-integrations/model/gcp/connector-state"
-import { Number as Num, Array as Arr, Effect } from "effect"
+import { Number as Num, Array as Arr, Effect, Option } from "effect"
 import { gcpProps, seededGcpCard } from "./gcp-fixtures"
 import type { GcpAnswer, GcpCase } from "./gcp-states"
 import { run } from "../../../testing/scene-helpers"
@@ -58,8 +58,12 @@ const settle = (s: Settles, c: GcpCase) => {
 		answer("fleet", c.band?.fleet)
 		answer("inventory", c.band?.inventory)
 	}
-	const disconnect =
-		c.disconnect === undefined ? undefined : connectors[Num.decrement(c.disconnect.connector ?? 1)]
+	const disconnect = Option.getOrUndefined(
+		Option.map(
+			Option.fromUndefinedOr(c.disconnect),
+			(disconnect) => connectors[Num.decrement(disconnect.connector ?? 1)],
+		),
+	)
 	if (disconnect !== undefined && !gcpNothingSeen(disconnect))
 		answer("disconnectScripts", c.disconnect?.scripts)
 	if (c.configure?.opened !== undefined) answer("configureScripts", c.configure.scripts)

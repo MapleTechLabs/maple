@@ -19,14 +19,6 @@ export interface OperationTrafficOpts {
 	readonly limit?: number
 }
 
-export interface OperationTrafficOutput {
-	readonly serviceName: string
-	readonly spanName: string
-	readonly spanCount: number
-	readonly errorCount: number
-	readonly p95DurationMs: number
-}
-
 const P95_MS = CH.rawExpr(
 	"if(sum(SpanCount) > 0, arrayElement(quantilesTDigestMerge(0.5, 0.95)(DurationQuantiles), 2) / 1000000, 0)",
 	T.float64,

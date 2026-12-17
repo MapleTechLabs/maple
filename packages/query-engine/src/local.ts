@@ -9,7 +9,7 @@
 // So callers POST `compiled.sql` verbatim.
 
 import { Effect, Schema, String as Str, Option } from "effect"
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+import { HttpClient, HttpClientRequest } from "effect/http"
 import { OrgId, UserId } from "@maple/primitives"
 
 /**
@@ -123,18 +123,6 @@ export const executeLocalQuery = (
 			)
 		}),
 	)
-
-/**
- * Promise edge for the SPA's hooks, which hand TanStack Query an `AbortSignal`.
- * Runs `executeLocalQuery` on the platform `fetch`; aborting the signal
- * interrupts the fiber, which aborts the request.
- */
-export const runLocalQuery = (
-	sql: string,
-	baseUrl = "",
-	signal?: AbortSignal,
-): Promise<ReadonlyArray<LocalQueryRow>> =>
-	Effect.runPromise(executeLocalQuery(sql, baseUrl).pipe(Effect.provide(FetchHttpClient.layer)), { signal })
 
 /**
  * chDB renders its failures as `query failed: Code: 60. DB::Exception: … (UNKNOWN_TABLE)`.

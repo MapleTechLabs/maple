@@ -1,5 +1,5 @@
 import { assert, describe, expect, it } from "@effect/vitest"
-import { DateTime, Effect, Record as Rec } from "effect"
+import { DateTime, Effect, Number as Num, Record as Rec, String as Str } from "effect"
 import { compile, compileUnsafe, type CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import {
 	metricsTimeseriesQuery,
@@ -7,7 +7,9 @@ import {
 	metricsBreakdownQuery,
 	metricsSparklinesQuery,
 	listMetricsQuery,
+	listMetricsWithTemporalityQuery,
 	metricExemplarsQuery,
+	metricTemporalityRawQuery,
 	metricsSummaryQuery,
 } from "./metrics"
 import { MetricExemplarsRequest, MetricName, OrgId } from "@maple/domain"
@@ -426,6 +428,36 @@ describe("metricsSparklinesQuery", () => {
 	})
 })
 
+// A point flagged NO_RECORDED_VALUE is stored with Value 0: read as a sample it is a false
+// zero, and on a cumulative counter the next real sample reads as a reset.
+describe("no-recorded-value points are skipped", () => {
+	const STALE_SKIPPED = "bitAnd(Flags, 1) = 0"
+	const occurrences = (sql: string) => Str.split(STALE_SKIPPED)(sql).length - 1
+
+	it.each(["sum", "gauge", "histogram", "exponential_histogram"] as const)(
+		"%s value timeseries",
+		(metricType) => {
+			const { sql } = compileUnsafe(metricsTimeseriesQuery({ metricType }), baseParams)
+			expect(occurrences(sql)).toBe(1)
+		},
+	)
+
+	it.each(["sum", "gauge"] as const)("%s rate timeseries", (metricType) => {
+		const { sql } = compileUnsafe(metricsTimeseriesRateQuery({ metricType }), baseParams)
+		expect(occurrences(sql)).toBe(1)
+	})
+
+	it.each(["sum", "gauge", "histogram"] as const)("%s sparklines", (metricType) => {
+		const q = metricsSparklinesQuery({ metricType, metricNames: ["cpu.utilization"] })
+		expect(occurrences(compileUnsafe(q, baseParams).sql)).toBe(1)
+	})
+
+	it.each(["sum", "gauge", "histogram"] as const)("%s breakdown", (metricType) => {
+		const { sql } = compileUnsafe(metricsBreakdownQuery({ metricType }), baseParams)
+		expect(occurrences(sql)).toBe(1)
+	})
+})
+
 describe("metricsBreakdownQuery", () => {
 	it("compiles value breakdown", () => {
 		const q = metricsBreakdownQuery({ metricType: "sum" })
@@ -453,7 +485,19 @@ describe("metricsBreakdownQuery", () => {
 		const { sql } = compileUnsafe(q, baseParams)
 		expect(sql).toContain("metrics_sum.ServiceName = 'api'")
 		expect(sql).toContain("'production'")
-		expect(sql).toContain("Attributes['state'] = 'idle'")
+		// Every spelling of the state key: the receiver's, then current and deprecated semconv.
+		expect(sql).toContain(
+			"if(Attributes['state'] != '', Attributes['state'], if(Attributes['cpu.mode'] != '', Attributes['cpu.mode'], if(Attributes['system.cpu.state'] != ''",
+		)
+		expect(sql).toContain(") = 'idle'")
+	})
+
+	it("groups by every spelling of a host datapoint key", () => {
+		const q = metricsBreakdownQuery({ metricType: "gauge", groupByAttributeKey: "state" })
+		const { sql } = compileUnsafe(q, baseParams)
+		expect(sql).toContain(
+			"if(metrics_gauge.Attributes['state'] != '', metrics_gauge.Attributes['state'], if(metrics_gauge.Attributes['cpu.mode'] != '', metrics_gauge.Attributes['cpu.mode'], if(metrics_gauge.Attributes['system.cpu.state'] != '', metrics_gauge.Attributes['system.cpu.state'], if(metrics_gauge.Attributes['system.memory.state'] != '', metrics_gauge.Attributes['system.memory.state'], metrics_gauge.Attributes['system.filesystem.state'])))) AS name",
+		)
 	})
 
 	it("applies negated and IN attribute filters on the datapoint labels", () => {
@@ -466,7 +510,7 @@ describe("metricsBreakdownQuery", () => {
 			],
 		})
 		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("NOT (Attributes['state'] = 'idle')")
+		expect(sql).toContain("NOT ((if(Attributes['state'] != '', Attributes['state'],")
 		expect(sql).toContain("Attributes['cpu'] IN ('cpu0', 'cpu1')")
 	})
 
@@ -521,6 +565,57 @@ describe("metricsBreakdownQuery", () => {
 		// ...and drops datapoints missing the label so an empty bucket can't dominate.
 		expect(sql).toContain("Attributes['region'] != ''")
 		expect(sql).toContain("GROUP BY name")
+	})
+})
+
+describe("a metric's temporalities", () => {
+	it("leaves the plain catalog read clear of the column, so a cluster without it still lists", () => {
+		expect(compileUnsafe(listMetricsQuery({}), baseParams).sql).not.toContain("Temporalities")
+	})
+
+	it("merges the catalog mask per metric, and flags rows that name none", () => {
+		const { sql } = compileUnsafe(listMetricsWithTemporalityQuery({ exactName: "jobs" }), baseParams)
+		expect(sql).toContain("groupBitOr(Temporalities) AS temporalities")
+		expect(sql).toContain("toUInt8(countIf(Temporalities = 0) > 0) AS temporalityUnknown")
+		expect(sql).toContain("toUnixTimestamp(minIf(Hour, Temporalities = 0)) AS unknownFromSec")
+		expect(sql).toContain("toUnixTimestamp(maxIf(Hour, Temporalities = 0)) AS unknownToSec")
+		// Otherwise the same read as listMetricsQuery.
+		expect(Str.replace(/,\s+groupBitOr[\s\S]*?AS unknownToSec/, "")(sql)).toBe(
+			compileUnsafe(listMetricsQuery({ exactName: "jobs" }), baseParams).sql,
+		)
+	})
+
+	it("reads one metric's raw points as the same mask", () => {
+		const { sql } = compileUnsafe(
+			metricTemporalityRawQuery({ metricType: "histogram", serviceName: "api" }),
+			baseParams,
+		)
+		expect(sql).toContain("FROM metrics_histogram")
+		expect(sql).toContain(
+			"groupBitOr(toUInt8(multiIf(AggregationTemporality = 1, 1, AggregationTemporality = 2, 2, 0)))",
+		)
+		expect(sql).toContain("MetricName = 'cpu.utilization'")
+		expect(sql).toContain("ServiceName = 'api'")
+		expect(sql).toContain("OrgId = 'org_1'")
+		// No catalog answer to go by: the whole window.
+		expect(sql).not.toContain("fromUnixTimestamp(")
+	})
+
+	it("reads raw points from the first unknown catalog hour through the last, inside the window", () => {
+		const fromSec = 1_775_001_600
+		const { sql } = compileUnsafe(
+			metricTemporalityRawQuery({
+				metricType: "sum",
+				unknownHours: { fromSec, toSec: Num.sum(fromSec, 7200) },
+			}),
+			baseParams,
+		)
+		expect(sql).toContain(`metrics_sum.TimeUnix >= fromUnixTimestamp(${fromSec})`)
+		// Through the end of the last unknown hour.
+		expect(sql).toContain(`metrics_sum.TimeUnix < fromUnixTimestamp(${Num.sum(fromSec, 10_800)})`)
+		// The window still bounds it: an unknown hour can start before the range does.
+		expect(sql).toContain("metrics_sum.TimeUnix >= ")
+		expect(sql).toContain("metrics_sum.TimeUnix <= ")
 	})
 })
 

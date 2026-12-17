@@ -9,6 +9,7 @@ import { chartBucketSeconds, INFRA_CHART_TOKENS } from "@maple/views/charts/infr
 import { Badge } from "@maple/views/kit/Display"
 import { LinkButton } from "@maple/views/kit/Button"
 import * as Chart from "@maple/views/kit/charts/Chart"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
@@ -17,6 +18,7 @@ import { AsyncResult } from "effect/reactivity"
 import { keysOf } from "../model/aws/derive"
 import { bucketRows } from "./charts"
 import { PROVIDERS } from "../../../kit/providers"
+import { zoomSearchPatch } from "../../../kit/chart-zoom"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraAwsResourceSearch } from "../../../route/search"
 import { platformSource } from "../../../root/shell/source-link"
@@ -63,6 +65,7 @@ type Search = AwsResourceProps["search"]
 
 export const AwsResourceMessage = UiSchema.TaggedEnum({
 	ClickedRetry: {},
+	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
 	ClickedReload: {},
 	CompletedReloadSpin: { version: Schema.Number },
@@ -155,6 +158,12 @@ export const AwsResourcePageNoDeps = AwsResourceDef.make({
 	init: ($) => $.set({ charts: {}, ...initFrame() }),
 	update: {
 		ClickedRetry: ($) => $.run(RetryAwsSeries.make({})),
+		GotLinkedCursor: ($, { message }) =>
+			LinkedCursorMessage.match(message, {
+				CompletedMountLinkedCursor: () => $.model,
+				SelectedChartRange: (range) =>
+					$.run(navigate($.props, { ...$.props.search, ...zoomSearchPatch(range) })),
+			}),
 		GotChartMessage: ($, { chartId, message }) =>
 			$.evolve({
 				charts: {
@@ -239,6 +248,7 @@ export const AwsResourcePageNoDeps = AwsResourceDef.make({
 							charts: model.charts,
 							initChart: INIT_CHART,
 							onChart: (chartId, message) => Msg.GotChartMessage({ chartId, message }),
+							onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
 							timeZone: props.context.timeZone,
 							isWaiting: queries.series.waiting,
 						})

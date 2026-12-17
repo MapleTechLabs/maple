@@ -14,6 +14,7 @@ import {
 } from "@maple/domain/tinybird/product-event-attributes"
 import { CHNumber } from "../schema"
 import { orgIdParam } from "../tables"
+import { jsonArrayElements } from "../../traces-shared"
 
 /** `user` reads a user id's properties, `group` a group (account) id's. */
 export type PersonPropertyKind = "user" | "group"
@@ -35,7 +36,6 @@ export const personPropertyStateRowSchema = Schema.Struct({
 	/** Epoch ms of the key's latest write (`set`, `unset` or first `set_once`). */
 	writtenAtMs: CHNumber,
 })
-export type PersonPropertyStateRow = typeof personPropertyStateRowSchema.Type
 
 /**
  * Every key these users or groups ever wrote, cleared ones included, with when it was last written:
@@ -96,6 +96,8 @@ function valueCondition(value: CH.Expr<string>, filter: AttributeFilterLeaf): CH
 			return value.neq("")
 		case "contains":
 			return CH.positionCaseInsensitive(value, CH.lit(target)).gt(0)
+		case "has":
+			return CH.has(jsonArrayElements(value), CH.lit(target))
 		case "in":
 			return filter.values === undefined || filter.values.length === 0
 				? CH.rawCond("0")
@@ -159,11 +161,6 @@ export interface PersonPropertyKeysOpts {
 	readonly limit?: number | undefined
 }
 
-export const personPropertyKeyRowSchema = Schema.Struct({
-	key: Schema.String,
-	ids: CHNumber,
-})
-
 /** The property keys one kind carries, by how many users or groups hold them. */
 export function personPropertyKeysQuery(opts: PersonPropertyKeysOpts) {
 	return from(Datasources.personProperties)
@@ -180,11 +177,6 @@ export interface PersonPropertyValuesOpts {
 	readonly key: string
 	readonly limit?: number | undefined
 }
-
-export const personPropertyValueRowSchema = Schema.Struct({
-	value: Schema.String,
-	ids: CHNumber,
-})
 
 /** One property's current values, by how many users or groups hold each. */
 export function personPropertyValuesQuery(opts: PersonPropertyValuesOpts) {

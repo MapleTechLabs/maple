@@ -1,5 +1,5 @@
 import type { ProductEvent } from "./product-events"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Option } from "effect"
 import type { SessionIdentity } from "../platform/session-identity"
 
 export type { ProductEvent }
@@ -22,7 +22,12 @@ const sdk = Effect.tryPromise({
  */
 export const trackProduct = (event: ProductEvent, props?: Readonly<Record<string, unknown>>) =>
 	Effect.flatMap(sdk, ({ track }) =>
-		Effect.sync(() => track(event, props === undefined ? undefined : { ...props })),
+		Effect.sync(() =>
+			track(
+				event,
+				Option.getOrUndefined(Option.map(Option.fromUndefinedOr(props), (props) => ({ ...props }))),
+			),
+		),
 	).pipe(Effect.ignore)
 
 /** `identify()`: later session rows and events carry the user and org. */

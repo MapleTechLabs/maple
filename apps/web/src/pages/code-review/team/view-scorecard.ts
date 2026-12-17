@@ -111,9 +111,7 @@ const MemberRow = (
 				TableCell(h, "w-10 px-3 tabular-nums text-muted-foreground").children(
 					rank === null ? EMPTY_VALUE : String(rank),
 				),
-			TableCell(h, "px-4 py-2.5").children(
-				MemberLabel(h, member.login, member.pullRequests, scope, "max-w-full"),
-			),
+			TableCell(h, "px-4 py-2.5").children(MemberLabel(h, member.login, member.pullRequests, scope)),
 			Arr.map(COLUMNS, (column) =>
 				TableCell(
 					h,

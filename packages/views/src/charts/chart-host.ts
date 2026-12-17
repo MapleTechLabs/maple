@@ -11,17 +11,13 @@ import { buildAlertRule } from "./definitions/alert-rule"
 import { buildAnalyticsTraffic } from "./definitions/analytics-traffic"
 import { buildQueryBuilderArea } from "./definitions/area"
 import { buildQueryBuilderBar } from "./definitions/bar"
-import {
-	buildBinnedHistogram,
-	buildCategoricalHistogram,
-	buildNumericHistogram,
-} from "./definitions/histogram"
+import { buildCategoricalHistogram, buildNumericHistogram } from "./definitions/histogram"
 import { buildBenchOverview } from "./definitions/bench-overview"
 import { buildFixedMetric } from "./definitions/fixed-metric"
 import { buildInfraMetric } from "./definitions/infra-metric"
 import { buildPlanetScaleMetric } from "./definitions/planetscale-metric"
 import { buildLogsVolume } from "./definitions/logs-volume"
-import { buildPie, buildPieSpike } from "./definitions/pie"
+import { buildPie } from "./definitions/pie"
 import { buildOccurrences } from "./definitions/occurrences"
 import { buildAnomalySignal } from "./definitions/anomaly-signal"
 import { buildStackedBreakdown } from "./definitions/stacked-breakdown"
@@ -34,10 +30,9 @@ const definedHost = (
 	spec: ChartSpec,
 	height: number,
 	options: ChartHostOptions,
-): ChartHost | undefined =>
+): ChartHost =>
 	ChartSpec.match(spec, {
 		Pie: (pie) => hostFor(container, pie, height, variant("Pie"), buildPie, options),
-		PieSpike: (pie) => hostFor(container, pie, height, variant("PieSpike"), buildPieSpike, options),
 		NumericHistogram: (histogram) =>
 			hostFor(
 				container,
@@ -64,8 +59,6 @@ const definedHost = (
 			hostFor(container, occurrences, height, variant("Occurrences"), buildOccurrences, options),
 		LogsVolume: (volume) =>
 			hostFor(container, volume, height, variant("LogsVolume"), buildLogsVolume, options),
-		BinnedHistogram: (histogram) =>
-			hostFor(container, histogram, height, variant("BinnedHistogram"), buildBinnedHistogram, options),
 		BenchOverview: (bench) =>
 			hostFor(container, bench, height, variant("BenchOverview"), buildBenchOverview, options),
 		FixedMetric: (metric) =>
@@ -93,10 +86,8 @@ const definedHost = (
 		ToolSeries: (series) =>
 			hostFor(container, series, height, variant("ToolSeries"), buildToolSeries, options),
 		Heatmap: (heatmap) => hostFor(container, heatmap, height, variant("Heatmap"), buildHeatmap, options),
-		// Drawn by the lab's host (`MountChart host: "lab"`); this host has no definition for it.
-		LabSpike: () => undefined,
 	})
 
 /** Mounts the chart a spec describes into `container` (the `.ts-chart-surface` element). */
 export const createChartHost: CreateChartHost = (container, spec, height, options) =>
-	Option.fromNullishOr(definedHost(container, spec, height, options))
+	Option.some(definedHost(container, spec, height, options))

@@ -1145,7 +1145,8 @@ export class AlertDestinationsService extends Context.Service<
 			const row = yield* requireDestinationRow(orgId, destinationId)
 			const sent = yield* delivery
 				.sendImmediateNotification(row, {
-					deliveryKey: `${orgId}:${destinationId}:test`,
+					// One key per press: a provider deduping on it would swallow a repeated test.
+					deliveryKey: `${orgId}:${destinationId}:test:${runtime.makeUuid()}`,
 					ruleId: decodeAlertRuleIdSync(runtime.makeUuid()),
 					ruleName: "Test alert",
 					groupKey: null,

@@ -7,12 +7,28 @@
 
 import { Number as Num, Array as Arr, Schema, SchemaGetter } from "effect"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { from, fromQuery, param, sql, table } from "@maple-dev/effect-orm/clickhouse"
+import {
+	from,
+	fromQuery,
+	fromUnion,
+	param,
+	sql,
+	subqueryExpr,
+	table,
+	unionAll,
+} from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { CHNumber } from "../schema"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgId, orgIdParam, utcSecondsParam } from "../tables"
-import { labelSetExpr, labelValueExpr } from "../../promql/labels"
+import {
+	hasTargetInfoCondition,
+	labelSetExpr,
+	labelValueExpr,
+	serviceExpr,
+	TARGET_INFO_NAME,
+	targetInfoLabelsExpr,
+} from "../../promql/labels"
 import { utcHourFloor } from "./query-helpers"
 
 /** Joins a stored metric's name and unit into the identity a selector row reports. */
@@ -33,10 +49,13 @@ export interface PromqlLabelColumns {
 	readonly ServiceName: CH.Expr<string>
 }
 
+/** What a selector reads: a metric table, or `target_info` synthesized from all four. */
+export type PromqlSelectorSource = PromqlMetricTable | typeof TARGET_INFO_NAME
+
 export interface PromqlSelectorOpts {
-	readonly table: PromqlMetricTable
+	readonly table: PromqlSelectorSource
 	readonly component: PromqlComponent
-	/** Stored (OTel name, unit) pairs; one query reads them all. */
+	/** Stored (OTel name, unit) pairs; one query reads them all. Unused for `target_info`. */
 	readonly targets: ReadonlyArray<{ readonly metricName: string; readonly unit: string }>
 	/** 0: one bucket per sample. */
 	readonly widthMs: number
@@ -54,15 +73,11 @@ export interface PromqlSelectorOpts {
 	readonly conditions: ($: PromqlLabelColumns) => ReadonlyArray<CH.Condition | undefined>
 	/** `le` matchers on the expanded bucket bound, applied before the limit (`bucket` only). */
 	readonly boundConditions: (le: CH.Expr<number>) => ReadonlyArray<CH.Condition | undefined>
-}
-
-/** Params: `orgId`, plus epoch ms `startMs`, `endMs`, `originMs` (bucket grid), `timeOriginMs` (regression). */
-export interface PromqlSelectorParams {
-	readonly orgId: string
-	readonly startMs: number
-	readonly endMs: number
-	readonly originMs: number
-	readonly timeOriginMs: number
+	/**
+	 * `target_info` only: `false` reads raw points alone, for a cluster without `metric_resources`
+	 * (migration 0084). The result is the same either way.
+	 */
+	readonly targetInfoRollup?: boolean | undefined
 }
 
 const stringMap = T.map(T.string, T.string)
@@ -149,22 +164,28 @@ const isClassicBuckets = (opts: PromqlSelectorOpts): boolean =>
  * fine ones) and emits its cumulative count at every bound the series needs (`exponentialPair`),
  * so each bound stays complete when the occupied range shifts, and a stale export marks them all.
  */
+/** A selector over one metric table. */
+type MetricScanOpts = PromqlSelectorOpts & { readonly table: PromqlMetricTable }
+
+/** The histogram columns of a scan that reads no buckets. */
+const noHistogramColumns = () => ({
+	scale: sql(T.int64)`toInt64(0)`,
+	offset: sql(T.int64)`toInt64(0)`,
+	counts: sql(T.array(T.float64))`emptyArrayFloat64()`,
+	below: sql(T.float64)`toFloat64(0)`,
+	m: sql(T.int64)`toInt64(0)`,
+	lowExp: sql(T.float64)`toFloat64(0)`,
+	highExp: sql(T.float64)`toFloat64(0)`,
+	bounds: sql(T.array(T.float64))`emptyArrayFloat64()`,
+	seriesBounds: sql(T.array(T.float64))`emptyArrayFloat64()`,
+})
+
 const histogramColumns = (
-	opts: PromqlSelectorOpts,
+	opts: MetricScanOpts,
 	$: PromqlLabelColumns & { readonly MetricName: CH.Expr<string>; readonly MetricUnit: CH.Expr<string> },
 ) => {
 	const series = sql`cityHash64(${$.MetricName}, ${$.MetricUnit}, ${labelSetExpr($, true)})`
-	const none = {
-		scale: sql(T.int64)`toInt64(0)`,
-		offset: sql(T.int64)`toInt64(0)`,
-		counts: sql(T.array(T.float64))`emptyArrayFloat64()`,
-		below: sql(T.float64)`toFloat64(0)`,
-		m: sql(T.int64)`toInt64(0)`,
-		lowExp: sql(T.float64)`toFloat64(0)`,
-		highExp: sql(T.float64)`toFloat64(0)`,
-		bounds: sql(T.array(T.float64))`emptyArrayFloat64()`,
-		seriesBounds: sql(T.array(T.float64))`emptyArrayFloat64()`,
-	}
+	const none = noHistogramColumns()
 	// A classic histogram's cumulative counts, and every bound the series has so a stale export
 	// (which carries no buckets) marks each of them.
 	if (isClassicBuckets(opts))
@@ -254,7 +275,7 @@ const exponentialPair = ($: {
 	)`arrayJoin(arrayPushBack(arrayMap(k -> [exp2(k * exp2(-${m})), ${atBound}], ${ks}), [inf, ${$.below} + arraySum(${$.counts})]))`
 }
 
-const scanQuery = (opts: PromqlSelectorOpts) =>
+const scanQuery = (opts: MetricScanOpts) =>
 	from(metricTable(opts.table))
 		.select(($) => ({
 			// Name and unit together: one name in two units is two metrics (`_seconds`, `_milliseconds`).
@@ -282,13 +303,196 @@ const scanQuery = (opts: PromqlSelectorOpts) =>
 			...opts.conditions($),
 		])
 
+const METRIC_TABLES = [
+	"metrics_sum",
+	"metrics_gauge",
+	"metrics_histogram",
+	"metrics_exponential_histogram",
+] as const satisfies ReadonlyArray<PromqlMetricTable>
+
+/** The identity `target_info` rows report: the name with no unit. */
+export const TARGET_INFO_METRIC = `${TARGET_INFO_NAME}${METRIC_UNIT_SEPARATOR}`
+
+const noAttributes = () => sql(stringMap)`CAST(map(), 'Map(String, String)')`
+
+/** A `metric_resources` bucket in milliseconds. */
+const RESOURCE_BUCKET_MS = Num.multiply(Datasources.METRIC_RESOURCES_BUCKET_SECONDS, 1000)
+
+/** The start, in epoch milliseconds, of the resource bucket a millisecond param falls in. */
+const bucketFloorMs = (name: "startMs" | "endMs") =>
+	sql(T.int64)`intDiv(toInt64(${param.int(name)}), ${RESOURCE_BUCKET_MS}) * ${RESOURCE_BUCKET_MS}`
+
+/** The first resource bucket the read touches, and the end of the last one. */
+const firstBucketMs = () => bucketFloorMs("startMs")
+const bucketsEndMs = () => sql(T.int64)`${bucketFloorMs("endMs")} + ${RESOURCE_BUCKET_MS}`
+
 /**
- * The series key: the series' resolved labels and nothing else, so rows that differ only in a
- * value the labels hide (a dropped resource key, an overridden or empty one) stay one series.
+ * The bucket from which `metric_resources` holds every report of this org: the one after its views
+ * first wrote a row, by insert time. No rows means no coverage. Only the day before the range is
+ * read: an org without rows that day starts coverage later, which moves buckets to raw points.
  */
+const resourceCoverageStart = () =>
+	subqueryExpr(
+		from(Datasources.metricResources)
+			.select(($) => ({
+				coverage: sql(
+					T.dateTime,
+				)`if(count() = 0, toDateTime(intDiv(${bucketsEndMs()}, 1000)), toStartOfFiveMinutes(min(${$.FirstInsertedAt})) + INTERVAL ${Datasources.METRIC_RESOURCES_BUCKET_SECONDS} SECOND)`,
+			}))
+			.where(($) => [
+				$.OrgId.eq(orgIdParam),
+				sql.cond`${$.Bucket} >= toDateTime(intDiv(${firstBucketMs()}, 1000)) - INTERVAL 1 DAY`,
+				sql.cond`${$.Bucket} < toDateTime(intDiv(${bucketsEndMs()}, 1000))`,
+			]),
+		T.dateTime,
+	)
+
+/**
+ * The resources `metric_resources` holds for the range's buckets, from where its coverage starts:
+ * one row per resource, bucket and part, with its first and last report.
+ */
+const rolledUpResources = () =>
+	from(Datasources.metricResources)
+		.select(($) => ({
+			ServiceName: $.ServiceName,
+			Job: $.Job,
+			Instance: $.Instance,
+			ResourceAttributes: $.ResourceAttributes,
+			bucket: sql(T.int64)`toInt64(toUnixTimestamp(${$.Bucket})) * 1000`,
+			first: sql(T.int64)`toUnixTimestamp64Milli(${$.FirstSeen})`,
+			last: sql(T.int64)`toUnixTimestamp64Milli(${$.LastSeen})`,
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			sql.cond`${$.Bucket} >= toDateTime(intDiv(${firstBucketMs()}, 1000))`,
+			sql.cond`${$.Bucket} < toDateTime(intDiv(${bucketsEndMs()}, 1000))`,
+			sql.cond`${$.Bucket} >= ${resourceCoverageStart()}`,
+		])
+
+/**
+ * One raw table's resources for the buckets before coverage starts: what the `metric_resources`
+ * views would have written (`metricResourcesSql`), so both tiers answer alike. Whole buckets are
+ * read, as the rollup holds them; the range is applied to the samples after.
+ */
+const rawResources = (tableName: PromqlMetricTable, rollup: boolean) =>
+	from(metricTable(tableName))
+		.select(($) => ({
+			ServiceName: $.ServiceName,
+			Job: sql(T.string)`${$.Attributes}['job']`,
+			Instance: sql(T.string)`${$.Attributes}['instance']`,
+			ResourceAttributes: $.ResourceAttributes,
+			bucket: sql(
+				T.int64,
+			)`intDiv(toUnixTimestamp64Milli(${$.TimeUnix}), ${RESOURCE_BUCKET_MS}) * ${RESOURCE_BUCKET_MS}`,
+			first: sql(T.int64)`min(toUnixTimestamp64Milli(${$.TimeUnix}))`,
+			last: sql(T.int64)`max(toUnixTimestamp64Milli(${$.TimeUnix}))`,
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			sql.cond`${$.TimeUnix} >= fromUnixTimestamp64Milli(${firstBucketMs()})`,
+			sql.cond`${$.TimeUnix} < fromUnixTimestamp64Milli(${bucketsEndMs()})`,
+			rollup ? sql.cond`${$.TimeUnix} < ${resourceCoverageStart()}` : undefined,
+			// Coverage from before the range leaves nothing to read here. The two `TimeUnix` bounds
+			// then contradict, which a part's min and max cannot show; this constant opens no part.
+			rollup
+				? sql.cond`${resourceCoverageStart()} > toDateTime(intDiv(${firstBucketMs()}, 1000))`
+				: undefined,
+			sql.cond`bitAnd(Flags, 1) = 0`,
+		])
+		.groupBy("ServiceName", "Job", "Instance", "ResourceAttributes", "bucket")
+
+/** A resource row read like a metric row: `job` and `instance` are its only datapoint attributes. */
+const resourceLabelColumns = ($: {
+	readonly ServiceName: CH.Expr<string>
+	readonly Job: CH.Expr<string>
+	readonly Instance: CH.Expr<string>
+	readonly ResourceAttributes: CH.Expr<Record<string, string>>
+}): PromqlLabelColumns => ({
+	Attributes: sql(stringMap)`map('job', ${$.Job}, 'instance', ${$.Instance})`,
+	ResourceAttributes: $.ResourceAttributes,
+	ServiceName: $.ServiceName,
+})
+
+/**
+ * `target_info` reports: per resource with attributes beyond its identity and per bucket, its
+ * labels and its first and last report. The labels are built before the matchers, which read them
+ * as datapoint attributes.
+ */
+const targetInfoReports = (opts: PromqlSelectorOpts) => {
+	const rollup = opts.targetInfoRollup !== false
+	const [first, ...rest] = METRIC_TABLES
+	const raw = Arr.map(rest, (tableName) => rawResources(tableName, rollup))
+	const resources = rollup
+		? unionAll(rolledUpResources(), rawResources(first, rollup), ...raw)
+		: unionAll(rawResources(first, rollup), ...raw)
+	return fromUnion(resources, "resources")
+		.select(($) => {
+			const columns = resourceLabelColumns($)
+			return {
+				service: serviceExpr(columns),
+				labels: targetInfoLabelsExpr(columns),
+				bucket: $.bucket,
+				first: $.first,
+				last: $.last,
+			}
+		})
+		.where(($) => {
+			const columns = resourceLabelColumns($)
+			return [
+				hasTargetInfoCondition(columns),
+				...opts.conditions({
+					Attributes: targetInfoLabelsExpr(columns),
+					ResourceAttributes: noAttributes(),
+					ServiceName: serviceExpr(columns),
+				}),
+			]
+		})
+}
+
+/** Each label set's first and last report per bucket, across the resources and tiers that carry it. */
+const targetInfoBuckets = (opts: PromqlSelectorOpts) =>
+	fromQuery(targetInfoReports(opts), "reports")
+		.select(($) => ({
+			service: $.service,
+			labels: $.labels,
+			bucket: $.bucket,
+			first: CH.min_($.first),
+			last: CH.max_($.last),
+		}))
+		.groupBy("service", "labels", "bucket")
+
+/**
+ * `target_info` as scan rows: value 1 for each resource at its first and last report of every
+ * 5 minutes (Prometheus' lookback), in any metric table. Its labels travel as datapoint
+ * attributes, so the stages after read it like a gauge.
+ */
+const targetInfoScanQuery = (opts: PromqlSelectorOpts) =>
+	fromQuery(targetInfoBuckets(opts), "buckets").select(($) => ({
+		MetricName: sql(T.string)`${TARGET_INFO_METRIC}`,
+		ServiceName: $.service,
+		Attributes: $.labels,
+		ResourceAttributes: noAttributes(),
+		t: sql(
+			T.int64,
+		)`arrayJoin(arrayFilter(_t -> _t > ${param.int("startMs")} AND _t <= ${param.int("endMs")}, arrayDistinct([${$.first}, ${$.last}])))`,
+		isDelta: sql(T.uint8)`0`,
+		stale: sql(T.uint8)`0`,
+		// Float literals: integer ones make the value columns unsigned, which the stages after reject.
+		pair: sql(T.array(T.float64))`[toFloat64(0), toFloat64(1)]`,
+		...noHistogramColumns(),
+	}))
+
+/** The selector's scan rows, from its table or synthesized: both have the same columns. */
+const scannedQuery = (opts: PromqlSelectorOpts) => {
+	const { table: source } = opts
+	return source === TARGET_INFO_NAME
+		? fromQuery(targetInfoScanQuery(opts), "scan")
+		: fromQuery(scanQuery({ ...opts, table: source }), "scan")
+}
+
 /** Each sample as `[le, value]`: an exponential export expands into its bounds here, once. */
 const sampledQuery = (opts: PromqlSelectorOpts) =>
-	fromQuery(scanQuery(opts), "scan").select(($) => ({
+	scannedQuery(opts).select(($) => ({
 		MetricName: $.MetricName,
 		ServiceName: $.ServiceName,
 		Attributes: $.Attributes,
@@ -303,6 +507,10 @@ const sampledQuery = (opts: PromqlSelectorOpts) =>
 				: $.pair,
 	}))
 
+/**
+ * The series key: the series' resolved labels and nothing else, so rows that differ only in a
+ * value the labels hide (a dropped resource key, an overridden or empty one) stay one series.
+ */
 const keyedQuery = (opts: PromqlSelectorOpts) =>
 	fromQuery(sampledQuery(opts), "sampled")
 		.select(($) => ({
@@ -323,11 +531,37 @@ const keyedQuery = (opts: PromqlSelectorOpts) =>
 		.where(($) => (opts.component === "bucket" ? opts.boundConditions(sql(T.float64)`${$.pair}[1]`) : []))
 
 /**
+ * `target_info` reports whose raw maps differ but resolve to one label set (two spellings of a key,
+ * an empty value) are one sample per timestamp: the scan dedupes maps, this the series they key to.
+ */
+const targetInfoKeyedQuery = (opts: PromqlSelectorOpts) =>
+	fromQuery(keyedQuery(opts), "reported")
+		.select(($) => ({
+			sk: $.sk,
+			MetricName: CH.any_($.MetricName),
+			ServiceName: CH.any_($.ServiceName),
+			Attributes: CH.any_($.Attributes),
+			ResourceAttributes: CH.any_($.ResourceAttributes),
+			t: $.t,
+			isDelta: CH.any_($.isDelta),
+			stale: CH.any_($.stale),
+			le: CH.any_($.le),
+			raw: CH.any_($.raw),
+		}))
+		.groupBy("sk", "t")
+
+/** The keyed samples, from stored rows as they are or from synthesized reports: the same columns. */
+const keyedRows = (opts: PromqlSelectorOpts) =>
+	opts.table === TARGET_INFO_NAME
+		? fromQuery(targetInfoKeyedQuery(opts), "keyed")
+		: fromQuery(keyedQuery(opts), "keyed")
+
+/**
  * Each sample's value, the series' previous sample and the first stale marker after it. Stale
  * markers are their own partition for the previous sample, add nothing to the counter, and drop after.
  */
 const windowedQuery = (opts: PromqlSelectorOpts) =>
-	fromQuery(keyedQuery(opts), "keyed").select(($) => {
+	keyedRows(opts).select(($) => {
 		const lag = CH.windowSpec({
 			partitionBy: [$.sk, $.stale],
 			orderBy: [[$.t, "asc"]],
@@ -1179,6 +1413,113 @@ export const promqlSeriesLabelsRowSchema = Schema.Struct({
 	bounds: Schema.Array(Schema.String),
 })
 export type PromqlSeriesLabelsRow = typeof promqlSeriesLabelsRowSchema.Type
+
+/** Params: `orgId`, epoch ms `startMs`/`endMs` (both inclusive, on the exemplar's own time). */
+export interface PromqlExemplarsOpts {
+	readonly table: PromqlMetricTable
+	readonly metrics: ReadonlyArray<PromqlStoredMetric>
+	/** Label matchers as WHERE conditions, built from the table's columns. */
+	readonly conditions: ($: PromqlLabelColumns) => ReadonlyArray<CH.Condition | undefined>
+	/** The range is cut into slots this wide; each series keeps one exemplar per slot. */
+	readonly slotMs: number
+	/** Series returned at most. */
+	readonly limit: number
+}
+
+/**
+ * An exemplar leaves with its datapoint, an export or scrape interval after it was recorded. The read
+ * prunes by datapoint time, range start to this long past its end: a longer interval loses the newest
+ * exemplars of a range, and so does one stamped after its own datapoint (both in the API docs).
+ */
+export const EXEMPLAR_EXPORT_LAG_MS = 300_000
+
+/** Every exemplar on the selected datapoints, with the series it belongs to. */
+const exemplarRowsQuery = (opts: PromqlExemplarsOpts) =>
+	from(metricTable(opts.table))
+		.select(($) => ({
+			metricName: sql(T.string)`concat(${$.MetricName}, ${METRIC_UNIT_SEPARATOR}, ${$.MetricUnit})`,
+			labelKey: sql(T.uint64)`cityHash64(${labelSetExpr($, false)})`,
+			serviceName: $.ServiceName,
+			attributes: $.Attributes,
+			resourceAttributes: $.ResourceAttributes,
+			// Aliases chain in one SELECT; an index past a short array reads its default.
+			eIdx: sql(T.uint64)`arrayJoin(arrayEnumerate(ExemplarsTraceId))`,
+			eAt: sql(T.int64)`toUnixTimestamp64Milli(ExemplarsTimestamp[eIdx])`,
+			// An exemplar without a time of its own was seen by its datapoint's.
+			at: sql(T.int64)`if(eAt > 0, eAt, toUnixTimestamp64Milli(${$.TimeUnix}))`,
+			value: sql(T.float64)`ExemplarsValue[eIdx]`,
+			traceId: sql(T.string)`ExemplarsTraceId[eIdx]`,
+			spanId: sql(T.string)`ExemplarsSpanId[eIdx]`,
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			storedMetricsCondition($, opts.metrics),
+			sql.cond`${$.TimeUnix} >= fromUnixTimestamp64Milli(toInt64(${param.int("startMs")}))`,
+			sql.cond`${$.TimeUnix} <= fromUnixTimestamp64Milli(toInt64(${param.int("endMs")} + ${EXEMPLAR_EXPORT_LAG_MS}))`,
+			// An exemplar without a trace id links nowhere; JSON cannot carry a non-finite value.
+			sql.cond`notEmpty(ExemplarsTraceId) AND traceId != '' AND isFinite(value)`,
+			sql.cond`at >= ${param.int("startMs")} AND at <= ${param.int("endMs")}`,
+			...opts.conditions($),
+		])
+
+/**
+ * The exemplars of the series a selector's matchers select, one row per series with them as
+ * parallel arrays. Each series keeps its highest value per time slot, so a long range stays an
+ * even spread; a reservoir's repeats of one observation fall in one slot and are kept once.
+ */
+export function promqlExemplarsQuery(opts: PromqlExemplarsOpts) {
+	const slotted = fromQuery(exemplarRowsQuery(opts), "exemplars")
+		.select(($) => {
+			// The whole observation orders the pick, so equal values choose the same one every time.
+			const pick = <A>(column: CH.Expr<A>, type: T.CHType<string, A>) =>
+				sql(type)`argMax(${column}, (${$.value}, ${$.at}, ${$.traceId}, ${$.spanId}))`
+			return {
+				metricName: $.metricName,
+				labelKey: $.labelKey,
+				slot: sql(
+					T.int64,
+				)`intDiv(${$.at} - ${param.int("startMs")}, ${Num.ReducerMax.combine(1, opts.slotMs)})`,
+				serviceName: CH.any_($.serviceName),
+				attributes: CH.any_($.attributes),
+				resourceAttributes: CH.any_($.resourceAttributes),
+				pickedAt: pick($.at, T.int64),
+				pickedValue: pick($.value, T.float64),
+				pickedTraceId: pick($.traceId, T.string),
+				pickedSpanId: pick($.spanId, T.string),
+			}
+		})
+		.groupBy("metricName", "labelKey", "slot")
+	return fromQuery(slotted, "slotted")
+		.select(($) => ({
+			metricName: $.metricName,
+			labelKey: sql(T.string)`toString(${$.labelKey})`,
+			serviceName: CH.any_($.serviceName),
+			attributes: CH.any_($.attributes),
+			resourceAttributes: CH.any_($.resourceAttributes),
+			timestamps: sql(T.array(T.float64))`groupArray(toFloat64(${$.pickedAt}))`,
+			values: sql(T.array(T.float64))`groupArray(${$.pickedValue})`,
+			traceIds: sql(T.array(T.string))`groupArray(${$.pickedTraceId})`,
+			spanIds: sql(T.array(T.string))`groupArray(${$.pickedSpanId})`,
+		}))
+		.groupBy("metricName", "labelKey")
+		.orderBy(["metricName", "asc"], ["labelKey", "asc"])
+		.limit(opts.limit)
+		.format("JSON")
+}
+
+export const promqlExemplarsRowSchema = Schema.Struct({
+	metricName: Schema.String,
+	labelKey: Schema.String,
+	serviceName: Schema.String,
+	attributes: Schema.Record(Schema.String, Schema.String),
+	resourceAttributes: Schema.Record(Schema.String, Schema.String),
+	/** Epoch ms, index-aligned with the three arrays after it. */
+	timestamps: numbers,
+	values: numbers,
+	traceIds: Schema.Array(Schema.String),
+	spanIds: Schema.Array(Schema.String),
+})
+export type PromqlExemplarsRow = typeof promqlExemplarsRowSchema.Type
 
 /**
  * Distinct `job` or `instance` values in one metric table, built by the same expression as series

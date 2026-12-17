@@ -49,6 +49,7 @@ interface Log {
 	readonly traceId?: string
 	readonly attributes?: Readonly<Record<string, string>>
 	readonly resource?: Readonly<Record<string, string>>
+	readonly scope?: { readonly name: string; readonly version: string }
 }
 
 /** The first severity number of each level in the fixture, as an SDK sets it. */
@@ -58,16 +59,39 @@ const severityNumber = (severity: string): number =>
 
 const prod = { "deployment.environment": "prod", "service.namespace": "shop" }
 const staging = { "deployment.environment": "staging", "service.namespace": "shop" }
+const jobs = { name: "job-runner", version: "2.1.0" }
+const http = { name: "http-server", version: "1.4.0" }
 
 // Two logs share a timestamp (hour 5) so paging must break the tie on the rest of the identity.
 const LOGS: ReadonlyArray<Log> = [
 	{ at: at(1), service: "api", severity: "INFO", body: "GET /orders 200", resource: prod },
 	{ at: at(2), service: "api", severity: "info", body: "GET /orders 200", resource: staging },
 	{ at: at(3), service: "api", severity: "ERROR", body: "checkout failed", traceId: TRACE, resource: prod },
-	{ at: at(4), service: "worker", severity: "WARN", body: "retrying job", attributes: { "job.id": "42" } },
-	{ at: at(5), service: "worker", severity: "INFO", body: "job done", attributes: { "job.id": "42" } },
+	{
+		at: at(4),
+		service: "worker",
+		severity: "WARN",
+		body: "retrying job",
+		attributes: { "job.id": "42" },
+		scope: jobs,
+	},
+	{
+		at: at(5),
+		service: "worker",
+		severity: "INFO",
+		body: "job done",
+		attributes: { "job.id": "42" },
+		scope: jobs,
+	},
 	{ at: at(5), service: "api", severity: "INFO", body: "GET /health 200", resource: prod },
-	{ at: at(6, "000000500"), service: "api", severity: "ERROR", body: "payment declined", resource: prod },
+	{
+		at: at(6, "000000500"),
+		service: "api",
+		severity: "ERROR",
+		body: "payment declined",
+		resource: prod,
+		scope: http,
+	},
 	{ org: "other", at: at(3), service: "api", severity: "ERROR", body: "another tenant" },
 ]
 
@@ -115,11 +139,11 @@ describeWithChdb("logs explorer reads on chDB", () => {
 		root = mkdtempSync(join(tmpdir(), "maple-local-log-explorer-"))
 		db = Chdb.open({ dataDir: join(root, "data"), schemaSql })
 		db.exec(
-			`INSERT INTO logs (OrgId, Timestamp, TimestampTime, TraceId, ServiceName, SeverityText, SeverityNumber, Body, LogAttributes, ResourceAttributes) VALUES ${Arr.join(
+			`INSERT INTO logs (OrgId, Timestamp, TimestampTime, TraceId, ServiceName, SeverityText, SeverityNumber, Body, LogAttributes, ResourceAttributes, ScopeName, ScopeVersion) VALUES ${Arr.join(
 				Arr.map(
 					LOGS,
 					(log) =>
-						`(${quote(log.org ?? LOCAL_ORG_ID)}, ${quote(log.at)}, ${quote(Str.slice(0, 19)(log.at))}, ${quote(log.traceId ?? "")}, ${quote(log.service)}, ${quote(log.severity)}, ${severityNumber(log.severity)}, ${quote(log.body)}, ${mapLiteral(log.attributes ?? {})}, ${mapLiteral(log.resource ?? {})})`,
+						`(${quote(log.org ?? LOCAL_ORG_ID)}, ${quote(log.at)}, ${quote(Str.slice(0, 19)(log.at))}, ${quote(log.traceId ?? "")}, ${quote(log.service)}, ${quote(log.severity)}, ${severityNumber(log.severity)}, ${quote(log.body)}, ${mapLiteral(log.attributes ?? {})}, ${mapLiteral(log.resource ?? {})}, ${quote(log.scope?.name ?? "")}, ${quote(log.scope?.version ?? "")})`,
 				),
 				", ",
 			)}`,
@@ -230,6 +254,9 @@ describeWithChdb("logs explorer reads on chDB", () => {
 		expect(await totals({ minSeverity: 13 }, 300)).toEqual({ WARN: 1, ERROR: 2 })
 		expect(await totals({ minSeverity: 13 }, 3600)).toEqual({ WARN: 1, ERROR: 2 })
 		expect(await totals({ minSeverity: 17, search: "failed" }, 300)).toEqual({ ERROR: 1 })
+		// A scope filter reads a column the rollup lacks, so it stays on raw logs as well.
+		const jobScope = { key: "otel.scope.name", value: "job-runner", mode: "equals" } as const
+		expect(await totals({ attributeFilters: [jobScope] }, 3600)).toEqual({ WARN: 1, INFO: 1 })
 	})
 
 	test("a severity floor lists that level and above, by severity number", async () => {
@@ -240,6 +267,41 @@ describeWithChdb("logs explorer reads on chDB", () => {
 		])
 		expect(await bodies({ minSeverity: 17 })).toEqual(["payment declined", "checkout failed"])
 		expect(await bodies({ minSeverity: 21 })).toEqual([])
+	})
+
+	test("lists a log's instrumentation scope, and filters on it under its OpenTelemetry keys", async () => {
+		const scopeName = { key: "otel.scope.name", value: "job-runner", mode: "equals" } as const
+		const rows = await run(
+			CH.compile(CH.logsListQuery(await optionsOf({ attributeFilters: [scopeName] })), params),
+		)
+		expect(Arr.map(rows, (row) => [row.body, row.scopeName, row.scopeVersion])).toEqual([
+			["job done", "job-runner", "2.1.0"],
+			["retrying job", "job-runner", "2.1.0"],
+		])
+		expect(await bodies({ attributeFilters: [{ ...scopeName, negated: true }] })).toEqual([
+			"payment declined",
+			"GET /health 200",
+			"checkout failed",
+			"GET /orders 200",
+			"GET /orders 200",
+		])
+		expect(
+			await bodies({
+				attributeFilters: [{ key: "otel.scope.version", value: "1.4", mode: "contains" }],
+			}),
+		).toEqual(["payment declined"])
+		expect(await bodies({ attributeFilters: [{ key: "otel.scope.name", mode: "exists" }] })).toEqual([
+			"payment declined",
+			"job done",
+			"retrying job",
+		])
+		// An OR group may mix a scope key with a real log attribute.
+		const either = { key: "otel.scope.name", value: "http-server", mode: "equals" } as const
+		expect(
+			await bodies({
+				attributeFilters: [{ ...either, or: [{ key: "job.id", value: "42", mode: "equals" }] }],
+			}),
+		).toEqual(["payment declined", "job done", "retrying job"])
 	})
 
 	test("attribute keys come from the window's logs", async () => {

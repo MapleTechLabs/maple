@@ -251,7 +251,7 @@ const WatchingStrip = (h: H, model: SetupModel, keys: AsyncResult.AsyncResult<Se
 
 /** The celebration, shown once non-demo telemetry is observed. */
 const Celebration = (h: H, serviceName: string | undefined) =>
-	Card(h, "mb-4 shrink-0 overflow-hidden").children(
+	Card(h, "shrink-0 overflow-hidden").children(
 		CardPanel(h, "flex flex-wrap items-center gap-4 p-5").children(
 			HStack(h, {
 				align: "center",
@@ -286,7 +286,7 @@ const Celebration = (h: H, serviceName: string | undefined) =>
 /** While waiting: the collapsible "Connect your app" card. */
 const WaitingCard = (h: H, model: SetupModel, data: SetupData, state: QuickStartState) => {
 	const isExpanded = state.checklistExpanded
-	return Card(h, "mb-4 shrink-0 overflow-hidden").children(
+	return Card(h, "shrink-0 overflow-hidden").children(
 		HStack(h, { gap: "4", align: "center", justify: "between", className: "pr-3" }).children(
 			ListRow(h, {
 				as: "button",

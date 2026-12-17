@@ -32,7 +32,7 @@ const CSS = `
 
 const HostMessage = UiSchema.TaggedEnum({ SelectedSpan: { spanId: Schema.String } })
 
-const hostOf = (initial: string | null) =>
+const hostOf = (initial: string | null, hasSearch: boolean) =>
 	Html.component({
 		name: "WaterfallHost",
 		model: Schema.Struct({ selected: Schema.NullOr(Schema.String) }),
@@ -49,6 +49,7 @@ const hostOf = (initial: string | null) =>
 						totalDurationMs: TRACE.totalDurationMs,
 						traceStartTime: TRACE.traceStartTime ?? "",
 						selectedSpanId: model.selected,
+						hasSearch,
 					},
 					onEmit: { SelectedSpan: ({ spanId }) => HostMessage.SelectedSpan({ spanId }) },
 				}),
@@ -57,14 +58,16 @@ const hostOf = (initial: string | null) =>
 
 const launched: Array<Fiber.Fiber<unknown, unknown>> = []
 
-const start = (selected: string | null = null) => {
+const start = (selected: string | null = null, hasSearch = false) => {
 	const style = document.createElement("style")
 	style.textContent = CSS
 	document.head.append(style)
 	const root = document.createElement("div")
 	document.body.append(root)
 	launched.push(
-		Effect.runFork(Layer.launch(BrowserHost.mount(hostOf(selected), {}, root, { head: false }))),
+		Effect.runFork(
+			Layer.launch(BrowserHost.mount(hostOf(selected, hasSearch), {}, root, { head: false })),
+		),
 	)
 }
 
@@ -115,6 +118,39 @@ describe("waterfall in the browser", () => {
 			row.value.offsetTop + Number(/translateY\(([\d.]+)px\)/.exec(row.value.style.transform)?.[1] ?? 0)
 		expect(top).toBeGreaterThanOrEqual(element.scrollTop)
 		expect(top + 28).toBeLessThanOrEqual(element.scrollTop + element.clientHeight)
+	})
+
+	test("Enter in the search scrolls to the match, and again after scrolling away", async () => {
+		start(null, true)
+		const input = () => document.querySelector<HTMLInputElement>('input[aria-label="Search spans"]')
+		const inView = () => {
+			const element = scroller()
+			const row = Arr.findFirst(renderedRows(), (candidate) =>
+				hasText(candidate, `span ${nameOf(450)}`),
+			)
+			if (element === null || row._tag === "None") return false
+			const top = Number(/translateY\(([\d.]+)px\)/.exec(row.value.style.transform)?.[1] ?? 0)
+			return top >= element.scrollTop && top + 28 <= element.scrollTop + element.clientHeight
+		}
+		const pressEnter = () =>
+			input()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+		await vi.waitFor(() => expect(input()).not.toBeNull())
+		const box = input()
+		if (box === null) throw new Error("no search box")
+		box.value = nameOf(450)
+		box.dispatchEvent(new Event("input", { bubbles: true }))
+		// Typing alone leaves the list where it is; Enter goes to the match.
+		await vi.waitFor(() => expect(document.body.textContent).toContain(`1 of ${COUNT}`))
+		expect(inView()).toBe(false)
+		pressEnter()
+		await vi.waitFor(() => expect(inView()).toBe(true))
+		const element = scroller()
+		if (element === null) throw new Error("no scroller")
+		element.scrollTop = 0
+		element.dispatchEvent(new Event("scroll"))
+		await vi.waitFor(() => expect(inView()).toBe(false))
+		pressEnter()
+		await vi.waitFor(() => expect(inView()).toBe(true))
 	})
 
 	test("a click on a row is reported to the page, whose selection marks the row", async () => {

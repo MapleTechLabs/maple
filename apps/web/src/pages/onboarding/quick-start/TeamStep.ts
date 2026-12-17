@@ -5,7 +5,6 @@
  * where Maple shows up. As `page/onboarding/quick-start-team-view`.
  */
 import type { Html } from "effect/ui/html"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { ActionBar } from "@maple/views/kit/ActionBar"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
@@ -143,19 +142,18 @@ const TeamSection = (h: H, team: Team, isBusy: boolean) =>
 			Typography(h, { size: "sm", tone: "muted", as: "p" }).children(team.unavailableReason),
 		InviteForm(h, team, isBusy),
 		team.invited.length > 0 && InvitedList(h, team.invited),
-		h.div
-			.attrs({ "aria-live": "polite", "aria-atomic": "true", class: "min-h-5 text-xs" })
-			.children(
-				h.p
-					.class(team.feedback?.isError === true ? TONE_TEXT.crit : "text-muted-foreground")
-					.children(team.feedback === null ? null : team.feedback.message),
-			),
+		h.div.attrs({ "aria-live": "polite", "aria-atomic": "true", class: "min-h-5 text-xs" }).children(
+			Typography(h, {
+				as: "p",
+				tone: team.feedback?.isError === true ? "error" : "muted",
+			}).children(team.feedback === null ? null : team.feedback.message),
+		),
 	)
 
 /** The tools Maple plugs into, then teammates. Every part is optional. */
 export const TeamStep = (h: H, team: Team, orgName: string, backTo: StepId = "live") => {
 	const isBusy = team.pending !== null
-	return h.div.class(STEP_BODY_CLASS).children(
+	return VStack(h, { grow: true, className: STEP_BODY_CLASS }).children(
 		VStack(h, { gap: "2.5" }).children(
 			Heading(h, { level: 1, variant: "display" }).children("Bring in your team and tools"),
 			StepLede(h).children("Maple shows up where you already work. Every one of these is optional."),

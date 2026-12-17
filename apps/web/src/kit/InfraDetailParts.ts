@@ -12,7 +12,7 @@ import { Badge } from "@maple/views/kit/Display"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { DetailTitle } from "./DetailHeader"
 
 /** A plain-text chip titles itself with its text, so a long value stays readable. */
@@ -46,7 +46,7 @@ export type PageHeroOptions<M> = Readonly<{
 /** A detail page's title for the page header, and its meta chips for the body (`null` with none). */
 export const PageHeroParts = <M>(h: Html.H<M>, options: PageHeroOptions<M>) => ({
 	title: DetailTitle(h, {
-		kind: options.kind === undefined ? undefined : [options.kind],
+		kind: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(options.kind), (kind) => [kind])),
 		title: [options.title],
 		leading: options.leading,
 		trailing: options.trailing,
@@ -98,7 +98,15 @@ export const AttributeSection = <M, R = never>(h: Html.H<M>, title: string, rows
 		)
 
 /** A detail page's summary when the resource sent nothing in the window. */
-export const NoMetricsMessage = <M>(h: Html.H<M>, noun: string) =>
-	EmptyMessage(h, { dashed: true, className: "py-12" }).children(
-		`No metrics arrived for this ${noun} in this window`,
+export const NoMetricsMessage = <M>(h: Html.H<M>, noun: string, actions?: ReadonlyArray<View.Content<M>>) =>
+	EmptyMessage(h, {
+		dashed: true,
+		className: "flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-left",
+	}).children(
+		Typography(h, { size: "sm", tone: "muted", className: "min-w-0 flex-1" }).children(
+			`No metrics arrived for this ${noun} in this window. Try a wider range or follow the checks below.`,
+		),
+		actions !== undefined &&
+			actions.length > 0 &&
+			HStack(h, { gap: "2", wrap: true, className: "shrink-0" }).children(actions),
 	)

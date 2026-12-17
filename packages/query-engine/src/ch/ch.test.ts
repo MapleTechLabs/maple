@@ -569,8 +569,9 @@ describe("tracesBreakdownQuery", () => {
 			attributeFilters: [{ key: "server.address", value: "x", mode: "equals" }],
 		})
 		const { sql } = compileUnsafe(q, baseParams)
+		// Every key the rename table folds into `server.address`, then the service map's last fallback.
 		expect(sql).toContain(
-			"if(SpanAttributes['server.address'] != '', SpanAttributes['server.address'], if(SpanAttributes['http.host'] != '', SpanAttributes['http.host'], SpanAttributes['url.authority'])) = 'x'",
+			"if(SpanAttributes['server.address'] != '', SpanAttributes['server.address'], if(SpanAttributes['http.host'] != '', SpanAttributes['http.host'], if(SpanAttributes['net.peer.name'] != '', SpanAttributes['net.peer.name'], if(SpanAttributes['net.host.name'] != '', SpanAttributes['net.host.name'], if(SpanAttributes['messaging.url'] != '', SpanAttributes['messaging.url'], SpanAttributes['url.authority']))))) = 'x'",
 		)
 	})
 

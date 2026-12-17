@@ -4,9 +4,8 @@
 import { Component } from "effect/ui"
 import { Effect, Layer, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	GetCodeReviewCiAnalytics,
@@ -61,15 +60,6 @@ export const ciFixtureData = (answers: CiAnswers, charts: "fixture" | "real" = "
 			: ReadThemeColors.toLayer(() => (answers.isChartReady === true ? Stream.make({}) : Stream.never)),
 		RetryCiAnalytics.toLayer(() => Effect.void),
 		RetryCiRunsPage.toLayer(() => Effect.void),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const ciFixtureLayer = (answers: CiAnswers) =>
-	Layer.mergeAll(
-		ciFixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The page's props in `orgId` at UTC on a desktop viewport. */

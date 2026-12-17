@@ -342,8 +342,11 @@ const TAB_LABEL = { events: "Events", funnels: "Funnels", paths: "Paths" } satis
 const Tabs = (h: H, state: ViewState) => {
 	const active = tabOf(state.search)
 	const eventCount = Option.getOrUndefined(AsyncData.getData(state.data.events))?.length
-	const shownCount =
-		eventCount === undefined ? undefined : eventCount > EVENTS_LIMIT ? `${EVENTS_LIMIT}+` : eventCount
+	const shownCount = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(eventCount), (eventCount) =>
+			eventCount > EVENTS_LIMIT ? `${EVENTS_LIMIT}+` : eventCount,
+		),
+	)
 	return LinkTabStrip(
 		h,
 		"Product analytics views",

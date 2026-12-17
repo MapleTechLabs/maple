@@ -123,6 +123,173 @@
 	/* The account pages' art panel: Maple's orange and its ink, fixed in both themes. */
 	--brand-maple: #e9831a;
 	--brand-maple-ink: #241d16;
+	--brand-prometheus: #e6522c;
+	--brand-planetscale: oklch(0.62 0.02 270);
+	--brand-gcp: #4285f4;
+	--brand-aws: #ff9900;
+	--brand-railway: #0b0d0e;
+	--brand-vercel: #000000;
+	--brand-supabase: #3fcf8e;
+	--brand-warpstream: #e52344;
+	--brand-linear: #5e6ad5;
+	--brand-github: #181717;
+	--brand-google-search-console: #4285f4;
+	--brand-fleet: #192147;
+	--brand-data-clickhouse: #faff69;
+	--brand-data-clerk: #6c47ff;
+	--brand-on-dark: #ffffff;
+	--brand-on-bright: #1e1b17;
+	--brand-slack: light-dark(#4a154b, #ad51a7);
+	--brand-hazel: #f46f0f;
+	--brand-pagerduty: #06ac38;
+	--brand-pagerduty-text: light-dark(#056b2a, #06ac38);
+	--brand-webhook: #f59e0b;
+	--brand-webhook-text: light-dark(#8f5a00, #f59e0b);
+	--brand-linear-text: light-dark(#4651b8, #a9b0f0);
+	--brand-discord: #5865f2;
+	--brand-discord-text: light-dark(#404eed, #c7cdff);
+	--brand-telegram: #26a5e4;
+	--brand-telegram-text: light-dark(#0b6e9e, #26a5e4);
+	--brand-google-chat: #00ac47;
+	--brand-google-chat-text: light-dark(#00762f, #34c26b);
+	--brand-microsoft-teams: #5b5fc7;
+	--brand-microsoft-teams-text: light-dark(#464eb8, #a6a9f0);
+	--brand-incident-io: #f25533;
+	--brand-incident-io-text: light-dark(#b23315, #f7805f);
+	--brand-email: #e8872a;
+	--brand-email-text: light-dark(#9a4e10, #e8872a);
+	--brand-chat: light-dark(#3f3a33, #d8d2c8);
+	--workflow-triage: oklch(0.72 0.17 55);
+	--workflow-todo: oklch(0.6 0.02 286);
+	--workflow-in-progress: oklch(0.75 0.15 85);
+	--workflow-in-review: oklch(0.65 0.16 290);
+	--workflow-verifying: oklch(0.68 0.13 190);
+	--workflow-cancelled: oklch(0.55 0.01 286);
+	--workflow-wontfix: oklch(0.55 0.01 286);
+	--ai-chatgpt-light: oklch(0.6 0.12 170);
+	--ai-chatgpt-dark: oklch(0.72 0.13 170);
+	--ai-claude-light: oklch(0.63 0.14 40);
+	--ai-claude-dark: oklch(0.72 0.13 42);
+	--ai-gemini-light: oklch(0.6 0.18 258);
+	--ai-gemini-dark: oklch(0.7 0.16 258);
+	--ai-perplexity-light: oklch(0.56 0.09 205);
+	--ai-perplexity-dark: oklch(0.74 0.11 205);
+	--ai-copilot-light: oklch(0.62 0.15 235);
+	--ai-copilot-dark: oklch(0.72 0.14 235);
+	--ai-meta-light: oklch(0.56 0.21 262);
+	--ai-meta-dark: oklch(0.68 0.18 262);
+	--ai-doubao-light: oklch(0.62 0.12 200);
+	--ai-doubao-dark: oklch(0.76 0.12 200);
+	--ai-deepseek-light: oklch(0.56 0.2 274);
+	--ai-deepseek-dark: oklch(0.68 0.17 274);
+	--ai-mistral-light: oklch(0.65 0.19 48);
+	--ai-mistral-dark: oklch(0.72 0.17 50);
+	--ai-amazon-light: oklch(0.7 0.16 70);
+	--ai-amazon-dark: oklch(0.78 0.16 72);
+	--ai-cohere-light: oklch(0.58 0.08 165);
+	--ai-cohere-dark: oklch(0.72 0.09 165);
+	--ai-duckduckgo-light: oklch(0.62 0.18 38);
+	--ai-duckduckgo-dark: oklch(0.7 0.16 38);
+	--map-kubernetes: oklch(0.62 0.16 250);
+	--map-gcp: oklch(0.63 0.2 27);
+	--map-vercel: oklch(0.6 0.16 300);
+	--map-lambda: oklch(0.7 0.18 60);
+	--map-web: oklch(0.65 0.15 145);
+	--map-unknown: oklch(0.55 0.02 270);
+	--map-cloudflare: oklch(0.7 0.16 50);
+	--map-database: oklch(0.62 0.12 255);
+	--map-cache: oklch(0.62 0.19 30);
+	--map-queue: oklch(0.64 0.15 300);
+	--map-search: oklch(0.68 0.12 195);
+	--map-namespace: oklch(0.66 0.12 0);
+	--minimap-neutral: oklch(0.5 0.02 0);
+	--minimap-error: oklch(0.62 0.22 25);
+	--timeline-bar: oklch(0.55 0.18 0);
+	--minimap-bar: oklch(0.5 0.14 0);
+	--trace-flow-mask: oklch(0.15 0 0 / 0.8);
+	--picker-black: #000;
+	--picker-white: #fff;
+	--picker-hues: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+	--map-healthy: #2f8f83;
+	--map-elevated: #d9a21b;
+	--map-degraded: #c8553d;
+	--map-day-sign: #f6ead0;
+	--map-night-sign: #252035;
+	--map-day-signink: #49302b;
+	--map-night-signink: #fff1cd;
+	--map-day-paper: #a8e0de;
+	--map-night-paper: #102b49;
+	--map-day-dots: #49302b1c;
+	--map-night-dots: #cfe3d816;
+	--map-day-trunk: #6e4a32;
+	--map-night-trunk: #694052;
+	--map-day-tape: #f6ead0;
+	--map-night-tape: #ffe4ae;
+	--billing-logs: #3987e5;
+	--billing-traces: #199e70;
+	--billing-metrics: #9085e9;
+	--billing-profiles: #a3542f;
+	--billing-storage: #7d8590;
+	--billing-browser-sessions: #d55181;
+	--billing-ai-credits: #93b532;
+	--billing-base: #57534a;
+	--brand-mono: light-dark(#000000, #ffffff);
+	--brand-crewai: #ff5a50;
+	--brand-langchain: light-dark(#1c3c3c, #5a7c7b);
+	--brand-pydantic: #e92063;
+	--brand-hugging-face: light-dark(#ba8e00, #ffd21e);
+	--brand-spring: light-dark(#5ea32d, #6db33f);
+	--drag-shade: 0 4px 14px rgba(0, 0, 0, 0.12);
+
+	/* Three tiers of sixteen identity hues. Canvas fallbacks in lib/colors.ts match these slots. */
+	--identity-0: oklch(0.57 0.17 250);
+	--identity-1: oklch(0.57 0.17 185);
+	--identity-2: oklch(0.57 0.17 155);
+	--identity-3: oklch(0.65 0.17 130);
+	--identity-4: oklch(0.65 0.17 90);
+	--identity-5: oklch(0.57 0.17 60);
+	--identity-6: oklch(0.57 0.17 45);
+	--identity-7: oklch(0.57 0.17 25);
+	--identity-8: oklch(0.57 0.17 0);
+	--identity-9: oklch(0.57 0.17 340);
+	--identity-10: oklch(0.57 0.17 320);
+	--identity-11: oklch(0.57 0.17 290);
+	--identity-12: oklch(0.57 0.17 270);
+	--identity-13: oklch(0.57 0.17 260);
+	--identity-14: oklch(0.57 0.17 210);
+	--identity-15: oklch(0.57 0.17 230);
+	--identity-16: oklch(0.64 0.16 250);
+	--identity-17: oklch(0.64 0.16 185);
+	--identity-18: oklch(0.64 0.16 155);
+	--identity-19: oklch(0.72 0.16 130);
+	--identity-20: oklch(0.72 0.16 90);
+	--identity-21: oklch(0.64 0.16 60);
+	--identity-22: oklch(0.64 0.16 45);
+	--identity-23: oklch(0.64 0.16 25);
+	--identity-24: oklch(0.64 0.16 0);
+	--identity-25: oklch(0.64 0.16 340);
+	--identity-26: oklch(0.64 0.16 320);
+	--identity-27: oklch(0.64 0.16 290);
+	--identity-28: oklch(0.64 0.16 270);
+	--identity-29: oklch(0.64 0.16 260);
+	--identity-30: oklch(0.64 0.16 210);
+	--identity-31: oklch(0.64 0.16 230);
+	--identity-32: oklch(0.7 0.14 250);
+	--identity-33: oklch(0.7 0.14 185);
+	--identity-34: oklch(0.7 0.14 155);
+	--identity-35: oklch(0.74 0.14 130);
+	--identity-36: oklch(0.74 0.14 90);
+	--identity-37: oklch(0.7 0.14 60);
+	--identity-38: oklch(0.7 0.14 45);
+	--identity-39: oklch(0.7 0.14 25);
+	--identity-40: oklch(0.7 0.14 0);
+	--identity-41: oklch(0.7 0.14 340);
+	--identity-42: oklch(0.7 0.14 320);
+	--identity-43: oklch(0.7 0.14 290);
+	--identity-44: oklch(0.7 0.14 270);
+	--identity-45: oklch(0.7 0.14 260);
+	--identity-46: oklch(0.7 0.14 210);
+	--identity-47: oklch(0.7 0.14 230);
 	/* macOS window-chrome dots (the replay player's browser frame), both themes. */
 	--window-dot-close: #ff5f57;
 	--window-dot-minimize: #febc2e;
@@ -250,6 +417,7 @@
 	--media: oklch(0.205 0 0);
 	--media-backdrop: oklch(0 0 0);
 	--media-scrim: oklch(0 0 0 / 55%);
+	--media-idle-stripe: oklch(0 0 0 / 18%);
 	/* A track recessed into whatever it sits on (toggle groups): darkens the surface behind it. */
 	--surface-recessed: oklch(0 0 0 / 4%);
 	/* The edge of a pill raised out of a recessed track: the subtle hairline, a line of light in dark. */
@@ -536,6 +704,7 @@
 	/* Concentric corners: a fill inset 1px inside a bordered box (a `before:` layer) takes its
 	   parent's radius minus that 1px. `rounded-2xs` is for hairline bars and ticks. */
 	--radius-2xs: 1px;
+	--radius-full: 9999px;
 	/* Heatmap and calendar cells (~11px): softened, still read as squares. */
 	--radius-cell: 2.5px;
 	/* Service and severity dots: a rounded square. */
@@ -552,6 +721,16 @@
 	   `float` lifts the save pill over the page, `control` is a control's 1px highlight (swaps
 	   per theme), `accent-start` marks the current row's leading edge. Tailwind's sizes and raw
 	   `shadow-[…]` are lint errors. */
+	--shadow-map-selected: 0 0 0 3px var(--map-selection);
+	--shadow-boot-scan: 0 0 10px 1px color-mix(in oklab, var(--primary) 45%, transparent);
+	--shadow-air-control:
+		0 3px 0 var(--maple-air-ink), inset 0 2px color-mix(in srgb, var(--on-fill) 34%, transparent);
+	--shadow-air-hud:
+		0 3px 0 color-mix(in srgb, var(--maple-air-shade) 52%, transparent),
+		inset 0 1px color-mix(in srgb, var(--on-fill) 19%, transparent);
+	--shadow-air-card:
+		inset 0 0 0 4px color-mix(in srgb, var(--maple-air-paper) 50%, var(--on-fill)),
+		0 6px var(--maple-air-ink), 0 18px 36px color-mix(in srgb, var(--maple-air-shade) 33%, transparent);
 	--shadow-raised: 0 1px 2px 0 var(--raised-shade);
 	--shadow-popup: var(--popup-shade);
 	--shadow-control: var(--control-highlight);
@@ -585,6 +764,10 @@
 	--tracking-overline: 0.12em;
 	--tracking-caption: 0.08em;
 	--tracking-figure: -0.02em;
+	--tracking-chart-label: 0.04em;
+	/* The account wordmark and headline, and the more tightly set italic display face. */
+	--tracking-headline: -0.03em;
+	--tracking-italic-display: -0.05em;
 	/* Motion curves. Tailwind's stock `ease-out` is too weak for UI; `ease-move` is for on-screen
 	   movement (sidebar collapse), `ease-drawer` for sheets sliding in from an edge. */
 	--ease-out: cubic-bezier(0.23, 1, 0.32, 1);

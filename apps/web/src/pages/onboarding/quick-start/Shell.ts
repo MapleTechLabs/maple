@@ -28,7 +28,7 @@ type H = Html.H<QuickStartMessage>
 
 /** A step's column: side padding on everything but its footer, which pads itself. */
 export const STEP_BODY_CLASS =
-	"flex flex-1 flex-col gap-7 pt-4 [&>:not(:last-child)]:px-6 sm:[&>:not(:last-child)]:px-12 lg:[&>:not(:last-child)]:px-16"
+	"gap-7 pt-4 [&>:not(:last-child)]:px-6 sm:[&>:not(:last-child)]:px-12 lg:[&>:not(:last-child)]:px-16"
 
 /** A fade out of blur as each step mounts (`theme.css`); keyed, so a new step plays it again. */
 const ENTER_CLASS = "onboarding-enter"
@@ -46,7 +46,7 @@ const REACH = {
 } as const satisfies Record<ScreenStep, string>
 
 export const MotionStep = <M, R = never>(h: Html.H<M>, step: string, child: View.Input<M, R>) =>
-	h.div.key(step).class(cn("flex flex-1 flex-col", ENTER_CLASS)).children(child)
+	VStack(h, { grow: true, className: ENTER_CLASS }).key(step).children(child)
 
 type TrailItem = Readonly<{
 	label: string
@@ -158,19 +158,16 @@ export const Shell = <R = never>(
 		className: "relative h-dvh overflow-hidden bg-background text-foreground",
 	}).children(
 		!hasAside && Backdrop(h, REACH[options.step], false),
-		h.div
-			.class(
-				cn(
-					"relative z-10 flex h-dvh min-w-0 flex-col",
-					hasAside ? "w-full lg:w-[760px] lg:shrink-0" : "flex-1",
-				),
-			)
-			.children(
-				Header(h, options),
-				h.main
-					.class("flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain")
-					.children(...children),
-			),
+		VStack(h, {
+			shrink: true,
+			grow: !hasAside,
+			className: cn("relative z-10 h-dvh", hasAside ? "w-full lg:w-[760px] lg:shrink-0" : undefined),
+		}).children(
+			Header(h, options),
+			h.main
+				.class("flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain")
+				.children(...children),
+		),
 		options.aside !== null && Aside(h, options, options.aside),
 	)
 }

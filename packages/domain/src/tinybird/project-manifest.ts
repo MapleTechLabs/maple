@@ -45,6 +45,12 @@ const SKIP_BACKFILL: ReadonlySet<string> = new Set([
 	// No history to replay: the gateway kept no log `event.name` before it, and a replay of 30 days of
 	// span events would be a CPU burst for the few older scores (migration 0072 backfills nothing either).
 	Datasources.aiEvaluations._name,
+	// One span in a thousand carries a link, and a replay would scan every retained span to find
+	// them. The lookup fills from the deploy on; older links age out with their spans.
+	Datasources.spanLinks._name,
+	// A replay would scan every raw metric point of the retention period. It fills forward instead,
+	// and `target_info` reads raw points before its coverage starts (`FirstInsertedAt`).
+	Datasources.metricResources._name,
 ])
 
 const withBackfillSkip = (datasource: GeneratedResource): GeneratedResource =>

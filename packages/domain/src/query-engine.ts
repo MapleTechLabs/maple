@@ -109,7 +109,8 @@ const attributeFilterFields = {
 	value: Schema.optional(Schema.String),
 	/** Candidate set for `mode: "in"`. Ignored by every other mode, which read `value`. */
 	values: Schema.optional(Schema.Array(Schema.String)),
-	mode: Schema.Literals(["equals", "exists", "gt", "gte", "lt", "lte", "contains", "in"]),
+	/** `has` matches when the JSON array stored in the attribute contains `value`. */
+	mode: Schema.Literals(["equals", "exists", "gt", "gte", "lt", "lte", "contains", "in", "has"]),
 	negated: Schema.optional(Schema.Boolean),
 }
 
@@ -166,6 +167,10 @@ export const TracesFilters = Schema.Struct({
 	serviceNames: Schema.optional(Schema.Array(ServiceName)),
 	spanNames: Schema.optional(Schema.Array(SpanName)),
 	statusCode: Schema.optional(Schema.Literals(StatusCode.literals)),
+	/**
+	 * Entry spans only: `SpanKind IN ('Server', 'Consumer') OR ParentSpanId = ''`, the
+	 * `IsEntryPoint` set the rollups store. Not trace roots only; the name is historical.
+	 */
 	rootSpansOnly: Schema.optional(Schema.Boolean),
 	environments: Schema.optional(Schema.Array(DeploymentEnvironment)),
 	namespaces: Schema.optional(Schema.Array(ServiceNamespace)),
@@ -499,6 +504,9 @@ export type MetricsSparklinesQuery = typeof MetricsSparklinesQuery.Type
  */
 export const MAX_TRACES_LIST_OFFSET = 2_000
 
+export const TracesListRoot = Schema.Literals(["stored", "missing", "any"])
+export type TracesListRoot = typeof TracesListRoot.Type
+
 export const TracesListQuery = Schema.Struct({
 	kind: Schema.Literal("list"),
 	source: Schema.Literal("traces"),
@@ -522,8 +530,18 @@ export const TracesListQuery = Schema.Struct({
 		),
 	),
 	cursor: Schema.optional(Schema.String),
-	sortBy: Schema.optional(Schema.Literals(["timestamp", "durationMs"])),
+	/** `spanCount` needs `groupByTrace` and reads the trace index (see `root`). */
+	sortBy: Schema.optional(Schema.Literals(["timestamp", "durationMs", "spanCount"])),
 	sortDir: Schema.optional(Schema.Literals(["asc", "desc"])),
+	/**
+	 * Grouped list only: `stored` (the default), `missing` for traces with no stored root, `any`.
+	 * `missing`, `any`, a span count bound and the `spanCount` sort read the trace index: a window
+	 * of a day at most, no `durationMs` sort, and with `missing` or `any` only service filters.
+	 */
+	root: Schema.optional(TracesListRoot),
+	/** Grouped list only: traces with at least / at most this many spans. */
+	minSpanCount: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+	maxSpanCount: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 })
 export type TracesListQuery = typeof TracesListQuery.Type
 
@@ -573,6 +591,9 @@ export const TracesFacetDimension = Schema.Literals([
 	"httpStatus",
 	"deploymentEnv",
 	"serviceNamespace",
+	// Traces by whether their root span is stored (`stored`, `missing`, `unknown`). Read from the
+	// trace index only when asked for by name, under service filters, over a day at most.
+	"root",
 ])
 export type TracesFacetDimension = typeof TracesFacetDimension.Type
 
@@ -958,17 +979,6 @@ export class QueryEngineEvaluateRequest extends Schema.Class<QueryEngineEvaluate
 	query: QuerySpec,
 	reducer: QueryEngineAlertReducer,
 	sampleCountStrategy: QueryEngineSampleCountStrategy,
-}) {}
-
-export class QueryEngineEvaluateResponse extends Schema.Class<QueryEngineEvaluateResponse>(
-	"QueryEngineEvaluateResponse",
-)({
-	value: Schema.NullOr(Schema.Number),
-	sampleCount: Schema.Number,
-	hasData: Schema.Boolean,
-	reason: Schema.optional(Schema.String),
-	reducer: QueryEngineAlertReducer,
-	observations: Schema.Array(QueryEngineAlertObservation),
 }) {}
 
 /**

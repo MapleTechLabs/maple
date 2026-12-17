@@ -11,7 +11,7 @@ import {
 	FilterSectionsModel,
 	ReadRememberedFilterSections,
 } from "@maple/views/kit/filters/FilterSections"
-import { Schema } from "effect"
+import { Schema, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { BreakdownDimension } from "../model/cloudflare/data"
 import { sortStateOf } from "../../../kit/table-sort"
@@ -140,50 +140,63 @@ export const ZoneDef = Html.component({
 			query: ReadCloudflareZoneDetail,
 			args: ({ props, queries }) => {
 				const range = rangeOf(queries.window)
-				return range === undefined
-					? undefined
-					: { orgId: props.context.orgId, ...detailFields(props.zoneName, props.search, range) }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(range), (range) => ({
+						orgId: props.context.orgId,
+						...detailFields(props.zoneName, props.search, range),
+					})),
+				)
 			},
 		},
 		dns: {
 			query: ReadCloudflareZoneDns,
 			args: ({ props, queries }) => {
 				const range = rangeOf(queries.window)
-				return range === undefined
-					? undefined
-					: { orgId: props.context.orgId, ...detailFields(props.zoneName, props.search, range) }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(range), (range) => ({
+						orgId: props.context.orgId,
+						...detailFields(props.zoneName, props.search, range),
+					})),
+				)
 			},
 		},
 		security: {
 			query: ReadCloudflareZoneSecurity,
 			args: ({ props, queries }) => {
 				const range = rangeOf(queries.window)
-				return range === undefined
-					? undefined
-					: { orgId: props.context.orgId, ...detailFields(props.zoneName, props.search, range) }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(range), (range) => ({
+						orgId: props.context.orgId,
+						...detailFields(props.zoneName, props.search, range),
+					})),
+				)
 			},
 		},
 		facets: {
 			query: ReadCloudflareZoneFacets,
 			args: ({ props, queries }) => {
 				const range = rangeOf(queries.window)
-				return range === undefined
-					? undefined
-					: {
-							orgId: props.context.orgId,
-							serviceName: serviceNameOf(props.zoneName),
-							...range,
-							...filterFields(filtersOf(props.search)),
-						}
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(range), (range) => ({
+						orgId: props.context.orgId,
+						serviceName: serviceNameOf(props.zoneName),
+						...range,
+						...filterFields(filtersOf(props.search)),
+					})),
+				)
 			},
 		},
 		zones: {
 			query: ReadCloudflareFilteredZones,
 			args: ({ props, queries }) => {
 				const range = rangeOf(queries.window)
-				return range === undefined
-					? undefined
-					: { orgId: props.context.orgId, ...range, ...filterFields(filtersOf(props.search)) }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(range), (range) => ({
+						orgId: props.context.orgId,
+						...range,
+						...filterFields(filtersOf(props.search)),
+					})),
+				)
 			},
 		},
 		// The breakdown mounts under the strips once the detail has rows, on the traffic tab only.

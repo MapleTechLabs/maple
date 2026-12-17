@@ -20,7 +20,7 @@ import {
 } from "../../traces/effect-ui"
 import type { SpanNodeData } from "../../traces/trace-data"
 import { rowPlatform } from "../../traces/waterfall/platform"
-import type { RowContext } from "../../traces/waterfall/row"
+import type { RowContext, RowSearch } from "../../traces/waterfall/row"
 import { type Mark, serviceRuntime, spanTech } from "../../traces/waterfall/tech"
 import { countDescendants, type TreeRow, treeLevel } from "../../traces/waterfall/tree"
 import { typographyClass } from "../typography.helpers"
@@ -58,7 +58,7 @@ const MAX_INDENT_DEPTH = 10
 const TOTAL_BLOCKS = 27
 /** One tree column: a toggle's slot, and how far each level steps in. */
 const COLUMN_PX = 20
-const ELBOW_RADIUS_PX = 6
+const ELBOW_RADIUS = "var(--radius-md)"
 /** How far a branch stops short of a chevron's centre, and of a leaf's mark. */
 const CHEVRON_REACH_PX = 8
 const LEAF_REACH_PX = 5
@@ -91,7 +91,7 @@ const TreeLines = <M>(h: Html.H<M>, row: TreeRow, isExpanded: boolean) => {
 						style: styleText({
 							left: railX(Num.decrement(level)),
 							width: `${reach}px`,
-							"border-bottom-left-radius": `${ELBOW_RADIUS_PX}px`,
+							"border-bottom-left-radius": ELBOW_RADIUS,
 						}),
 					}),
 					// The parent's rail goes on to the next sibling, from where the branch curves away.
@@ -101,7 +101,7 @@ const TreeLines = <M>(h: Html.H<M>, row: TreeRow, isExpanded: boolean) => {
 								class: `${LINE} bottom-0 border-l`,
 								style: styleText({
 									left: railX(Num.decrement(level)),
-									top: `calc(50% - ${ELBOW_RADIUS_PX}px)`,
+									top: `calc(50% - ${ELBOW_RADIUS})`,
 								}),
 							}),
 				]
@@ -192,6 +192,14 @@ const TechIcon = <M>(h: Html.H<M>, span: SpanNodeData) => {
 	return tech === null ? [] : [MarkIcon(h, tech)]
 }
 
+// As on the timeline: a miss fades, a match is ringed, the one stepped to more strongly.
+const SEARCH_CLASS = {
+	none: "",
+	dimmed: "opacity-40",
+	matched: "ring-1 ring-inset ring-primary-a4",
+	current: "ring-1 ring-inset ring-primary/60",
+} as const satisfies Record<RowSearch, string>
+
 const MissingRow = <M>(h: Html.H<M>, row: TreeRow, ctx: RowContext, events: WaterfallRowEvents<M>) => {
 	const span = row.node
 	return h.div
@@ -199,6 +207,7 @@ const MissingRow = <M>(h: Html.H<M>, row: TreeRow, ctx: RowContext, events: Wate
 			cn(
 				"@container/row group flex h-7 items-stretch px-2 bg-surface-sunken",
 				ctx.isSelected && "bg-primary-a1 shadow-accent-start",
+				SEARCH_CLASS[ctx.search],
 			),
 		)
 		.children(
@@ -532,6 +541,7 @@ export const WaterfallRow = <M>(
 			"@container/row group relative flex h-7 items-stretch hover:bg-surface-sunken active:bg-surface-sunken px-2",
 			span.statusCode === "Error" && "bg-severity-error-a1",
 			ctx.isSelected && "bg-primary-a1 shadow-accent-start",
+			SEARCH_CLASS[ctx.search],
 		),
 	})
 		.on("click", events.clickedRow(span.spanId))

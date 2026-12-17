@@ -89,9 +89,11 @@ describe("splitGenAiAttributes", () => {
 		)
 
 		expect(
-			messages === undefined
-				? undefined
-				: Arr.map(messages.fields, (field) => [field.label, field.value === field.rawValue]),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(messages), (messages) =>
+					Arr.map(messages.fields, (field) => [field.label, field.value === field.rawValue]),
+				),
+			),
 		).toEqual([
 			["Input messages", true],
 			["Output messages", true],

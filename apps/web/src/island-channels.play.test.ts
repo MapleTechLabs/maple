@@ -198,7 +198,7 @@ describe("island channels", () => {
 							maybeNamespace: Option.some("payments"),
 						}),
 					},
-					{ _tag: "Request", out: PageRequest.RequestedInfraSurfaces() },
+					{ _tag: "Request", out: PageRequest.RequestedInfraSurfaces({ isRefresh: false }) },
 					{ _tag: "Request", out: PageRequest.RequestedReconnectOrgCollections() },
 					{ _tag: "Request", out: PageRequest.RequestedCustomerRefresh({}) },
 				])

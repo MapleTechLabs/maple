@@ -79,9 +79,8 @@ const EscalationPair = <M>(h: Html.H<M>, attempt: Escalation | null) => {
 	).length
 	return [
 		Pair(h, "Escalation", [
-			h.span
+			Typography(h, { tone: attempt.status === "failed" ? "error" : "foreground" })
 				.attrs({
-					class: attempt.status === "failed" ? "text-severity-error" : "text-foreground",
 					title: Arr.join(
 						Arr.map(
 							attempt.destinations,
@@ -103,7 +102,7 @@ const EscalationPair = <M>(h: Html.H<M>, attempt: Escalation | null) => {
 
 /** `Escalation`: whether this run's diagnosis reached anyone, its skeleton, or its failure. */
 const EscalationRow = <M>(h: Html.H<M>, read: Read<Escalation | null>, onRetry: M) =>
-	matchRead(read, {
+	matchRead<Escalation | null, ReadonlyArray<View.Content<M>>>(read, {
 		onEmpty: () => [
 			HStack(h, { gap: "2", align: "center", as: "span" }).children(
 				Typography(h, { tone: "muted" }).children("Escalation"),

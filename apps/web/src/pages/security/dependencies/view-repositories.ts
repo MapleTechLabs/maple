@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { TextLink } from "@maple/views/kit/TextLink"
 import type { DependencyLockfileStatus, DependencyScanLockfile } from "@maple/domain/dependency-scan"
 import type {
 	DependencyFindingView,
@@ -26,8 +27,6 @@ import {
 import { SEVERITY_FILL } from "../../../kit/issue-severity"
 import { DependenciesMessage as Message } from "./messages"
 import type { ViewState as Model } from "./model"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { hstackClass, vstackClass } from "@maple/views/kit/stack.helpers"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -103,25 +102,26 @@ const SCAN_SUMMARY_LABEL = {
 const dot = (h: H) => Typography(h, { tone: "faint" }).attr("aria-hidden", "true").children("·")
 
 export const scanSummary = (h: H, scan: DependencyScanSummary, clock: Clock) =>
-	h.span
-		.class(
-			cn("flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground", ROW_LINK_LIFT),
-		)
-		.children(
-			SCAN_SUMMARY_LABEL[scan.status],
-			RelativeTime(h, {
-				value: scan.finishedAt ?? scan.startedAt,
-				nowMs: clock.nowMs,
-				timeZone: clock.timeZone,
-				variant: "orDate",
-			}),
-			dot(h),
-			Typography(h, { mono: true }).attr("title", scan.commitSha).children(shortSha(scan.commitSha)),
-			dot(h),
-			countLabel(scan.lockfiles.length, "lockfile"),
-			dot(h),
-			countLabel(scan.packageCount, "package"),
-		)
+	HStack(h, {
+		as: "span",
+		shrink: true,
+		wrap: true,
+		className: cn("gap-x-1.5 text-xs text-muted-foreground", ROW_LINK_LIFT),
+	}).children(
+		SCAN_SUMMARY_LABEL[scan.status],
+		RelativeTime(h, {
+			value: scan.finishedAt ?? scan.startedAt,
+			nowMs: clock.nowMs,
+			timeZone: clock.timeZone,
+			variant: "orDate",
+		}),
+		dot(h),
+		Typography(h, { mono: true }).attr("title", scan.commitSha).children(shortSha(scan.commitSha)),
+		dot(h),
+		countLabel(scan.lockfiles.length, "lockfile"),
+		dot(h),
+		countLabel(scan.packageCount, "package"),
+	)
 
 export const scanButton = (h: H, model: Model, repository: DependencyScanRepository) => {
 	const isRequesting = model.requestingScans.includes(repository.id)
@@ -173,14 +173,12 @@ export const severityTally = (h: H, findings: ReadonlyArray<DependencyFindingVie
 		.class("grid grid-cols-2 gap-x-2.5 gap-y-1 text-xs tabular-nums sm:flex sm:items-center")
 		.children(
 			...Arr.map(RANKED, (severity) =>
-				h.span
-					.class(
-						cn(
-							hstackClass({ gap: "1.5", inline: true }),
-							counts[severity] === 0 && "text-foreground-faint",
-							ROW_LINK_LIFT,
-						),
-					)
+				HStack(h, {
+					as: "span",
+					gap: "1.5",
+					inline: true,
+					className: cn(counts[severity] === 0 && "text-foreground-faint", ROW_LINK_LIFT),
+				})
 					.attr("title", `${counts[severity]} ${Str.toLowerCase(SEVERITY_LABEL[severity])}`)
 					.key(severity)
 					.children(advisoryDot(h, severity), String(counts[severity])),
@@ -213,8 +211,7 @@ const productionCell = (h: H, repository: DependencyScanRepository) => {
 	const [first] = services
 	return first === undefined
 		? muted(h, "Not seen running")
-		: h.span
-				.class(cn("flex min-w-0 max-w-40 flex-col", ROW_LINK_LIFT))
+		: VStack(h, { as: "span", shrink: true, className: cn("max-w-40", ROW_LINK_LIFT) })
 				.attr("title", Arr.join(services, ", "))
 				.children(
 					Typography(h, { size: "sm", truncate: true }).children(first),
@@ -269,19 +266,12 @@ const repositoryRow = (
 							mono: true,
 							className: "shrink-0",
 						}).children(repository.trackedBranch),
-						h.a
-							.class(
-								cn(
-									typographyClass({
-										tone: "muted",
-										hoverTone: "foreground",
-										className: "shrink-0",
-									}),
-									ROW_LINK_LIFT,
-								),
-							)
+						TextLink(h, {
+							href: repository.htmlUrl,
+							tone: "muted",
+							className: cn("shrink-0", ROW_LINK_LIFT),
+						})
 							.attrs({
-								href: repository.htmlUrl,
 								target: "_blank",
 								rel: "noopener noreferrer",
 								"aria-label": `Open ${repository.fullName} on GitHub`,
@@ -296,9 +286,9 @@ const repositoryRow = (
 						: Typography(h, { size: "xs", tone: "error", as: "p" }).children(scan.error),
 					issues.length === 0
 						? null
-						: h.ul
-								.class(cn(vstackClass({ gap: "1" }), ROW_LINK_LIFT))
-								.children(...Arr.map(issues, (lockfile) => lockfileIssue(h, lockfile))),
+						: VStack(h, { as: "ul", gap: "1", className: ROW_LINK_LIFT }).children(
+								...Arr.map(issues, (lockfile) => lockfileIssue(h, lockfile)),
+							),
 					h.div
 						.class("flex flex-wrap items-center gap-2 pt-1 sm:hidden")
 						.children(scanState(h, scan), scanButton(h, model, repository)),

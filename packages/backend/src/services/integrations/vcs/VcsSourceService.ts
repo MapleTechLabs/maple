@@ -7,8 +7,6 @@ import {
 	type OrgId,
 	type PullRequestContext,
 	type PullRequestFile,
-	type PullRequestReviewPublication,
-	type PullRequestReviewPublished,
 	type PullRequestSummary,
 	type VcsInstallation,
 	type VcsRepo,
@@ -119,12 +117,6 @@ export interface VcsSourceServiceApi {
 		repository: string,
 		number: number,
 	) => Effect.Effect<PullRequestContext, VcsRepositoryScopedError>
-	/** Post a review's outcome onto its pull request. The only write this service makes. */
-	readonly publishPullRequestReview: (
-		orgId: OrgId,
-		repository: string,
-		publication: PullRequestReviewPublication,
-	) => Effect.Effect<PullRequestReviewPublished, VcsRepositoryScopedError>
 	readonly searchCode: (
 		orgId: OrgId,
 		repository: string,
@@ -398,30 +390,6 @@ export class VcsSourceService extends Context.Service<VcsSourceService, VcsSourc
 				)
 			})
 
-			const publishPullRequestReview: VcsSourceServiceApi["publishPullRequestReview"] = Effect.fn(
-				"VcsSourceService.publishPullRequestReview",
-			)(function* (orgId, repositoryName, publication) {
-				yield* Effect.annotateCurrentSpan({
-					orgId,
-					"vcs.repository.full_name": repositoryName,
-					"vcs.pull_request.number": publication.number,
-					"vcs.ref.head.revision": publication.headSha,
-				})
-				const { installation, repository } = yield* resolveRepository(orgId, repositoryName)
-				const provider = yield* asUpstream(providers.resolve(repository.provider))
-				return yield* asUpstream(
-					provider.publishPullRequestReview(
-						installation,
-						{
-							externalRepoId: repository.externalRepoId,
-							owner: repository.owner,
-							name: repository.name,
-						},
-						publication,
-					),
-				)
-			})
-
 			const searchCode: VcsSourceServiceApi["searchCode"] = Effect.fn("VcsSourceService.searchCode")(
 				function* (orgId, repositoryName, query, opts) {
 					yield* Effect.annotateCurrentSpan({
@@ -558,7 +526,6 @@ export class VcsSourceService extends Context.Service<VcsSourceService, VcsSourc
 				fetchPullRequest,
 				listPullRequestFiles,
 				getPullRequestContext,
-				publishPullRequestReview,
 				searchCode,
 				readFile,
 				resolveCheckout,

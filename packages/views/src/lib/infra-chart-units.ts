@@ -79,8 +79,15 @@ export function formatValueWithUnit(value: number, unit: ChartUnit): string {
 		case "percent":
 			return formatPercent(value)
 		case "cores":
-			// A sidecar idles at a fraction of a millicore, which three decimals round to zero.
-			return `${value.toLocaleString(undefined, Math.abs(value) < 0.01 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 3 })} cores`
+			// A sidecar idles at a fraction of a millicore; above one core two decimals stay clean.
+			return `${value.toLocaleString(
+				undefined,
+				Math.abs(value) < 0.01
+					? { maximumSignificantDigits: 2 }
+					: Math.abs(value) < 1
+						? { maximumFractionDigits: 3 }
+						: { maximumFractionDigits: 2 },
+			)} cores`
 		case "seconds":
 			return formatSeconds(value)
 		case "load":

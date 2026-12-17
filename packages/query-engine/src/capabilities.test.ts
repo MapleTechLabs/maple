@@ -4,12 +4,17 @@ import {
 	baselineWarehouseCapabilities,
 	deriveWarehouseCapabilities,
 	hasWarehouseTable,
+	isMissingWarehouseColumn,
 	isMissingWarehouseTable,
 	logBodySearchMode,
 } from "./capabilities"
 import { Array as Arr } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
-import { WarehouseConfigError, WarehouseQueryError } from "@maple/domain/http/warehouse-errors"
+import {
+	WarehouseConfigError,
+	WarehouseQueryError,
+	WarehouseSchemaDriftError,
+} from "@maple/domain/http/warehouse-errors"
 
 const logsTextIndexes = [
 	{ table: "logs", name: "idx_lower_body_text", type: "text", expression: "lower(Body)" },
@@ -66,6 +71,27 @@ describe("warehouse capabilities", () => {
 				new WarehouseQueryError({
 					message: "Timeout exceeded reading service_overview_minutely",
 					pipeName: "tracesTimeseries",
+				}),
+			),
+		).toBe(false)
+	})
+
+	it("treats a schema drift as a missing column only when it names that column", () => {
+		const isMissingTemporalities = isMissingWarehouseColumn("Temporalities")
+		const drift = (message: string) => new WarehouseSchemaDriftError({ message, pipeName: "listMetrics" })
+		expect(isMissingTemporalities(drift("Missing columns: 'Temporalities' while processing query"))).toBe(
+			true,
+		)
+		// Another column, or a longer name that only contains this one, surfaces.
+		expect(isMissingTemporalities(drift("Missing columns: 'MetricUnit' while processing query"))).toBe(
+			false,
+		)
+		expect(isMissingTemporalities(drift("Unknown identifier TemporalitiesV2"))).toBe(false)
+		expect(
+			isMissingTemporalities(
+				new WarehouseQueryError({
+					message: "Timeout reading Temporalities",
+					pipeName: "listMetrics",
 				}),
 			),
 		).toBe(false)

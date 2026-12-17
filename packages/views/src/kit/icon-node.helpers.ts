@@ -1,3 +1,5 @@
+import * as Arr from "effect/Array"
+
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
 // One icon tree drawn as an `<svg>`, with no import of the icon registry: a bundle that draws a
@@ -27,3 +29,27 @@ export type IconTag =
 	| "radialGradient"
 
 export type IconNode = readonly [IconTag, ReadonlyArray<readonly [string, string]>, ReadonlyArray<IconNode>]
+
+/** A 24px outline icon. Keep each stroke separate so overlapping square caps render as drawn. */
+export const strokeIcon = (...paths: ReadonlyArray<string>): IconNode => [
+	"svg",
+	[
+		["xmlns", "http://www.w3.org/2000/svg"],
+		["viewBox", "0 0 24 24"],
+		["width", ICON_SIZE_MARK],
+		["height", ICON_SIZE_MARK],
+		["class", ICON_CLASS_MARK],
+		["fill", "none"],
+		["aria-hidden", "true"],
+	],
+	Arr.map(paths, (d): IconNode => [
+		"path",
+		[
+			["d", d],
+			["stroke", "currentColor"],
+			["stroke-width", "2"],
+			["stroke-linecap", "square"],
+		],
+		[],
+	]),
+]

@@ -303,11 +303,10 @@ Pollers checks the deployment settings at workflow start and on every wake.
   their next gate check. Leave the classes bound. In-flight work may still finish.
 - To limit workflows to one organization, set `MAPLE_POST_MERGE_CLUSTER_ORG` to its ID. Removing
   this setting restores coverage for all eligible organizations in production.
-- In `shadow` mode, workflows read deployment metadata and log predicted readiness. Cron alone can
-  update the review and post. Compare `[PrReviewPostMerge] scheduling decision` logs for drivers
-  `cron` and `shadow` by review ID, attempt and due time. A deploy may appear between observations.
-- Outside production, the existing non-production cron gate must be enabled and both an organization
-  ID and an explicit mode (`active` or `shadow`) are required.
+- Outside production, the existing non-production cron gate, an organization ID and an explicit
+  `MAPLE_POST_MERGE_CLUSTER_MODE=active` are required.
+- The retired `shadow` setting leaves scheduling to cron. Old shadow timers exit without writes.
+  Active workflows retain their original execution keys across the upgrade.
 
 ## Availability
 

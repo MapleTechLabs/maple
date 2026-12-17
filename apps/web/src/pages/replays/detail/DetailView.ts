@@ -21,7 +21,6 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
 import { warmAvatarTone } from "@maple/views/kit/avatar-tone"
-import { inlineCodeClassName } from "@maple/views/kit/inline-code.helpers"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
 import { DashboardPage } from "../../../kit/DashboardPage"
@@ -109,17 +108,14 @@ const identityBar = (h: H, model: Model, session: ReplayDetail, timeZone: string
 						}),
 					),
 			// The id chip holds its copy button, so it borrows the chip's look on a span.
-			h.span
-				.class(
-					inlineCodeClassName(
-						"chip",
-						"hidden shrink-0 items-center gap-1 text-2xs text-muted-foreground xl:inline-flex",
-					),
-				)
-				.children(
-					shortId(model.sessionId, "session", { length: 8 }),
-					copy(h, "identity", model.sessionId, "Session ID", "size-5"),
-				),
+			InlineCode(h, {
+				size: "2xs",
+				tone: "muted",
+				className: "hidden shrink-0 items-center gap-1 xl:inline-flex",
+			}).children(
+				shortId(model.sessionId, "session", { length: 8 }),
+				copy(h, "identity", model.sessionId, "Session ID", "size-5"),
+			),
 		),
 		HStack(h, { gap: "3", align: "center", className: "shrink-0" }).children(
 			HStack(h, { gap: "1.5", align: "baseline", as: "span" }).children(

@@ -43,6 +43,8 @@ export interface ShellInfraSurfaces {
 	readonly presence: ReadonlyArray<InfraSurfaceLiteral> | null
 	/** The probe failed: `presence` stays `null` for good, so readers stop waiting on it. */
 	readonly isPresenceFailed: boolean
+	/** The last read answered in full; `false` when a lookup or a refresh failed, whatever still stands. */
+	readonly isConfirmed: boolean
 	readonly integrations: IntegrationFlags
 	/** The org's surfaces as of its last visit, until the live answer is complete. */
 	readonly remembered: ReadonlyArray<NavSurface> | undefined
@@ -88,9 +90,9 @@ export const PageRequest = UiSchema.TaggedEnum({
 	RequestedNamespacePin: { maybeNamespace: Schema.Option(Schema.String) },
 	/**
 	 * The sidebar's presence probe and integration statuses. The shell owns those reads; below `md`
-	 * its sidebar is unmounted, so the page is what asks for them.
+	 * its sidebar is unmounted, so the page is what asks for them. A page's reload asks again.
 	 */
-	RequestedInfraSurfaces: {},
+	RequestedInfraSurfaces: { isRefresh: Schema.Boolean },
 	/**
 	 * A native page's rail sheet asked to close (its close button, Escape, the backdrop): the shell
 	 * holds which rail sheet is open, as it does for the sheets it draws itself.

@@ -166,7 +166,7 @@ const onCardEvent = (event: ProviderCardEvent): Msg | undefined => {
 	if (event._tag === "ReportedFlow" || event._tag === "WroteSource" || event._tag === "AddedTarget")
 		return Msg.Card({ event })
 	const message = cardMessage(event)
-	return message === undefined ? undefined : hub(message)
+	return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(message), hub))
 }
 
 const Card = (h: Html.H<Msg>, props: ConnectFlowHostProps, model: Detail.DetailState) => {

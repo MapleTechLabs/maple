@@ -16,6 +16,7 @@ import { cn } from "@maple/ui/lib/utils"
 import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../route"
 import { type IconName } from "@maple/views/kit/icon.helpers"
+import { BadgeButton, BadgeLink } from "@maple/views/kit/Display"
 import { pickTimeSearch } from "../../kit/view-tabs"
 import { type RuntimeLink, runtimeLink, workloadLink } from "../../kit/service-runtimes"
 import { type DependencyKind, type StripTarget, stripTargets } from "./derive-panels"
@@ -24,7 +25,6 @@ import { SNAPSHOT_BATCH, type Detail } from "./state"
 import type { UsageTotals } from "./data"
 import { sectionCard, viewAllButton } from "./panels"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -35,7 +35,6 @@ import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@maple/views/kit/Item"
 import { Meter } from "@maple/views/kit/Meter"
-import { Pressable } from "@maple/views/kit/Pressable"
 import { DividedList } from "@maple/views/kit/Rule"
 import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
@@ -149,11 +148,7 @@ const runsOnRow = (
 				],
 		extra.meters.length === 0
 			? []
-			: [
-					h.div
-						.class(cn(vstackClass({ gap: "1" }), "max-w-[280px] basis-full pl-6"))
-						.children(extra.meters),
-				],
+			: [VStack(h, { gap: "1", className: "max-w-[280px] basis-full pl-6" }).children(extra.meters)],
 	)
 
 const declaredResources = (model: Detail) =>
@@ -266,17 +261,18 @@ const KIND_ICON = new Map<DependencyKind, IconName>([
 ])
 
 const STRIP_LIMIT = 8
-const CHIP =
-	"inline-flex max-w-[220px] items-center gap-1.5 rounded-md border bg-card px-2 py-0.5 text-xs hover:bg-surface-sunken active:bg-surface-sunken focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+const CHIP = {
+	variant: "outline",
+	weight: "normal",
+	className: "h-auto max-w-[220px] gap-1.5 px-2 py-0.5 sm:h-auto",
+} as const
 
 const stripChip = (h: H, target: StripTarget, onClick: Message) =>
 	target.kind === "service"
-		? h.a
-				.class(CHIP)
-				.attr("href", hrefOf(AppRoute.Service({ serviceName: target.name, search: {} })))
+		? BadgeLink(h, { ...CHIP, href: hrefOf(AppRoute.Service({ serviceName: target.name, search: {} })) })
 				.key(target.id)
 				.children(ServiceLabel(h, { serviceName: target.name }))
-		: Pressable(h, { className: cn(CHIP, "text-muted-foreground") })
+		: BadgeButton(h, { ...CHIP, variant: "meta" })
 				.key(target.id)
 				.on("click", onClick)
 				.children(

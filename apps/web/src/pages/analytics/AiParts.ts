@@ -56,20 +56,20 @@ const PRODUCT_ICONS = new Map<string, IconName>([
 const MONO = ["var(--foreground)", "var(--foreground)"] as const
 
 const PRODUCT_COLORS = new Map<string, readonly [string, string]>([
-	["chatgpt", ["oklch(0.6 0.12 170)", "oklch(0.72 0.13 170)"]],
-	["claude", ["oklch(0.63 0.14 40)", "oklch(0.72 0.13 42)"]],
-	["gemini", ["oklch(0.6 0.18 258)", "oklch(0.7 0.16 258)"]],
-	["perplexity", ["oklch(0.56 0.09 205)", "oklch(0.74 0.11 205)"]],
-	["copilot", ["oklch(0.62 0.15 235)", "oklch(0.72 0.14 235)"]],
-	["meta", ["oklch(0.56 0.21 262)", "oklch(0.68 0.18 262)"]],
-	["doubao", ["oklch(0.62 0.12 200)", "oklch(0.76 0.12 200)"]],
-	["deepseek", ["oklch(0.56 0.2 274)", "oklch(0.68 0.17 274)"]],
+	["chatgpt", ["var(--ai-chatgpt-light)", "var(--ai-chatgpt-dark)"]],
+	["claude", ["var(--ai-claude-light)", "var(--ai-claude-dark)"]],
+	["gemini", ["var(--ai-gemini-light)", "var(--ai-gemini-dark)"]],
+	["perplexity", ["var(--ai-perplexity-light)", "var(--ai-perplexity-dark)"]],
+	["copilot", ["var(--ai-copilot-light)", "var(--ai-copilot-dark)"]],
+	["meta", ["var(--ai-meta-light)", "var(--ai-meta-dark)"]],
+	["doubao", ["var(--ai-doubao-light)", "var(--ai-doubao-dark)"]],
+	["deepseek", ["var(--ai-deepseek-light)", "var(--ai-deepseek-dark)"]],
 	["grok", MONO],
-	["mistral", ["oklch(0.65 0.19 48)", "oklch(0.72 0.17 50)"]],
+	["mistral", ["var(--ai-mistral-light)", "var(--ai-mistral-dark)"]],
 	["kimi", MONO],
-	["amazon", ["oklch(0.7 0.16 70)", "oklch(0.78 0.16 72)"]],
-	["cohere", ["oklch(0.58 0.08 165)", "oklch(0.72 0.09 165)"]],
-	["duckduckgo", ["oklch(0.62 0.18 38)", "oklch(0.7 0.16 38)"]],
+	["amazon", ["var(--ai-amazon-light)", "var(--ai-amazon-dark)"]],
+	["cohere", ["var(--ai-cohere-light)", "var(--ai-cohere-dark)"]],
+	["duckduckgo", ["var(--ai-duckduckgo-light)", "var(--ai-duckduckgo-dark)"]],
 ])
 
 const FALLBACK = ["var(--muted-foreground)", "var(--muted-foreground)"] as const

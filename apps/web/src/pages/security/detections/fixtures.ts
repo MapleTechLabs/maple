@@ -8,7 +8,7 @@ import { Effect, Layer } from "effect"
 import { detectionsOf, noDetections } from "../../../lab/security-detections-fixture"
 import { appRequestsLayer } from "../../../app-requests"
 import { ListDetections } from "../../../queries/security-detections"
-import { type FixtureGrants, grantsLayer, SECURITY_NOW_MS, silentAppRequests } from "../fixtures"
+import { type FixtureGrants, grantsLayer, SECURITY_NOW_MS } from "../fixtures"
 import { DetectionsPageNoDeps } from "./DetectionsPage"
 import { DeleteDetection, RetryDetections, SaveDetectionEnabled } from "./messages"
 
@@ -27,10 +27,6 @@ const fixtureData = ({ grants, list }: DetectionsFixture) =>
 		DeleteDetection.toLayer(() => Effect.never),
 	)
 
-/** Every service the page needs, app requests dropped. */
-export const detectionsFixtureLayer = (fixture: DetectionsFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 /** The page on fixtures with the real app requests, for the shell lab's island. */
 export const detectionsIslandFixturePage = (fixture: DetectionsFixture) =>
 	DetectionsPageNoDeps.pipe(Component.provide([fixtureData(fixture), ...appRequestsLayer]))
@@ -39,7 +35,6 @@ const readFailed = toLoadFailure(
 	new AuditTrailPersistenceError({ message: "The audit trail could not be read" }),
 )
 
-/** Each state the page draws, as the lab and the baselines name it. */
 export const DETECTIONS_STATES: ReadonlyArray<readonly [string, DetectionsFixture]> = [
 	["detections", { grants: "admin", list: Effect.succeed(detectionsOf(SECURITY_NOW_MS)) }],
 	["detections-empty", { grants: "admin", list: Effect.succeed(noDetections) }],

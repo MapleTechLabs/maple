@@ -6,7 +6,17 @@ import { assert, describe, it } from "@effect/vitest"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Clock, ConfigProvider, Effect, Layer, Option, Ref, String as Str } from "effect"
+import {
+	Array as Arr,
+	Clock,
+	ConfigProvider,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Ref,
+	String as Str,
+} from "effect"
 import { TestClock } from "effect/testing"
 import * as Gen from "./Gen"
 import * as Oracle from "./Oracle"
@@ -56,7 +66,7 @@ const passing = <S>(all: ReadonlyArray<Oracle.Case<S>>, name: string, values?: R
 	Effect.provide(caseNamed(all, name).test, env(values))
 
 const plain = <H, P, X, O, E>(law: Oracle.Law<H, P, X, O, E>, options: Oracle.TestOptions = NO_CORPUS) =>
-	Oracle.cases(law, Oracle.isolated(law), options)
+	Oracle.cases(law, Oracle.isolated, options)
 
 // The registration path itself, on a law that holds.
 Oracle.test(doubling)
@@ -344,12 +354,12 @@ describe("Oracle isolation", () => {
 		Effect.gen(function* () {
 			yield* passing(plain(hourLater), "generated: seed 1")
 			yield* passing(
-				Oracle.cases(hourLater, Oracle.layered(hourLater, Layer.empty), NO_CORPUS),
+				Oracle.cases(hourLater, (d) => Oracle.layered(d, Layer.empty), NO_CORPUS),
 				"generated: seed 1",
 			)
 			// Control: on the test's own clock, time carries from one history into the next.
 			const carried = yield* failing(
-				Oracle.cases(hourLater, (h: number) => Oracle.evaluate(hourLater, h), NO_CORPUS),
+				Oracle.cases(hourLater, (d) => (h: number) => Oracle.evaluate(d, h), NO_CORPUS),
 				"generated: seed 1",
 			)
 			assert.match(carried, /double is \d+, the law owes 3600000/)
@@ -368,12 +378,12 @@ describe("Oracle isolation", () => {
 					),
 			})
 			const message = yield* failing(
-				Oracle.cases(leaky, Oracle.shared(leaky, Ref.get(writes)), NO_CORPUS),
+				Oracle.cases(leaky, (d) => Oracle.shared(d, Ref.get(writes)), NO_CORPUS),
 				"generated: seed 1",
 			)
 			assert.include(message, "fingerprint drift")
 			yield* passing(
-				Oracle.cases(doubling, Oracle.shared(doubling, Ref.get(writes)), NO_CORPUS),
+				Oracle.cases(doubling, (d) => Oracle.shared(d, Ref.get(writes)), NO_CORPUS),
 				"generated: seed 1",
 			)
 		}),
@@ -392,17 +402,18 @@ describe("Oracle isolation", () => {
 			})
 			// The same live array before and after: only a copy taken first can see the push.
 			const message = yield* failing(
-				Oracle.cases(leaky, Oracle.shared(leaky, Effect.succeed(rows)), NO_CORPUS),
+				Oracle.cases(leaky, (d) => Oracle.shared(d, Effect.succeed(rows)), NO_CORPUS),
 				"generated: seed 1",
 			)
 			assert.include(message, "fingerprint drift")
 			const opaque = yield* failing(
 				Oracle.cases(
 					doubling,
-					Oracle.shared(
-						doubling,
-						Effect.sync(() => new Map()),
-					),
+					(d) =>
+						Oracle.shared(
+							d,
+							Effect.sync(() => new Map()),
+						),
 					NO_CORPUS,
 				),
 				"generated: seed 1",
@@ -524,6 +535,119 @@ describe("Oracle regression corpus", () => {
 			assert.include(message, "is not a corpus")
 		}),
 	)
+})
+
+describe("Oracle mutants", () => {
+	/** Wrong only past 50: the generated histories (0 to 100) reach it. */
+	const overFifty = { name: "over fifty", run: (n: number) => Effect.sync(() => n * 2 + (n > 50 ? 1 : 0)) }
+	/** Wrong only past 1000: only the constructed "huge" edge reaches it. */
+	const huge = { name: "huge only", run: (n: number) => Effect.sync(() => n * 2 + (n > 1000 ? 1 : 0)) }
+	const withHuge = (mutants: ReadonlyArray<Oracle.Mutant<number, number>>) =>
+		plain({
+			...doubling,
+			histories: { ...ints, constructed: [...ints.constructed, { name: "huge", history: 5000 }] },
+			mutants,
+		})
+
+	it.effect("a mutant the generated histories reach is caught, including by a defect", () =>
+		Effect.gen(function* () {
+			yield* passing(plain({ ...doubling, mutants: [overFifty] }), "mutant: over fifty")
+			const dies = {
+				name: "dies",
+				run: (n: number) => (n > 90 ? Effect.die("no") : Effect.succeed(n * 2)),
+			}
+			yield* passing(plain({ ...doubling, mutants: [dies] }), "mutant: dies")
+		}),
+	)
+
+	it.effect("a surviving mutant fails with its run count and seed", () =>
+		Effect.gen(function* () {
+			const message = yield* failing(withHuge([huge]), "mutant: huge only")
+			assert.include(message, 'mutant "huge only" survived 50 generated histories on seed 1')
+			assert.include(message, 'caughtBy: "constructed"')
+			const either = yield* failing(
+				plain({ ...doubling, mutants: [{ ...huge, caughtBy: "either" }] }),
+				"mutant: huge only",
+			)
+			assert.include(either, "survived 1 constructed histories")
+		}),
+	)
+
+	it.effect("caughtBy constructed accepts an edge, and must not hide a generated catch", () =>
+		Effect.gen(function* () {
+			yield* passing(withHuge([{ ...huge, caughtBy: "constructed" }]), "mutant: huge only")
+			yield* passing(withHuge([{ ...huge, caughtBy: "either" }]), "mutant: huge only")
+			const drop = yield* failing(
+				withHuge([{ ...overFifty, caughtBy: "constructed" }]),
+				"mutant: over fifty",
+			)
+			assert.include(drop, 'drop caughtBy "constructed"')
+			const missed = yield* failing(
+				plain({ ...doubling, mutants: [{ ...huge, caughtBy: "constructed" }] }),
+				"mutant: huge only",
+			)
+			assert.include(missed, 'mutant "huge only" survived 1 constructed histories')
+		}),
+	)
+
+	it.effect("mutant tests run with a fresh layer per evaluation, and stand down under a mutation run", () =>
+		Effect.gen(function* () {
+			class Calls extends Context.Service<Calls, Ref.Ref<number>>()("meta/Calls") {}
+			const counted = (n: number) =>
+				Effect.flatMap(Calls, (calls) =>
+					Effect.map(
+						Ref.getAndUpdate(calls, (k) => k + 1),
+						(prior) => ({ double: n * 2, prior }),
+					),
+				)
+			const law = Oracle.law({
+				...basics,
+				histories: ints,
+				resolve: identity,
+				model: (n: number) => ({ double: n * 2, prior: 0 }),
+				run: counted,
+				check: (
+					_n: number,
+					observed: { double: number; prior: number },
+					expected: { double: number; prior: number },
+				) => Oracle.differs("double", observed, expected),
+				calibrations: [
+					{
+						name: "reused",
+						history: "zero",
+						corrupt: (o: { double: number; prior: number }) => ({ ...o, prior: 1 }),
+					},
+				],
+				// The real code again: on a shared layer `prior` would grow and "catch" it.
+				mutants: [{ name: "equivalent", run: counted }],
+			})
+			const calls = Layer.effect(Calls, Ref.make(0))
+			const all = Oracle.cases(law, (d) => Oracle.layered(d, calls), NO_CORPUS)
+			const message = yield* failing(all, "mutant: equivalent")
+			assert.include(message, "survived 50 generated histories")
+			// Control: on one shared layer the count carries, so the same code is "caught".
+			const sharedCases = Oracle.cases(law, (d) => Oracle.shared(d), NO_CORPUS)
+			yield* Effect.provide(passing(sharedCases, "mutant: equivalent"), calls)
+			const survivor = withHuge([huge])
+			yield* Effect.acquireUseRelease(
+				Effect.sync(() => {
+					globalThis.__stryker__ = {}
+				}),
+				() => passing(survivor, "mutant: huge only"),
+				() =>
+					Effect.sync(() => {
+						globalThis.__stryker__ = undefined
+					}),
+			)
+		}),
+	)
+
+	it("two mutants with one name fail the law definition", () => {
+		assert.include(
+			Arr.join(Oracle.problems({ ...doubling, mutants: [overFifty, overFifty] }), "\n"),
+			"two mutants",
+		)
+	})
 })
 
 describe("Oracle work bound", () => {

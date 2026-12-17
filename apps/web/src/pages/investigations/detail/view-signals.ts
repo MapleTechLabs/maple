@@ -11,6 +11,7 @@ import { formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { Panel } from "@maple/views/kit/Panel"
 import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
 import { Skeleton } from "@maple/views/kit/Skeleton"
@@ -233,8 +234,6 @@ const LogsRow = <M>(h: Html.H<M>, points: ReadonlyArray<LogBucket>) => {
 	)
 }
 
-const PANEL_LINK = "shrink-0 text-xs text-primary hover:underline active:underline"
-
 const TracesFigures = <M>(h: Html.H<M>, row: OverviewRow | null) =>
 	row === null
 		? RowNote(h, "Traces", "No spans in this window")
@@ -249,7 +248,12 @@ const TracesFigures = <M>(h: Html.H<M>, row: OverviewRow | null) =>
 					row.errorRate > 0 ? "text-severity-error" : undefined,
 				),
 				h.span.class("flex-1"),
-				h.a.attrs({ href: "/traces", class: PANEL_LINK }).children("View traces →"),
+				TextLink(h, {
+					href: "/traces",
+					size: "xs",
+					weight: "normal",
+					className: "shrink-0",
+				}).children("View traces →"),
 			)
 
 export type SignalReads = Readonly<{
@@ -283,9 +287,12 @@ export const SignalsCard = <M>(h: Html.H<M>, investigation: V2Investigation, rea
 						className: "min-w-0 flex-1",
 					}).children("· ", window.label)
 				: h.span.class("flex-1"),
-			h.a
-				.attrs({ href: `/services/${encodeURIComponent(service)}`, class: PANEL_LINK })
-				.children("Open service →"),
+			TextLink(h, {
+				href: `/services/${encodeURIComponent(service)}`,
+				size: "xs",
+				weight: "normal",
+				className: "shrink-0",
+			}).children("Open service →"),
 		),
 		logs,
 		traces,

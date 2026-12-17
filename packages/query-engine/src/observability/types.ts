@@ -18,9 +18,17 @@ export interface ServiceSummary {
 	readonly p99Ms: number
 }
 
+/** A row of `listServices`: the summary and the namespaces the warehouse read holds for it. */
+export interface ListedService extends ServiceSummary {
+	/** The main `service.namespace` of each of the service's environments, busiest first; empty when it sets none. */
+	readonly namespaces: ReadonlyArray<string>
+}
+
 export interface ListServicesInput {
 	readonly timeRange: TimeRange
 	readonly environment?: string
+	/** Only spans whose resource carries this `service.namespace`. */
+	readonly namespace?: string
 }
 
 export interface SpanResult {
@@ -36,6 +44,20 @@ export interface SpanResult {
 	readonly timestamp: string
 }
 
+/** An attribute predicate of a trace search. `mode` defaults to `equals`. */
+export interface SearchAttributeFilter {
+	readonly key: string
+	readonly value?: string
+	/** The candidates of `mode: "in"`. */
+	readonly values?: ReadonlyArray<string>
+	readonly mode?: string
+	readonly negated?: boolean
+}
+
+export interface AnySpanSearchFilter extends SearchAttributeFilter {
+	readonly scope: "span" | "resource"
+}
+
 export interface SearchTracesInput {
 	readonly timeRange: TimeRange
 	readonly service?: string
@@ -48,14 +70,17 @@ export interface SearchTracesInput {
 	readonly maxDurationMs?: number
 	readonly httpMethod?: string
 	readonly traceId?: string
-	readonly attributeFilters?: ReadonlyArray<{
-		key: string
-		value: string
-		mode?: string
-		negated?: boolean
-	}>
-	/** Equality filter on a ResourceAttributes key (at most one at root level). */
+	/** On the row's span: the entry span at root level, the matched span at span level. */
+	readonly attributeFilters?: ReadonlyArray<SearchAttributeFilter>
+	/** Equality filter on a ResourceAttributes key of the row's span. */
 	readonly resourceAttributeFilter?: { readonly key: string; readonly value: string }
+	/** More ResourceAttributes filters of the row's span, in any mode. */
+	readonly resourceAttributeFilters?: ReadonlyArray<SearchAttributeFilter>
+	/**
+	 * Predicates any span of the trace may satisfy, each on its own; a negated one keeps the
+	 * traces no span of which matches. Root-level search only, at most `MAX_ANY_SPAN_FILTERS`.
+	 */
+	readonly anySpanFilters?: ReadonlyArray<AnySpanSearchFilter>
 	readonly rootOnly?: boolean
 	readonly limit?: number
 	readonly offset?: number
@@ -75,9 +100,27 @@ export interface SearchTracesOutput {
 	readonly coveredFrom?: string
 }
 
+/** The span events one span recorded, summarised for the trace tree. */
+export interface SpanEventsSummary {
+	/** Every event the span stores. */
+	readonly count: number
+	/** The first few event names, in stored order; `count` can be larger. */
+	readonly names: ReadonlyArray<string>
+	readonly exceptionCount: number
+	/** `exception.type` and `exception.message` of the first exception event, clipped. */
+	readonly exception?: { readonly type: string; readonly message: string }
+}
+
 export interface SpanNode {
 	readonly spanId: SpanId
+	/** The stored parent id. With `orphan`, it names a span that was not read. */
 	readonly parentSpanId: string
+	/** True when the span names a parent that is not among the spans read: it is listed as a root. */
+	readonly orphan?: boolean
+	/** Present when the span recorded events and the signals read succeeded. */
+	readonly events?: SpanEventsSummary
+	/** Population spans this stored row stands for, when it was sampled (above 1). */
+	readonly sampleRate?: number
 	readonly spanName: string
 	/** The stored SpanName when `spanName` is a display rewrite of it. */
 	readonly rawSpanName?: string
@@ -113,6 +156,18 @@ export interface InspectTraceOutput {
 	readonly totalSpanCount?: number
 	readonly rootDurationMs: number
 	readonly spans: ReadonlyArray<SpanNode>
+	/**
+	 * False when the read of span events and sample rates failed: no span carries `events` or
+	 * `sampleRate` then, and their absence means unknown. Absent on reads that have no such step.
+	 */
+	readonly signalsRead?: boolean
+	/** True when `truncated` and `spans` holds the spans around the hint, not the trace's earliest. */
+	readonly keptHintWindow?: boolean
+	/**
+	 * True when a hinted read could not confirm the trace fits the window read (the bounds check
+	 * or the widened read failed): spans outside `scanned`, the root included, may be stored.
+	 */
+	readonly boundsUnchecked?: boolean
 	/**
 	 * The window `spans` were read from; `widened` when that is wider than the hint asked for,
 	 * because the hinted read found nothing or the trace ran past it. A truncated trace keeps the
@@ -304,6 +359,9 @@ export interface FindSlowTracesInput {
 	readonly timeRange: TimeRange
 	readonly service?: string
 	readonly environment?: string
+	/** The root span's kind and status code, in the stored spelling (`Client`, `Error`). */
+	readonly spanKind?: string
+	readonly statusCode?: string
 	readonly limit?: number
 }
 
@@ -319,8 +377,12 @@ export interface FindSlowTracesOutput {
 }
 
 export interface ExploreAttributesInput {
-	/** `logs` reads the log record attributes; a log's resource attributes are not catalogued. */
 	readonly source: "traces" | "logs" | "metrics" | "services"
+	/**
+	 * `resource` lists the resource attributes of the source's own rows. Absent or `span`: span
+	 * attributes for traces, log record attributes for logs, datapoint attributes for metrics.
+	 * Metrics narrowed to one metric name or one service list datapoint attributes whatever the scope.
+	 */
 	readonly scope?: "span" | "resource"
 	readonly key?: string
 	readonly service?: string

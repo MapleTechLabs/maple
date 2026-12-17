@@ -14,7 +14,7 @@ import { PanelHeader } from "@maple/views/kit/Panel"
 import { Typography } from "@maple/views/kit/Typography"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { metricValue, toolChartTitle, toolMetricLabel } from "@maple/web-data/lib/tool-analytics"
-import { Number as Num, Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order, Option } from "effect"
 import type { ToolMetric, ToolPercentile, ToolSeriesPoint } from "./tools/model"
 import { durationSeries } from "./tools/plot"
 import { SeriesLegend } from "./SeriesLegend"
@@ -80,8 +80,14 @@ export const SeriesChart = <M>(h: Html.H<M>, options: SeriesChartOptions<M>) => 
 	const title = toolChartTitle({
 		metric: options.metric,
 		percentile: options.percentile,
-		...(options.tool === undefined ? undefined : { tool: options.tool }),
-		...(options.model === undefined ? undefined : { model: options.model }),
+		...Option.match(Option.fromUndefinedOr(options.tool), {
+			onNone: () => undefined,
+			onSome: (tool) => ({ tool }),
+		}),
+		...Option.match(Option.fromUndefinedOr(options.model), {
+			onNone: () => undefined,
+			onSome: (model) => ({ model }),
+		}),
 	})
 	const bucketMs = axis.stepMs ?? null
 	return h.section

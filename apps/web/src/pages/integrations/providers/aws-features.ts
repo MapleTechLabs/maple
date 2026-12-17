@@ -118,28 +118,29 @@ const serviceGrid = (h: H, connection: V2AwsConnection, selection: Selection) =>
 			...Arr.map(AWS_METRIC_NAMESPACES, (namespace) => {
 				const isPicked = selection.namespaces.includes(namespace)
 				const id = `aws-namespace-${Str.toLowerCase(Str.replace("/", "-")(namespace))}`
-				return h.li
-					.class(
-						cn(
-							"flex items-center justify-between gap-3 rounded-md border border-border p-3",
-							!isPicked && "text-muted-foreground",
-						),
-					)
-					.children(
-						VStack(h, { gap: "0.5", shrink: true }).children(
-							Typography(h, { size: "sm" })
-								.attr("id", `${id}-label`)
-								.children(NAMESPACE_LABEL[namespace]),
-							Typography(h, { size: "xs", tone: "muted", mono: true }).children(namespace),
-						),
-						...SwitchControl(h, {
-							id,
-							inputId: `${id}-input`,
-							isChecked: isPicked,
-							labelledBy: `${id}-label`,
-							onToggle: Msg.ToggledNamespace({ id: connection.id, namespace }),
-						}),
-					)
+				return HStack(h, {
+					as: "li",
+					justify: "between",
+					gap: "3",
+					className: cn(
+						"rounded-md border border-border p-3",
+						!isPicked && "text-muted-foreground",
+					),
+				}).children(
+					VStack(h, { gap: "0.5", shrink: true }).children(
+						Typography(h, { size: "sm" })
+							.attr("id", `${id}-label`)
+							.children(NAMESPACE_LABEL[namespace]),
+						Typography(h, { size: "xs", tone: "muted", mono: true }).children(namespace),
+					),
+					...SwitchControl(h, {
+						id,
+						inputId: `${id}-input`,
+						isChecked: isPicked,
+						labelledBy: `${id}-label`,
+						onToggle: Msg.ToggledNamespace({ id: connection.id, namespace }),
+					}),
+				)
 			}),
 		)
 
@@ -228,7 +229,11 @@ export const ActionButton = (
 	)
 		.attr(
 			"aria-expanded",
-			extra.isExpanded === undefined ? undefined : extra.isExpanded ? "true" : "false",
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(extra.isExpanded), (isExpanded) =>
+					isExpanded ? "true" : "false",
+				),
+			),
 		)
 		.on("click", message)
 

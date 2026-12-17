@@ -2,7 +2,7 @@
 // whose IngestedAt is that day's max, since a provider restates recent days and can drop keys an
 // older pull still holds. Pinned to the managed route: written through `ingest` only.
 
-import { Number as Num, Array as Arr, type DateTime, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { defineFn, from, fromQuery } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
@@ -238,17 +238,6 @@ export interface CostReadOpts extends CostFilters {
 	readonly metric?: CostMetric | undefined
 }
 
-export interface CostTotalsOutput {
-	readonly cost: number
-	readonly previousCost: number
-	/** Days in the window the provider has not finalized yet. */
-	readonly estimatedDays: number
-	/** A billing currency of the window's rows, or of the period before when the window has none. */
-	readonly currency: string
-	/** Currencies over the window and the period before: above 1, the sums or the comparison mix them. */
-	readonly currencies: number
-}
-
 /**
  * The window's total and the equal-length period before it, in one scan. Params: orgId,
  * previousStartDate, startDate, endDate.
@@ -272,15 +261,6 @@ export function costTotalsQuery(opts: CostReadOpts = {}) {
 		})
 		.format("JSON")
 		.route("ingest")
-}
-
-export interface CostCurrenciesOutput {
-	readonly currency: string
-	/** 1 when a row of the window is billed in the currency, 0 when only the period before is. */
-	readonly inWindow: number
-	/** The window's cost billed in the currency. */
-	readonly cost: number
-	readonly previousCost: number
 }
 
 /**
@@ -317,17 +297,6 @@ export interface CostTimeseriesOpts extends CostReadOpts {
 	readonly keys?: ReadonlyArray<string> | undefined
 }
 
-export interface CostTimeseriesOutput {
-	/** Midnight UTC of the usage day. */
-	readonly date: DateTime.Utc
-	readonly key: string
-	/** 1 for the row of the values outside `keys`: a value can be named `COST_OTHER_KEY` itself. */
-	readonly other: number
-	readonly cost: number
-	/** 1 while the provider may still restate the day. */
-	readonly estimated: number
-}
-
 /** Daily cost, optionally split by one dimension. Params: orgId, startDate, endDate. */
 export function costTimeseriesQuery(opts: CostTimeseriesOpts = {}) {
 	const { dimension, keys } = opts
@@ -357,14 +326,6 @@ export interface CostBreakdownOpts extends CostReadOpts {
 	/** `cost`: largest in the window first. `change`: largest move against the period before, either way. */
 	readonly sortBy?: CostBreakdownSortKey | undefined
 	readonly limit?: number | undefined
-}
-
-export interface CostBreakdownOutput {
-	readonly key: string
-	readonly cost: number
-	readonly previousCost: number
-	/** |cost - previousCost|, what `sortBy: "change"` orders by. */
-	readonly changeSize: number
 }
 
 /**

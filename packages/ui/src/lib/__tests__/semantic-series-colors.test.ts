@@ -96,4 +96,17 @@ describe("resolveSeriesColors", () => {
 		const colors = resolveSeriesColors(["api", "api", "web"])
 		expect(colors.size).toBe(2)
 	})
+
+	it("gives sibling pod names distinct hues before reusing lightness tiers", () => {
+		const pods = ["checkout-api-7f9c-a1", "checkout-api-7f9c-b2", "checkout-api-7f9c-c3"]
+		const colors = resolveSeriesColors(pods)
+		const hues = new Set(
+			Arr.map(pods, (name) => {
+				const token = colors.get(name) ?? ""
+				const match = /--identity-(\d+)/.exec(token)
+				return match === null ? -1 : Number(match[1]) % 16
+			}),
+		)
+		expect(hues.size).toBe(3)
+	})
 })

@@ -1,4 +1,4 @@
-/** Service map rows for the Local service map's tests and baselines. */
+/** Service map rows for the Local service map's tests. */
 import * as Num from "effect/Number"
 import type { LocalServiceMapData } from "./data"
 
@@ -62,12 +62,6 @@ export const FIXTURE_MAP: LocalServiceMapData = {
 	overviews: [overview("storefront", 2), overview("checkout-api", 1.5), overview("payments", 0.4)],
 	platforms: new Map([["storefront", "web" as const]]),
 	runtimes: new Map([["checkout-api", "bun"]]),
-}
-
-/** Services, but none called another. */
-export const FIXTURE_EDGELESS: LocalServiceMapData = {
-	...empty,
-	overviews: [overview("storefront", 2), overview("worker", 0.1)],
 }
 
 export const FIXTURE_EMPTY: LocalServiceMapData = empty

@@ -11,7 +11,6 @@
 // the database-wide `max()` is dominated by whichever ephemeral branch spiked.
 // Scoping to a branch is what makes the chart mean anything.
 
-import type { DateTime } from "effect"
 import { finiteOrZero } from "@maple/query-engine/ch/format"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { from, fromQuery, param } from "@maple-dev/effect-orm/clickhouse"
@@ -34,18 +33,6 @@ const ALL_METRIC_NAMES = [
 	...REPLICA_LAG_METRIC_NAMES,
 	...STORAGE_METRIC_NAMES,
 ] as const
-
-export interface PlanetScaleInfraTimeseriesOutput {
-	readonly bucket: DateTime.Utc
-	readonly connectionsAvg: number
-	readonly cpuMaxPercent: number
-	readonly memMaxPercent: number
-	readonly replicaLagMaxSeconds: number
-	/** Disk used (0–100) at this bucket's worst moment. Read with `storageSamples`. */
-	readonly storageUsedPercent: number
-	/** Free-space samples behind this bucket; 0 means the series was absent, not full. */
-	readonly storageSamples: number
-}
 
 /**
  * Per-raw-timestamp collapse shared by both variants: connections are summed

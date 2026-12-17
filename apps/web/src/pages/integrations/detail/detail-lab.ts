@@ -67,7 +67,12 @@ export const awsLabItem = (name: string): DetailLabItem => {
 	const c = caseOf(AWS_STATES, name)
 	return {
 		integration: "aws",
-		statuses: withStatus({ ...(c.status !== undefined && { aws: c.status }) }),
+		statuses: withStatus({
+			...Option.match(Option.fromUndefinedOr(c.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ aws: status }),
+			}),
+		}),
 		card: awsLayer(c),
 	}
 }
@@ -75,7 +80,12 @@ const chat = (name: string): DetailLabItem => {
 	const c = caseOf(CHAT_STATES, name)
 	return {
 		integration: "chat-hazel",
-		statuses: withStatus({ ...(c.status !== undefined && { chat: c.status }) }),
+		statuses: withStatus({
+			...Option.match(Option.fromUndefinedOr(c.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ chat: status }),
+			}),
+		}),
 		card: chatLayer(c),
 	}
 }
@@ -83,7 +93,12 @@ const cloudflare = (name: string): DetailLabItem => {
 	const c = caseOf(CLOUDFLARE_STATES, name)
 	return {
 		integration: "cloudflare",
-		statuses: withStatus({ ...(c.status !== undefined && { cloudflare: c.status }) }),
+		statuses: withStatus({
+			...Option.match(Option.fromUndefinedOr(c.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ cloudflare: status }),
+			}),
+		}),
 		card: cloudflareLayer(c),
 	}
 }
@@ -91,7 +106,12 @@ const fleet = (name: string): DetailLabItem => {
 	const c = caseOf(FLEET_STATES, name)
 	return {
 		integration: "fleet",
-		statuses: withStatus({ ...(c.status !== undefined && { fleet: c.status }) }),
+		statuses: withStatus({
+			...Option.match(Option.fromUndefinedOr(c.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ fleet: status }),
+			}),
+		}),
 		card: fleetLayer(c),
 	}
 }
@@ -99,7 +119,12 @@ const gcp = (name: string): DetailLabItem => {
 	const c = caseOf(GCP_STATES, name)
 	return {
 		integration: "gcp",
-		statuses: withStatus({ ...(c.status !== undefined && { gcp: c.status }) }),
+		statuses: withStatus({
+			...Option.match(Option.fromUndefinedOr(c.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ gcp: status }),
+			}),
+		}),
 		card: gcpLayer(c),
 	}
 }
@@ -111,7 +136,12 @@ const linear = (name: string): DetailLabItem => {
 	const c = caseOf(LINEAR_STATES, name)
 	return {
 		integration: "linear",
-		statuses: withStatus({ ...(c.status !== undefined && { linear: c.status }) }),
+		statuses: withStatus({
+			...Option.match(Option.fromUndefinedOr(c.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ linear: status }),
+			}),
+		}),
 		card: linearLayer(c),
 	}
 }
@@ -120,8 +150,14 @@ const planetscale = (name: string): DetailLabItem => {
 	return {
 		integration: "planetscale",
 		statuses: withStatus({
-			...(c.status !== undefined && { planetscale: c.status }),
-			...(c.databases !== undefined && { planetscaleDatabases: c.databases }),
+			...Option.match(Option.fromUndefinedOr(c.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ planetscale: status }),
+			}),
+			...Option.match(Option.fromUndefinedOr(c.databases), {
+				onNone: () => undefined,
+				onSome: (databases) => ({ planetscaleDatabases: databases }),
+			}),
 		}),
 		card: planetscaleLayer(c),
 	}
@@ -130,7 +166,12 @@ const prometheus = (name: string): DetailLabItem => {
 	const c = caseOf(PROMETHEUS_STATES, name)
 	return {
 		integration: c.integration ?? "prometheus",
-		statuses: withStatus({ ...(c.status !== undefined && { scrapeTargets: c.status }) }),
+		statuses: withStatus({
+			...Option.match(Option.fromUndefinedOr(c.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ scrapeTargets: status }),
+			}),
+		}),
 		card: prometheusLayer(c),
 	}
 }
@@ -138,7 +179,12 @@ const railway = (name: string): DetailLabItem => {
 	const c = caseOf(RAILWAY_STATES, name)
 	return {
 		integration: "railway",
-		statuses: withStatus({ ...(c.status !== undefined && { railway: c.status }) }),
+		statuses: withStatus({
+			...Option.match(Option.fromUndefinedOr(c.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ railway: status }),
+			}),
+		}),
 		card: railwayLayer(c),
 	}
 }
@@ -146,7 +192,12 @@ const searchConsole = (name: string): DetailLabItem => {
 	const c = caseOf(SEARCH_CONSOLE_STATES, name)
 	return {
 		integration: "google-search-console",
-		statuses: withStatus({ ...(c.status !== undefined && { searchConsole: c.status }) }),
+		statuses: withStatus({
+			...Option.match(Option.fromUndefinedOr(c.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ searchConsole: status }),
+			}),
+		}),
 		card: searchConsoleLayer(c),
 	}
 }
@@ -154,7 +205,12 @@ const supabase = (name: string): DetailLabItem => {
 	const c = caseOf(SUPABASE_STATES, name)
 	return {
 		integration: "supabase",
-		statuses: withStatus({ ...(c.status !== undefined && { supabase: c.status }) }),
+		statuses: withStatus({
+			...Option.match(Option.fromUndefinedOr(c.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ supabase: status }),
+			}),
+		}),
 		card: supabaseLayer(c),
 	}
 }
@@ -162,7 +218,12 @@ const vercel = (name: string): DetailLabItem => {
 	const c = caseOf(VERCEL_STATES, name)
 	return {
 		integration: "vercel",
-		statuses: withStatus({ ...(c.status !== undefined && { vercel: c.status }) }),
+		statuses: withStatus({
+			...Option.match(Option.fromUndefinedOr(c.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ vercel: status }),
+			}),
+		}),
 		card: vercelLayer(c),
 	}
 }

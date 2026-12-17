@@ -70,6 +70,10 @@ const props = Effect.gen(function* () {
 			// Minted once and kept in state; bound to this Worker alone.
 			[VCS_SYNC_HOP_SECRET]: yield* makeRandom("VcsSyncHopSecret"),
 			...configuredEnv,
+			...Option.match(Option.fromUndefinedOr(stack.shadowToken), {
+				onNone: () => undefined,
+				onSome: (token) => ({ SHADOW_INTERNAL_TOKEN: token }),
+			}),
 			...(yield* createMapleAwsOidcKey),
 			...(yield* createMapleDeviceTokenKey),
 			...devEnv,

@@ -318,10 +318,11 @@ const Stats = (h: H, state: ViewState, rows: ReadonlyArray<FunnelRow>, keyBy: Fu
 		StatRailItem(h, {
 			eyebrow: "Entered",
 			value: formatNumber(entered),
-			delta:
-				previous === undefined
-					? undefined
-					: Delta(h, { current: entered, previous: previous[0]?.value ?? 0 }),
+			delta: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(previous), (previous) =>
+					Delta(h, { current: entered, previous: previous[0]?.value ?? 0 }),
+				),
+			),
 			subline: `${countNoun(keyBy, entered)} reached step 1`,
 		}),
 		StatRailItem(h, {
@@ -332,7 +333,12 @@ const Stats = (h: H, state: ViewState, rows: ReadonlyArray<FunnelRow>, keyBy: Fu
 				previousConversion === null || !hasSteps
 					? undefined
 					: Delta(h, { ratio: Num.subtract(conversion, previousConversion), format: points }),
-			subline: last === undefined ? undefined : `${formatNumber(converted)} reached ${last.name}`,
+			subline: Option.getOrUndefined(
+				Option.map(
+					Option.fromUndefinedOr(last),
+					(last) => `${formatNumber(converted)} reached ${last.name}`,
+				),
+			),
 		}),
 		StatRailItem(h, {
 			eyebrow: "Time to convert",

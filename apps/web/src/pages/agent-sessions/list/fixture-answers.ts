@@ -1,12 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** The sessions list's reads answered from its states' fixture, for the parity test, stories and the lab. */
+/** The sessions list's reads answered from its states' fixture, for stories and the lab. */
 import { Array as Arr, Effect } from "effect"
-import { AsyncResult } from "effect/reactivity"
 import { agentFixtureContext, type AgentAnswers } from "../fixtures"
 import { toolsFixtureOf, toolsTotalsOf } from "../tools/states"
-import { initialListModel } from "./ListPage"
-import type { ListReads } from "./ListView"
 import {
 	detailsOf,
 	detectAnswer,
@@ -66,21 +63,3 @@ export const listFixtureProps = (answers: ListAnswers, orgId: string) => {
 		context: { ...base.context, hasLlmEvals: answers.isOutsideEvals !== true },
 	}
 }
-
-/** A state's Model: painted when the state's details were asked for. */
-export const listFixtureModel = (answers: ListAnswers) => ({
-	...initialListModel(answers.search ?? {}),
-	hasPaintedTable: answers.isPainted === true,
-})
-
-/** Reads a server render cannot reach: the next page in flight. */
-export const listFixtureQueries = (answers: ListAnswers): Partial<ListReads> =>
-	answers.isLoadingMore === true
-		? {
-				list: AsyncResult.success({
-					items: FULL_PAGE,
-					pages: [{ data: FULL_PAGE, ranked: FULL_PAGE.length }],
-					more: { _tag: "Loading" },
-				}),
-			}
-		: {}

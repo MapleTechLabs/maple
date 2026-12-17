@@ -4,28 +4,19 @@
  * value that bypasses the tokens fails CI instead of review. They read class strings: every string
  * literal and template chunk, split on whitespace, each token split into variants and a utility.
  */
+import {
+	checkTransitions,
+	checkPressed,
+	unknownColorCheck,
+	tokenChecks,
+	splitToken,
+	isRawShadow,
+} from "./style-checks.mjs"
 import { readdirSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+export { splitToken } from "./style-checks.mjs"
 import { ratcheted } from "./ratchet.mjs"
-
-/** `dark:hover:bg-x` → `{ variants: ["dark", "hover"], utility: "bg-x" }`, ignoring colons in brackets. */
-export const splitToken = (token) => {
-	const parts = []
-	let depth = 0
-	let start = 0
-	for (let i = 0; i < token.length; i++) {
-		const c = token[i]
-		if (c === "[" || c === "(") depth++
-		else if (c === "]" || c === ")") depth--
-		else if (c === ":" && depth === 0) {
-			parts.push(token.slice(start, i))
-			start = i + 1
-		}
-	}
-	parts.push(token.slice(start))
-	return { variants: parts.slice(0, -1), utility: parts.at(-1) }
-}
 
 /** Calls `check(node, tokens)` for every string literal and template chunk. */
 export const classStrings = (check) => ({
@@ -52,35 +43,8 @@ const tokenRule = (description, message, isBad) => ({
 const noArbitraryRadius = tokenRule(
 	"Corners come from the radius tokens.",
 	"`{{token}}` is a hand-picked corner. Use a radius token (`rounded-lg`, a concentric `rounded-lg-inset`, `rounded-2xs` for hairline bars); a new need gets a new token in tokens.css.",
-	({ utility }) =>
-		/^rounded(-[a-z]{1,2})?-\[/.test(utility) &&
-		utility !== "rounded-[inherit]" &&
-		!utility.endsWith("-[inherit]"),
+	tokenChecks.noArbitraryRadius,
 )
-
-const SHADOW_TOKENS = new Set([
-	"raised",
-	"popup",
-	"control",
-	"accent-start",
-	"overflow-up",
-	"rule-bottom",
-	"backdrop-below",
-	"float",
-	"key",
-	"none",
-])
-const INSET_SHADOW_TOKENS = new Set(["highlight", "pressed", "none"])
-
-/** A shadow utility that is not one of the shadow tokens: a size, an arbitrary value or a colour. */
-const isRawShadow = (token) => {
-	const utility = token.replace(/^!|!$/g, "")
-	if (/^(inset-)?shadow(\/\d+)?$/.test(utility)) return true
-	const inset = /^inset-shadow-(.+)$/.exec(utility)
-	if (inset !== null) return !INSET_SHADOW_TOKENS.has(inset[1])
-	const shadow = /^shadow-(.+)$/.exec(utility)
-	return shadow !== null && !SHADOW_TOKENS.has(shadow[1])
-}
 
 const noRawShadow = ratcheted("no-raw-shadow", {
 	description: "Depth comes from surfaces, the hairline and the shadow tokens.",
@@ -95,26 +59,8 @@ const noRawShadow = ratcheted("no-raw-shadow", {
 const noTransitionAll = tokenRule(
 	"Name the properties that move.",
 	"`{{token}}` animates every property, colours included. Name what moves: `transition-[opacity,translate]`.",
-	({ utility }) => utility === "transition-all",
+	tokenChecks.noTransitionAll,
 )
-
-const COLOR_PROPS = new Set([
-	"color",
-	"colors",
-	"background",
-	"background-color",
-	"border-color",
-	"outline-color",
-	"box-shadow",
-	"fill",
-	"stroke",
-	"text-decoration-color",
-])
-
-const isInteractive = ({ variants }) => variants.includes("hover") || variants.includes("active")
-
-/** Colour-only properties: a colour never eases, wherever its change comes from. */
-const EASED_COLOR_PROPS = new Set([...COLOR_PROPS].filter((prop) => prop !== "box-shadow"))
 
 const instantState = {
 	meta: {
@@ -127,22 +73,9 @@ const instantState = {
 	},
 	create(context) {
 		return classStrings((node, tokens) => {
-			const parsed = tokens.map(splitToken)
-			const interactive = parsed.some(isInteractive)
-			parsed.forEach(({ variants, utility }, i) => {
-				const list = /^transition-\[([^\]]+)\]$/.exec(utility)
-				const props = list === null ? [] : list[1].split(",")
-				if (utility === "transition-colors" || props.some((prop) => EASED_COLOR_PROPS.has(prop)))
-					context.report({ node, messageId: "color", data: { token: tokens[i] } })
-				else if (
-					variants.length === 0 &&
-					interactive &&
-					(utility === "transition" ||
-						utility === "transition-shadow" ||
-						props.some((prop) => COLOR_PROPS.has(prop)))
-				)
-					context.report({ node, messageId: "bad", data: { token: tokens[i] } })
-			})
+			checkTransitions(tokens.map(splitToken), (i, messageId) =>
+				context.report({ node, messageId, data: { token: tokens[i] } }),
+			)
 		})
 	},
 }
@@ -157,50 +90,17 @@ const hoverNeedsActive = {
 	},
 	create(context) {
 		return classStrings((node, tokens) => {
-			const parsed = tokens.map(splitToken)
-			const root = (utility) => utility.replace(/^-/, "").split("-")[0]
-			const roots = new Set(
-				parsed.map(({ variants, utility }) => `${variants.join(":")}|${root(utility)}`),
+			checkPressed(tokens.map(splitToken), (i, twin) =>
+				context.report({ node, messageId: "bad", data: { token: tokens[i], twin } }),
 			)
-			// A pressed state written as an arbitrary variant (`[:active,[data-pressed]]:bg-x`) counts.
-			const pressedRoots = new Set(
-				parsed
-					.filter(({ variants }) =>
-						variants.some((v) => v.startsWith("[") && v.includes(":active")),
-					)
-					.map(({ utility }) => root(utility)),
-			)
-			parsed.forEach(({ variants, utility }, i) => {
-				const at = variants.indexOf("hover")
-				if (at === -1) return
-				const twinVariants = variants.map((v, j) => (j === at ? "active" : v))
-				if (
-					roots.has(`${twinVariants.join(":")}|${root(utility)}`) ||
-					pressedRoots.has(root(utility))
-				)
-					return
-				context.report({
-					node,
-					messageId: "bad",
-					data: { token: tokens[i], twin: [...twinVariants, utility].join(":") },
-				})
-			})
 		})
 	},
 }
 
-const TONES = "primary|destructive|success|warning|info|severity-(?:trace|debug|info|warn|error|fatal)"
-const TONE_ALPHA = new RegExp(
-	`^-?(?:bg|border(?:-[lrtbxyse])?|ring|outline|divide|fill|stroke|from|via|to|decoration|caret|accent)-(?:${TONES})/(\\d+)$`,
-)
-
 const toneAlphaSteps = tokenRule(
 	"Washes and edges in a tone use the tone's alpha steps.",
 	"`{{token}}` is a hand-picked tone alpha. Use the tone's steps: `-a1` faint wash, `-a2` a toned box's fill, `-a3` its edge, `-a4` a strong edge.",
-	({ utility }) => {
-		const match = TONE_ALPHA.exec(utility)
-		return match !== null && Number(match[1]) < 50
-	},
+	tokenChecks.toneAlphaSteps,
 )
 
 const couldntCopy = {
@@ -359,35 +259,22 @@ const noDimmedIcon = {
 
 /** Every `--color-*` the theme defines, read from the token stylesheets. */
 const STYLES = resolve(dirname(fileURLToPath(import.meta.url)), "../../packages/ui/src/styles")
-const COLOR_TOKENS = new Set(
+export const unknownColor = unknownColorCheck(
 	readdirSync(STYLES)
 		.filter((file) => file.endsWith(".css"))
-		.flatMap((file) => [
-			...readFileSync(resolve(STYLES, file), "utf8").matchAll(/--color-([a-z0-9-]+)\s*:/g),
-		])
-		.map((match) => match[1]),
+		.map((file) => readFileSync(resolve(STYLES, file), "utf8"))
+		.join("\n"),
 )
-for (const keyword of ["transparent", "current", "inherit"]) COLOR_TOKENS.add(keyword)
-/** First segments of the colour tokens (`severity`, `surface`, `chart`): a value starting with one is a colour. */
-const COLOR_ROOTS = new Set([...COLOR_TOKENS].map((name) => name.split("-")[0]))
-const COLOR_UTILITY =
-	/^-?(?:bg|text|border(?:-[xytblrse])?|ring|outline|divide|fill|stroke|from|via|to|decoration|caret|accent|placeholder)-([a-z][a-z0-9-]*[a-z0-9])(?:\/[\w.[\]]+)?$/
-
 const noUnknownColorToken = tokenRule(
 	"Colour utilities name a colour token that exists.",
 	"`{{token}}` names a colour token that tokens.css does not define, so it draws nothing. Use an existing token (`text-success`, `bg-surface-sunken`) or add the colour to packages/ui/src/styles/tokens.css.",
-	({ utility }) => {
-		const match = COLOR_UTILITY.exec(utility)
-		if (match === null) return false
-		const name = match[1]
-		return COLOR_ROOTS.has(name.split("-")[0]) && !COLOR_TOKENS.has(name)
-	},
+	unknownColor,
 )
 
 const trackingTokens = tokenRule(
 	"Letter spacing comes from the tracking tokens.",
 	"`{{token}}` is Tailwind's stock tracking. An uppercase label is the `eyebrow` kit, or `tracking-caption` (0.08em) / `tracking-overline` (0.12em); other text keeps its natural spacing (`tracking-tight` for display type).",
-	({ utility }) => /^tracking-(wide|wider|widest)$/.test(utility),
+	tokenChecks.trackingTokens,
 )
 
 const MONO_NUMBERS_MESSAGE =
@@ -425,19 +312,13 @@ const noMonoNumbers = {
 const fontWeightScale = tokenRule(
 	"Weights come from the type scale: normal, medium, semibold.",
 	"`{{token}}` is off the weight scale. Use `font-normal`, `font-medium` or `font-semibold` (the `typography` `weight` option).",
-	({ utility }) => /^font-(thin|extralight|light|bold|extrabold|black|\[\d+\])$/.test(utility),
+	tokenChecks.fontWeightScale,
 )
 
 const noOffGridSpacing = tokenRule(
 	"Spacing sits on the 2px grid.",
 	"`{{token}}` is a quarter step (an odd pixel). Spacing moves in half steps (2px): round to the neighbour, or write an offset from a scale value as `calc(--spacing(n)-1px)`.",
-	({ utility }) => {
-		const match =
-			/^-?(?:p[xytrblse]?|m[xytrblse]?|gap(?:-[xy])?|space-[xy]|inset(?:-[xy])?|top|left|right|bottom|start|end)-(\d+\.\d+)$/.exec(
-				utility,
-			)
-		return match !== null && !Number.isInteger(Number(match[1]) * 2)
-	},
+	tokenChecks.noOffGridSpacing,
 )
 
 const LEGACY = new Map([
@@ -542,24 +423,13 @@ const focusRing = {
 	},
 }
 
-const DISABLED_VARIANT = /^(?:group-|peer-|in-|has-)?(?:data-|aria-)?(?:\[)?disabled\]?$/
 /** Every disabled control dims the same: `opacity-64` (`opacity-100` undoes it while loading). */
 const disabledOpacity = tokenRule(
 	"A disabled control dims to one opacity.",
 	"`{{token}}` dims a disabled state by a hand-picked amount. Disabled is `opacity-64` everywhere, the same as the kit's inputs and buttons.",
-	({ variants, utility }) => {
-		const match = /^opacity-(\d+)$/.exec(utility)
-		return (
-			match !== null &&
-			match[1] !== "64" &&
-			match[1] !== "100" &&
-			variants.some((v) => DISABLED_VARIANT.test(v))
-		)
-	},
+	tokenChecks.disabledOpacity,
 )
 
-const HOVER_VARIANT = /^(?:group-|peer-)?(?:hover|active)(?:\/\w+)?$/
-const HOVER_EDGE = new RegExp(`^border-(?:ring|foreground|${TONES})(?:\\/\\d+)?$`)
 /**
  * A hover outline is not a focus ring: a pickable card or chip hovers `border-border-strong`, a
  * toned one its tone's strong edge `-a4`. `ring` is focus only, so hover never borrows it.
@@ -567,7 +437,7 @@ const HOVER_EDGE = new RegExp(`^border-(?:ring|foreground|${TONES})(?:\\/\\d+)?$
 const hoverEdge = tokenRule(
 	"A hover outline is `border-border-strong` or a tone's `-a4` edge.",
 	"`{{token}}` outlines a hover with a focus or ad-hoc colour. A neutral card or chip hovers `border-border-strong`; a toned one hovers its tone's `-a4` step (`border-primary-a4`). `ring` is for focus only.",
-	({ variants, utility }) => HOVER_EDGE.test(utility) && variants.some((v) => HOVER_VARIANT.test(v)),
+	tokenChecks.hoverEdge,
 )
 
 export const designRules = {

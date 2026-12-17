@@ -1,6 +1,6 @@
 import { Schema } from "effect"
-import { initPopup, PopupState } from "./overlay/popup-state.helpers"
-import { init as initTooltip, Model as TooltipModel } from "./tooltip.helpers"
+import { PopupState } from "./overlay/popup-state.helpers"
+import { Model as TooltipModel } from "./tooltip.helpers"
 import { Align, Side } from "./overlay/position"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
@@ -50,11 +50,3 @@ export const Model = Schema.Struct({
 	itemTooltip: TooltipModel,
 })
 export type Model = typeof Model.Type
-
-export const init = (id: string, options: Readonly<{ isOpen?: boolean }> = {}): Model => ({
-	...initPopup(id, { isOpen: options.isOpen ?? false, side: "bottom", align: "start" }),
-	highlighted: null,
-	submenu: null,
-	submenuGeneration: 0,
-	itemTooltip: initTooltip(itemTooltipId(id), { side: "left" }),
-})

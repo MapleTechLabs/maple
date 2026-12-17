@@ -1,37 +1,32 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** The service health overview: the alert strip and the health rail, and the worst-first service list. */
+/** The service health overview: a layout-independent alert strip and a worst-first service summary. */
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import type { View } from "effect/ui"
+import { Array as Arr, Number as Num, Order } from "effect"
+import { HStack } from "@maple/views/kit/Stack"
+import { Typography } from "@maple/views/kit/Typography"
+import { SelectableRow } from "@maple/views/kit/SelectableRow"
 import type { Html } from "effect/ui/html"
 import { formatErrorRate, formatLatency, formatThroughput } from "@maple/ui/lib/format"
-import { latencyToneClass } from "@maple/ui/lib/latency-tone"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Card } from "@maple/views/kit/Card"
 import { Badge } from "@maple/views/kit/Display"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
-import { ListRow } from "@maple/views/kit/ListRow"
 import { DividedList } from "@maple/views/kit/Rule"
-import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
-import { HStack, VStack } from "@maple/views/kit/Stack"
+
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option } from "effect"
+
 import * as AsyncData from "@maple/views/data/async-data"
 import { emptyOnFailure } from "../../data/enrichment"
 import type { HealthIncident } from "../../kit/service-health"
 import { HEALTH_TONE, primaryServiceHealthCause } from "../../kit/service-health-rollup"
 import { AppRoute, hrefOf } from "../../route"
 import { type HealthGap, HealthGapNotice } from "../../kit/HealthGapNotice"
-import { StatRail, StatRailItem, StatRailItemSkeleton } from "../../kit/StatRail"
-import { healthGapText } from "../../kit/health-gap-notice"
 import type { HealthSnapshot } from "./data"
 import {
 	countByHealth,
@@ -41,6 +36,7 @@ import {
 	type ServiceHealthCause,
 } from "./derive"
 import { AlertFiringHero, heroSummaryOf } from "./Hero"
+import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 
 export type HealthData = readonly [
 	ReadonlyArray<HealthSnapshot>,
@@ -94,168 +90,107 @@ const RailAction = <M>(h: Html.H<M>, slice: SliceSearch, health?: ServiceHealth)
 		.attr("aria-label", health === undefined ? "View all services" : `View ${health} services`)
 		.children(Icon(h, "ArrowRightIcon", { className: "size-3" }))
 
-const Section = <M>(
-	h: Html.H<M>,
-	className: string,
-	isWaiting: boolean,
-	children: ReadonlyArray<View.Content<M>>,
-) =>
-	h.section
-		.attrs({
-			class: cn(className, refreshingClass(isWaiting)),
-			"aria-busy": isWaiting ? "true" : undefined,
-		})
-		.children(children)
-
-export type HealthOverviewInputs = Readonly<{ inputs: HealthInputs; slice: SliceSearch; nowMs: number }>
-
-/** The banner once alerts are known; the rail loading, absent on error, counted on success. */
-export const HealthOverview = <M>(h: Html.H<M>, { inputs, slice, nowMs }: HealthOverviewInputs) => {
-	const incidents = AsyncData.getOrElse(inputs.incidents, () => [])
-	const rules = AsyncData.getOrElse(inputs.rules, () => [])
-	// Without live alerts (loading or sync down) the strip stays out.
-	const isAlertsKnown = AsyncData.isSuccess(inputs.incidents) && AsyncData.isSuccess(inputs.rules)
-	const banner = !isAlertsKnown ? [] : AlertFiringHero(h, heroSummaryOf(incidents, rules))
-	const data = healthData(inputs)
-	return AsyncData.matchData(data, {
-		onEmpty: () =>
-			Section(h, "mb-4 space-y-3", false, [
-				...banner,
-				StatRail(h, { isBusy: true }).children(
-					Arr.map(Arr.range(1, 4), () => StatRailItemSkeleton(h)),
-				),
-			]),
-		// An empty section keeps no margin, or the page strip's gap above the usage rail doubles.
-		onFailure: () => Section(h, banner.length > 0 ? "mb-4 space-y-3" : "space-y-3", false, banner),
-		onData: ([snapshot, anomalies, alerts]) => {
-			const counts = countByHealth(
-				enrichServices(
-					snapshot,
-					Arr.filter(alerts, (incident) => incident.status === "open"),
-					anomalies,
-					nowMs,
-				),
+/** A failed alert read, said at page level when the Services card that carries the notice is hidden. */
+export const AlertsUnavailable = <M>(h: Html.H<M>, inputs: HealthInputs) =>
+	AsyncData.isFailure(inputs.incidents)
+		? Alert(h, { variant: "warn", size: "sm", role: "status" }).children(
+				AlertTitle(h).children("Couldn't load alert status"),
+				AlertDescription(h).children("Firing alerts are not shown."),
 			)
-			const tone = (health: ServiceHealth, active: "ok" | "warn" | "crit") =>
-				counts[health] > 0 ? active : "neutral"
-			const gap = healthGapOf(inputs)
-			return Section(h, "mb-4 space-y-3", AsyncData.isRefreshing(data), [
-				...banner,
-				...(gap === null ? [] : [HealthGapNotice(h, gap)]),
-				StatRail(h, {}).children(
-					StatRailItem(h, {
-						eyebrow: "Services",
-						value: String(snapshot.length),
-						action: RailAction(h, slice),
-					}),
-					StatRailItem(h, {
-						eyebrow: "Healthy",
-						value: String(counts.healthy),
-						// Not vouched for while an input is missing, so not green.
-						tone: gap === null ? tone("healthy", "ok") : "neutral",
-						action: RailAction(h, slice, "healthy"),
-					}),
-					StatRailItem(h, {
-						eyebrow: "Degraded",
-						value: String(counts.degraded),
-						tone: tone("degraded", "warn"),
-						action: RailAction(h, slice, "degraded"),
-					}),
-					StatRailItem(h, {
-						eyebrow: "Unhealthy",
-						value: String(counts.unhealthy),
-						tone: tone("unhealthy", "crit"),
-						action: RailAction(h, slice, "unhealthy"),
-					}),
-				),
-			])
-		},
-	})
-}
+		: null
 
-/** The caption says what status reflects, or what it leaves out while an input is missing. */
-const ListHeader = <M>(h: Html.H<M>, slice: SliceSearch, inputs: HealthInputs) => {
-	const gap = healthGapOf(inputs)
-	const caption =
-		gap === null ? "Status reflects active alerts and baseline anomalies." : healthGapText(gap)
-	return HStack(h, { justify: "between" }).children(
-		h.div.children(
-			Eyebrow(h, { variant: "label", as: "h2" }, ["Services"]),
-			h.p.class("mt-0.5 font-prose text-2xs text-foreground-subtle").children(caption),
-		),
-		TextLink(h, {
-			href: servicesHref(slice),
-			tone: "muted",
-			className: typographyClass({ size: "xs", weight: "medium" }),
-		}).children("View all services →"),
+/** Independent of the layout, even when Services is hidden. */
+export const LiveAlerts = <M>(h: Html.H<M>, inputs: HealthInputs) => {
+	if (!AsyncData.isSuccess(inputs.incidents)) return []
+	return AlertFiringHero(
+		h,
+		heroSummaryOf(inputs.incidents.data, AsyncData.isSuccess(inputs.rules) ? inputs.rules.data : []),
 	)
 }
 
-const MAX_ROWS = 7
+export type HealthListInputs<M> = Readonly<{
+	inputs: HealthInputs
+	slice: SliceSearch
+	nowMs: number
+	emptyState: View.Content<M>
+	isNeverReceived: boolean
+	trend: View.Content<M> | null
+	/** `attention` keeps the worst-first order; the others rank by one measure. */
+	sort: string
+	rows: number
+}>
 
-export type HealthListInputs<M> = HealthOverviewInputs &
-	Readonly<{
-		/** The services empty state, with its presence-driven copy. */
-		emptyState: View.Content<M>
-		/** The org never sent traces: the empty state shows without waiting on the snapshot. */
-		isNeverReceived: boolean
-	}>
-
-/** Up to seven rows, worst first, under the section header. */
 export const HealthList = <M>(
 	h: Html.H<M>,
-	{ inputs, slice, nowMs, emptyState, isNeverReceived }: HealthListInputs<M>,
+	{ inputs, slice, nowMs, emptyState, isNeverReceived, trend, sort, rows: limit }: HealthListInputs<M>,
 ) => {
 	const data = healthData(inputs)
-	const header = ListHeader(h, slice, inputs)
-	return AsyncData.matchData(data, {
-		onEmpty: () =>
-			Section(h, "mt-4 space-y-3", false, [
-				header,
-				Card(h, "overflow-hidden p-0").children(
+	const gap = healthGapOf(inputs)
+	return h.div
+		.attrs({
+			class: cn("space-y-3", refreshingClass(AsyncData.isRefreshing(data))),
+			"aria-busy": AsyncData.isRefreshing(data) ? "true" : undefined,
+		})
+		.children(
+			AsyncData.matchData(data, {
+				onEmpty: () =>
 					isNeverReceived
 						? emptyState
-						: SkeletonList(h, { rows: 4, rowClassName: "h-6", gap: "2", className: "p-4" }),
-				),
-			]),
-		onFailure: (failure) => Section(h, "mt-4 space-y-3", false, [header, ErrorState(h, { failure })]),
-		onData: ([snapshot, anomalies, alerts]) => {
-			const rows = Arr.take(
-				enrichServices(
-					snapshot,
-					Arr.filter(alerts, (incident) => incident.status === "open"),
-					anomalies,
-					nowMs,
-				),
-				MAX_ROWS,
-			)
-			const isVouched = healthGapOf(inputs) === null
-			return Section(h, "mt-4 space-y-3", AsyncData.isRefreshing(data), [
-				header,
-				Card(h, "overflow-hidden p-0").children(
-					rows.length === 0
-						? emptyState
-						: DividedList(h, { as: "ul", bordered: false }).children(
-								Arr.map(rows, (row) => ServiceRow(h, row, slice, isVouched)),
-							),
-				),
-			])
-		},
-	})
+						: SkeletonList(h, { rows: 4, rowClassName: "h-6", gap: "2" }),
+				onFailure: (failure) => ErrorState(h, { failure }),
+				onData: ([snapshot, anomalies, alerts]) => {
+					const rows = enrichServices(
+						snapshot,
+						Arr.filter(alerts, (a) => a.status === "open"),
+						anomalies,
+						nowMs,
+					)
+					const counts = countByHealth(rows)
+					const measure = ({ service }: EnrichedService) =>
+						sort === "slowest" ? service.p95LatencyMs : service.throughput
+					const ranked =
+						sort === "slowest" || sort === "busiest"
+							? Arr.sort(rows, Order.mapInput(Order.flip(Num.Order), measure))
+							: rows
+					const count = (label: string, value: number, health?: ServiceHealth) =>
+						HStack(h, { as: "span", inline: true, align: "center", gap: "1" }).children(
+							label,
+							" ",
+							h.strong.class("font-medium text-foreground").children(String(value)),
+							RailAction(h, slice, health),
+						)
+					return h.div.class("space-y-2").children(
+						gap ? HealthGapNotice(h, gap) : null,
+						HStack(h, {
+							wrap: true,
+							className: "gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums",
+						}).children(
+							count("Services", rows.length),
+							count("Healthy", counts.healthy, "healthy"),
+							count("Degraded", counts.degraded, "degraded"),
+							count("Unhealthy", counts.unhealthy, "unhealthy"),
+						),
+						rows.length === 0
+							? emptyState
+							: h.div.children(
+									trend,
+									DividedList(h, { as: "ul", bordered: false }).children(
+										Arr.map(ranked.slice(0, limit), (row) =>
+											ServiceRow(h, row, slice, gap === null),
+										),
+									),
+								),
+						// With a gap, the notice above already says what health leaves out.
+						gap === null
+							? Typography(h, { as: "p", size: "xs", tone: "muted" }).children(
+									"Status reflects active alerts and baseline anomalies.",
+								)
+							: null,
+					)
+				},
+			}),
+		)
 }
-
-type MetricTone = "ok" | "warn" | "crit"
-
-const metricTone = (cause: ServiceHealthCause | undefined): MetricTone =>
-	cause === undefined ? "ok" : cause.severity === "critical" ? "crit" : "warn"
-
-/** A right-aligned value over its eyebrow; `valueClassName` wins over the tone. */
-const Metric = <M>(h: Html.H<M>, label: string, value: string, tone: MetricTone, valueClassName?: string) =>
-	VStack(h, { gap: "0.5", align: "end", className: "w-16" }).children(
-		h.span.class(cn("leading-none", TONE_TEXT[tone], valueClassName)).children(value),
-		Eyebrow(h, {}, [label]),
-	)
-
 const CauseBadge = <M>(h: Html.H<M>, cause: ServiceHealthCause) => {
 	const direction = cause.direction
 	const description =
@@ -299,48 +234,48 @@ const ServiceRow = <M>(
 	isVouched: boolean,
 ) => {
 	const primary = primaryServiceHealthCause(causes)
-	const causeOf = (kind: ServiceHealthCause["metric"]) =>
-		Option.getOrUndefined(Arr.findFirst(causes, (cause) => cause.metric === kind))
-	const latencyCause = causeOf("latency")
 	return h.li.key(`${service.serviceName}:${service.environment}`).children(
-		ListRow(h, {
+		SelectableRow(h, {
 			href: serviceHref(slice, service),
-			// "Healthy" is not vouched for while an input is missing, so its dot is not green.
-			leading: StatusDot(h, {
-				tone: health === "healthy" && !isVouched ? "neutral" : HEALTH_TONE[health],
-				size: "lg",
-			}),
-			title: ServiceLabel(
-				h,
-				{
-					serviceName: service.serviceName,
-					dot: "sm",
-					size: "sm",
-					tone: "foreground",
-					weight: "medium",
-				},
-				[
-					Badge(h, { variant: "muted", size: "xs", className: "shrink-0" }).children(
-						service.environment,
-					),
-					primary === undefined ? null : CauseBadge(h, primary),
-				],
-			),
-			trailing: HStack(h, {
-				gap: "5",
-				align: "center",
-				className: "shrink-0 text-xs tabular-nums",
-			}).children(
-				Metric(h, "Errors", formatErrorRate(service.errorRate), metricTone(causeOf("error"))),
-				Metric(
-					h,
-					"p95",
-					formatLatency(service.p95LatencyMs),
-					metricTone(latencyCause),
-					latencyCause === undefined ? latencyToneClass(service.p95LatencyMs, "p95") : undefined,
+			isSelected: false,
+			className: "flex items-center justify-between gap-3 py-2",
+		}).children(
+			h.div.class("min-w-0 space-y-0.5").children(
+				HStack(h, { shrink: true, align: "center", gap: "1.5" }).children(
+					StatusDot(h, {
+						tone: health === "healthy" && !isVouched ? "neutral" : HEALTH_TONE[health],
+					}),
+					Typography(h, { size: "xs", mono: true, truncate: true, weight: "medium" })
+						.attr("title", service.serviceName)
+						.children(service.serviceName),
 				),
-				Metric(h, "rps", formatThroughput(service.throughput, "/s"), metricTone(causeOf("traffic"))),
+				Typography(h, {
+					as: "div",
+					size: "xs",
+					tone: "muted",
+					truncate: true,
+					numeric: true,
+				}).children(
+					service.environment,
+					" · ",
+					formatThroughput(service.throughput, "/s"),
+					" · p95 ",
+					formatLatency(service.p95LatencyMs),
+				),
 			),
-		}),
+			Typography(h, {
+				as: "div",
+				size: "xs",
+				numeric: true,
+				align: "right",
+				className: "shrink-0",
+			}).children(
+				Typography(h, { as: "div", tone: health === "unhealthy" ? "error" : undefined }).children(
+					formatErrorRate(service.errorRate),
+					" errors",
+				),
+				primary === undefined ? null : CauseBadge(h, primary),
+			),
+		),
 	)
 }

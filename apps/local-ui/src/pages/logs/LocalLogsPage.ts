@@ -224,14 +224,6 @@ export const LocalLogsPageNoDeps = LocalLogsDef.make({
 	view: (h, model) => LocalLogsView(h, model, h.props, h.queries),
 })
 
-/** The page drawn at a given Model (a sheet open), its reads live: tests and parity. */
-export const localLogsProbe = (model: LocalLogsModel) =>
-	LocalLogsDef.make({
-		init: () => model,
-		update: ($) => $.model,
-		view: (h, current) => LocalLogsView(h, current, h.props, h.queries),
-	})
-
 export const LocalLogsPage = LocalLogsPageNoDeps.pipe(
 	Component.provide([...localLogsDataLayers, ...localRequestsLayer]),
 )

@@ -151,9 +151,13 @@ const MonitorRow = <M>(
 	const name = monitor?.name ?? row.name
 	const inputId = rowId(options.idPrefix, row, "check")
 	const target = monitor === undefined ? "" : monitorTarget(monitor)
-	return h.li
+	return HStack(h, {
+		as: "li",
+		align: "start",
+		gap: "3",
+		className: cn("px-3 py-2.5", row.isChecked ? "" : "text-muted-foreground"),
+	})
 		.key(row.key)
-		.class(cn("flex items-start gap-3 px-3 py-2.5", row.isChecked ? "" : "text-muted-foreground"))
 		.children(
 			Label(h, { className: "mt-1.5 flex shrink-0" })
 				.id(labelId(inputId))

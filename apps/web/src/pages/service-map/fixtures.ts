@@ -28,7 +28,6 @@ import {
 } from "../../queries/service-map"
 import { ReadSessionGrants } from "../../queries/session-grants"
 import { ReadSignalPresence } from "../../queries/users"
-import { silentRequests } from "../metrics/fixtures"
 import { CloudflareStatsBox, DbSummaryBox, MapBundleBox, PlanetScaleStatsBox } from "./data"
 import { NO_INPUTS, scopedRows, sourceGraphOf } from "./derive"
 import {
@@ -103,10 +102,6 @@ const mapData = (answers: MapAnswers) =>
 		SaveServiceMapWorld.toLayer(() => out),
 	)
 
-/** Every service the page needs, app requests dropped. */
-export const serviceMapFixtureLayer = (answers: MapAnswers) =>
-	Layer.mergeAll(mapData(answers), silentRequests)
-
 /** The page's reads with the real app requests, for the shell lab's island. */
 export const serviceMapIslandLayers = (answers: MapAnswers) =>
 	[mapData(answers), ...appRequestsLayer] as const
@@ -166,7 +161,7 @@ const revealed = (model: ServiceMapModel, context: StepContext): ServiceMapModel
 
 /**
  * The page's Model in a fixture state, through its own steps: the map built from the bundle, laid
- * out and measured as the baselines did it, then the selection and the panel tab.
+ * out and measured, then the selection and the panel tab.
  */
 export const serviceMapFixtureModel = (answers: MapAnswers, orgId: string): ServiceMapModel => {
 	const search = answers.search ?? {}

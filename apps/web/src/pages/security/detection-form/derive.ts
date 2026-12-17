@@ -140,7 +140,10 @@ export const formFromSearch = (search: SecurityDetectionNewSearch): Form => {
 		...(isProvider(search.provider) ? { provider: search.provider } : undefined),
 		...(isCategory(search.category) ? { category: search.category } : undefined),
 		...(isOutcome(search.outcome) ? { outcome: search.outcome } : undefined),
-		...(search.action === undefined ? undefined : { action: Str.trim(search.action) }),
+		...Option.match(Option.fromUndefinedOr(search.action), {
+			onNone: () => undefined,
+			onSome: (action) => ({ action: Str.trim(action) }),
+		}),
 	}
 }
 

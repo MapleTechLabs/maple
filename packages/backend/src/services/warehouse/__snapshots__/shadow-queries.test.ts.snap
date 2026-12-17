@@ -1,0 +1,142 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`shadow aggregate contract > scopes every context scan and preserves long spans 1`] = `
+"SELECT
+          (cityHash64(g.ts,g.svc,g.op.1,g.op.2,g.op.3)%80) AS shard,
+          (groupArray(tuple(g.ts,g.svc,g.op.1,g.op.2,g.op.3,g.n,g.nt,g.f,g.r,g.tail,g.p90,g.peak,g.slow,g.known,g.failed))) AS series
+        FROM (SELECT
+          obs.ts AS ts,
+          obs.svc AS svc,
+          (arrayJoin(arrayConcat([tuple(obs.channel,'','')],
+ if((obs.channel='http' AND obs.http BETWEEN 100 AND 599) AND obs.template!='',[tuple('route','',toString(cityHash64(obs.template)))],[]),
+ if((obs.channel='http' AND obs.http BETWEEN 100 AND 599),[tuple('op',if(obs.opname='','',toString(cityHash64(obs.opname))),if(obs.template='','',toString(cityHash64(obs.template))))],[])))) AS op,
+          count() AS n,
+          uniqExact(obs.tid) AS nt,
+          (countIf((if(obs.channel='http',obs.http BETWEEN 500 AND 599,obs.code='Error')))) AS f,
+          (countIf(obs.http BETWEEN 400 AND 499)) AS r,
+          countIf(obs.ns >= 1000000000) AS tail,
+          countIf(obs.ns >= 200000000) AS slow,
+          (quantileExactInclusive(0.9)(obs.ns)/1000000000) AS p90,
+          (max(obs.ns)/1000000000) AS peak,
+          (countIf(if(obs.channel='http',obs.http BETWEEN 100 AND 599,obs.code IN ('Ok','Unset','Error')))) AS known,
+          (uniqExactIf(obs.tid,(if(obs.channel='http',obs.http BETWEEN 500 AND 599,obs.code='Error')))) AS failed
+        FROM (SELECT
+          (intDiv((toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)), 60000000000) * 60) AS ts,
+          traces.ServiceName AS svc,
+          traces.TraceId AS tid,
+          traces.SpanName AS opname,
+          traces.SpanAttributes['http.route'] AS template,
+          traces.Duration AS ns,
+          traces.StatusCode AS code,
+          (if(traces.SpanKind = 'Server','http','database')) AS channel,
+          (toUInt16OrZero(coalesce(nullIf(traces.SpanAttributes['http.response.status_code'],''),traces.SpanAttributes['http.status_code']))) AS http
+        FROM traces
+        WHERE traces.OrgId = 'org_shadow'
+          AND traces.Timestamp >= ((toDateTime(('2026-01-01 10:00:00'))) - INTERVAL 3600 SECOND)
+          AND traces.Timestamp < (toDateTime(('2026-01-01 10:03:00')))
+          AND traces.Duration <= 3600000000000
+          AND (toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) >= (toInt64(toUnixTimestamp((toDateTime(('2026-01-01 10:00:00'))))) * 1000000000)
+          AND (traces.Timestamp >= (toDateTime(('2026-01-01 10:00:00'))) OR (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp)) IN (SELECT DISTINCT
+          traces.ServiceName AS svc,
+          toStartOfFiveMinutes(traces.Timestamp) AS bucket
+        FROM traces
+        WHERE traces.OrgId = 'org_shadow'
+          AND traces.Timestamp >= ((toDateTime(('2026-01-01 10:00:00'))) - INTERVAL 3600 SECOND)
+          AND traces.Timestamp < (toDateTime(('2026-01-01 10:03:00')))
+          AND traces.Duration <= 3600000000000
+          AND (toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) >= (toInt64(toUnixTimestamp((toDateTime(('2026-01-01 10:00:00'))))) * 1000000000)
+          AND traces.Timestamp < (toDateTime(('2026-01-01 10:00:00')))))
+          AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'
+          AND ((traces.SpanKind = 'Server' AND traces.ParentSpanId = '') OR (traces.SpanKind = 'Client' AND (traces.SpanAttributes['db.system.name'] != '' OR traces.SpanAttributes['db.system'] != '')))
+          AND (toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) < (toInt64(toUnixTimestamp((toDateTime(('2026-01-01 10:03:00'))))) * 1000000000)) AS obs
+        GROUP BY ts, svc, op) AS g
+        GROUP BY shard
+        FORMAT JSON"
+`;
+
+exports[`shadow aggregate contract > scopes every traces scan and preserves long spans 1`] = `
+"SELECT
+          (cityHash64(g.ts,g.service,g.entry,g.op) % 80) AS shard,
+          (groupArray(tuple(g.ts,g.service,g.entry,toString(g.op),g.n,g.nt,g.latency,g.known,g.errors,g.joint,g.peer))) AS series
+        FROM (SELECT
+          e.ts AS ts,
+          (e.item.1) AS service,
+          (e.item.2) AS entry,
+          (e.item.3) AS op,
+          (e.item.4) AS peer,
+          count() AS n,
+          uniqExact(e.tid) AS nt,
+          (quantileExactInclusive(0.9)(e.ns) / 1000000000) AS latency,
+          countIf(e.code IN ('Ok', 'Unset', 'Error')) AS known,
+          countIf(e.code = 'Error') AS errors,
+          (if(countIf(e.parentCode IN ('Ok','Unset','Error')) = count(), toInt64(countIf(e.parentCode = 'Error' AND e.code = 'Error')), -1)) AS joint
+        FROM (SELECT
+          links.ts AS ts,
+          links.tid AS tid,
+          links.ns AS ns,
+          links.code AS code,
+          links.parentCode AS parentCode,
+          (arrayJoin(arrayConcat([(links.callee,links.entry,toUInt64(0),''),(links.callee,links.entry,links.opKey,'')],
+ if(links.entry AND links.caller != '' AND links.caller != links.callee,[(links.caller,toUInt8(2),links.opKey,links.callee)],[])))) AS item
+        FROM (SELECT
+          c.ts AS ts,
+          c.tid AS tid,
+          c.ns AS ns,
+          c.code AS code,
+          c.svc AS callee,
+          c.opKey AS opKey,
+          (ifNull(p.svc, '')) AS caller,
+          (ifNull(p.code, '')) AS parentCode,
+          (toUInt8(c.parent = '' OR (ifNull(p.sid, '') != '' AND c.svc != p.svc))) AS entry
+        FROM (SELECT
+          (intDiv((toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)), 60000000000) * 60) AS ts,
+          traces.TraceId AS tid,
+          traces.ParentSpanId AS parent,
+          traces.ServiceName AS svc,
+          traces.Duration AS ns,
+          traces.StatusCode AS code,
+          (cityHash64(traces.SpanName)) AS opKey
+        FROM traces
+        WHERE traces.OrgId = 'org_shadow'
+          AND traces.Timestamp >= ((toDateTime(('2026-01-01 10:00:00'))) - INTERVAL 3600 SECOND)
+          AND traces.Timestamp < (toDateTime(('2026-01-01 10:03:00')))
+          AND traces.Duration <= 3600000000000
+          AND (toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) >= (toInt64(toUnixTimestamp((toDateTime(('2026-01-01 10:00:00'))))) * 1000000000)
+          AND (traces.Timestamp >= (toDateTime(('2026-01-01 10:00:00'))) OR (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp)) IN (SELECT DISTINCT
+          traces.ServiceName AS svc,
+          toStartOfFiveMinutes(traces.Timestamp) AS bucket
+        FROM traces
+        WHERE traces.OrgId = 'org_shadow'
+          AND traces.Timestamp >= ((toDateTime(('2026-01-01 10:00:00'))) - INTERVAL 3600 SECOND)
+          AND traces.Timestamp < (toDateTime(('2026-01-01 10:03:00')))
+          AND traces.Duration <= 3600000000000
+          AND (toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) >= (toInt64(toUnixTimestamp((toDateTime(('2026-01-01 10:00:00'))))) * 1000000000)
+          AND traces.Timestamp < (toDateTime(('2026-01-01 10:00:00')))))
+          AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'
+          AND (toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) < (toInt64(toUnixTimestamp((toDateTime(('2026-01-01 10:03:00'))))) * 1000000000)) AS c
+        LEFT JOIN (SELECT DISTINCT ON (tid, sid)
+          traces.TraceId AS tid,
+          traces.SpanId AS sid,
+          traces.ServiceName AS svc,
+          traces.StatusCode AS code
+        FROM traces
+        WHERE traces.OrgId = 'org_shadow'
+          AND traces.Timestamp >= ((toDateTime(('2026-01-01 10:00:00'))) - INTERVAL 3600 SECOND)
+          AND traces.Timestamp < (toDateTime(('2026-01-01 10:03:00')))
+          AND traces.Duration <= 3600000000000
+          AND (toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) >= (toInt64(toUnixTimestamp((toDateTime(('2026-01-01 10:00:00'))))) * 1000000000)
+          AND (traces.Timestamp >= (toDateTime(('2026-01-01 10:00:00'))) OR (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp)) IN (SELECT DISTINCT
+          traces.ServiceName AS svc,
+          toStartOfFiveMinutes(traces.Timestamp) AS bucket
+        FROM traces
+        WHERE traces.OrgId = 'org_shadow'
+          AND traces.Timestamp >= ((toDateTime(('2026-01-01 10:00:00'))) - INTERVAL 3600 SECOND)
+          AND traces.Timestamp < (toDateTime(('2026-01-01 10:03:00')))
+          AND traces.Duration <= 3600000000000
+          AND (toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) >= (toInt64(toUnixTimestamp((toDateTime(('2026-01-01 10:00:00'))))) * 1000000000)
+          AND traces.Timestamp < (toDateTime(('2026-01-01 10:00:00')))))
+          AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production') AS p ON (c.tid = p.tid AND c.parent = p.sid)) AS links) AS e
+        GROUP BY ts, service, entry, op, peer) AS g
+        GROUP BY shard
+        FORMAT JSON"
+`;

@@ -8,6 +8,7 @@ import type { Html } from "effect/ui/html"
 import { Panel, PanelHeader, PanelTitle } from "@maple/views/kit/Panel"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
+import { Option } from "effect"
 
 // The titled card of the AI traffic and Search tabs.
 
@@ -34,15 +35,16 @@ export const analyticsPanel = (
 		PanelHeader(h, {
 			divided: false,
 			className: "items-start pt-3 pb-2.5",
-			action:
-				options.aside === undefined
-					? undefined
-					: Typography(h, {
-							size: "2xs",
-							tone: "muted",
-							as: "div",
-							className: "shrink-0",
-						}).children(options.aside),
+			action: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(options.aside), (aside) =>
+					Typography(h, {
+						size: "2xs",
+						tone: "muted",
+						as: "div",
+						className: "shrink-0",
+					}).children(aside),
+				),
+			),
 			content: [
 				// The hint wraps beside the aside; under a floor the aside drops below instead.
 				VStack(h, { gap: "0.5", grow: true, className: "min-w-48" }).children(

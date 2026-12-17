@@ -1,4 +1,3 @@
-import type { DateTime } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { defineCondFn, from, param, paramPlaceholder } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
@@ -117,29 +116,4 @@ export function auditLogEntriesQuery(opts: AuditLogEntriesOpts) {
 		.offset(opts.offset)
 		.format("JSON")
 		.route("ingest")
-}
-
-/** One listed entry as the warehouse returns it: `''` for absent values, JSON text for documents. */
-export interface AuditLogEntriesOutput {
-	readonly id: string
-	readonly occurredAt: DateTime.Utc
-	readonly recordedAt: DateTime.Utc
-	readonly actorType: string
-	readonly userId: string
-	readonly apiKeyId: string
-	readonly actorId: string
-	readonly actorLabel: string
-	readonly affectedUserId: string
-	readonly source: string
-	readonly action: string
-	readonly outcome: string
-	readonly denialReason: string
-	readonly resourceType: string
-	readonly resourceId: string
-	readonly changedFields: ReadonlyArray<string>
-	readonly changes: string
-	readonly metadata: string
-	readonly requestId: string
-	readonly originIp: string
-	readonly originCountry: string
 }

@@ -6,23 +6,13 @@ import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
 import { Component } from "effect/ui"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Stream } from "effect"
-import {
-	detectionDestinationsOf,
-	detectionsOf,
-	ON_CALL_ID,
-} from "../../../lab/security-detections-fixture"
+import { detectionDestinationsOf, detectionsOf, ON_CALL_ID } from "../../../lab/security-detections-fixture"
 import type { SecurityDetectionNewSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import type { NativePageEnvelope } from "../../../context"
 import { AlertDestinationRows } from "../../../queries/alerts"
 import { ListDetections } from "../../../queries/security-detections"
-import {
-	type FixtureGrants,
-	grantsLayer,
-	SECURITY_NOW_MS,
-	securityFixtureEnvelope,
-	silentAppRequests,
-} from "../fixtures"
+import { type FixtureGrants, grantsLayer, SECURITY_NOW_MS } from "../fixtures"
 import { formFromSearch } from "./derive"
 import { type DetectionFormModel, seededDetectionFormPage } from "./DetectionFormPage"
 import { RetryDetectionForm, SaveDetection } from "./messages"
@@ -48,10 +38,6 @@ const fixtureData = (fixture: DetectionFormFixture) =>
 		SaveDetection.toLayer(() => Effect.never),
 	)
 
-/** Every service the page needs, app requests dropped. */
-export const detectionFormFixtureLayer = (fixture: DetectionFormFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 export const detectionFormFixturePage = (fixture: DetectionFormFixture) =>
 	seededDetectionFormPage(fixture.seed ?? {})
 
@@ -64,15 +50,11 @@ export const detectionFormFixtureProps = <E extends NativePageEnvelope>(
 	fixture: DetectionFormFixture,
 ) => ({ ...envelope, search: fixture.search })
 
-export const detectionFormFixtureEnvelope = (fixture: DetectionFormFixture) =>
-	detectionFormFixtureProps(securityFixtureEnvelope("org_lab"), fixture)
-
 const now = SECURITY_NOW_MS
 const destinations = [...detectionDestinationsOf("org_lab", now)]
 const list = detectionsOf(now)
 const refused = { template: "refused" } as const
 
-/** Each state the page draws, as the lab and the baselines name it. */
 export const DETECTION_FORM_STATES: ReadonlyArray<readonly [string, DetectionFormFixture]> = [
 	["detection-new", { grants: "admin", search: {}, existing: null, destinations }],
 	[

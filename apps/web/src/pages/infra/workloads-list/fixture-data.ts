@@ -24,6 +24,7 @@ const PRESENCE = {
 export const infraSurfacesOf = (presence: Presence) => ({
 	presence: PRESENCE[presence],
 	isPresenceFailed: false,
+	isConfirmed: true,
 	integrations: PENDING_INTEGRATIONS,
 })
 

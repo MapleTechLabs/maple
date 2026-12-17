@@ -35,6 +35,9 @@ export const resolveColor = (
 	if (property === undefined) return token
 	const direct = colors[property]
 	if (direct !== undefined && direct !== "") return direct
+	// Identity hues are theme-independent. Keep the assigned colour even when a chart
+	// supplies a generic fallback and has not mounted the identity tokens.
+	if (Str.startsWith("--identity-")(property)) return tokenFallback(property)
 	if (Str.startsWith("--color-")(property)) {
 		const base = colors[`--${Str.slice("--color-".length)(property)}`]
 		if (base !== undefined && base !== "") return base

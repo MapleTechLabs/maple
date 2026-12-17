@@ -18,7 +18,7 @@
 // sums are UInt64 and arrive as JSON strings on BYO-ClickHouse, so both row
 // schemas are built from `CHNumber`.
 
-import { type DateTime, Schema } from "effect"
+import { Schema } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { dateTime64, from } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
@@ -27,14 +27,6 @@ import { CHNumber } from "@maple/query-engine/ch/schema"
 import { utcHourFloor } from "@maple/query-engine/ch/query-helpers"
 
 const DAY_SECONDS = 86_400
-
-export interface DailySignalVolumeOutput {
-	readonly day: DateTime.Utc
-	readonly logBytes: number
-	readonly traceBytes: number
-	readonly metricBytes: number
-	readonly profileBytes: number
-}
 
 /**
  * Per-UTC-day log/trace/metric/profile bytes for one org.
@@ -70,11 +62,6 @@ export function dailySignalVolumeQuery(options: { readonly profiles?: boolean } 
 		.groupBy("day")
 		.orderBy(["day", "asc"])
 		.format("JSON")
-}
-
-export interface DailySessionCountOutput {
-	readonly day: DateTime.Utc
-	readonly sessions: number
 }
 
 /**

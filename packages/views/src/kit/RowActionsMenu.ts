@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { rowActionsMenuContentStyles, rowActionsMenuIconStyles } from "./row-actions-menu.styles"
+import { cn } from "@maple/ui/lib/utils"
 import { Button } from "./Button"
 import { Icon } from "./Icon"
 import { Menu, type MenuEvents } from "./Menu"
@@ -20,6 +21,8 @@ export type RowActionsMenuOptions<M> = Readonly<{
 	label?: string | undefined
 	align?: "start" | "center" | "end" | undefined
 	className?: string | undefined
+	/** The popup's width, for entries longer than a row action. */
+	contentClassName?: string | undefined
 	/** Starts open (a lab state). */
 	initialOpen?: boolean | undefined
 }>
@@ -33,7 +36,7 @@ export const RowActionsMenu = <M>(h: Html.H<M>, options: RowActionsMenuOptions<M
 		view: (menu) =>
 			MenuView(h, menu, {
 				entries: options.entries,
-				className: rowActionsMenuContentStyles,
+				className: cn(rowActionsMenuContentStyles, options.contentClassName),
 				toView: ({ trigger, withTrigger }) =>
 					h.span.class("contents").children(
 						withTrigger(

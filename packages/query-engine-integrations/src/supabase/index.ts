@@ -2,6 +2,7 @@
 
 export {
 	SUPABASE_DATA_MOUNTPOINT,
+	SUPABASE_PROJECT_LIMIT,
 	SUPABASE_PROJECT_REF_ATTRIBUTE,
 	supabaseProjectCpuSQL,
 	supabaseProjectGaugesSQL,
@@ -24,11 +25,9 @@ export {
 	supabaseLogsProjectsSummarySQL,
 	supabaseProjectCallerSeriesSQL,
 	supabaseProjectCallersSQL,
-	type SupabaseApiTopPathsOutput,
 	type SupabaseApiTrafficSeriesOutput,
 	type SupabaseApiTrafficTotalsOutput,
 	type SupabaseLogIssuesOpts,
-	type SupabaseLogIssuesOutput,
 	type SupabaseLogsProjectSummaryOutput,
 	type SupabaseProjectCallerSeriesOutput,
 	type SupabaseProjectCallersOutput,

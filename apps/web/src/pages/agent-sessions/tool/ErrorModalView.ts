@@ -23,7 +23,6 @@ import { occurrencesOf } from "./modal-data"
 import { railView } from "./ErrorModalRail"
 import { samplesPane } from "./ErrorModalSamples"
 import type { Prepared } from "./ToolErrors"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"
@@ -270,8 +269,6 @@ export const ErrorModalFrame = (h: H, model: Model, inputs: ModalInputs | undefi
 /** The dialog's id, as the Foldkit modal named it. */
 export const MODAL_ID = "agent-tool-error"
 
-const NAV_BUTTON = typographyClass({ tone: "muted", hoverTone: "foreground" })
-
 const headerActions = (h: H, model: Model, inputs: ModalInputs) => {
 	const { position } = inputs
 	return HStack(h, { gap: "2" }).children(
@@ -280,7 +277,7 @@ const headerActions = (h: H, model: Model, inputs: ModalInputs) => {
 			{
 				label: "Previous error",
 				variant: "outline",
-				className: NAV_BUTTON,
+				tone: "muted",
 				isDisabled: position.index === 0,
 			},
 			[Icon(h, "ChevronUpIcon", {}).attr("aria-hidden", "true")],
@@ -290,7 +287,7 @@ const headerActions = (h: H, model: Model, inputs: ModalInputs) => {
 			{
 				label: "Next error",
 				variant: "outline",
-				className: NAV_BUTTON,
+				tone: "muted",
 				isDisabled: position.index >= Num.decrement(position.total),
 			},
 			[Icon(h, "ChevronDownIcon", {}).attr("aria-hidden", "true")],
@@ -305,7 +302,7 @@ const headerActions = (h: H, model: Model, inputs: ModalInputs) => {
 							? "Link copied"
 							: "Copy link",
 				variant: "outline",
-				className: NAV_BUTTON,
+				tone: "muted",
 			},
 			[Icon(h, model.linkCopy === "copied" ? "CheckIcon" : "LinkIcon", {}).attr("aria-hidden", "true")],
 		).on("click", Message.ClickedCopyLink()),

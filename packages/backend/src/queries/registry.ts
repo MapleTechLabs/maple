@@ -1149,6 +1149,8 @@ export const Queries = {
 	 */
 	getLog: defineQuery({
 		id: "getLog",
+		// 2: the row carries the scope name and version, as `listLogs` rows do.
+		revision: 2,
 		profile: "list",
 		cache: 15,
 		compile: (payload: GetLogRequest, orgId: OrgId) => {

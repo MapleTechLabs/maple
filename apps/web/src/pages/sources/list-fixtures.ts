@@ -3,9 +3,8 @@
 /** The sources list on fixture data, for its tests and lab entries: no API, no writes. */
 import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
-import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
+import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
-import { Outbox } from "../../outbox"
 import { ListSources, ListSourcesUsage, ReadSourcesClock } from "../../queries/sources"
 import { ReadSessionGrants } from "../../queries/session-grants"
 import { SOURCES_NOW } from "./fixture-data"
@@ -28,15 +27,6 @@ export const listFixtureData = (
 		ReadSessionGrants.toLayer(() => Effect.succeed(answers.grants ?? null)),
 		resume,
 		RetrySources.toLayer(() => Effect.void),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const listFixtureLayer = (answers: ListAnswers) =>
-	Layer.mergeAll(
-		listFixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The list's props in `orgId` at UTC on a desktop viewport; a session when `answers` names grants. */

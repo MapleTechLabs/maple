@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { DateTime, Effect, Exit, Array as Arr, Record as Rec, String as Str, Option } from "effect"
+import { DateTime, Effect, Exit, Array as Arr, Order, Record as Rec, String as Str, Option } from "effect"
 import { compileUnsafe, param, toDateTime } from "@maple-dev/effect-orm/clickhouse"
 import {
 	serviceDbEdgesSQL,
@@ -17,7 +17,19 @@ import {
 } from "./service-map"
 import { serviceMapEdgesRollupSQL, serviceMapResolutionsRollupSQL } from "./service-map-rollup"
 import * as Datasources from "@maple/domain/tinybird/datasources"
-import { DB_NAMESPACE_ATTR_SQL, DB_QUERY_KEY_LAZY_SQL } from "@maple/domain/tinybird/db-query-shape-sql"
+import {
+	canonicalDbSystemSql,
+	DB_NAMESPACE_ATTR_SQL,
+	DB_QUERY_KEY_LAZY_SQL,
+	DB_SYSTEM_ATTR_SQL,
+} from "@maple/domain/tinybird/db-query-shape-sql"
+import {
+	EXTERNAL_TARGET_HOST_SQL,
+	EXTERNAL_TARGET_NAME_SQL,
+	EXTERNAL_TARGET_PRESENT_SQL,
+	EXTERNAL_TARGET_SYSTEM_SQL,
+	EXTERNAL_TARGET_TYPE_SQL,
+} from "@maple/domain/tinybird/external-edge-sql"
 import { OrgId } from "@maple/domain"
 
 // The read side must derive `DbNamespace` byte-identically to the write side's
@@ -84,6 +96,59 @@ describe("serviceExternalEdgesSQL", () => {
 		expect(httpIdx).toBeGreaterThan(-1)
 		expect(msgIdx).toBeLessThan(rpcIdx)
 		expect(rpcIdx).toBeLessThan(httpIdx)
+	})
+
+	it("derives a raw span's target with the view's own SQL, so both tiers name it alike", () => {
+		const { sql } = Effect.runSync(serviceExternalEdgesSQL({ serviceName: "artifacts-api" }, baseParams))
+		for (const fragment of [
+			EXTERNAL_TARGET_TYPE_SQL,
+			EXTERNAL_TARGET_SYSTEM_SQL,
+			EXTERNAL_TARGET_NAME_SQL,
+			EXTERNAL_TARGET_PRESENT_SQL,
+		]) {
+			expect(sql).toContain(fragment)
+		}
+	})
+
+	it("names an http target in host order, with peer.service last", () => {
+		const keys = [
+			"server.address",
+			"net.peer.name",
+			"http.host",
+			"url.full",
+			"http.url",
+			"url.authority",
+			"peer.service",
+		]
+		const hostChain = Str.slice(Option.getOrThrow(Str.lastIndexOf("multiIf(")(EXTERNAL_TARGET_NAME_SQL)))(
+			EXTERNAL_TARGET_NAME_SQL,
+		)
+		const positions = Arr.map(keys, (key) => Option.getOrThrow(Str.indexOf(`['${key}']`)(hostChain)))
+		expect(positions).toEqual(Arr.sort(positions, Order.Number))
+	})
+
+	it("drops an http target named like a service this one has a traced edge to", () => {
+		const { sql } = Effect.runSync(serviceExternalEdgesSQL({ serviceName: "artifacts-api" }, baseParams))
+		expect(sql).toMatch(
+			/edges\.targetName IN \(SELECT\s+service_map_edges_hourly\.TargetService AS TargetService\s+FROM service_map_edges_hourly/,
+		)
+		expect(sql).toContain("service_map_edges_hourly.SourceService = 'artifacts-api'")
+	})
+
+	// A window ending 14:15 must read the 14:00 bucket: a call traced at 14:05 is in it.
+	it("bounds both presence lookups by every hour the window touches, the last one included", () => {
+		const { sql } = Effect.runSync(
+			serviceExternalEdgesSQL(
+				{ serviceName: "artifacts-api" },
+				{ ...baseParams, startTime: "2024-01-01 13:40:00", endTime: "2024-01-01 14:15:00" },
+			),
+		)
+		for (const table of ["service_address_resolutions_hourly", "service_map_edges_hourly"]) {
+			expect(sql).toContain(`${table}.Hour >= toStartOfHour(toDateTime('2024-01-01 13:40:00'))`)
+			expect(sql).toContain(
+				`${table}.Hour < toStartOfHour(addSeconds(toDateTime('2024-01-01 14:15:00'), 3599))`,
+			)
+		}
 	})
 
 	it("groups by target identity and orders by callCount desc", () => {
@@ -172,6 +237,18 @@ describe("serviceMapResolutionsRollupSQL", () => {
 		// Both branches must enforce the hour bound — count occurrences.
 		const matches = Arr.fromIterable(Str.matchAll(/Timestamp >= '2024-01-01 00:00:00'/g)(sql))
 		expect(matches.length).toBe(2)
+	})
+
+	// One text for both: a call named by `net.peer.name` or a URL resolves under the name it is
+	// listed under, or the external list shows it beside its service edge.
+	it("resolves the host with the SQL that names an http target", () => {
+		const { sql } = Effect.runSync(serviceMapResolutionsRollupSQL(hourParams))
+		expect(sql).toContain(`${EXTERNAL_TARGET_HOST_SQL} != ''`)
+		const hostBranches = Str.slice(
+			0,
+			Option.getOrThrow(Str.lastIndexOf(",")(EXTERNAL_TARGET_HOST_SQL)),
+		)(EXTERNAL_TARGET_HOST_SQL)
+		expect(EXTERNAL_TARGET_NAME_SQL).toContain(hostBranches)
 	})
 
 	it("groups by the resolution key tuple", () => {
@@ -476,7 +553,8 @@ describe("service-map database query summaries", () => {
 		const { sql } = Effect.runSync(serviceDbQuerySummarySQL(params))
 		// sealed rollup branch — complete hours only
 		expect(sql).toContain("FROM service_map_db_query_shapes_hourly")
-		expect(sql).toContain("DbSystem = 'postgresql'")
+		// Canonical on read: a row sealed as `postgres` is the same database.
+		expect(sql).toContain(`${canonicalDbSystemSql("DbSystem")} = 'postgresql'`)
 		expect(sql).toContain("DeploymentEnv = 'production'")
 		// `baseParams` is hour-aligned, so the first whole hour IS the start hour.
 		expect(sql).toContain("Hour >= if(toDateTime('2024-01-01 00:00:00') = ")
@@ -491,9 +569,14 @@ describe("service-map database query summaries", () => {
 		expect(sql).toContain(
 			"coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'",
 		)
-		expect(sql).toContain(
-			"coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'",
-		)
+		expect(sql).toContain(`${DB_SYSTEM_ATTR_SQL} = 'postgresql'`)
+	})
+
+	it("reads a caller's alias as the canonical system in both branches", () => {
+		const { sql } = Effect.runSync(serviceDbQuerySummarySQL({ ...params, dbSystem: "MSSQL" }))
+		expect(sql).toContain(`${canonicalDbSystemSql("DbSystem")} = 'microsoft.sql_server'`)
+		expect(sql).toContain(`${DB_SYSTEM_ATTR_SQL} = 'microsoft.sql_server'`)
+		expect(sql).not.toContain("'MSSQL'")
 	})
 
 	it("merges sample-weighted TDigest states across the rollup + raw branches for P50/P95", () => {
@@ -838,7 +921,7 @@ describe("serviceDbQuerySpansQuery", () => {
 		expect(sql).toContain("traces.Timestamp <= toDateTime('2024-01-02 00:00:00')")
 		expect(sql).not.toContain("toStartOfHour")
 		expect(sql).toContain("traces.SpanKind IN ('Client', 'Producer')")
-		expect(sql).toContain("traces.SpanAttributes['db.system']) = 'postgresql'")
+		expect(sql).toContain(`${DB_SYSTEM_ATTR_SQL} = 'postgresql'`)
 		expect(sql).toContain("'hyperdrive', coalesce(")
 		expect(sql).toContain(") IN ('orders', 'o\\'brien')")
 		// The key top queries group by, so a listed key finds its spans.

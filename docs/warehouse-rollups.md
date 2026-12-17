@@ -36,9 +36,9 @@ warehouse each raw table is partitioned `(RetentionDays, toDate(<time column>))`
 partition holds one period and expires whole. The 30d in the table above is the default.
 
 The row-level projections of `traces` (`trace_index`, `trace_list_mv`, `service_map_spans`,
-`service_map_children`, `service_overview_spans`, `ai_trace_index`, `ai_crawler_requests`,
-`scanner_requests`) copy the span's `RetentionDays` and share its TTL rule, so a trace and its
-index are due to expire on the same day. ClickHouse removes expired parts in the background, table
+`service_map_children`, `service_overview_spans`, `span_links`, `ai_trace_index`,
+`ai_crawler_requests`, `scanner_requests`) copy the span's `RetentionDays` and share its TTL rule,
+so a trace and its index are due to expire on the same day. ClickHouse removes expired parts in the background, table
 by table, so one can still be readable for a while after the other is gone. Rollups keep their
 fixed periods, except `trace_facets_hourly`: it keeps one row per `RetentionDays` (in its sorting
 key) and expires each at `least(RetentionDays, 30)` days, the same day as the `trace_list_mv` row it
@@ -122,6 +122,60 @@ Chosen 2026-10-19 by benchmarking 6 hours of real spans (4.34M, internal org) on
 BYO ClickHouse clusters created before migration 0043 keep the old sort key: a key cannot be
 altered in place, and results are identical either way, only slower. Local stores re-sort at
 local schema v34.
+
+### Span count and the root marker
+
+Each `trace_index` row also carries `SpanCount` (spans of that trace, service and bucket),
+`HasRoot` (1 when one of them is the root span) and `AllSpansCounted` (1 when every span of the
+row was counted). They ride the existing grain, so they cost three small columns and no extra view. Summed and maxed per trace they answer two things the roots-only
+`trace_list_mv` cannot: how many spans a trace has before its spans are read, and whether its root
+was ever stored.
+
+`traceListQuery` reads them only when asked (`traceListReadsIndex`): `root: "missing"` or `"any"`,
+a span count bound, or the `spanCount` sort. The default list still pages root spans in time order.
+
+- **The index-paged list costs more.** The index is sorted by trace id, not time, so the page groups
+  every index row of the padded window, pruned only by day partition. It is opt-in for that reason,
+  and it and the `root` facet refuse a window longer than 24 hours with a validation error
+  (`MAX_TRACE_INDEX_RANGE_SECONDS`), before anything is sent: a longer one would spend the whole
+  list budget and then fail. If it becomes a default view, give it a time-sorted source first.
+- **A rootless trace has no root span to filter on.** With `root: "missing"` or `"any"` only service
+  filters apply, to any span of the trace; `traceListRootOnlyFilters` names the rest and the
+  runtime refuses them. With `root: "stored"` every filter applies, through the root spans.
+- **`AllSpansCounted = 0` on any row of a trace means unknown.** A row written before the columns
+  existed reads 0 in all three. The index is an aggregating table, so such a row and a newer row
+  with the same key (the bucket being written at the deploy) merge into one: its `SpanCount` is an
+  undercount and its `HasRoot` can be 0 for a rooted trace. `AllSpansCounted` is a `min`, so the
+  merged row still reads 0. Readers therefore test `min(AllSpansCounted)` over the trace's rows,
+  never `SpanCount > 0`: such a trace is skipped whenever the page depends on its count or its
+  root, and the `root` facet (`traceRootFacetQuery`) counts it as `unknown`. Managed and BYO stores
+  do not backfill (it would mean truncating the locator every trace-id read seeks through), so the
+  gap closes as old spans age out. Local stores rebuild the index at schema v74.
+- **A namespace-limited role cannot run it.** The index carries no namespace and is read
+  unfiltered, so a read that answers from it is refused for such a role (`docs/custom-roles.md`).
+  The default list is not affected.
+- **A read sees the index rows of its padded window only** (the window, one hour each side), and
+  places a trace by the first span it sees. Two windows that both see all of a trace agree, and
+  count it in one of them. A trace whose spans are further apart than the pad is seen in parts:
+  with a root six hours ago and the next span three hours later (a delayed queue consumer, a
+  sleeping workflow), the early window counts it as `stored`, and the late window sees only the
+  later spans, counts it again as `missing`, and `root: "missing"` lists it there.
+- **A trace still arriving reads `missing` until its root is stored.** A root span is exported when
+  it ends, after its children, so any window that reaches the present shows a nonzero `missing`
+  count that drops as roots land. `missing` means "no root stored yet", not "the root was lost".
+
+### The linked-from locator
+
+`span_links` holds one row per span link, sorted `(OrgId, LinkedTraceId, LinkedSpanId, Timestamp)`.
+Its consumer is `spanLinkedFromQuery` (`linkedFrom` in the observability reads): which spans link
+**to** a trace, the reverse of the `Links*` arrays a span detail read returns. Without it that
+question scans every span's link arrays.
+
+It is the locator shape, not a copy: only spans that carry links fan out (about one span in a
+thousand on the internal org, 2026-12), and only into the columns a result row shows. The fan-out
+is bounded by `SPAN_LINKS_MAX_PER_SPAN` (128, the SDKs' default link limit), and a link with an
+empty trace id writes no row. It deploys with `BACKFILL skip` and no replay is planned: links
+recorded before the deploy are missing from the lookup until their spans age out.
 
 ### The service-map span tables
 
@@ -303,6 +357,69 @@ in 0.4 to 0.9 s per panel and a 16th in 0.7 to 1.6 s, with daily actives 0.05% a
 The response's `sampleRate` says a share was read, and the page shows it.
 Suite: `apps/api/scripts/bench-suites/users-analytics.ts`; the chDB suite
 `apps/cli/test/user-analytics.test.ts` checks every read against a plain reading of the same rows.
+
+### The metric catalog, the key rollups and `metric_resources`
+
+Migration 0084 feeds three metric reads from rollups. All of them are pre-aggregations (shape 2),
+and each read falls back for the hours a rollup does not hold.
+
+- **`metric_catalog.Temporalities`** is a `groupBitOr` mask of the aggregation temporalities a
+  metric reported with in an hour: 1 delta, 2 cumulative, 3 for a metric that switched. It is a
+  column and not a key, so the catalog keeps its row count. Hours written before the column hold 0.
+  `listMetricsWithTemporalityQuery` returns the mask and whether a row in range names none;
+  `Observability.metricTemporality` reads the metric's raw points when one does, from the first to
+  the last hour that names none and not over the whole window. Consumer: the metric page and
+  `list_metrics`.
+- **`attribute_keys_hourly` and `attribute_values_hourly`** gain views from the gauge, histogram and
+  exponential histogram tables in scope `metric` (they were fed from `metrics_sum` only), and two
+  resource scopes beside the trace-fed `resource`: `log_resource` from `logs`, and `metric_resource`.
+  The scope is the signal, so the tables keep their shape and the trace rows stay valid. The values
+  views carry `attributeValueCardinalityBound` like the others, and the two new resource scopes
+  also leave out `PER_INSTANCE_RESOURCE_KEYS` (`attribute-scopes.ts`): an infra agent reports a
+  resource per pod and container, so the values of `k8s.pod.name`, `k8s.pod.uid`, `k8s.pod.ip`,
+  `process.pid` and the like would add a row per pod and hour. Those keys stay in the keys rollup;
+  they only suggest no values. The trace-fed `resource` scope predates the rule and is unchanged.
+  `resourceAttributeKeysQuery` and `resourceAttributeValuesQuery` take the signal; a window with
+  no row in the signal's own scope reads the trace-fed one, as every signal did before. Consumer:
+  label and resource autocomplete, `explore_attributes`, the PromQL label endpoints.
+
+    The fallback switches on "no row of its own in the window", which has two visible edges. A sparse
+    log sender sees trace resource keys in a window with no logs, and its own log resource keys once
+    one log arrives in the window. And for 90 days after the deploy, a window that straddles it lists
+    own-scope keys from the hours after the deploy only: the hours before hold trace resources, and
+    they are not read once the own scope has a row.
+
+- **`metric_resources`** holds one row per resource that reported metrics and 5-minute bucket: its
+  service, the `job` and `instance` datapoint attributes, the resource map, and the first and last
+  report. The synthesized PromQL `target_info` reads it where it scanned every metric table
+  (`targetInfoScanQuery` in `ch/queries/promql.ts`). Five minutes is Prometheus' lookback, so a
+  sample at the first and last report of each bucket keeps the series present at exactly the
+  instants a sample per datapoint did. That holds for the instant selector only: a range selector
+  shorter than five minutes (`last_over_time(target_info[1m])`) can fall between a bucket's first
+  and last report and find no sample, where a sample per datapoint gave it one. The sorting key
+  leads with `toStartOfHour(Bucket)` so a resource's twelve buckets of an hour sit together and its
+  map compresses; the primary key stops at `ServiceName`, so the resource map stays out of the
+  index. `metric_resource` keys and values are folded from this table, not from the raw tables, so
+  they cost nothing per datapoint. A role limited to namespaces reads it filtered on
+  `ResourceAttributes['service.namespace']`, like the raw metric tables (`SCOPED_DATASOURCES`).
+
+`metric_resources` is created empty (`SKIP_BACKFILL`): a deploy that replayed 90 days of every metric
+table would be the scan the rollup exists to avoid. Its views stamp `FirstInsertedAt` with the insert
+time, and the read takes the rollup from the bucket after the org's first row and the raw points
+before it (`resourceCoverageStart`). Insert time and not the bucket, because a late point with an
+old timestamp would otherwise claim buckets the table only partly holds. The raw branch runs the
+views' own aggregation, so both tiers return the same samples; `withoutRollup` on the selector plan
+is the raw read alone, for a cluster that has not applied the migration. Once coverage starts before
+the range the raw branch has nothing to read, and a constant condition says so: its two `TimeUnix`
+bounds contradict then, which a part's min and max cannot show, so without it a range near the end
+of a UTC day read that day's part of all four tables to return nothing.
+
+The four `metric_resources_*_mv` views deploy without `deploymentMethod: "alter"`: the managed
+warehouse refuses it on a view's first deploy. After that first deploy a follow-up must set it on
+all four. Until then they must not be edited: a changed view without it is rebuilt, which replays
+every raw metric table. `metric-resources-views.test.ts` fails on such an edit and says this. The chDB suites
+`apps/cli/test/promql-source.test.ts` and `apps/cli/test/metric-catalog-rollups.test.ts` pin each
+tier with rows only it holds, and compare the two reads.
 
 ### Backfilling a rollup deployed with `BACKFILL skip`
 

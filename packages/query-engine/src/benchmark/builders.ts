@@ -1489,6 +1489,52 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
+		// Rootless traces: stage 1 groups `trace_index`, service filters match any span.
+		module: "traces",
+		name: "traceListQuery",
+		label: "index-missing-root",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.traceListQuery({ root: "missing", serviceName: "api", rootOnly: false, limit: 25 }),
+				window,
+			),
+	},
+	{
+		// Span count sort and bounds over stored roots: the root filters narrow the index page.
+		module: "traces",
+		name: "traceListQuery",
+		label: "index-span-count",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.traceListQuery({
+					serviceName: "api",
+					rootOnly: false,
+					limit: 25,
+					offset: 25,
+					sortBy: "spanCount",
+					minSpanCount: 20,
+					maxSpanCount: 5000,
+				}),
+				window,
+			),
+	},
+	{
+		module: "traces",
+		name: "traceRootFacetQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.traceRootFacetQuery({ serviceName: "api" }), window),
+	},
+	{
+		module: "traces",
+		name: "spanLinkedFromQuery",
+		label: "one-span",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.spanLinkedFromQuery({ traceId: TRACE_ID, spanId: "00f067aa0ba902b7", limit: 51 }),
+				window,
+			),
+	},
+	{
 		// The unbounded fallback.
 		module: "errors",
 		name: "traceTimeProbeQuery",
@@ -1572,6 +1618,59 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 				}),
 			),
 	},
+	// The catalog with each metric's temporalities, and one metric's from its raw points for the
+	// hours written before the catalog column.
+	...Arr.map(
+		[
+			["org-wide", {}],
+			["one metric", { exactName: "http.server.request.duration", metricType: "histogram" }],
+		] as const,
+		([label, opts]): BuilderFixture => ({
+			module: "metrics",
+			name: "listMetricsWithTemporalityQuery",
+			label,
+			compile: () => CH.compileUnsafe(CH.listMetricsWithTemporalityQuery(opts), window),
+		}),
+	),
+	...Arr.map(
+		[
+			["sum", "sum", undefined, undefined],
+			["histogram of one service", "histogram", "api", undefined],
+			// 2026-01-01 11:00 to 12:00 UTC: the two hours the catalog could not name.
+			["sum, unknown hours only", "sum", undefined, { fromSec: 1767265200, toSec: 1767268800 }],
+		] as const,
+		([label, metricType, serviceName, unknownHours]): BuilderFixture => ({
+			module: "metrics",
+			name: "metricTemporalityRawQuery",
+			label,
+			compile: () =>
+				CH.compileUnsafe(CH.metricTemporalityRawQuery({ metricType, serviceName, unknownHours }), {
+					...window,
+					metricName: "http.server.request.duration",
+				}),
+		}),
+	),
+	// query_data's unit line: every unit a metric declared in range, newest first.
+	...Arr.map(
+		[
+			["org-wide", undefined],
+			["one service", "api"],
+		] as const,
+		([label, serviceName]): BuilderFixture => ({
+			module: "metrics",
+			name: "metricDeclaredUnitsQuery",
+			label,
+			compile: () =>
+				CH.compileUnsafe(
+					CH.metricDeclaredUnitsQuery({
+						metricName: "http.server.request.duration",
+						metricType: "histogram",
+						serviceName,
+					}),
+					window,
+				),
+		}),
+	),
 ]
 
 const searchConsoleWindow = {
@@ -2277,6 +2376,20 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		name: "spanEventsByTraceQuery",
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.spanEventsByTraceQuery({ traceId: TRACE_ID }), window),
+	},
+	{
+		// inspect-trace: per-span event counts, first exception and sampling weight
+		module: "errors",
+		name: "traceSpanSignalsQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.traceSpanSignalsQuery({ traceId: TRACE_ID }), { orgId: ORG_ID }),
+	},
+	{
+		module: "errors",
+		name: "traceSpanSignalsQuery",
+		label: "narrowByTime",
+		compile: () =>
+			CH.compileUnsafe(CH.traceSpanSignalsQuery({ traceId: TRACE_ID, narrowByTime: true }), window),
 	},
 	{
 		// ErrorsService errorIssuesScan (the scheduled sweep)
@@ -3554,7 +3667,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 				CH.podGaugeTimeseriesQuery({
 					podName: "api-7d9f8b6c5-x2n4k",
 					namespace: "backend",
-					metricName: "k8s.pod.cpu.utilization",
+					metricName: "k8s.pod.cpu.usage",
 				}),
 				{ ...window, bucketSeconds: 300 },
 			),
@@ -3594,7 +3707,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			CH.compileUnsafe(
 				CH.nodeGaugeTimeseriesQuery({
 					nodeName: "ip-10-0-1-42.ec2.internal",
-					metricName: "k8s.node.cpu.utilization",
+					metricName: "k8s.node.cpu.usage",
 				}),
 				{ ...window, bucketSeconds: 300 },
 			),
@@ -3609,7 +3722,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 					kind: "deployment",
 					workloadName: "api",
 					namespace: "backend",
-					metricName: "k8s.pod.cpu.utilization",
+					metricName: "k8s.pod.cpu.usage",
 				}),
 				{ ...window, bucketSeconds: 300 },
 			),
@@ -3710,6 +3823,21 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 				{ ...window, serviceName: "checkout" },
 			),
 	},
+	// A signal's resource attributes: logs and metrics probe their own scope and fall back to the
+	// trace-fed one where it is empty. Trace values are the `resource_attribute_values` pipe.
+	...Arr.map(["traces", "logs", "metrics"] as const, (signal): BuilderFixture => ({
+		module: "attribute-keys",
+		name: "resourceAttributeKeysQuery",
+		label: signal,
+		compile: () => CH.compileUnsafe(CH.resourceAttributeKeysQuery({ signal, limit: 50 }), window),
+	})),
+	...Arr.map(["logs", "metrics"] as const, (signal): BuilderFixture => ({
+		module: "attribute-keys",
+		name: "resourceAttributeValuesQuery",
+		label: signal,
+		compile: () =>
+			CH.compileUnsafe(CH.resourceAttributeValuesQuery({ attributeKey: "host.name", signal }), window),
+	})),
 	{
 		module: "containers",
 		name: "containerDetailSummaryQuery",
@@ -4368,6 +4496,48 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "promql",
+		name: "promqlSelectorQuery",
+		label: "target_info",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlSelectorQuery({
+					table: "target_info",
+					component: "value",
+					targets: [],
+					widthMs: 60_000,
+					needsValues: false,
+					accumulateDeltas: false,
+					limit: 1001,
+					conditions: () => [],
+					boundConditions: () => [],
+				}),
+				PROMQL_SELECTOR_PARAMS,
+			),
+	},
+	{
+		// A warehouse without `metric_resources`: the same answer from raw points alone.
+		module: "promql",
+		name: "promqlSelectorQuery",
+		label: "target_info without the rollup",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlSelectorQuery({
+					table: "target_info",
+					component: "value",
+					targets: [],
+					targetInfoRollup: false,
+					widthMs: 60_000,
+					needsValues: false,
+					accumulateDeltas: false,
+					limit: 1001,
+					conditions: () => [],
+					boundConditions: () => [],
+				}),
+				PROMQL_SELECTOR_PARAMS,
+			),
+	},
+	{
+		module: "promql",
 		name: "promqlCatalogQuery",
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.promqlCatalogQuery({ limit: 50_000 }), window),
@@ -4438,6 +4608,22 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 					metrics: [{ metricName: "http.server.requests", unit: "1" }],
 					conditions: () => [],
 					limit: 10_000,
+				}),
+				PROMQL_RANGE_PARAMS,
+			),
+	},
+	{
+		module: "promql",
+		name: "promqlExemplarsQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlExemplarsQuery({
+					table: "metrics_histogram",
+					metrics: [{ metricName: "http.server.duration", unit: "s" }],
+					conditions: () => [],
+					slotMs: 12_000,
+					limit: 101,
 				}),
 				PROMQL_RANGE_PARAMS,
 			),

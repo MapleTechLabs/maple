@@ -62,7 +62,9 @@ export const advisoryHref = (advisoryId: string): string =>
 
 export const advisoryLink = (h: H, finding: DependencyFindingView, className?: string) =>
 	TextLink(h, {
-		className: cn(typographyClass({ size: "xs", mono: true }), className),
+		size: "xs",
+		isMono: true,
+		className,
 		href: advisoryHref(finding.advisoryId),
 	})
 		.attrs({ target: "_blank", rel: "noopener noreferrer" })

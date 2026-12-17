@@ -17,6 +17,8 @@ const logRow = {
 	traceId: "",
 	spanId: "",
 	recordIdentity: "0123456789ABCDEF0123456789ABCDEF",
+	scopeName: "",
+	scopeVersion: "",
 	logAttributes: JSON.stringify({ "event.name": "payment.failed", "order.id": "7" }),
 	resourceAttributes: JSON.stringify({ "k8s.pod.name": "checkout-7d9" }),
 }

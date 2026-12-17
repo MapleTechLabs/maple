@@ -135,8 +135,12 @@ export function createWidgetAlertPrefill(
 		// showing max(latency) produced an alert that evaluated the last bucket,
 		// silently and with nothing on screen to say so.
 		const chartReducer = dataSourceTransform(widget.dataSource)?.reduceToValue?.aggregate
-		const rawQueryReducer =
-			chartReducer === undefined ? undefined : SERIES_REDUCER_TO_ALERT_REDUCER[chartReducer]
+		const rawQueryReducer = Option.getOrUndefined(
+			Option.map(
+				Option.fromUndefinedOr(chartReducer),
+				(chartReducer) => SERIES_REDUCER_TO_ALERT_REDUCER[chartReducer],
+			),
+		)
 		if (chartReducer !== undefined && rawQueryReducer === undefined) {
 			notices.push({
 				severity: "warning",

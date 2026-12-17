@@ -13,7 +13,7 @@ import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Label } from "@maple/views/kit/Label"
 import { HStack } from "@maple/views/kit/Stack"
 import { TabsView } from "@maple/views/kit/Tabs"
-import { TextLinkButton } from "@maple/views/kit/TextLink"
+import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import type { AsyncResult } from "effect/reactivity"
@@ -29,7 +29,7 @@ import {
 } from "../../../kit/mcp-client-config"
 import { REPLAY_BLOCK_CLASS } from "../../../kit/replay-privacy"
 import { CodeBlock } from "../../../kit/CodeBlock"
-import { INLINE_LINK_CLASS, SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
+import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { CreateKeyDialog } from "../keys/CreateKeyDialog"
 import { McpTabMessage, type McpTabModel, type McpTabProps } from "./McpTab"
 import { connectedClientsSection } from "./view-clients"
@@ -48,7 +48,7 @@ const CLIENT_LABELS = Arr.map(MCP_CLIENTS, (client) => client.label)
 /** The client Tabs' id base. */
 const TABS_ID_BASE = 12
 
-const keysLink = (h: H) => h.a.attrs({ href: "/settings/keys", class: INLINE_LINK_CLASS }).children("Keys")
+const keysLink = (h: H) => TextLink(h, { href: "/settings/keys", weight: "normal" }).children("Keys")
 
 const snippet = (
 	h: H,

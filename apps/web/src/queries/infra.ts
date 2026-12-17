@@ -25,7 +25,7 @@ import {
 	listContainers,
 	listHosts,
 } from "@maple/web-data/warehouse/infra"
-import { Clock, Effect, Schema } from "effect"
+import { Clock, Effect, Schema, Option } from "effect"
 import { retrieveIngestKeys } from "../data/ingest-keys"
 import { SeriesData } from "../kit/series"
 import { SessionTenant } from "../data/session-tenant"
@@ -343,7 +343,10 @@ export class ReadHostSeries extends Query.Service<ReadHostSeries>()("maple/ReadH
 			Effect.map(hostInfraTimeseries({ data: input }), (response) => ({
 				rows: response.data,
 				unit: response.unit,
-				...(response.totals === undefined ? undefined : { totals: response.totals }),
+				...Option.match(Option.fromUndefinedOr(response.totals), {
+					onNone: () => undefined,
+					onSome: (totals) => ({ totals }),
+				}),
 			})),
 		),
 	)
