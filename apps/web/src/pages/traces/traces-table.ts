@@ -188,7 +188,8 @@ const displayName = (row: TraceRow): string => {
 const CELL = "p-2 whitespace-normal leading-normal"
 
 /** What the marker on a trace with no stored root says on hover. */
-export const ROOTLESS_HINT = "The root span was never received. This row shows the earliest span that was."
+export const ROOTLESS_HINT =
+	"No root span is stored within an hour of the window. This row shows the earliest span that was."
 
 /** A trace's marker when no root span is stored for it, in the look of the kit's other span notes. */
 const RootlessMark = <M>(h: Html.H<M>) =>
