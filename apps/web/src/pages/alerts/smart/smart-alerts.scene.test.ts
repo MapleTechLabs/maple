@@ -584,6 +584,38 @@ describe("smart alerts destinations", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("two webhooks on one host are told apart by their names, on the row and on its remove button", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const hooks = Schema.decodeSync(Schema.Array(AlertDestinationDocument))(
+						Arr.map(["Billing hook", "Checkout hook"], (name, index) => ({
+							...Schema.encodeSync(AlertDestinationDocument)(LEGACY),
+							id: `0d1f6b1e-2f4a-4c58-9a51-6c1f0f3a7d4${index}`,
+							name,
+							enabled: true,
+							summary: "POST https://hooks.acme.dev/alert",
+						})),
+					)
+					const s = yield* configured({
+						destinations: hooks,
+						settings: {
+							...SMART_ALERTS_NO_SETTINGS,
+							page_destination_ids: Arr.map(hooks, (hook) => hook.id),
+						},
+					})
+					s.expect(list("Pages destinations")).toHaveText(/Billing hook/)
+					s.expect(list("Pages destinations")).toHaveText(/Checkout hook/)
+					s.expect(
+						button("Stop sending pages to Billing hook, https://hooks.acme.dev/alert"),
+					).toHaveCount(1)
+					s.expect(
+						button("Stop sending pages to Checkout hook, https://hooks.acme.dev/alert"),
+					).toHaveCount(1)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("a destinations sync that gave up says so and reconnects on Try again", () =>
 		expect(
 			run(

@@ -94,6 +94,17 @@ const Logo = (h: H, form: SettingsForm, destination: AlertDestinationDocument, h
 		onLogoError: hasErrorHandler ? Msg.FailedLoadProviderLogo({ type: destination.type }) : undefined,
 	})
 
+/**
+ * A destination as the card names it. Several destinations can deliver to one place (two webhooks
+ * on a host), so the name a person gave it leads, and where it delivers follows.
+ */
+const namedTarget = (destination: AlertDestinationDocument) => {
+	const { primary, name, context } = destinationTarget(destination)
+	return name === null
+		? { lead: primary, detail: context, spoken: primary }
+		: { lead: name, detail: `${primary} · ${context}`, spoken: `${name}, ${primary}` }
+}
+
 const RemoveButton = (h: H, form: SettingsForm, row: SettingsRow, id: AlertDestinationId, name: string) =>
 	IconButton(
 		h,
@@ -107,13 +118,13 @@ const RemoveButton = (h: H, form: SettingsForm, row: SettingsRow, id: AlertDesti
 	).on("click", Msg.ClickedRemoveDestination({ row, id }))
 
 const ChosenRow = (h: H, form: SettingsForm, row: SettingsRow, destination: AlertDestinationDocument) => {
-	const { primary, secondary } = destinationTarget(destination)
+	const { lead, detail, spoken } = namedTarget(destination)
 	return HStack(h, { gap: "2.5", align: "center", className: "px-3 py-2" })
 		.key(destination.id)
 		.children(
 			Logo(h, form, destination, true),
 			MiddleTruncate(h, {
-				text: primary,
+				text: lead,
 				tail: 16,
 				className: typographyClass({ size: "sm", weight: "medium" }),
 			}),
@@ -122,12 +133,14 @@ const ChosenRow = (h: H, form: SettingsForm, row: SettingsRow, destination: Aler
 				tone: "muted",
 				truncate: true,
 				className: "min-w-0 flex-1",
-			}).children(secondary),
+			})
+				.attr("title", detail)
+				.children(detail),
 			!destination.enabled &&
 				Badge(h, { variant: "warn", size: "sm", className: "shrink-0" })
 					.attrs(tooltipTrigger("Nothing is delivered while the destination is disabled"))
 					.children("Disabled"),
-			form.access === "manage" && RemoveButton(h, form, row, destination.id, primary),
+			form.access === "manage" && RemoveButton(h, form, row, destination.id, spoken),
 		)
 }
 
@@ -151,20 +164,24 @@ const menuEntries = (
 	available: ReadonlyArray<AlertDestinationDocument>,
 ): ReadonlyArray<MenuEntry<Msg>> =>
 	Arr.map(available, (destination): MenuEntry<Msg> => {
-		const { primary, secondary } = destinationTarget(destination)
+		const { lead, detail, spoken } = namedTarget(destination)
 		return {
 			_tag: "Item",
 			value: destination.id,
-			label: primary,
+			label: destination.enabled ? spoken : `${spoken}, disabled`,
 			content: [
 				Logo(h, form, destination, false),
-				MiddleTruncate(h, { text: primary, tail: 16, className: "flex-1" }),
+				MiddleTruncate(h, { text: lead, tail: 16 }),
 				Typography(h, {
 					size: "xs",
 					tone: "muted",
 					truncate: true,
-					className: "max-w-24 shrink-0",
-				}).children(destination.enabled ? secondary : "Disabled"),
+					className: "min-w-0 flex-1",
+				})
+					.attr("title", detail)
+					.children(detail),
+				!destination.enabled &&
+					Badge(h, { variant: "warn", size: "sm", className: "shrink-0" }).children("Disabled"),
 			],
 		}
 	})
@@ -185,7 +202,7 @@ const AddMenu = (
 		view: (menu) =>
 			MenuView(h, menu, {
 				entries: menuEntries(h, form, available),
-				className: "w-72",
+				className: "w-96 max-w-[calc(100vw-2rem)]",
 				toView: ({ trigger, withTrigger }) =>
 					h.span.class("contents").children(
 						...withTrigger(
@@ -194,7 +211,8 @@ const AddMenu = (
 									label: `Add destination for ${ROW_COPY[row].noun}`,
 									isDisabled: form.isSaving,
 									className: cn(
-										"flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-muted-foreground hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground",
+										// The list clips what it holds, so the focus ring is drawn inside the row.
+										"flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-muted-foreground hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground focus-visible:ring-inset",
 										// Open, the menu's focus guards follow the trigger, so the panel's divider lands on it.
 										menu.isOpen && "border-b border-border-subtle",
 									),
