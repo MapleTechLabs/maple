@@ -30,7 +30,8 @@ export const resourceKeysForLabel = (keys: ReadonlyArray<string>, name: string):
 
 /**
  * Label names when no series selector narrows them: identity labels plus datapoint and resource
- * keys. The resource rollup is fed by spans, so it can name a label no metric carries, never hide one.
+ * keys. The resource keys are those of metrics; a window that holds none lists span resources
+ * instead, which can name a label no metric carries.
  */
 export const labelNamesFrom = (
 	catalog: ReadonlyArray<CatalogMetric>,

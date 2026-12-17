@@ -4648,6 +4648,16 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 				window,
 			),
 	},
+	{
+		module: "promql",
+		name: "promqlMetricResourceValuesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlMetricResourceValuesQuery({ key: "k8s.pod.name", limit: 10_000 }),
+				PROMQL_RANGE_PARAMS,
+			),
+	},
 	// uptime
 	{
 		module: "uptime",
