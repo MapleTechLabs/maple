@@ -1,20 +1,34 @@
 import { describe, expect, it } from "vitest"
-import { Effect, Option, Redacted, DateTime } from "effect"
+import { Array as Arr, Effect, Option, Redacted, DateTime, String as Str } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { shadowDirectory, shadowEligible } from "@maple/backend/services/org/shadow-directory"
 import { compileShadow } from "@maple/backend/services/warehouse/shadow-queries"
 import { makeRecordingTracer } from "@maple/backend/testing/recording-tracer"
+import type { SmartAlertsShadowReport } from "@maple/backend/services/alerts/SmartAlertsShadowService"
 import { shadowHandler } from "./shadow-internal.http"
 
 const token = "independent-worker-token"
 const end = Math.floor(DateTime.toEpochMillis(DateTime.nowUnsafe()) / 60000) * 60 - 180
 const request = { kind: "traces", org: "org_a", start: end - 600, end }
+const report = {
+	kind: "report",
+	org: "org_a",
+	through: end,
+	warmup: 120,
+	version: "25.0.0-shadow.1",
+	events: [
+		[end - 60, "warn", "maple-api", "database_latency"],
+		[end - 120, "held", "maple-api", ""],
+	],
+}
 const harness = (
 	serviceToken: string | undefined = token,
 	warehouseUnavailable = false,
 	configured = true,
+	storageUnavailable = false,
 ) => {
 	const seen: string[] = []
+	const reports: Array<{ readonly orgId: string; readonly report: SmartAlertsShadowReport }> = []
 	let enabled = true
 	const handler = shadowHandler(
 		serviceToken,
@@ -34,9 +48,16 @@ const harness = (
 				expect(compiled.sql).toContain("traces.OrgId = 'org_a'")
 				return { rows: [{ series: [] }], rowCount: 1 }
 			}),
+		(orgId, sent) =>
+			Effect.gen(function* () {
+				if (storageUnavailable) return yield* Effect.fail("private storage details")
+				reports.push({ orgId, report: sent })
+				return { stored: sent.events.length }
+			}),
 	)
 	return {
 		seen,
+		reports,
 		disable: () => {
 			enabled = false
 		},
@@ -105,7 +126,7 @@ describe("internal shadow aggregates", () => {
 		expect((await h.send(request)).status).toBe(403)
 		expect(h.seen).toEqual(["org_a", "org_a"])
 	})
-	it("opens no span for a read or anything below it", async () => {
+	it("opens no span for a read, a report or anything below them", async () => {
 		const { spans, tracer } = makeRecordingTracer()
 		const handler = shadowHandler(
 			token,
@@ -115,6 +136,8 @@ describe("internal shadow aggregates", () => {
 				allowed: () => Effect.succeed(true).pipe(Effect.withSpan("Clerk.get")),
 			},
 			() => Effect.succeed({ rows: [] }).pipe(Effect.withSpan("SmartAlerts.read")),
+			() =>
+				Effect.succeed({ stored: 2 }).pipe(Effect.withSpan("SmartAlertsShadowService.recordReport")),
 		)
 		const send = (body: unknown) =>
 			handler(
@@ -128,6 +151,7 @@ describe("internal shadow aggregates", () => {
 			).pipe(Effect.withTracer(tracer), Effect.runPromise)
 		expect((await send(request)).status).toBe(200)
 		expect((await send({ kind: "discover", offset: 0 })).status).toBe(200)
+		expect((await send(report)).status).toBe(200)
 		expect(spans).toEqual([])
 		// The same effects do open spans outside the handler, so the tracer above was live.
 		await Effect.succeed(1).pipe(Effect.withSpan("control"), Effect.withTracer(tracer), Effect.runPromise)
@@ -147,5 +171,104 @@ describe("internal shadow aggregates", () => {
 			expect((await h.send({ ...request, ...override })).status).toBe(400)
 		}
 		expect(h.seen).toEqual([])
+	})
+	it("stores a report for an opted-in org and answers how many decisions it took", async () => {
+		const h = harness()
+		const response = await h.send(report)
+		expect(response.status).toBe(200)
+		expect(response.headers.get("cache-control")).toBe("private, no-store")
+		expect(await response.json()).toEqual({ stored: 2 })
+		expect(h.reports).toEqual([
+			{
+				orgId: "org_a",
+				report: {
+					through: end,
+					warmupMinutes: 120,
+					version: "25.0.0-shadow.1",
+					events: [
+						{
+							minute: end - 60,
+							decision: "warn",
+							service: "maple-api",
+							reason: "database_latency",
+						},
+						{ minute: end - 120, decision: "held", service: "maple-api", reason: "" },
+					],
+				},
+			},
+		])
+		// A tick that decided nothing still reports where the worker got to.
+		expect(await (await h.send({ ...report, warmup: 0, events: [] })).json()).toEqual({ stored: 0 })
+		expect(h.reports).toHaveLength(2)
+	})
+	it("refuses a report without the worker token, for another org, and after opt-out", async () => {
+		const h = harness()
+		for (const bearer of ["", "scraper", "customer-key"]) {
+			expect((await h.send(report, bearer)).status).toBe(401)
+		}
+		expect((await h.send({ ...report, org: "org_b" })).status).toBe(403)
+		expect((await harness(token, false, false).send(report)).status).toBe(401)
+		h.disable()
+		expect((await h.send(report)).status).toBe(403)
+		expect(h.reports).toEqual([])
+	})
+	it("returns a generic 503 when a report cannot be stored", async () => {
+		const response = await harness(token, false, true, true).send(report)
+		expect(response.status).toBe(503)
+		expect(await response.text()).toBe("")
+	})
+	it("rejects a report outside its bounds and stores nothing", async () => {
+		const h = harness()
+		const event = (override: ReadonlyArray<unknown>) => ({
+			events: [
+				Arr.map([end - 60, "warn", "maple-api", "database_latency"], (v, i) => override[i] ?? v),
+			],
+		})
+		const now = Math.floor(DateTime.toEpochMillis(DateTime.nowUnsafe()) / 1000)
+		const old = Math.floor(now / 60) * 60 - 691200 - 60
+		for (const override of [
+			{ sql: "SELECT 1" },
+			{ org: "org_a; DROP" },
+			{ through: end + 1 },
+			{ through: end + 600 },
+			{ through: old, events: [] },
+			{ warmup: 121 },
+			{ warmup: -1 },
+			{ warmup: 1.5 },
+			{ version: "" },
+			{ version: "25.0.0 shadow" },
+			{ version: Str.repeat("v", 41) },
+			{ events: Arr.makeBy(201, () => report.events[0]) },
+			{ events: [[end - 60, "warn", "maple-api"]] },
+			{ events: [[end - 60, "warn", "maple-api", "database_latency", "extra"]] },
+			event([end - 59]),
+			event([end]),
+			event([end - 691200 - 60]),
+			event([undefined, "silence"]),
+			event([undefined, undefined, ""]),
+			event([undefined, undefined, Str.repeat("s", 257)]),
+			event([undefined, undefined, undefined, Str.repeat("r", 513)]),
+			{
+				version: Str.repeat("v", 40),
+				events: Arr.makeBy(200, () => [end - 60, "warn", Str.repeat("s", 256), Str.repeat("r", 512)]),
+			},
+		]) {
+			expect(
+				(await h.send({ ...report, ...override })).status,
+				Str.slice(0, 80)(JSON.stringify(override)),
+			).toBe(400)
+		}
+		expect(h.reports).toEqual([])
+		// The longest values the bounds allow are accepted.
+		const widest = {
+			...report,
+			version: Str.repeat("v", 40),
+			events: [[end - 691200, "diagnostic", Str.repeat("s", 256), Str.repeat("r", 512)]],
+		}
+		expect((await h.send(widest)).status).toBe(200)
+		expect((await h.send({ ...report, events: Arr.makeBy(200, () => report.events[0]) })).status).toBe(
+			200,
+		)
+		expect(h.reports).toHaveLength(2)
 	})
 })

@@ -98,6 +98,7 @@
 		"./status-page-access": "./src/status-page-access.ts",
 		"./uptime": "./src/uptime.ts",
 		"./slo": "./src/slo.ts",
+		"./smart-alerts-shadow": "./src/smart-alerts-shadow.ts",
 		"./search-console": "./src/search-console.ts",
 		"./cost": "./src/cost.ts",
 		"./feature-requests": "./src/feature-requests.ts",
