@@ -190,6 +190,11 @@ export const AlertRuleStates = PG.table("alert_rule_states", {
 		lastValue: PG.column(PG.nullable(PG.float8), { name: "last_value" }),
 		lastSampleCount: PG.column(PG.nullable(PG.int4), { name: "last_sample_count" }),
 		lastEvaluatedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "last_evaluated_at" }),
+		/**
+		 * When a check last read data for the group. An empty window leaves it alone, so it
+		 * dates the group's silence. Null on a row no check with data has written since the column.
+		 */
+		lastReportedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "last_reported_at" }),
 		lastError: PG.column(PG.nullable(PG.text), { name: "last_error" }),
 		/** `AlertEvaluationErrorKind` of `lastError`. */
 		lastErrorKind: PG.column(PG.nullable(PG.text), { name: "last_error_kind" }),

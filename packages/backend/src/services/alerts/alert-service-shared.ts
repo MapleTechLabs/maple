@@ -100,6 +100,10 @@ const isCleanHealthy = (evaluation: EvaluatedRule): boolean =>
 export const endsQuiet = (evaluation: EvaluatedRule): boolean =>
 	isCleanHealthy(evaluation) || (evaluation.status === "skipped" && evaluation.skipReason === "no_data")
 
+/** A check that read data for its group, whatever it made of it: not one derived from an empty window. */
+export const readsData = (evaluation: EvaluatedRule): boolean =>
+	!evaluation.derivedFromNoData && evaluation.skipReason !== "no_data"
+
 /**
  * The longest a resolve by hand keeps its group quiet. A group that never reads well again (it
  * left the rule's results, its check keeps failing) would otherwise be muted for good.

@@ -123,6 +123,7 @@ export const makeAlertRuleClaims = (options: {
 				last_sample_count: row.lastSampleCount,
 				last_evaluated_at:
 					row.lastEvaluatedAt === null ? null : msToSqlTimestamp(row.lastEvaluatedAt),
+				last_reported_at: row.lastReportedAt === null ? null : msToSqlTimestamp(row.lastReportedAt),
 				last_error: row.lastError,
 				last_error_kind: row.lastErrorKind,
 				updated_at: msToSqlTimestamp(row.updatedAt),
@@ -145,18 +146,19 @@ export const makeAlertRuleClaims = (options: {
 				), written as (
 					insert into alert_rule_states (
 						org_id, rule_id, group_key, consecutive_breaches, consecutive_healthy, history_json,
-						last_status, last_value, last_sample_count, last_evaluated_at, last_error,
-						last_error_kind, updated_at
+						last_status, last_value, last_sample_count, last_evaluated_at, last_reported_at,
+						last_error, last_error_kind, updated_at
 					)
 					select
 						r.org_id, r.rule_id, r.group_key, r.consecutive_breaches, r.consecutive_healthy,
 						r.history_json, r.last_status, r.last_value,
-						r.last_sample_count, r.last_evaluated_at, r.last_error, r.last_error_kind, r.updated_at
+						r.last_sample_count, r.last_evaluated_at, r.last_reported_at, r.last_error,
+						r.last_error_kind, r.updated_at
 					from jsonb_to_recordset(${payload}::jsonb) as r(
 						org_id text, rule_id text, group_key text, consecutive_breaches int4,
 						consecutive_healthy int4, history_json jsonb, last_status text, last_value float8,
-						last_sample_count int4, last_evaluated_at timestamptz, last_error text,
-						last_error_kind text, updated_at timestamptz
+						last_sample_count int4, last_evaluated_at timestamptz, last_reported_at timestamptz,
+						last_error text, last_error_kind text, updated_at timestamptz
 					)
 					where exists (select 1 from rule)
 					on conflict (org_id, rule_id, group_key) do update set
@@ -167,6 +169,7 @@ export const makeAlertRuleClaims = (options: {
 						last_value = excluded.last_value,
 						last_sample_count = excluded.last_sample_count,
 						last_evaluated_at = excluded.last_evaluated_at,
+						last_reported_at = greatest(excluded.last_reported_at, alert_rule_states.last_reported_at),
 						last_error = excluded.last_error,
 						last_error_kind = excluded.last_error_kind,
 						updated_at = excluded.updated_at

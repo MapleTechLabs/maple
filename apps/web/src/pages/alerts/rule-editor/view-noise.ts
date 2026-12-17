@@ -87,7 +87,7 @@ export const NoiseSection = (h: H, v: EditorView, form: RuleForm) => {
 					.attr("id", NO_DATA_IDS.description)
 					.children(
 						isGrouped
-							? "Count a group that stops reporting as a breach, once the rule has seen it. Resolve its incident to stop expecting it, unless an alert flow handles this rule."
+							? "Count a group that stops reporting as a breach, once the rule has seen it. After 24 hours without data the rule stops expecting it and resolves its incident. Resolve the incident to do that at once, unless an alert flow handles this rule."
 							: "Count an empty window as a breach. Off, those windows are skipped.",
 					),
 			],
