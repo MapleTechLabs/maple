@@ -19,6 +19,7 @@ import {
 	virtualizerStream,
 } from "@maple/views/lib/virtualizer.helpers"
 import { Button } from "@maple/views/kit/Button"
+import { Badge } from "@maple/views/kit/Display"
 import { ExcludedEmptyHint } from "@maple/views/kit/filters/ExcludedEmptyHint"
 import { HttpSpanLabel } from "@maple/views/kit/HttpSpanLabel"
 import { ListFooter, LoadingMoreRow } from "@maple/views/kit/ListFooter"
@@ -69,7 +70,7 @@ export const COLUMNS = [
 	{
 		id: "spanCount",
 		header: "Spans",
-		width: 70,
+		width: 84,
 		skeleton: "w-8",
 		responsive: "hidden @min-[560px]/page:table-cell",
 	},
@@ -128,6 +129,12 @@ export type TableMessages<M> = Readonly<{
 	onShowNoise: M
 }>
 
+/** The columns a click sorts by. The per-span list has no trace to count, so its Spans stays plain. */
+const sortKeyOf = (column: Column, search: Search): SortKey | undefined => {
+	if (column.id === "durationMs") return "durationMs"
+	return column.id === "spanCount" && (search.rootOnly ?? true) ? "spanCount" : undefined
+}
+
 const Header = <M>(h: Html.H<M>, search: Search, messages: TableMessages<M>) => {
 	const sortBy = search.sortBy ?? "timestamp"
 	const sortDir = search.sortDir ?? "desc"
@@ -135,14 +142,15 @@ const Header = <M>(h: Html.H<M>, search: Search, messages: TableMessages<M>) => 
 		TableRow(h).children(
 			Arr.map(COLUMNS, (column) => {
 				const width = widthOf(column)
+				const sortKey = sortKeyOf(column, search)
 				return TableHead(
 					h,
 					[
-						column.id === "durationMs"
-							? SortButton(h, { isActive: sortBy === "durationMs", direction: sortDir }, [
+						sortKey === undefined
+							? column.header
+							: SortButton(h, { isActive: sortBy === sortKey, direction: sortDir }, [
 									column.header,
-								]).on("click", messages.onSort("durationMs"))
-							: column.header,
+								]).on("click", messages.onSort(sortKey)),
 					],
 					cn("px-2", responsiveOf(column)),
 				).attrs({
@@ -176,6 +184,15 @@ const displayName = (row: TraceRow): string => {
 
 const CELL = "p-2 whitespace-normal leading-normal"
 
+/** What the marker on a trace with no stored root says on hover. */
+export const ROOTLESS_HINT = "The root span was never received. This row shows the earliest span that was."
+
+/** A trace's marker when no root span is stored for it, in the look of the kit's other span notes. */
+const RootlessMark = <M>(h: Html.H<M>) =>
+	Badge(h, { variant: "muted", size: "dense", weight: "normal" })
+		.attr("title", ROOTLESS_HINT)
+		.children("no root")
+
 const RootSpanCell = <M>(
 	h: Html.H<M>,
 	row: TraceRow,
@@ -194,12 +211,24 @@ const RootSpanCell = <M>(
 				"data-peek-index": String(index),
 				tabindex: "-1",
 			}),
-			HttpSpanLabel(h, {
-				spanName: displayName(row),
-				spanAttributes: row.rootAttributes,
-				spanKind: row.rootKind,
-				textClassName: "text-xs",
-			}),
+			row.rootless
+				? HStack(h, { gap: "1.5", align: "center", shrink: true }).children(
+						h.span.class("min-w-0").children(
+							HttpSpanLabel(h, {
+								spanName: displayName(row),
+								spanAttributes: row.rootAttributes,
+								spanKind: row.rootKind,
+								textClassName: "text-xs",
+							}),
+						),
+						RootlessMark(h),
+					)
+				: HttpSpanLabel(h, {
+						spanName: displayName(row),
+						spanAttributes: row.rootAttributes,
+						spanKind: row.rootKind,
+						textClassName: "text-xs",
+					}),
 			TruncatedText(
 				h,
 				{ text: stamp, tooltip: "none", className: typographyClass({ size: "3xs", tone: "muted" }) },

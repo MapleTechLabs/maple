@@ -7,6 +7,7 @@ import {
 	EMPTY_PAGE,
 	FIXTURE_FAILURE,
 	FIXTURE_TRUNCATED_TRACE,
+	FIXTURE_WEEK_WINDOW,
 	fixtureRow,
 	type TracesListFixture,
 	tracesListIslandLayers,
@@ -33,13 +34,30 @@ const ITEMS = [
 	"failed",
 	"rollout",
 	"filtered",
+	"missing-root",
+	"span-count",
+	"too-wide",
 	"peek",
 	"peek-truncated",
 	"advanced",
 ] as const
 type Item = (typeof ITEMS)[number]
 
-const ROWS = Arr.map(Arr.range(1, 60), (i) => fixtureRow(i))
+/** A queue consumer's trace whose producer never reported: the row is its earliest stored span. */
+const rootlessRow = (index: number) =>
+	fixtureRow(index, {
+		rootless: true,
+		services: ["payments-worker"],
+		rootSpanName: "payments.retry process",
+		rootName: "payments.retry process",
+		rootKind: "Consumer",
+		rootAttributes: {},
+		httpStatusCode: null,
+	})
+
+// Two of the first rows have no stored root, so the list shows the marker beside ordinary rows.
+const ROWS = Arr.map(Arr.range(1, 60), (i) => (i === 3 || i === 6 ? rootlessRow(i) : fixtureRow(i)))
+const ROOTLESS_ROWS = Arr.map(Arr.range(1, 12), rootlessRow)
 
 /** A root span name as long as a route can get, and a trace through every service. */
 const WORST_ROWS = Arr.map(ROWS, (row, index) =>
@@ -103,6 +121,21 @@ const stateOf = (item: Item, data: LabData): State => {
 					whereClause: 'service.name = "checkout" AND has_error = true',
 				},
 				fixture: loaded,
+			}
+		case "missing-root":
+			return {
+				search: { root: "missing", services: ["payments-worker"] },
+				fixture: {
+					list: { ok: { rows: ROOTLESS_ROWS, scannedCount: ROOTLESS_ROWS.length, hiddenCount: 0 } },
+					rootCounts: { ok: { stored: 48, missing: 12, unknown: 0 } },
+				},
+			}
+		case "span-count":
+			return { search: { minSpanCount: 10, sortBy: "spanCount", sortDir: "desc" }, fixture: loaded }
+		case "too-wide":
+			return {
+				search: { root: "missing", timePreset: "7d" },
+				fixture: { ...loaded, window: FIXTURE_WEEK_WINDOW },
 			}
 		case "peek":
 			return { search: { peek: rows[0]?.traceId ?? "" }, fixture: loaded }

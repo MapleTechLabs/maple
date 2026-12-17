@@ -14,15 +14,22 @@ import { Navigate } from "../../app-requests"
 import { RefreshTraces, type TracesPage } from "../../queries/traces"
 import {
 	FIXTURE_FACETS,
+	FIXTURE_FAILURE,
 	FIXTURE_NOW,
 	FIXTURE_PAGE,
+	FIXTURE_WEEK_WINDOW,
 	FIXTURE_WINDOW,
 	fixtureRow,
 	tracesListFixtureLayer,
 	tracesListFixtureProps,
 } from "./fixtures"
 import type { Search } from "./list-derive"
-import { CompleteReloadSpin, TracesListMessage, TracesListPageNoDeps } from "./TracesListPage"
+import {
+	CompleteReloadSpin,
+	TracesListMessage,
+	TracesListPageNoDeps,
+	WaitSpanCountDebounce,
+} from "./TracesListPage"
 import { DESKTOP_MEDIA } from "../../context"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -44,6 +51,7 @@ const windowed = (s: Steps) =>
 	s
 		.loaded("window", { window: FIXTURE_WINDOW, nowMs: FIXTURE_NOW })
 		.keepPending("facets")
+		.keepPending("rootCounts")
 		.keepPending("list")
 
 /** The window, the facets and one page answered. */
@@ -107,8 +115,12 @@ describe("traces list", () => {
 		story(
 			Effect.gen(function* () {
 				const s = yield* entered({ namespaces: ["other"] }, "shop")
-				windowed(s)
+				s.loaded("window", { window: FIXTURE_WINDOW, nowMs: FIXTURE_NOW })
+					.keepPending("facets")
+					.keepPending("list")
 				assert.deepInclude(argsOf(s, "list"), { pinnedNamespace: "shop" })
+				// The trace index cannot apply the pin, so its root counts are not asked for.
+				assert.isUndefined(argsOf(s, "rootCounts"))
 			}),
 		))
 
@@ -197,6 +209,118 @@ describe("traces list", () => {
 				assert.isNull(params.get("hasError"))
 				assert.isNull(params.get("whereClause"))
 				assert.strictEqual(params.get("timePreset"), "1h")
+			}),
+		))
+})
+
+describe("traces list: span count and the root state", () => {
+	it("the Spans header sorts by span count, descending first", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered({})
+				s.send(TracesListMessage.ClickedSort({ key: "spanCount" })).expectExact(Navigate)
+				const { params } = navigated(s)
+				assert.strictEqual(params.get("sortBy"), "spanCount")
+				assert.strictEqual(params.get("sortDir"), "desc")
+			}),
+		))
+
+	it("a typed span count range reaches the URL after the debounce, in place", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered({})
+				s.send(TracesListMessage.ChangedSpanCountDraft({ min: "1k", max: "" })).expectExact(
+					WaitSpanCountDebounce,
+				)
+				s.resolve(WaitSpanCountDebounce, TracesListMessage.CompletedSpanCountDebounce({ version: 1 }))
+				const { params, isReplace } = navigated(s)
+				assert.strictEqual(params.get("minSpanCount"), "1000")
+				assert.isNull(params.get("maxSpanCount"))
+				assert.isTrue(isReplace)
+			}),
+		))
+
+	it("an applied range swaps a reversed pair and drops a bound under one span", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered({})
+				s.send(TracesListMessage.AppliedSpanCountRange({ min: 500, max: 20 }))
+				const reversed = navigated(s).params
+				assert.strictEqual(reversed.get("minSpanCount"), "20")
+				assert.strictEqual(reversed.get("maxSpanCount"), "500")
+				s.send(TracesListMessage.AppliedSpanCountRange({ min: 0, max: undefined }))
+				assert.isNull(navigated(s).params.get("minSpanCount"))
+			}),
+		))
+
+	it("Missing root span keeps the services and drops what a trace with no root cannot be filtered on", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered({
+					services: ["checkout"],
+					hasError: true,
+					spanNames: ["GET /cart"],
+					minSpanCount: 10,
+					sortBy: "durationMs",
+					sortDir: "desc",
+				})
+				s.send(TracesListMessage.ToggledMissingRoot()).expectExact(Navigate)
+				const { params } = navigated(s)
+				assert.strictEqual(params.get("root"), "missing")
+				assert.deepStrictEqual(listParam(params, "services"), ["checkout"])
+				assert.strictEqual(params.get("minSpanCount"), "10")
+				assert.isNull(params.get("hasError"))
+				assert.isNull(params.get("spanNames"))
+				// The trace index holds no duration to sort by.
+				assert.isNull(params.get("sortBy"))
+
+				s.props((props) => ({ ...props, search: { services: ["checkout"], root: "missing" } }))
+				s.send(TracesListMessage.ToggledMissingRoot())
+				assert.isNull(navigated(s).params.get("root"))
+			}),
+		))
+
+	it("the root counts are read over the window, and left unread for the per-span list", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered({})
+				windowed(s)
+				assert.deepStrictEqual(argsOf(s, "rootCounts"), {
+					orgId: "org_parity",
+					window: FIXTURE_WINDOW,
+				})
+				const spans = yield* entered({ rootOnly: false })
+				spans
+					.loaded("window", { window: FIXTURE_WINDOW, nowMs: FIXTURE_NOW })
+					.keepPending("facets")
+					.keepPending("list")
+				assert.isUndefined(argsOf(spans, "rootCounts"))
+			}),
+		))
+
+	it("an index search over more than a day reads nothing and offers the last 24 hours", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered({ root: "missing", timePreset: "7d" })
+				s.loaded("window", { window: FIXTURE_WEEK_WINDOW, nowMs: FIXTURE_NOW }).keepPending("facets")
+				assert.isUndefined(argsOf(s, "list"))
+				assert.isUndefined(argsOf(s, "rootCounts"))
+				s.send(TracesListMessage.ClickedNarrowToDay()).expectExact(Navigate)
+				const { params } = navigated(s)
+				assert.strictEqual(params.get("timePreset"), "24h")
+				assert.strictEqual(params.get("root"), "missing")
+			}),
+		))
+
+	it("a week with no index search still lists, without the root counts", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered({ timePreset: "7d" })
+				s.loaded("window", { window: FIXTURE_WEEK_WINDOW, nowMs: FIXTURE_NOW })
+					.keepPending("facets")
+					.keepPending("list")
+				assert.deepInclude(argsOf(s, "list"), { window: FIXTURE_WEEK_WINDOW })
+				assert.isUndefined(argsOf(s, "rootCounts"))
 			}),
 		))
 })
@@ -386,6 +510,40 @@ describe("traces list: never sent", () => {
 			tracesListFixtureLayer({ list: { ok: { ...FIXTURE_PAGE, rows: [] } } }),
 		)
 		assert.notInclude(html, 'data-slot="setup-prompt"')
+	})
+})
+
+describe("traces list: drawn span count and root state", () => {
+	const drawn = (search: Search, fixture: Parameters<typeof tracesListFixtureLayer>[0] = {}) =>
+		componentHtml(TracesListPageNoDeps, tracesListFixtureProps(search), tracesListFixtureLayer(fixture))
+
+	it("the rail offers the missing root filter with its count, and a span count range", async () => {
+		const html = await drawn({}, { rootCounts: { ok: { stored: 5, missing: 41, unknown: 0 } } })
+		assert.include(html, "Missing root span")
+		assert.include(html, ">41<")
+		assert.include(html, 'id="traces-spans-min"')
+	})
+
+	it("a failed root count leaves the filter without a number", async () => {
+		const html = await drawn({}, { rootCounts: { fail: FIXTURE_FAILURE } })
+		assert.include(html, "Missing root span")
+		assert.notInclude(html, "Couldn't load")
+	})
+
+	it("listing traces with no root keeps only the filters the trace index can apply", async () => {
+		const html = await drawn({ root: "missing" })
+		assert.include(html, "Missing root span")
+		assert.include(html, "Service")
+		assert.notInclude(html, "Has error")
+		assert.notInclude(html, "Hide single-span noise")
+	})
+
+	it("an index search over a week draws the notice in place of the table", async () => {
+		const wide = await drawn({ root: "missing" }, { window: FIXTURE_WEEK_WINDOW })
+		assert.include(wide, "Narrow the time range to one day")
+		assert.include(wide, "Show the last 24 hours")
+		const day = await drawn({ root: "missing" })
+		assert.notInclude(day, "Narrow the time range to one day")
 	})
 })
 

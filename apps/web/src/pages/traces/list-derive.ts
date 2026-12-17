@@ -21,7 +21,7 @@ export const Facet = Schema.Literals([
 ])
 export type Facet = typeof Facet.Type
 
-export const SortKey = Schema.Literals(["timestamp", "durationMs"])
+export const SortKey = Schema.Literals(["timestamp", "durationMs", "spanCount"])
 export type SortKey = typeof SortKey.Type
 type AttributeParam = "attributeFilters" | "resourceAttributeFilters"
 type AttributeEntry = NonNullable<Search["attributeFilters"]>[number]
@@ -148,7 +148,13 @@ export const isFiltered = (search: Search): boolean =>
 	search.hasError === true ||
 	search.minDurationMs !== undefined ||
 	search.maxDurationMs !== undefined ||
-	search.minSpanCount !== undefined
+	search.minSpanCount !== undefined ||
+	search.maxSpanCount !== undefined ||
+	search.root !== undefined
+
+/** The list is the traces with no stored root, alone or beside the rest (the grouped list only). */
+export const listsRootless = (search: Search): boolean =>
+	(search.rootOnly ?? true) && search.root !== undefined
 
 /** Any sidebar filter is set. */
 export const hasSidebarFilters = (search: Search): boolean =>
@@ -159,6 +165,9 @@ export const hasSidebarFilters = (search: Search): boolean =>
 	search.hasError !== undefined ||
 	search.minDurationMs !== undefined ||
 	search.maxDurationMs !== undefined ||
+	search.minSpanCount !== undefined ||
+	search.maxSpanCount !== undefined ||
+	search.root !== undefined ||
 	(search.attributeFilters?.length ?? 0) > 0 ||
 	(search.resourceAttributeFilters?.length ?? 0) > 0
 

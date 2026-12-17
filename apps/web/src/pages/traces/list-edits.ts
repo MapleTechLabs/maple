@@ -45,6 +45,36 @@ export const durationDraftOf = (search: Search) => ({
 	max: formatCompact(search.maxDurationMs, "ms"),
 })
 
+/** A reversed pair is swapped; a bound under one span is no bound. */
+export const withSpanCount = (search: Search, min: number | undefined, max: number | undefined): Search => {
+	const bound = (value: number | undefined) => (value !== undefined && value >= 1 ? value : undefined)
+	const [low, high] = min !== undefined && max !== undefined && min > max ? [max, min] : [min, max]
+	return { ...search, minSpanCount: bound(low), maxSpanCount: bound(high) }
+}
+
+export const spanCountDraftOf = (search: Search) => ({
+	min: formatCompact(search.minSpanCount, "count"),
+	max: formatCompact(search.maxSpanCount, "count"),
+})
+
+/**
+ * The list of traces whose root span was never stored. Such a trace has no root span to filter
+ * on, so only the service filters, the span count bounds and the window stay; a duration sort
+ * goes too, since the trace index holds no duration.
+ */
+export const withMissingRoot = (search: Search): Search => ({
+	...clearedWhereClause(search),
+	services: search.services,
+	serviceMatchMode: search.serviceMatchMode,
+	excludedServices: search.excludedServices,
+	rootOnly: undefined,
+	root: "missing",
+	sortBy: search.sortBy === "durationMs" ? undefined : search.sortBy,
+	sortDir: search.sortBy === "durationMs" ? undefined : search.sortDir,
+})
+
+export const withoutMissingRoot = (search: Search): Search => ({ ...search, root: undefined })
+
 /** The toolbar search's text: one root span name matched by `contains`, else none. */
 export const spanSearchTextOf = (search: Search): string =>
 	search.spanNameMatchMode === "contains" && search.spanNames?.length === 1
