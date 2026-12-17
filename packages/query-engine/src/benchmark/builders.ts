@@ -1526,6 +1526,13 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "traces",
+		name: "traceIndexMeasuresQuery",
+		label: "page-enrichment",
+		compile: () =>
+			CH.compileUnsafe(CH.traceIndexMeasuresQuery({ traceIds: [TRACE_ID, "trace-b"] }), window),
+	},
+	{
+		module: "traces",
 		name: "spanLinkedFromQuery",
 		label: "one-span",
 		compile: () =>

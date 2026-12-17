@@ -16682,6 +16682,21 @@ SELECT
         LIMIT 51
         FORMAT JSON
 
+-- builder:traces:traceIndexMeasuresQuery:page-enrichment  [47859968]
+SELECT
+          trace_index.TraceId AS traceId,
+          sum(trace_index.SpanCount) AS spanCount,
+          max(trace_index.HasRoot) AS hasRoot,
+          min(trace_index.AllSpansCounted) AS counted
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId IN ('0af7651916cd43dd8448eb211c80319c', 'trace-b')
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
+        GROUP BY traceId
+        LIMIT 2
+        FORMAT JSON
+
 -- builder:traces:traceListQuery:grouped  [f3ad125c]
 SELECT
           traces.TraceId AS traceId,

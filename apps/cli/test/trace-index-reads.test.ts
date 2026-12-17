@@ -19,7 +19,12 @@ import {
 	type WarehouseSqlClient,
 	WarehouseDriverError,
 } from "@maple/query-engine/execution"
-import { linkedFrom, WarehouseExecutor, type LinkedFromInput } from "@maple/query-engine/observability"
+import {
+	linkedFrom,
+	traceIndexMeasures,
+	WarehouseExecutor,
+	type LinkedFromInput,
+} from "@maple/query-engine/observability"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = Schema.decodeSync(OrgId)("org_trace_index_reads")
@@ -358,9 +363,9 @@ describeWithChdb("trace index reads on chDB", () => {
 		insert: () => Effect.fail(new WarehouseDriverError({ reason: "config", message: "read-only test" })),
 	})
 
-	const linked = (input: LinkedFromInput) =>
+	const onStore = <A, E>(read: Effect.Effect<A, E, WarehouseExecutor>) =>
 		Effect.runPromise(
-			linkedFrom(input).pipe(
+			read.pipe(
 				Effect.provideService(
 					WarehouseExecutor,
 					makeWarehouseExecutor({
@@ -385,6 +390,26 @@ describeWithChdb("trace index reads on chDB", () => {
 				),
 			),
 		)
+	const linked = (input: LinkedFromInput) => onStore(linkedFrom(input))
+
+	test("a page of trace ids reads its span counts and root state from the index alone", async () => {
+		const measures = await onStore(
+			traceIndexMeasures({ traceIds: [BIG, ROOTLESS, ROOTED, BIG, OLD, "absent"], timeRange: window }),
+		)
+		// OLD's index rows predate the measures: it is left out, not counted as 0 or as rootless.
+		expect(measures).toEqual({
+			[BIG]: { spanCount: 6, rootless: false },
+			[ROOTLESS]: { spanCount: 2, rootless: true },
+			[ROOTED]: { spanCount: 3, rootless: false },
+		})
+		expect(await onStore(traceIndexMeasures({ traceIds: [], timeRange: window }))).toEqual({})
+		// Another tenant's rootless trace is not this org's to read.
+		expect(
+			await onStore(
+				traceIndexMeasures({ traceIds: ["c1a000000000000000000000000000ee"], timeRange: window }),
+			),
+		).toEqual({})
+	})
 
 	test("linkedFrom returns the spans that link to a trace, newest first, for this org only", async () => {
 		const result = await linked({ traceId: ROOTED })

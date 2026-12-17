@@ -26,6 +26,11 @@ export { locateTrace } from "./locate-trace"
 export { spanDetail, type SpanDetailInput, type SpanDetailResult } from "./span-detail"
 export { linkedFrom, type LinkedFromInput, type LinkedFromResult, type LinkingSpan } from "./linked-from"
 export {
+	traceIndexMeasures,
+	type TraceIndexMeasure,
+	type TraceIndexMeasuresInput,
+} from "./trace-index-measures"
+export {
 	freshnessRow,
 	INGEST_FRESHNESS_MAX_HOURS,
 	ingestFreshness,

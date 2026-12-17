@@ -2324,6 +2324,33 @@ export function traceRootFacetQuery(opts: TraceRootFacetOpts) {
 		.format("JSON")
 }
 
+export interface TraceIndexMeasuresOpts {
+	readonly traceIds: readonly string[]
+}
+
+/**
+ * Span count and root state of an already-paged set of traces, from `trace_index` alone: a
+ * key seek per trace, no span read. `counted` is 0 when one of the trace's index rows predates
+ * the measures, and `spanCount` and `hasRoot` then say nothing (see `traceIndexPage`).
+ */
+export function traceIndexMeasuresQuery(opts: TraceIndexMeasuresOpts) {
+	return from(Datasources.traceIndex)
+		.select(($) => ({
+			traceId: $.TraceId,
+			spanCount: CH.sum($.SpanCount),
+			hasRoot: CH.max_($.HasRoot),
+			counted: CH.min_($.AllSpansCounted),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.TraceId.in_(...opts.traceIds),
+			...traceIndexBucketBounds($.Bucket, paddedTraceWindow),
+		])
+		.groupBy("traceId")
+		.limit(opts.traceIds.length)
+		.format("JSON")
+}
+
 export interface SpanLinkedFromOpts {
 	/** The trace the links point at. */
 	readonly traceId: string
