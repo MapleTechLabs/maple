@@ -23,6 +23,7 @@ import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots
 import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { requestBodyText } from "@maple/backend/services/warehouse/warehouse-driver-test-support"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
+import { makeRecordingTracer } from "@maple/backend/testing/recording-tracer"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { ChatAlertPoster } from "./ChatAlertPoster"
 import { buildChatAlertBlocks } from "./delivery/transports/chat"
@@ -377,6 +378,34 @@ describe("SmartAlertsNotifier", () => {
 			yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
 			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 1 })
 			assert.deepStrictEqual(yield* notifiedKinds, ["warn"])
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("opens a span for each send and none for a pass that sends nothing", () => {
+		const { layer } = makeHarness()
+		const { spans, tracer } = makeRecordingTracer()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(PAGER, "Pager")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, { pageDestinationIds: [PAGER], warningDestinationIds: [] })
+			const notifier = yield* SmartAlertsNotifier
+			// As the report route runs it: untraced, so the minute's polling is not scored as traffic.
+			const pass = notifier
+				.notifyPending(ORG)
+				.pipe(Effect.withTracerEnabled(false), Effect.withTracer(tracer))
+			yield* pass
+			assert.deepStrictEqual(spans, [])
+			yield* reportEvents()
+			assert.deepStrictEqual(yield* pass, { ...NOTHING, sent: 2 })
+			assert.deepStrictEqual(
+				Arr.map(spans, (span) => span.name),
+				["SmartAlertsNotifier.send", "SmartAlertsNotifier.send"],
+			)
+			assert.deepStrictEqual(
+				Arr.map(spans, (span) => span.attributes.get("maple.smart_alerts.decision")),
+				["page", "update"],
+			)
 		}).pipe(Effect.provide(layer))
 	})
 
