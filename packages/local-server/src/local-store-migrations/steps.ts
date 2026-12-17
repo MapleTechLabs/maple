@@ -2782,6 +2782,51 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 			},
 		],
 	},
+	{
+		// Metadata-only column adds on the two raw tables. Nothing is backfilled: a row from before
+		// reads NULL (unknown) for the counts, the flags and the observed time, and computes its
+		// EventName from the `event.name` attribute it already stores.
+		slug: "span-log-fidelity",
+		description:
+			"Span flags and dropped counts on traces; the observed time, event name and dropped attribute count on logs",
+		clonedBefore: "any DDL runs",
+		beforeBootstrap: [
+			addColumns("traces", [
+				["Flags", "Nullable(UInt32)"],
+				["DroppedAttributesCount", "Nullable(UInt32)"],
+				["DroppedEventsCount", "Nullable(UInt32)"],
+				["DroppedLinksCount", "Nullable(UInt32)"],
+			]),
+			addColumns("logs", [
+				["ObservedTimestamp", "Nullable(DateTime64(9))"],
+				["EventName", "LowCardinality(String) DEFAULT LogAttributes['event.name']"],
+				["DroppedAttributesCount", "Nullable(UInt32)"],
+			]),
+		],
+		plan: [
+			[
+				"add-span-log-fidelity-columns",
+				"Add Flags and the three dropped counts to traces, and ObservedTimestamp, EventName and DroppedAttributesCount to logs",
+			],
+		],
+		verifies: "Verify the v77 physical schema and retained raw telemetry counts",
+		dispositions: [
+			{
+				name: "traces",
+				classification: "authoritative",
+				disposition: "preserve-exact",
+				guarantee:
+					"Four nullable columns are added as metadata only; no part is rewritten and the row count is verified unchanged. A span stored before reads NULL for each: what its SDK dropped is not known.",
+			},
+			{
+				name: "logs",
+				classification: "authoritative",
+				disposition: "preserve-exact",
+				guarantee:
+					"Three columns are added as metadata only; no part is rewritten and the row count is verified unchanged. A record stored before reads NULL for its observed time and dropped count, and its EventName from the event.name attribute it holds.",
+			},
+		],
+	},
 	// local-schema:bump appends the next step above this line.
 ]
 

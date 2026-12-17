@@ -261,10 +261,38 @@ export const isMissingWarehouseColumn =
 		)
 	}
 
+/**
+ * `traces` predates its flags and dropped counts (migration 0085). The span detail then reads
+ * them as unknown, which is what a row written before the columns holds.
+ */
+export const isMissingSpanFidelityColumns = isMissingWarehouseColumn(
+	"Flags",
+	"DroppedAttributesCount",
+	"DroppedEventsCount",
+	"DroppedLinksCount",
+)
+
+/**
+ * `logs` predates its observed time, event name column and dropped count (migration 0085). The
+ * log detail then reads the name from the `event.name` attribute and the rest as unknown.
+ */
+export const isMissingLogFidelityColumns = isMissingWarehouseColumn(
+	"ObservedTimestamp",
+	"EventName",
+	"DroppedAttributesCount",
+)
+
 export const hasWarehouseFeature = (
 	capabilities: WarehouseCapabilities,
 	feature: WarehouseSearchFeature,
 ): boolean => capabilities.features.has(feature)
+
+/** Where a log's event name is read: the `EventName` column, or the attribute it is computed from. */
+export type LogEventNameSource = "column" | "attribute"
+
+/** The column only where the probe saw it: a cluster below migration 0085 has the attribute alone. */
+export const logEventNameSource = (capabilities: WarehouseCapabilities): LogEventNameSource =>
+	hasColumn(capabilities.columns, Datasources.logs._name, "EventName") ? "column" : "attribute"
 
 export type AttributeIndexMode = "none" | "bloom" | "text"
 export type LogBodySearchMode = "scan" | "tokenbf" | "text"

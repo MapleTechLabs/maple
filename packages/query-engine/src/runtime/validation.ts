@@ -311,6 +311,7 @@ function hasNarrowingFilter(request: QueryEngineExecuteRequest): boolean {
 				filters.spanId ||
 				filters.search ||
 				filters.minSeverity !== undefined ||
+				hasNonEmpty(filters.eventNames) ||
 				hasNonEmpty(filters.environments) ||
 				hasNonEmpty(filters.serviceNames) ||
 				hasNonEmpty(filters.severities) ||

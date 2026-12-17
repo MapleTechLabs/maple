@@ -7,6 +7,7 @@ import { emitJsonPathSpec } from "../packages/domain/src/clickhouse/ddl-emitter"
 import { clickHouseSchemaVersion } from "../packages/domain/src/clickhouse/migrations"
 import { projectRevision as clickHouseProjectRevision } from "../packages/domain/src/generated/clickhouse-schema"
 import {
+	gatewaySelfManagedOmittedColumns,
 	INGEST_INSERT_DATASOURCES,
 	SELF_MANAGED_INSERT_OMITTED_COLUMNS,
 	INGEST_WRITTEN_DATASOURCES,
@@ -72,7 +73,8 @@ for (const name of INGEST_DATASOURCES) {
 	if (!ds) {
 		throw new Error(`ingest datasource "${name}" not found in Tinybird manifest`)
 	}
-	ingestDatasources[name] = buildMapping(name, emitJsonPathSpec(ds))
+	// The hosted gateway also leaves out the columns a cluster may not have yet.
+	ingestDatasources[name] = buildMapping(name, emitJsonPathSpec(ds), gatewaySelfManagedOmittedColumns(name))
 }
 
 const renderedLocalSource = `${encodeJsonPretty({
@@ -143,6 +145,7 @@ function buildMapping(
 		jsonPath: string | null
 		hasDefaultExpression: boolean
 	}>,
+	gatewayOmitted: ReadonlySet<string> = new Set(),
 ): DatasourceMapping {
 	const columns: string[] = []
 	const selects: string[] = []
@@ -167,7 +170,8 @@ function buildMapping(
 		if (
 			jsonPath === null ||
 			(hasDefaultExpression && isComputedIdentityPath) ||
-			SELF_MANAGED_INSERT_OMITTED_COLUMNS.has(column)
+			SELF_MANAGED_INSERT_OMITTED_COLUMNS.has(column) ||
+			gatewayOmitted.has(column)
 		) {
 			// No JSON path, a computed DEFAULT column the gateway never emits, or one it leaves
 			// out for self-managed clusters. Omit it so ClickHouse/Tinybird computes the default expression.

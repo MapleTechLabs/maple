@@ -391,12 +391,24 @@ with a logged fallback to the plain list on a catalog without the column). On a 
 reports only running totals `sum` is marked "not meaningful" and a newly picked metric defaults to
 rate; a saved query keeps its `sum` and shows why it says nothing. `list_metrics` returns
 `temporalities`. `explore_attributes` answers a log's resource scope with the read. Logs filters
-and the query builder suggest log record keys and log resource keys. The PromQL label endpoints
+and the query builder suggest log record keys and log resource keys, and a logs query reads a
+key's values from log records. The PromQL label endpoints
 read resource keys from the `metric_resource` scope, per-instance values (`k8s_pod_name`) from
 `metric_resources`, and fall back to the trace-fed scope with a warning where the scope is empty.
 Still open: the metric page does not ask `Observability.metricTemporality` for a metric whose
 window predates the column, so that metric shows no badge; a metrics read narrowed to a service
-alone still lists org-wide label keys; log record values have no lookup in the query builder.
+alone still lists org-wide label keys.
+
+Migration a (ClickHouse migration 0085, local schema v77) covers T4, L8, L9 and the L6 column.
+`traces` stores the span's `Flags` and its three dropped counts, `logs` stores `ObservedTimestamp`,
+`DroppedAttributesCount` and a computed `EventName`. The span detail read and the log detail read
+return them, and `LogsFilters.eventNames` filters on the name. Still open for the consumer lanes: the
+span panel chip for a truncated span, the logs event name facet and events view, the list request
+and the tool parameters (`inspect_span` and `search_logs` do not show them yet). Nothing is
+backfilled: a row from before the deploy reads NULL for the numbers and the observed time, which
+means unknown, and computes its event name from the attribute it already holds. The hosted gateway
+does not write the new columns to a self-managed ClickHouse yet; see "Fidelity columns on `traces`
+and `logs`" in `docs/warehouse-rollups.md`.
 
 #### Wave 2 status (2026-12-17)
 
@@ -405,7 +417,7 @@ ClickHouse migration 0084). No consumer lane has started.
 
 | Migration                        | PRs   | State       | Still open after these PRs                                                                                          |
 | -------------------------------- | ----- | ----------- | ------------------------------------------------------------------------------------------------------------------- |
-| a Span and log fidelity          |       | not started |                                                                                                                     |
+| a Span and log fidelity          | #3519 | in review   | the hosted gateway does not write the six stored columns to a self-managed ClickHouse; the consumers named above    |
 | b Metric catalog and key rollups | #3478 | merged      | M12; `timestamp(target_info)` is exact to the 5-minute bucket; the consumers named above                            |
 | c Trace index                    | #3479 | merged      | a Maple Local store with a raised retention floor reads its index for 30 days only; the consumers named above       |
 | d Edges and endpoints            | #3469 | merged      | S6, S9, R3 and T3; the agent tool half of S5; the Dependencies tab and the dependencies tool                        |

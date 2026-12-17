@@ -561,6 +561,10 @@ pub fn trace_plan(
                     + mapped.json
                     + ids
                     + digits(duration)
+                    + digits(u64::from(span.dropped_attributes_count))
+                    + digits(u64::from(span.dropped_events_count))
+                    + digits(u64::from(span.dropped_links_count))
+                    + digits(u64::from(span.flags))
                     + text_json(&span.name)
                     + text_json(&span.trace_state)
                     + span
@@ -634,6 +638,7 @@ pub fn log_plan(
                     + attributes.json
                     + body.json
                     + ids
+                    + digits(u64::from(log.dropped_attributes_count))
                     + digits(u64::from(log.flags))
                     + INT_JSON
                     + text_json(&log.severity_text);
