@@ -20,6 +20,7 @@ const makeCircuit = Effect.fnUntraced(function* (cache: EdgeCacheServiceApi, end
 	const key = encodeURIComponent(endpoint)
 	const probeLock = yield* Semaphore.make(1)
 	let retryAt: number | undefined
+	let lastProbed = Number.NEGATIVE_INFINITY
 	let firstFailure = 0
 	let failures = new Set<string>()
 
@@ -35,6 +36,7 @@ const makeCircuit = Effect.fnUntraced(function* (cache: EdgeCacheServiceApi, end
 					if (
 						typeof marker === "number" &&
 						Number.isFinite(marker) &&
+						marker > lastProbed &&
 						(retryAt === undefined || marker > retryAt) &&
 						marker <= Num.sum(now, COOLDOWN_MS) &&
 						marker > Num.subtract(now, Num.multiply(MARKER_TTL_SECONDS, 1000))
@@ -53,13 +55,17 @@ const makeCircuit = Effect.fnUntraced(function* (cache: EdgeCacheServiceApi, end
 		retryAt = Num.sum(now, COOLDOWN_MS)
 		failures = new Set()
 		yield* Effect.annotateCurrentSpan("maple.warehouse.circuit", "opened")
-		yield* cache.rawPut(BUCKET, key, retryAt, MARKER_TTL_SECONDS).pipe(Effect.ignore)
+		yield* cache
+			.rawPut(BUCKET, key, retryAt, MARKER_TTL_SECONDS)
+			.pipe(Effect.timeout("100 millis"), Effect.ignore)
 	})
 
-	const close = Effect.fnUntraced(function* (outcome: "recovered" | "inconclusive") {
-		retryAt = undefined
+	const close = Effect.fnUntraced(function* (deadline: number, outcome: "recovered" | "inconclusive") {
+		// No conditional delete exists. Let the shared marker expire so a stale
+		// completion can never remove another lane's newer cooldown.
+		lastProbed = deadline
+		if (retryAt === deadline) retryAt = undefined
 		yield* Effect.annotateCurrentSpan("maple.warehouse.circuit", outcome)
-		yield* cache.rawDelete(BUCKET, key).pipe(Effect.ignore)
 	})
 
 	return <A, E>(orgId: string, pipe: string, run: (probe: boolean) => Effect.Effect<A, E>) =>
@@ -79,9 +85,12 @@ const makeCircuit = Effect.fnUntraced(function* (cache: EdgeCacheServiceApi, end
 							})
 						}
 						yield* Effect.annotateCurrentSpan("maple.warehouse.circuit", "probe")
+						const deadline = retryAt
 						return yield* run(true).pipe(
-							Effect.tap(() => close("recovered")),
-							Effect.tapError((error) => (isOutage(error) ? open() : close("inconclusive"))),
+							Effect.tap(() => close(deadline, "recovered")),
+							Effect.tapError((error) =>
+								isOutage(error) ? open() : close(deadline, "inconclusive"),
+							),
 							Effect.asSome,
 						)
 					}),

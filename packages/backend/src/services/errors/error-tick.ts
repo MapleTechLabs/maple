@@ -58,7 +58,10 @@ const make = Effect.gen(function* () {
 	const { processNotificationOutbox } = yield* ErrorIssueNotifications
 	const warehouse = yield* WarehouseQueryService
 	const env = yield* Env
-	const sharedRollup = managedReadsAreTinybird(env)
+	// A separately configured gateway can point at a different workspace.
+	const sharedRollup =
+		managedReadsAreTinybird(env) &&
+		(Option.isNone(env.CLICKHOUSE_URL) || Option.isNone(env.CLICKHOUSE_PASSWORD))
 	const orgChSettings = yield* OrgClickHouseSettingsService
 	const edgeCache = yield* EdgeCacheService
 	const processOrg = yield* makeErrorOrgEvaluation
@@ -206,12 +209,12 @@ const make = Effect.gen(function* () {
 
 		const { active: activeOrgs, discovered } = yield* resolveActiveOrgs([...knownOrgs], discoveryStartMs)
 		// Stateful orgs still need an evaluation to age issues and resolve incidents,
-		// even when discovery can supply the empty result itself.
+		// even when discovery suggests a quiet window.
 		const withState = new Set<OrgId>([...stateOrgs, ...issueOrgs])
-		// Only fresh Tinybird discovery with a known BYO set can establish absence.
+		// Only fresh Tinybird discovery with a known BYO set can defer a read.
 		// BYO orgs are in activeOrgs. Idle recovery has its own positive lookup,
 		// which may have seen a row that arrived after discovery.
-		const emptySince = (org: OrgId) =>
+		const quietSince = (org: OrgId) =>
 			sharedRollup && discovered && withState.has(org) && !activeOrgs.has(org) ? discoveryStartMs : null
 		const isActive = (org: OrgId) => activeOrgs.has(org) || withState.has(org)
 		// Everything `processOrg` does for an inactive org is a no-op read: lease
@@ -266,7 +269,7 @@ const make = Effect.gen(function* () {
 					edgeCache,
 					org,
 					nowMs,
-					processOrg(org, cutoffMs, nowMs, retentionRan, emptySince(org)),
+					processOrg(org, cutoffMs, nowMs, retentionRan, quietSince(org)),
 					{
 						skipped: emptyResult,
 						skipMessage: "Skipping org with quarantined warehouse",

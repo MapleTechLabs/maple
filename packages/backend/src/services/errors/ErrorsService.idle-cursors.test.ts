@@ -727,7 +727,7 @@ describe("ErrorsService.runTick idle cursors", () => {
 		}).pipe(Effect.provide(h.layer))
 	})
 
-	it.effect("a quiet stateful org commits an empty window and scans the next error exactly once", () => {
+	it.effect("a quiet stateful org keeps its cursor and replays a late error exactly once", () => {
 		const h = makeIdleTickHarness()
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(T)
@@ -737,16 +737,16 @@ describe("ErrorsService.runTick idle cursors", () => {
 			const quiet = yield* tickAt(T)
 			assert.strictEqual(quiet.orgsProcessed, 1)
 			assert.lengthOf(h.callsTo(SCAN), 0)
-			assert.strictEqual(yield* cursorOf(ORG), cutoffAt(T))
+			assert.strictEqual(yield* cursorOf(ORG), cutoffAt(T) - MINUTE_MS)
 			assert.isNull((yield* tickStates).get(ORG)?.claimToken)
 
-			// An event in the lagged minute arrives after the quiet evaluation.
-			h.errors.push({ orgId: ORG, atMs: cutoffAt(T), count: 3 })
+			// A row for the deferred minute arrives after discovery.
+			h.errors.push({ orgId: ORG, atMs: cutoffAt(T) - 1, count: 3 })
 			yield* tickAt(T + MINUTE_MS)
 			yield* tickAt(T + MINUTE_MS)
 			assert.deepStrictEqual(
 				Arr.map(h.callsTo(SCAN), (call) => [call.startMs, call.endMs]),
-				[[cutoffAt(T), T]],
+				[[cutoffAt(T) - MINUTE_MS, T]],
 			)
 			const issues = yield* issuesOf(ORG)
 			const matches = Arr.filter(issues, (issue) => issue.fingerprintHash === SCAN_FINGERPRINT)
@@ -780,27 +780,26 @@ describe("ErrorsService.runTick idle cursors", () => {
 		}).pipe(Effect.provide(h.layer))
 	})
 
-	it.effect("an hour of negative discovery keeps one verification scan and applies any late row", () => {
-		const stored: Array<StoredError> = []
-		const h = makeIdleTickHarness({
-			errors: stored,
-			activeOrgs: () => [],
-			onWarehouseCall: (call) =>
-				Effect.sync(() => {
-					if (call.context === SCAN) stored.push({ orgId: ORG, atMs: call.startMs })
-				}),
-		})
+	it.effect("an hour of negative discovery still scans every bucket exactly once", () => {
+		const h = makeIdleTickHarness({ activeOrgs: () => [], errors: [{ orgId: ORG, atMs: cutoffAt(T) }] })
 		return Effect.gen(function* () {
-			yield* TestClock.setTime(T)
+			const start = T - 2 * MINUTE_MS
+			yield* TestClock.setTime(start)
 			yield* seedIssue(asIssueId(randomUUID()))
-			yield* seedIdleOrgs([{ orgId: ORG, cursorMs: cutoffAt(T) }])
+			yield* seedIdleOrgs([{ orgId: ORG, cursorMs: cutoffAt(start) }])
 			for (let minute = 1; minute <= 60; minute++) {
-				yield* tickAt(T + minute * MINUTE_MS)
+				yield* tickAt(start + minute * MINUTE_MS)
 			}
 			assert.lengthOf(h.callsTo(DISCOVERY), 60)
-			assert.lengthOf(h.callsTo(SCAN), 1)
+			assert.deepStrictEqual(
+				Arr.map(h.callsTo(SCAN), (call) => [call.startMs, call.endMs]),
+				Array.from({ length: 12 }, (_, i) => [
+					cutoffAt(start) + i * 5 * MINUTE_MS,
+					cutoffAt(start) + (i + 1) * 5 * MINUTE_MS,
+				]),
+			)
 			assert.lengthOf(yield* candidatesOf(ORG), 1)
-			assert.strictEqual(yield* cursorOf(ORG), cutoffAt(T + HOUR_MS))
+			assert.strictEqual(yield* cursorOf(ORG), cutoffAt(start + HOUR_MS))
 		}).pipe(Effect.provide(h.layer))
 	})
 
@@ -819,7 +818,7 @@ describe("ErrorsService.runTick idle cursors", () => {
 		}).pipe(Effect.provide(h.layer))
 	})
 
-	it.effect("a partially covered window is scanned before using discovery for the rest", () => {
+	it.effect("backlog windows are scanned in full even inside discovery", () => {
 		const start = T - 16 * MINUTE_MS
 		const h = makeIdleTickHarness({ errors: [{ orgId: ORG, atMs: start }] })
 		return Effect.gen(function* () {
@@ -828,7 +827,7 @@ describe("ErrorsService.runTick idle cursors", () => {
 			yield* seedIdleOrgs([{ orgId: ORG, cursorMs: start }])
 			yield* tickAt(T)
 			yield* tickAt(T)
-			assert.lengthOf(h.callsTo(SCAN), 1)
+			assert.lengthOf(h.callsTo(SCAN), 2)
 			assert.lengthOf(yield* candidatesOf(ORG), 1)
 			assert.strictEqual(yield* cursorOf(ORG), start + 10 * MINUTE_MS)
 		}).pipe(Effect.provide(h.layer))

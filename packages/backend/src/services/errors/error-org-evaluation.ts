@@ -36,7 +36,6 @@ import {
 	DateTime,
 	Duration,
 	Effect,
-	Hash,
 	Option,
 	Record as Rec,
 	Schema,
@@ -72,12 +71,6 @@ const decodeErrorIssueIdSync = Schema.decodeUnknownSync(ErrorIssueDocument.field
 const decodeErrorIncidentIdSync = Schema.decodeUnknownSync(ErrorIncidentDocument.fields.id)
 const decodeEventIdSync = Schema.decodeUnknownSync(ErrorIssueEventIdSchema)
 const TICK_BOOTSTRAP_WINDOW_MS = Num.multiply(2, TICK_MINUTE_MS)
-
-// Keep one real read per quiet org per hour, staggered across ticks. It checks
-// for late writes or differences between discovery and the tenant read route.
-const verifyDiscovery = (orgId: OrgId, nowMs: number) =>
-	Num.remainder(Math.floor(Num.divideUnsafe(nowMs, TICK_MINUTE_MS)), 60) ===
-	Num.remainder(Math.abs(Hash.string(orgId)), 60)
 
 /** Time alone does not bound work: fingerprint cardinality can explode inside a
  * single minute (a UUID leaking into an exception message). Above this many
@@ -324,21 +317,24 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 		}
 	})
 
-	const releaseTickClaim = (orgId: OrgId, claimToken: string, nowMs: number) =>
+	const clearTickClaim = (orgId: OrgId, claimToken: string, nowMs: number) =>
 		dbExecute((db) =>
 			db.run(
 				PG.update(ErrorTickStates)
 					.set({ claimToken: null, claimExpiresAt: null, updatedAt: nowMs })
 					.where(($) => [$.orgId.eq(orgId), $.claimToken.eq(claimToken)]),
 			),
-		).pipe(Effect.ignore)
+		)
+
+	const releaseTickClaim = (orgId: OrgId, claimToken: string, nowMs: number) =>
+		clearTickClaim(orgId, claimToken, nowMs).pipe(Effect.ignore)
 
 	const processOrg = Effect.fn("ErrorsService.processOrg")(function* (
 		orgId: OrgId,
 		cutoffMs: number,
 		nowMs: number,
 		runRetention: boolean,
-		emptySinceMs: number | null,
+		quietSinceMs: number | null,
 	) {
 		yield* Effect.annotateCurrentSpan({ orgId, "maple.errors.run_retention": runRetention })
 		const tickWindow = yield* claimTickWindow(orgId, cutoffMs, nowMs)
@@ -441,22 +437,50 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 				),
 			)
 		}
-		// Discovery reads the same minute rollup with no upper bound. The claim
-		// ends at or before the ingestion cutoff, but it can start far earlier.
-		// Keep the full fenced apply even when there are no fingerprints.
-		const covered = emptySinceMs !== null && !tickWindow.isBootstrap && windowStartMs >= emptySinceMs
-		// If earlier orgs held up the tick, refresh the read before advancing.
+		// Discovery is a scheduling hint, never a watermark. Coalesce quiet minutes
+		// behind the unchanged cursor. A newly active org reads the whole pending
+		// range, and even persistent false negatives force a read at five minutes.
+		const covered = quietSinceMs !== null && !tickWindow.isBootstrap && windowStartMs >= quietSinceMs
 		const scanAtMs = yield* Clock.currentTimeMillis
-		const tickElapsedMs = Num.subtract(scanAtMs, nowMs)
-		const verify = covered && (tickElapsedMs >= TICK_MINUTE_MS || verifyDiscovery(orgId, nowMs))
-		const skipScan = covered && !verify
-		const initialRows = skipScan ? [] : yield* scanWindow(tickWindow.windowEndMs)
-		const mismatch = verify && initialRows.length > 0
-		if (mismatch) {
-			yield* Effect.logWarning("Error scan found rows absent from active-org discovery").pipe(
-				Effect.annotateLogs({ fingerprints: initialRows.length, tickElapsedMs }),
+		if (
+			covered &&
+			!runRetention &&
+			Num.subtract(scanAtMs, nowMs) < TICK_MINUTE_MS &&
+			Num.subtract(tickWindow.windowEndMs, windowStartMs) < TICK_MAX_WINDOW_MS
+		) {
+			// Check only for work due. The apply transaction still decides resolution
+			// after processing any late occurrences returned by the real scan.
+			const staleBefore = Num.subtract(
+				tickWindow.windowEndMs,
+				Num.multiply(ERROR_INCIDENT_AUTO_RESOLVE_MINUTES, TICK_MINUTE_MS),
 			)
+			const due = yield* dbExecute((db) =>
+				db.run(
+					PG.from(ErrorIncidents)
+						.select("id")
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.status.eq("open"),
+							$.lastTriggeredAt.lt(staleBefore),
+						])
+						.limit(1),
+				),
+			).pipe(Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
+			if (due.length === 0) {
+				yield* clearTickClaim(orgId, tickWindow.claimToken, nowMs)
+				yield* Effect.annotateCurrentSpan("maple.errors.scan_deferred", true)
+				return {
+					issuesTouched: 0,
+					incidentsOpened: 0,
+					incidentsResolved: 0,
+					issuesReopened,
+					issuesArchived: 0,
+					issuesDeleted: 0,
+					leasesExpired,
+				}
+			}
 		}
+		const initialRows = yield* scanWindow(tickWindow.windowEndMs)
 		const { windowEndMs, issuesRaw, splits } = yield* shedWindow({
 			windowEndMs: tickWindow.windowEndMs,
 			issuesRaw: initialRows,
@@ -479,9 +503,8 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 		yield* Effect.annotateCurrentSpan({
 			windowEndMs,
 			"maple.errors.window_splits": splits,
-			"maple.errors.scan_skipped": skipScan,
-			"maple.errors.discovery_verified": verify,
-			"maple.errors.discovery_mismatch": mismatch,
+			"maple.errors.scan_deferred": false,
+			"maple.errors.discovery_mismatch": covered && initialRows.length > 0,
 			"maple.errors.scan_fingerprints": issuesRaw.length,
 		})
 

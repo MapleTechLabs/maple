@@ -88,27 +88,62 @@ describe("managed warehouse circuit", () => {
 			}),
 		),
 	)
-	it.effect("shares the pause across lanes for one endpoint, probes once and clears it on recovery", () =>
+	it.effect(
+		"shares the pause across lanes for one endpoint, probes once per lane and lets the marker expire",
+		() =>
+			Effect.gen(function* () {
+				const cache = makeEdgeCacheService(makeMemoryBackend())
+				const tick = <A, E>(effect: Effect.Effect<A, E>) =>
+					withManagedReadCircuit(effect).pipe(Effect.provideService(EdgeCacheService, cache))
+				yield* tick(trip)
+				const blocked = yield* tick(Effect.flip(read("d", () => Effect.die("unexpected read"))))
+				assert.instanceOf(blocked, WarehouseUpstreamError)
+				assert.isFalse(yield* tick(read("d", Effect.succeed, "other")))
+				yield* TestClock.adjust("30 seconds")
+				yield* tick(
+					Effect.gen(function* () {
+						const probes = yield* Effect.forEach(
+							["d", "e", "f"],
+							(org) => read(org, Effect.succeed),
+							{ concurrency: "unbounded" },
+						)
+						assert.deepStrictEqual(probes, [true, false, false])
+					}),
+				)
+				assert.isTrue(yield* tick(read("g", Effect.succeed)))
+				yield* TestClock.adjust("61 seconds")
+				assert.isFalse(yield* tick(read("g", Effect.succeed)))
+			}),
+	)
+	it.effect("a stale probe cannot erase another lane's renewed pause", () =>
 		Effect.gen(function* () {
 			const cache = makeEdgeCacheService(makeMemoryBackend())
 			const tick = <A, E>(effect: Effect.Effect<A, E>) =>
 				withManagedReadCircuit(effect).pipe(Effect.provideService(EdgeCacheService, cache))
 			yield* tick(trip)
-			const blocked = yield* tick(Effect.flip(read("d", () => Effect.die("unexpected read"))))
-			assert.instanceOf(blocked, WarehouseUpstreamError)
-			assert.isFalse(yield* tick(read("d", Effect.succeed, "other")))
 			yield* TestClock.adjust("30 seconds")
-			yield* tick(
-				Effect.gen(function* () {
-					const probes = yield* Effect.forEach(
-						["d", "e", "f"],
-						(org) => read(org, Effect.succeed),
-						{ concurrency: "unbounded" },
-					)
-					assert.deepStrictEqual(probes, [true, false, false])
-				}),
+			const started = yield* Latch.make()
+			const finish = yield* Latch.make()
+			const stale = yield* Effect.forkChild(
+				tick(read("d", () => Effect.andThen(started.open, finish.await))),
 			)
-			assert.isFalse(yield* tick(read("g", Effect.succeed)))
+			yield* started.await
+			yield* tick(Effect.flip(read("e", down)))
+			yield* finish.open
+			yield* Fiber.join(stale)
+			yield* tick(Effect.flip(read("f", () => Effect.die("stale probe deleted pause"))))
+		}),
+	)
+	it.effect("a stalled marker write cannot stall the caller or disable local protection", () =>
+		Effect.gen(function* () {
+			const cache = makeEdgeCacheService({ ...makeMemoryBackend(), put: () => Effect.never })
+			const fiber = yield* Effect.forkChild(
+				withManagedReadCircuit(Effect.andThen(trip, Effect.flip(read("d", Effect.succeed)))).pipe(
+					Effect.provideService(EdgeCacheService, cache),
+				),
+			)
+			yield* TestClock.adjust("110 millis")
+			assert.instanceOf(yield* Fiber.join(fiber), WarehouseUpstreamError)
 		}),
 	)
 	it.effect("reopens after one failed probe even with concurrent callers", () =>

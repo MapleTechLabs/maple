@@ -165,17 +165,18 @@ describe("ErrorsService.runTick", () => {
 		return rows[0]
 	})
 
-	it.effect("Tinybird discovery cannot rule out events on a separate ClickHouse read backend", () => {
-		const scanned = new Set<string>()
-		return Effect.gen(function* () {
-			const errors = yield* ErrorsService
-			yield* TestClock.setTime(TICK_MS)
-			yield* seedIssue(asIssueId(randomUUID()))
-			yield* seedCursor(TICK_MS - 2 * MINUTE)
-			yield* errors.runTick
-			assert.isTrue(scanned.has(ORG))
-		}).pipe(Effect.provide(makeGatingLayer({ vanillaClickHouse: true, scanned })))
-	})
+	for (const provider of ["clickhouse", "tinybird"] as const)
+		it.effect(`Tinybird discovery cannot defer a separately configured ${provider} read backend`, () => {
+			const scanned = new Set<string>()
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedIssue(asIssueId(randomUUID()))
+				yield* seedCursor(TICK_MS - 2 * MINUTE)
+				yield* errors.runTick
+				assert.isTrue(scanned.has(ORG))
+			}).pipe(Effect.provide(makeGatingLayer({ readProvider: provider, scanned })))
+		})
 
 	// The cutoff trails the clock by a minute; an idle cursor is parked five short of it.
 	const PARKED_MS = TICK_MS - 6 * MINUTE
@@ -1008,7 +1009,12 @@ describe("ErrorsService.runTick", () => {
 	)
 
 	it.effect("an open incident auto-resolves after 30 quiet minutes without touching the issue", () => {
-		const rows = [scanRow()]
+		const rows = [
+			scanRow({
+				firstSeen: formatWarehouseDateTime(TICK_MS - 170_000),
+				lastSeen: formatWarehouseDateTime(TICK_MS - 121_000),
+			}),
+		]
 		let scans = 0
 		return Effect.gen(function* () {
 			const errors = yield* ErrorsService
@@ -1021,14 +1027,16 @@ describe("ErrorsService.runTick", () => {
 
 			// The fingerprint goes quiet.
 			rows.length = 0
-			const resolveTickMs = TICK_MS + 31 * 60_000
+			const resolveTickMs = TICK_MS + 29 * MINUTE
+			yield* TestClock.setTime(resolveTickMs - MINUTE)
+			const before = yield* runTicksUntilCaughtUp(6)
+			assert.strictEqual(before.incidentsResolved, 0)
+			assert.strictEqual(scans, 6)
 			yield* TestClock.setTime(resolveTickMs)
-			const caughtUp = yield* runTicksUntilCaughtUp()
+			const caughtUp = yield* errors.runTick
 			assert.strictEqual(caughtUp.issuesTouched, 0)
 			assert.strictEqual(caughtUp.incidentsResolved, 1)
-			// Bootstrap and the four five-minute windows starting before discovery.
-			// The remaining quiet windows, including the resolution, need no scan.
-			assert.strictEqual(scans, 5)
+			assert.strictEqual(scans, 7)
 			assert.strictEqual((yield* cursor)?.processedThrough, resolveTickMs - MINUTE)
 
 			const incidents = yield* loadIncidentsForIssue(issue.id)
