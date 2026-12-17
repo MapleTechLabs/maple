@@ -37,17 +37,23 @@ export class ResolveLogsWindow extends Query.Service<ResolveLogsWindow>()("maple
 	)
 }
 
-/** The `resource.*` keys over a window, read once the advanced filter opens. */
+/** The `resource.*` keys of one signal's rows over a window, read once the advanced filter opens. */
 export class ReadResourceAttributeKeys extends Query.Service<ReadResourceAttributeKeys>()(
 	"maple/ReadResourceAttributeKeys",
 	{
-		args: { orgId: Schema.String, window: TimeWindow },
+		args: { orgId: Schema.String, window: TimeWindow, signal: Schema.Literals(["traces", "logs"]) },
 		success: LookupNames,
 		error: LoadFailure,
 		staleTime: "5 minutes",
 	},
 ) {
-	static readonly layer = this.toLayer(({ window }) =>
-		warehouseRead(autocompleteLookup("resourceAttributeKeys", window)),
+	// A log's resource keys are not a trace's: each list page suggests its own signal's.
+	static readonly layer = this.toLayer(({ window, signal }) =>
+		warehouseRead(
+			autocompleteLookup(
+				signal === "logs" ? "logResourceAttributeKeys" : "resourceAttributeKeys",
+				window,
+			),
+		),
 	)
 }

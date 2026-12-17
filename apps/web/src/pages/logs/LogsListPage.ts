@@ -284,7 +284,11 @@ const LogsListDef = Html.component({
 			query: ReadResourceAttributeKeys,
 			args: ({ props, model, queries }) =>
 				model.isAdvancedOpen && AsyncResult.isSuccess(queries.window)
-					? { orgId: props.context.orgId, window: queries.window.value.window }
+					? {
+							orgId: props.context.orgId,
+							window: queries.window.value.window,
+							signal: "logs" as const,
+						}
 					: undefined,
 		},
 	},
@@ -534,10 +538,10 @@ const AdvancedDialog = (h: H, model: LogsListModel, queries: Queries) => {
 						),
 					],
 				},
-				// Resource attributes are shared across signals; log attribute values have no lookup.
+				// The logs' own resources; log attribute values have no lookup.
 				lookups: {
 					attr: null,
-					resource: window === null ? null : { _tag: "Resource", ...window },
+					resource: window === null ? null : { _tag: "Resource", source: "logs", ...window },
 				},
 				isPortaled: true,
 			},

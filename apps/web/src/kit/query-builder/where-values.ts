@@ -82,8 +82,8 @@ export const whereValuesOf = (
 			return {
 				services: field("logsFacets", "services"),
 				severities: field("logsFacets", "severities"),
-				attributeKeys: field("spanAttributeKeys", "keys"),
-				resourceAttributeKeys: field("resourceAttributeKeys", "keys"),
+				attributeKeys: field("logAttributeKeys", "keys"),
+				resourceAttributeKeys: field("logResourceAttributeKeys", "keys"),
 			}
 		case "metrics":
 			return {

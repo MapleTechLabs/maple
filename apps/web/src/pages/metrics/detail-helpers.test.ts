@@ -19,6 +19,7 @@ import {
 	uncomparedSeries,
 	groupByFields,
 	seriesLabels,
+	summarizeCatalogRows,
 } from "./detail-derive"
 import { comparedRead } from "../../queries/metric-detail"
 import { distributionCells, exemplarDots, lineValuesByMs, timeGrid, valueFormat } from "./exemplars"
@@ -162,6 +163,40 @@ const summaryOf = (metricType: "sum" | "gauge" | "histogram", isMonotonic: boole
 	firstSeen: MINUTE_A,
 	lastSeen: MINUTE_B,
 	isMonotonic,
+	temporalities: [],
+})
+
+describe("catalog summary", () => {
+	const row = (
+		metricType: string,
+		serviceName: string,
+		temporalities: ReadonlyArray<"delta" | "cumulative">,
+	) => ({
+		metricName: "jobs.processed",
+		metricType,
+		serviceName,
+		metricDescription: "",
+		metricUnit: "",
+		dataPointCount: 5,
+		firstSeen: MINUTE_A,
+		lastSeen: MINUTE_B,
+		isMonotonic: metricType === "sum",
+		temporalities,
+	})
+
+	test("with no type asked for, another type of the same name adds nothing to the summary", () => {
+		const rows = [
+			row("sum", "api", ["cumulative"]),
+			row("histogram", "legacy", ["delta"]),
+			row("sum", "worker", ["cumulative"]),
+		]
+		const summary = summarizeCatalogRows(rows, "jobs.processed", undefined)
+		expect(summary?.metricType).toBe("sum")
+		// The histogram's deltas would hide that the counter reports running totals only.
+		expect(summary?.temporalities).toEqual(["cumulative"])
+		expect(summary?.services).toEqual(["api", "worker"])
+		expect(summary?.dataPointCount).toBe(10)
+	})
 })
 
 describe("top values", () => {

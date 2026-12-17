@@ -8,9 +8,11 @@ import {
 	AGGREGATIONS_BY_SOURCE,
 	buildBreakdownQuerySpec,
 	buildTimeseriesQuerySpec,
+	CUMULATIVE_SUM_NOTE,
 	formatFiltersAsWhereClause,
 	getMetricsAggregations,
 	GROUP_BY_TOKENS,
+	resetAggregationForMetricType,
 	resolveGroupBy,
 } from "./model"
 import { Array as Arr, Exit, Schema, String as Str } from "effect"
@@ -531,6 +533,34 @@ describe("metrics resource.* support", () => {
 		const values = Arr.map(getMetricsAggregations("histogram"), (option) => option.value)
 		expect(values).not.toContain("latest")
 		expect(Arr.map(getMetricsAggregations("gauge"), (option) => option.value)).toContain("latest")
+	})
+
+	it("a counter seen as cumulative only keeps sum listed, marked, and never picks it", () => {
+		const cumulative = getMetricsAggregations("sum", true, ["cumulative"])
+		expect(Arr.map(cumulative, (option) => option.value)).toEqual(["rate", "increase", "sum"])
+		expect(Arr.filter(cumulative, (option) => option.note !== undefined)).toEqual([
+			{ label: "sum", value: "sum", note: "not meaningful", title: CUMULATIVE_SUM_NOTE },
+		])
+		// A metric picked while `sum` was the aggregation moves to rate; a sound pick stays.
+		expect(resetAggregationForMetricType("sum", "sum", true, ["cumulative"])).toBe("rate")
+		expect(resetAggregationForMetricType("increase", "sum", true, ["cumulative"])).toBe("increase")
+	})
+
+	it("sum stays unmarked where it means something or the temporality is unknown", () => {
+		const unmarked = [
+			getMetricsAggregations("sum", true, ["delta"]),
+			getMetricsAggregations("sum", true, ["delta", "cumulative"]),
+			getMetricsAggregations("sum", true, []),
+			getMetricsAggregations("sum", true),
+			// An UpDownCounter and a gauge sum across series: cumulative says nothing against it.
+			getMetricsAggregations("sum", false, ["cumulative"]),
+			getMetricsAggregations("gauge", false, ["cumulative"]),
+		]
+		for (const options of unmarked) {
+			expect(Arr.filter(options, (option) => option.note !== undefined)).toEqual([])
+		}
+		expect(resetAggregationForMetricType("sum", "sum", true, ["delta"])).toBe("sum")
+		expect(resetAggregationForMetricType("sum", "sum", true)).toBe("sum")
 	})
 
 	it("resource.* group-by drives breakdown specs", () => {

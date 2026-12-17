@@ -75,6 +75,7 @@ import {
 	promqlAttributeValuesQuery,
 	resourceKeysForLabel,
 	promqlMetadataQuery,
+	promqlMetricResourceValuesQuery,
 	promqlIdentityValuesQuery,
 	type PushdownPlan,
 	type SelectorPlan,
@@ -87,6 +88,7 @@ import type { CatalogMetric } from "@maple/query-engine/promql"
 import type { TenantContext } from "@maple/domain/http"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { isMissingMetricResources } from "@maple/backend/services/warehouse/missing-table"
+import { ATTRIBUTE_SCOPES, isPerInstanceResourceKey } from "@maple/domain/tinybird/attribute-scopes"
 
 /** The query is not valid PromQL, or its parameters are out of range. Prometheus' `bad_data`. */
 export class PromqlBadQueryError extends Schema.TaggedError<PromqlBadQueryError>()(
@@ -240,7 +242,21 @@ export interface DiscoveryQuery extends DiscoveryWindow {
 export const DISCOVERY_LIMIT = 10_000
 const ATTRIBUTE_KEY_LIMIT = 1_000
 
-type AttributeScope = "metric" | "resource"
+/** The resource keys a label read found, and the scope that held them. */
+interface ResourceKeys {
+	readonly scope: ResourceScope
+	readonly keys: ReadonlyArray<string>
+}
+
+/**
+ * The scope resource labels are read from: the resources of metrics, or the trace-fed scope for a
+ * window that holds none of them (hours from before migration 0084, a cluster without it).
+ */
+type ResourceScope = typeof ATTRIBUTE_SCOPES.metricResource | typeof ATTRIBUTE_SCOPES.traceResource
+type AttributeScope = typeof ATTRIBUTE_SCOPES.metric | ResourceScope
+
+const METRIC_RESOURCE_SCOPE_FALLBACK_WARNING =
+	"attribute_keys_hourly holds no metric_resource keys for this window; PromQL resource labels read the trace-fed resource scope. Apply ClickHouse schema if this cluster predates the scope."
 
 const PROMQL_METRIC_TABLES = [
 	"metrics_sum",
@@ -781,11 +797,35 @@ const make = Effect.gen(function* () {
 		return Arr.map(rows, (row) => row.attributeKey)
 	})
 
+	/**
+	 * The resource keys of metrics, from their own scope. A window that holds none there reads the
+	 * trace-fed scope, as every label read did before the scope existed, and says so.
+	 */
+	const resourceAttributeKeys = Effect.fn("PromqlQueryService.resourceAttributeKeys")(function* (
+		tenant: TenantContext,
+		window: DiscoveryWindow,
+	) {
+		const own = yield* attributeKeys(tenant, window, ATTRIBUTE_SCOPES.metricResource)
+		if (own.length > 0) {
+			return { scope: ATTRIBUTE_SCOPES.metricResource, keys: own } satisfies ResourceKeys
+		}
+		yield* Effect.logWarning(METRIC_RESOURCE_SCOPE_FALLBACK_WARNING).pipe(
+			Effect.annotateLogs({ orgId: tenant.orgId }),
+		)
+		yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
+		const keys = yield* attributeKeys(tenant, window, ATTRIBUTE_SCOPES.traceResource)
+		return { scope: ATTRIBUTE_SCOPES.traceResource, keys } satisfies ResourceKeys
+	})
+
 	/** Datapoint keys and resource keys, read concurrently. */
 	const bothAttributeKeys = (tenant: TenantContext, window: DiscoveryWindow) =>
-		Effect.all([attributeKeys(tenant, window, "metric"), attributeKeys(tenant, window, "resource")], {
-			concurrency: 2,
-		})
+		Effect.all(
+			{
+				metricKeys: attributeKeys(tenant, window, ATTRIBUTE_SCOPES.metric),
+				resource: resourceAttributeKeys(tenant, window),
+			},
+			{ concurrency: 2 },
+		)
 
 	/**
 	 * Distinct values, sorted and cut at the caller's `limit` (at most DISCOVERY_LIMIT), which counts
@@ -810,14 +850,14 @@ const make = Effect.gen(function* () {
 				found.warnings.length > 0,
 			)
 		}
-		const [catalog, keys] = yield* Effect.all(
+		const [catalog, { metricKeys, resource }] = yield* Effect.all(
 			[readCatalog(tenant, window), bothAttributeKeys(tenant, window)],
 			{ concurrency: 2 },
 		)
 		return limitedUnique(
-			labelNamesFrom(catalog, ...keys),
+			labelNamesFrom(catalog, metricKeys, resource.keys),
 			input.limit,
-			Arr.some(keys, (read) => read.length >= ATTRIBUTE_KEY_LIMIT),
+			Arr.some([metricKeys, resource.keys], (read) => read.length >= ATTRIBUTE_KEY_LIMIT),
 		)
 	})
 
@@ -826,30 +866,51 @@ const make = Effect.gen(function* () {
 		window: DiscoveryWindow,
 		name: string,
 	) {
-		const [metricKeys, resourceKeys] = yield* bothAttributeKeys(tenant, window)
+		const { metricKeys, resource } = yield* bothAttributeKeys(tenant, window)
+		const resourceKeys = resourceKeysForLabel(resource.keys, name)
+		// The metric resource value rollup leaves per-instance keys out; `metric_resources` holds them.
+		const perInstance =
+			resource.scope === ATTRIBUTE_SCOPES.metricResource
+				? Arr.filter(resourceKeys, isPerInstanceResourceKey)
+				: []
+		const catalogued = Arr.filter(resourceKeys, (key) => !perInstance.includes(key))
 		const candidates: ReadonlyArray<{ scope: AttributeScope; keys: ReadonlyArray<string> }> = [
-			{ scope: "metric", keys: keysForLabel(metricKeys, name) },
-			{ scope: "resource", keys: resourceKeysForLabel(resourceKeys, name) },
+			{ scope: ATTRIBUTE_SCOPES.metric, keys: keysForLabel(metricKeys, name) },
+			{ scope: resource.scope, keys: catalogued },
 		]
-		const reads = Arr.filter(candidates, (read) => read.keys.length > 0)
-		const perRead = yield* Effect.forEach(
-			reads,
+		const options = { profile: "discovery", context: "promqlLabelValues" } as const
+		const valuesOf = (rows: ReadonlyArray<{ readonly attributeValue: string }>) =>
+			Arr.map(rows, (row) => row.attributeValue)
+		const rollupReads = Arr.map(
+			Arr.filter(candidates, (read) => read.keys.length > 0),
 			(read) =>
-				Effect.map(
-					warehouse.compiledQuery(
-						tenant,
-						CH.compile(
-							promqlAttributeValuesQuery({ ...read, limit: DISCOVERY_LIMIT }),
-							windowParams(tenant, window),
-						),
-						{ profile: "discovery", context: "promqlLabelValues" },
+				warehouse.compiledQuery(
+					tenant,
+					CH.compile(
+						promqlAttributeValuesQuery({ ...read, limit: DISCOVERY_LIMIT }),
+						windowParams(tenant, window),
 					),
-					(rows) => Arr.map(rows, (row) => row.attributeValue),
+					options,
 				),
-			{ concurrency: 2 },
 		)
+		// Bounded to the last day like `job` and `instance`: the table holds a row per resource and bucket.
+		const startMs = Num.ReducerMax.combine(window.startMs, Num.subtract(window.endMs, IDENTITY_WINDOW_MS))
+		const instanceReads = Arr.map(perInstance, (key) =>
+			warehouse.compiledQuery(
+				tenant,
+				CH.compile(promqlMetricResourceValuesQuery({ key, limit: DISCOVERY_LIMIT }), {
+					orgId: tenant.orgId,
+					startMs,
+					endMs: window.endMs,
+				}),
+				options,
+			),
+		)
+		const perRead = yield* Effect.forEach([...rollupReads, ...instanceReads], Effect.map(valuesOf), {
+			concurrency: 2,
+		})
 		// A full key list may have left the label's raw key out, as a full value read leaves values out.
-		const keysFull = Arr.some([metricKeys, resourceKeys], (keys) => keys.length >= ATTRIBUTE_KEY_LIMIT)
+		const keysFull = Arr.some([metricKeys, resource.keys], (keys) => keys.length >= ATTRIBUTE_KEY_LIMIT)
 		return {
 			values: Arr.flatten(perRead),
 			cut: keysFull || Arr.some(perRead, (v) => v.length >= DISCOVERY_LIMIT),

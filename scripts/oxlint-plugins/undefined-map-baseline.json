@@ -83,7 +83,7 @@
 	"apps/ai/src/mcp/tools/error-detail.ts": 13,
 	"apps/ai/src/mcp/tools/error-issue-shared.ts": 1,
 	"apps/ai/src/mcp/tools/evaluations.ts": 3,
-	"apps/ai/src/mcp/tools/explore-attributes.ts": 16,
+	"apps/ai/src/mcp/tools/explore-attributes.ts": 15,
 	"apps/ai/src/mcp/tools/find-errors.ts": 6,
 	"apps/ai/src/mcp/tools/find-slow-traces.ts": [5, 11],
 	"apps/ai/src/mcp/tools/get-agent-session-transcript.ts": 24,

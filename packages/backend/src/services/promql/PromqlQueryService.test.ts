@@ -1,6 +1,6 @@
 import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Layer, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Layer, Logger, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { DEFAULT_LIMITS } from "@maple/promql"
 import { formatWarehouseDateTime, MAX_QUERY_RANGE_SECONDS } from "@maple/query-engine"
 import { METRIC_UNIT_SEPARATOR } from "@maple/query-engine/ch"
@@ -400,6 +400,8 @@ const EXEMPLARS_ROW = {
 const recordingWarehouse = (
 	catalog?: ReadonlyArray<Record<string, unknown>>,
 	exemplarRows: ReadonlyArray<Record<string, unknown>> = [EXEMPLARS_ROW],
+	/** The keys the `metric_resource` scope holds; none is a window or cluster without the scope. */
+	metricResourceKeys: ReadonlyArray<string> = ["host.name", "service.version", "k8s.pod.name"],
 ) => {
 	const statements: Array<string> = []
 	const rowsFor = (sql: string): ReadonlyArray<Record<string, unknown>> => {
@@ -448,13 +450,21 @@ const recordingWarehouse = (
 		}
 		if (
 			Str.includes("FROM attribute_keys_hourly")(sql) &&
+			Str.includes("AttributeScope = 'metric_resource'")(sql)
+		) {
+			return Arr.map(metricResourceKeys, (attributeKey) => ({ attributeKey, usageCount: 5 }))
+		}
+		// The trace-fed scope: a key only spans carry, which no metric resource has.
+		if (
+			Str.includes("FROM attribute_keys_hourly")(sql) &&
 			Str.includes("AttributeScope = 'resource'")(sql)
 		) {
 			return [
 				{ attributeKey: "host.name", usageCount: 5 },
-				{ attributeKey: "service.version", usageCount: 5 },
+				{ attributeKey: "cloud.region", usageCount: 5 },
 			]
 		}
+		if (Str.includes("FROM metric_resources")(sql)) return [{ attributeValue: "checkout-7d9" }]
 		if (Str.includes("FROM attribute_keys_hourly")(sql)) {
 			return [
 				{ attributeKey: "http.route", usageCount: 10 },
@@ -606,11 +616,85 @@ describe("PromqlQueryService discovery", () => {
 		return Effect.gen(function* () {
 			const service = yield* PromqlQueryService
 			const names = yield* service.labelNames(tenant, { ...window, matches: [] })
-			expect(names.data).toEqual(["__name__", "host_name", "http_route", "instance", "job"])
+			expect(names.data).toEqual([
+				"__name__",
+				"host_name",
+				"http_route",
+				"instance",
+				"job",
+				"k8s_pod_name",
+			])
 			expect(Arr.some(statements, (sql) => Str.includes("metrics_sum")(sql))).toBe(false)
 			for (const sql of statements) expect(sql).toMatch(ORG_FILTER)
+			// Resource labels are the metrics' own: the trace-fed scope is not read.
+			expect(
+				Arr.some(statements, (sql) => Str.includes("AttributeScope = 'metric_resource'")(sql)),
+			).toBe(true)
+			expect(Arr.some(statements, (sql) => Str.includes("AttributeScope = 'resource'")(sql))).toBe(
+				false,
+			)
 		}).pipe(Effect.provide(layer))
 	})
+
+	it.effect("reads resource label values from the metric resource scope", () => {
+		const { statements, layer } = recordingWarehouse()
+		return Effect.gen(function* () {
+			const service = yield* PromqlQueryService
+			yield* service.labelValues(tenant, { ...window, matches: [], name: "host_name" })
+			const valuesSql = Arr.filter(statements, (sql) => Str.includes("attribute_values_hourly")(sql))
+			expect(valuesSql).toHaveLength(1)
+			expect(valuesSql[0]).toMatch(/AttributeScope = 'metric_resource'/)
+			expect(valuesSql[0]).toMatch(/AttributeKey IN \('host\.name'\)/)
+			expect(Arr.some(statements, (sql) => Str.includes("FROM metric_resources")(sql))).toBe(false)
+		}).pipe(Effect.provide(layer))
+	})
+
+	// The metric resource value rollup holds no pod names: a bare label_values(k8s_pod_name) would be empty.
+	it.effect("reads a per-instance resource label's values from metric_resources, over the last day", () => {
+		const { statements, layer } = recordingWarehouse()
+		return Effect.gen(function* () {
+			const service = yield* PromqlQueryService
+			const week = { startMs: T0 - 7 * 86_400_000, endMs: T0 }
+			const values = yield* service.labelValues(tenant, { ...week, matches: [], name: "k8s_pod_name" })
+			expect(values.data).toEqual(["checkout-7d9"])
+			const read = Option.getOrThrow(
+				Arr.findFirst(statements, (sql) => Str.includes("FROM metric_resources")(sql)),
+			)
+			expect(read).toMatch(ORG_FILTER)
+			expect(read).toContain("ResourceAttributes['k8s.pod.name']")
+			// A week was asked for: the read starts a day before the end.
+			expect(read).toContain(`intDiv((${T0 - 86_400_000}), 1000)`)
+			expect(Arr.some(statements, (sql) => Str.includes("attribute_values_hourly")(sql))).toBe(false)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect(
+		"reads the trace-fed resource scope, and says so, where the window holds no metric resources",
+		() => {
+			const { statements, layer } = recordingWarehouse(undefined, undefined, [])
+			const warnings: Array<string> = []
+			const logger = Logger.layer([Logger.make(({ message }) => void warnings.push(String(message)))])
+			return Effect.gen(function* () {
+				const service = yield* PromqlQueryService
+				const names = yield* service.labelNames(tenant, { ...window, matches: [] })
+				expect(names.data).toContain("cloud_region")
+				const pods = yield* service.labelValues(tenant, {
+					...window,
+					matches: [],
+					name: "cloud_region",
+				})
+				expect(pods.data).toEqual(["/checkout"])
+				const valuesSql = Arr.filter(statements, (sql) =>
+					Str.includes("attribute_values_hourly")(sql),
+				)
+				expect(valuesSql).toHaveLength(1)
+				expect(valuesSql[0]).toMatch(/AttributeScope = 'resource'/)
+				// Never silently: each read that fell back logged it.
+				expect(warnings).toHaveLength(2)
+				expect(warnings[0]).toContain("holds no metric_resource keys")
+			}).pipe(Effect.provide(Layer.merge(layer, logger)))
+		},
+	)
 
 	it.effect("reads label values from the rollup for every raw key the label normalizes from", () => {
 		const { statements, layer } = recordingWarehouse()

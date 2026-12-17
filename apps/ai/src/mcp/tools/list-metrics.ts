@@ -1,5 +1,6 @@
 import type { McpToolRegistrar } from "./types"
-import { queryWarehouse } from "../lib/query-warehouse"
+import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { queryWarehouse, withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_DISCOVERY_MAX_HOURS } from "../lib/time"
 import { formatNumber, truncate, untrustedText } from "../lib/format"
@@ -7,19 +8,10 @@ import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { MetricType } from "@maple/domain/query-engine"
+import { listMetricsWithTemporality } from "@maple/query-engine/observability"
 import { examplePromqlFor, promqlNamesFor } from "@maple/query-engine/promql"
 
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_DISCOVERY_MAX_HOURS })
-
-interface MetricListRow {
-	readonly metricName: string
-	readonly metricType: string
-	readonly serviceName: string
-	readonly metricUnit: string | null
-	readonly metricDescription: string | null
-	readonly isMonotonic: boolean | number
-	readonly dataPointCount: number | string
-}
 
 interface MetricSummaryRow {
 	readonly metricType: string
@@ -32,7 +24,8 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 		name: "list_metrics",
 		title: "List Metrics",
 		description:
-			"Discover custom metrics with their type, unit, description, monotonicity, data volume and PromQL names. Pass a discovered `metric_name` and `metric_type` to query_data source=metrics, or a PromQL name to query_promql.",
+			"Discover custom metrics with their type, unit, description, monotonicity, temporality, data volume and PromQL names. Pass a discovered `metric_name` and `metric_type` to query_data source=metrics, or a PromQL name to query_promql. " +
+			"`temporalities` says how a sum or histogram reports: `cumulative` points are running totals, so on a monotonic sum use metric=rate or metric=increase and never metric=sum (it adds the same total once per sample); `delta` points are the change since the last one, so metric=sum is the total and rate and increase work too. Both listed means sources disagree: rate and increase handle each. Absent means unknown (a gauge, or data from before temporality was recorded): treat a monotonic sum as cumulative.",
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(),
@@ -59,15 +52,16 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 
 			const [metricsResult, summaryResult] = yield* Effect.all(
 				[
-					queryWarehouse<MetricListRow>("list_metrics", {
-						start_time: st,
-						end_time: et,
-						service: params.service,
-						search: params.search,
-						metric_type: params.metric_type,
-						offset: params.offset,
-						limit: params.limit,
-					}),
+					withTenantExecutor(
+						listMetricsWithTemporality({
+							timeRange: { startTime: st, endTime: et },
+							serviceName: params.service,
+							search: params.search,
+							metricType: params.metric_type,
+							offset: params.offset,
+							limit: params.limit,
+						}),
+					).pipe(Effect.mapError(toMcpQueryError("list_metrics"))),
 					queryWarehouse<MetricSummaryRow>("metrics_summary", {
 						start_time: st,
 						end_time: et,
@@ -77,7 +71,7 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 				{ concurrency: "unbounded" },
 			)
 
-			const metrics = metricsResult.data
+			const metrics = metricsResult
 			yield* Effect.annotateCurrentSpan("result.rowCount", metrics.length)
 
 			const hasMore = metrics.length === params.limit
@@ -101,6 +95,8 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 					metricUnit: m.metricUnit || "",
 					...(m.metricDescription ? { metricDescription: m.metricDescription } : undefined),
 					isMonotonic: Boolean(m.isMonotonic),
+					// Absent when unknown: a gauge has none, and hours from before the column name none.
+					...(m.temporalities.length > 0 ? { temporalities: m.temporalities } : undefined),
 					dataPointCount: Number(m.dataPointCount),
 					promqlNames: promqlNamesFor({
 						metricName: m.metricName,
@@ -176,6 +172,7 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 										"PromQL",
 										"Type",
 										"Monotonic",
+										"Temporality",
 										"Service",
 										"Unit",
 										"Data Points",
@@ -188,6 +185,7 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 											: truncate(Arr.join(m.promqlNames, ", "), 90),
 										m.metricType,
 										m.isMonotonic ? "yes" : "-",
+										m.temporalities === undefined ? "-" : Arr.join(m.temporalities, ", "),
 										m.serviceName,
 										m.metricUnit || "-",
 										formatNumber(m.dataPointCount),
