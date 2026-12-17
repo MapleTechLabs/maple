@@ -27,6 +27,9 @@ export interface MetricTemporalityResult {
 const CATALOG_ROW_LIMIT = 500
 
 /** Masks are disjoint bits and at most 3, so the union of two is their sum capped at 3. */
+const CATALOG_FALLBACK_WARNING =
+	"metric_catalog has no Temporalities column on this cluster; reading the metric's raw points. Apply ClickHouse schema to restore the fast path."
+
 const unionMasks = (masks: ReadonlyArray<number>): number =>
 	Arr.reduce(Arr.dedupe(masks), 0, (union, mask) => Num.ReducerMin.combine(3, Num.sum(union, mask)))
 
@@ -61,7 +64,17 @@ export const metricTemporality = Effect.fn("Observability.metricTemporality")(fu
 			),
 			{ profile: "discovery", context: "metricTemporality" },
 		)
-		.pipe(Effect.catchIf(isMissingWarehouseColumn("Temporalities"), () => Effect.succeed([])))
+		.pipe(
+			Effect.catchIf(isMissingWarehouseColumn("Temporalities"), () =>
+				Effect.gen(function* () {
+					yield* Effect.logWarning(CATALOG_FALLBACK_WARNING).pipe(
+						Effect.annotateLogs({ orgId: executor.orgId }),
+					)
+					yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
+					return []
+				}),
+			),
+		)
 	const known = unionMasks(Arr.map(catalog, (row) => row.temporalities))
 	const unknown = Arr.filter(catalog, (row) => row.temporalityUnknown !== 0)
 	// More services than one read holds: the rows left out could name another temporality.
