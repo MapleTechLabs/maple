@@ -110,6 +110,8 @@ describe("search_logs filters", () => {
 		expect(rollupSql).toHaveLength(2)
 		expect(rollupSql[0]).toContain("AttributeScope = 'log'")
 		expect(rollupSql[1]).toContain("'log_resource'")
+		// Past the record cap the resource read reaches 1000 keys, as the trace one it replaced did.
+		expect(rollupSql[1]).toMatch(/LIMIT 1000\b/)
 	})
 
 	it("takes a stated scope without reading the key catalogue", async () => {

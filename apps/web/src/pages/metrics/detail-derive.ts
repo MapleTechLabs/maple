@@ -38,16 +38,18 @@ export const summarizeCatalogRows = (
 	metricName: string,
 	metricType: QueryBuilderMetricType | undefined,
 ): CatalogSummary | null => {
-	const matches = Arr.filter(
+	const named = Arr.filter(
 		rows,
 		(row) =>
 			row.metricName === metricName &&
 			toQueryBuilderMetricType(row.metricType) !== null &&
 			(metricType === undefined || row.metricType === metricType),
 	)
-	const first = matches[0]
+	const first = named[0]
 	const firstType = first === undefined ? null : toQueryBuilderMetricType(first.metricType)
 	if (first === undefined || firstType === null) return null
+	// A name can hold several types: with none asked for, the summary is of the first row's alone.
+	const matches = Arr.filter(named, (row) => row.metricType === first.metricType)
 	return {
 		metricName,
 		metricType: firstType,

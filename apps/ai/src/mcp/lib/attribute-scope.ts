@@ -38,13 +38,20 @@ export const pickAttributeScope = (
 	return resourceKeys.includes(key) ? "resource" : "span"
 }
 
-const traceKeys = (scope: AttributeScope, window: { startTime: string; endTime: string }) =>
-	withTenantExecutor(
-		exploreAttributeKeys({ source: "traces", scope, timeRange: window, limit: 1000 }),
-	).pipe(
+/** Up to 1000 keys of one map, read directly: the execute request caps a catalogue read at 500. */
+const exploredKeys = (
+	lookup: string,
+	source: "traces" | "logs",
+	scope: AttributeScope,
+	window: { startTime: string; endTime: string },
+) =>
+	withTenantExecutor(exploreAttributeKeys({ source, scope, timeRange: window, limit: 1000 })).pipe(
 		Effect.map((rows) => Arr.map(rows, (r) => r.key)),
-		orFallback("trace attribute keys", (): ReadonlyArray<string> => []),
+		orFallback(lookup, (): ReadonlyArray<string> => []),
 	)
+
+const traceKeys = (scope: AttributeScope, window: { startTime: string; endTime: string }) =>
+	exploredKeys("trace attribute keys", "traces", scope, window)
 
 /** The keys seen in the window: on the primary map, and on the resource map where it is catalogued. */
 export interface KnownAttributeKeys {
@@ -115,11 +122,11 @@ export const knownAttributeKeys = Effect.fn("McpTool.knownAttributeKeys")(functi
 	if (params.source === "logs") {
 		const recordKeys = yield* cataloguedKeys("log attribute keys", window, { source: "logs" })
 		// The logs' own resource scope; the read answers with trace resources where it holds none yet.
-		const resourceKeys = Effect.map(
-			cataloguedKeys("log resource keys", window, { source: "logs", scope: "resource" }),
-			Option.getOrElse(NO_KEYS),
+		// Read past the record catalogue's cap, as the trace resource keys were before it.
+		return yield* logAttributeKeys(
+			recordKeys,
+			exploredKeys("log resource keys", "logs", "resource", window),
 		)
-		return yield* logAttributeKeys(recordKeys, resourceKeys)
 	}
 	const primary = yield* traceKeys("span", window)
 	const resource = yield* traceKeys("resource", window)

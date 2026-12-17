@@ -14,6 +14,7 @@ import {
 	type AttributeFilterLeaf,
 } from "@maple/domain/query-engine"
 import { TraceId, SpanId } from "@maple/domain"
+import { isPerInstanceResourceKey } from "@maple/domain/tinybird/attribute-scopes"
 import {
 	DeploymentEnvironment,
 	ServiceName,
@@ -1101,6 +1102,10 @@ const getResourceAttributeValuesEffect = Effect.fn("QueryEngine.getResourceAttri
 		return { data: [] }
 	}
 
+	// The log and metric resource rollups hold no value of a per-instance key (a pod's name): these
+	// suggestions come from the trace-fed one, as every signal's did before those rollups.
+	const source = isPerInstanceResourceKey(input.attributeKey) ? "traces" : (input.source ?? "traces")
+
 	const now = yield* Clock.currentTimeMillis
 	const fallback = defaultTimeRange(now)
 	const response = yield* executeQueryEngine(
@@ -1110,7 +1115,7 @@ const getResourceAttributeValuesEffect = Effect.fn("QueryEngine.getResourceAttri
 			endTime: input.endTime ?? fallback.endTime,
 			query: {
 				kind: "attributeValues" as const,
-				source: input.source ?? ("traces" as const),
+				source,
 				scope: "resource" as const,
 				attributeKey: input.attributeKey,
 			},

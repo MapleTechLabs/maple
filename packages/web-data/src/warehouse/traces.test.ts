@@ -302,6 +302,25 @@ describe("resource attribute reads", () => {
 			})
 		}).pipe(mockedWarehouse),
 	)
+
+	it.effect("reads a per-instance key's values from traces: the other signals' rollups hold none", () =>
+		Effect.gen(function* () {
+			yield* getResourceAttributeValues({
+				data: { ...window, attributeKey: "k8s.pod.name", source: "logs" },
+			})
+			expectQuery("queryEngine.getResourceAttributeValues", {
+				kind: "attributeValues",
+				source: "traces",
+				scope: "resource",
+				attributeKey: "k8s.pod.name",
+			})
+			executeQueryEngineMock.mockClear()
+			yield* getResourceAttributeValues({
+				data: { ...window, attributeKey: "k8s.pod.uid", source: "metrics" },
+			})
+			expectQuery("queryEngine.getResourceAttributeValues", { source: "traces" })
+		}).pipe(mockedWarehouse),
+	)
 })
 
 describe("earliestStartTime", () => {

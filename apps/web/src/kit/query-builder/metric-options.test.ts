@@ -1,7 +1,7 @@
 import { createQueryDraft, resetQueryForDataSource } from "@maple/query-client/query-builder"
 import { describe, expect, test } from "vitest"
 import { applyQueryChange } from "./change"
-import { declaredUnits, pickedMetric, reportedTemporalities } from "./metric-options"
+import { declaredUnits, pageTemporalities, pickedMetric, reportedTemporalities } from "./metric-options"
 
 const OPTIONS = [
 	{ value: "shop.orders.created::sum", label: "shop.orders.created (sum)", isMonotonic: true, unit: "" },
@@ -67,6 +67,19 @@ describe("metric picker", () => {
 				row("jobs.queued", []),
 			]),
 		).toEqual({ "jobs.processed::sum": ["cumulative", "delta"], "jobs.queued::sum": [] })
+	})
+
+	test("a full catalog page names no metric's temporalities: a cut row could hold the other one", () => {
+		const row = (serviceName: string) => ({
+			metricName: "jobs.processed",
+			metricType: "sum",
+			serviceName,
+			temporalities: ["cumulative" as const],
+		})
+		const rows = [row("api"), row("worker")]
+		expect(pageTemporalities(rows, 3)).toEqual({ "jobs.processed::sum": ["cumulative"] })
+		// Two rows on a page of two: a third service, reporting deltas, may be past the cut.
+		expect(pageTemporalities(rows, 2)).toEqual({})
 	})
 
 	test("a metric's unit is the first one any of its services declares", () => {

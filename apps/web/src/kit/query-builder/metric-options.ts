@@ -62,6 +62,19 @@ export const reportedTemporalities = (
 		return Rec.set(byMetric, value, Arr.dedupe([...known, ...row.temporalities]))
 	})
 
+/** The picker's page, in catalog rows: one per metric and service, newest first. */
+const METRIC_PAGE_ROWS = 100
+
+/**
+ * `reportedTemporalities` of one catalog page. A full page may have cut a metric's other services,
+ * so it names none: one cut delta row would make a mixed counter read as running totals only.
+ */
+export const pageTemporalities = (
+	rows: ReadonlyArray<TemporalityRow>,
+	pageRows: number = METRIC_PAGE_ROWS,
+): Readonly<Record<string, typeof MetricTemporalitiesSchema.Type>> =>
+	rows.length >= pageRows ? Rec.empty() : reportedTemporalities(rows)
+
 /**
  * The unit each metric declares, by `name::type`. The catalog holds one row per service and a
  * service may report none, so the first row that names a unit speaks for the metric.
@@ -76,11 +89,11 @@ export const declaredUnits = (rows: ReadonlyArray<CatalogRow>): Readonly<Record<
 
 /** One page of 100 metrics for the search, reduced to picker options. */
 export const listMetricOptions = (search: string) =>
-	listMetrics({ data: { limit: 100, ...(search === "" ? undefined : { search }) } }).pipe(
+	listMetrics({ data: { limit: METRIC_PAGE_ROWS, ...(search === "" ? undefined : { search }) } }).pipe(
 		Effect.mapBoth({
 			onSuccess: (response): MetricPage => {
 				const units = declaredUnits(response.data)
-				const temporalities = reportedTemporalities(response.data)
+				const temporalities = pageTemporalities(response.data)
 				return {
 					options: Arr.dedupeWith(
 						Arr.map(
