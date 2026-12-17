@@ -4,7 +4,7 @@ import { DateTime, Number as Num, Array as Arr, Order, Schema } from "effect"
 import type { ServiceRuntime } from "../kit/service-runtimes"
 import type { Issue, Usage, Workload } from "../pages/service-detail/data"
 import type { ServiceDeploys } from "../pages/service-detail/data"
-import type { DependencyBundle, Operation } from "../pages/service-detail/data"
+import type { DependencyBundle, Operation, RuntimeMetrics } from "../pages/service-detail/data"
 import { type Commit, type DetailPoint, type Release } from "../kit/service-metrics/points"
 
 // `/lab/service-runtimes`: one hour of `fleet-api`, a Go API on Google Cloud Run behind
@@ -311,3 +311,68 @@ export const RUNTIMES_SOURCE_MAPS: ReadonlyArray<V2SourceMap> = Arr.map(
 			last_used_at: index === 0 ? iso(Num.subtract(RUNTIMES_NOW, Num.multiply(12, MINUTE))) : null,
 		}),
 )
+
+const runtimePoints = (value: (index: number) => number) =>
+	Array.from({ length: BUCKETS }, (_, index) => ({
+		bucket: iso(Num.sum(start, Num.multiply(index, MINUTE))),
+		value: value(index),
+	}))
+
+/** `fleet-api` is a Go service: memory climbs between collections, goroutines follow the traffic. */
+export const RUNTIMES_RUNTIME_METRICS: RuntimeMetrics = {
+	runtime: "go",
+	version: "1.25.4",
+	series: [
+		{
+			id: "memory",
+			label: "Memory used",
+			hint: "Memory the Go runtime uses, summed over memory types and instances.",
+			unit: "bytes",
+			aggregation: "avg",
+			metricName: "go.memory.used",
+			points: runtimePoints((index) =>
+				Num.round(
+					Num.multiply(
+						Num.sum(
+							Num.sum(148, Num.multiply(Num.remainder(index, 9), 6)),
+							Num.multiply(wobble(index, 0.7), 5),
+						),
+						1_048_576,
+					),
+					0,
+				),
+			),
+		},
+		{
+			id: "goroutines",
+			label: "Goroutines",
+			hint: "Live goroutines, summed over instances.",
+			unit: "count",
+			aggregation: "avg",
+			metricName: "go.goroutine.count",
+			points: runtimePoints((index) =>
+				Num.round(
+					Num.sum(Num.sum(214, Num.multiply(wobble(index, 0.3), 28)), index > 38 ? 22 : 0),
+					0,
+				),
+			),
+		},
+		{
+			id: "gc-pause",
+			label: "GC pause",
+			hint: "The longest collection pause in each interval, on any instance.",
+			unit: "seconds",
+			aggregation: "max",
+			metricName: "go.memory.gc.pause.duration",
+			points: runtimePoints((index) =>
+				Num.sum(
+					Num.sum(0.00042, Num.multiply(Math.abs(wobble(index, 1.9)), 0.00031)),
+					index === 41 ? 0.0019 : 0,
+				),
+			),
+		},
+	],
+}
+
+/** The same service before its runtime instrumentation is started: spans name Go, no `go.*` metric arrives. */
+export const RUNTIMES_RUNTIME_ONRAMP: RuntimeMetrics = { runtime: "go", version: "1.25.4", series: [] }

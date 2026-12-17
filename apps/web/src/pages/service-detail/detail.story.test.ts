@@ -25,7 +25,7 @@ import { SERVICE_SOURCE_MAPS_LIMIT } from "../../kit/source-maps"
 import { downMonitor, httpMonitor } from "../../kit/uptime/test-monitors"
 import { DebouncedSearchInput, DebouncedSearchInputProps } from "@maple/views/kit/DebouncedSearchInput"
 import { Navigate } from "../../app-requests"
-import type { Endpoint, Operation, OverviewData, ServiceDeploys } from "./data"
+import type { Endpoint, Operation, OverviewData, RuntimeMetrics, ServiceDeploys } from "./data"
 import { serviceDetailFixtureProps } from "./fixtures"
 import {
 	CompleteServiceDetailReloadSpin,
@@ -215,6 +215,7 @@ describe("service detail reads", () => {
 							"usage",
 							"workloads",
 							"runtimes",
+							"runtimeMetrics",
 							"dependencies",
 							"uptime",
 							"deploys",
@@ -224,6 +225,11 @@ describe("service detail reads", () => {
 					)
 					assert.notInclude(asked, "profile")
 					assert.notInclude(asked, "endpoints")
+					assert.deepPropertyVal(argsOf(s, "runtimeMetrics", Fields), "input", {
+						serviceName: "payment-svc",
+						startTime: WINDOW.startTime,
+						endTime: WINDOW.endTime,
+					})
 					assert.deepPropertyVal(argsOf(s, "overview", Fields), "input", {
 						serviceName: "payment-svc",
 						startTime: WINDOW.startTime,
@@ -941,6 +947,108 @@ describe("service detail, Uptime card", () => {
 						Locator.attr("href", "/alerts/uptime"),
 					),
 				).toExist()
+			}),
+		))
+})
+
+describe("service detail, Runtime card", () => {
+	const ON = (runtimeMetrics: RuntimeMetrics) =>
+		drawn({}, { overview: OVERVIEW, runtimeMetrics }, { serviceName: "checkout-api" })
+	const points = (...values: ReadonlyArray<number>) =>
+		Arr.map(values, (value, index) => ({ bucket: `2026-10-01T11:0${index}:00.000Z`, value }))
+	const GO: RuntimeMetrics = {
+		runtime: "go",
+		version: "1.25.4",
+		series: [
+			{
+				id: "memory",
+				label: "Memory used",
+				hint: "Memory the Go runtime uses, summed over memory types and instances.",
+				unit: "bytes",
+				aggregation: "avg",
+				metricName: "go.memory.used",
+				points: points(50_331_648, 67_108_864),
+			},
+			{
+				id: "goroutines",
+				label: "Goroutines",
+				hint: "Live goroutines, summed over instances.",
+				unit: "count",
+				aggregation: "avg",
+				metricName: "go.goroutine.count",
+				points: points(212, 240),
+			},
+			{
+				id: "gc-pause",
+				label: "GC pause",
+				hint: "The longest collection pause in each interval, on any instance.",
+				unit: "seconds",
+				aggregation: "max",
+				metricName: "go.memory.gc.pause.duration",
+				points: points(0.0004, 0.0021),
+			},
+		],
+	}
+	const TEMPLATE_LINK = HtmlLocator.role("link", { name: "Runtime dashboard" })
+
+	it("a service that reports runtime metrics shows its runtime, three series and the runtime's template", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* ON(GO)
+				s.expect(Locator.text("Go 1.25.4")).toExist()
+				s.expect(Locator.text("Memory used")).toExist()
+				s.expect(Locator.text("64.0 MB")).toExist()
+				s.expect(Locator.text("Goroutines")).toExist()
+				s.expect(Locator.text("240")).toExist()
+				s.expect(Locator.text("GC pause")).toExist()
+				s.expect(Locator.text("2.1ms")).toExist()
+				s.expect(Locator.text("longest in this window")).toExist()
+				s.expect(
+					Locator.and(
+						TEMPLATE_LINK,
+						Locator.attr("href", "/dashboards/templates?template=go-runtime"),
+					),
+				).toExist()
+			}),
+		))
+
+	it("a known runtime that sends no runtime metrics says what would send them, with no empty tiles", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* ON({ runtime: "nodejs", version: "22.11.0", series: [] })
+				s.expect(Locator.text("Node.js 22.11.0")).toExist()
+				s.expect(
+					Locator.text(
+						"No runtime metrics from checkout-api in this window. @opentelemetry/instrumentation-runtime-node sends them, and @opentelemetry/auto-instrumentations-node includes it.",
+					),
+				).toExist()
+				s.expect(Locator.text("Heap used")).toBeAbsent()
+				s.expect(
+					Locator.and(
+						TEMPLATE_LINK,
+						Locator.attr("href", "/dashboards/templates?template=nodejs-runtime"),
+					),
+				).toExist()
+			}),
+		))
+
+	it("a service whose runtime is unknown shows no Runtime card", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* ON(null)
+				s.expect(TEMPLATE_LINK).toBeAbsent()
+				s.expect(Locator.text("No runtime metrics", { exact: false })).toBeAbsent()
+			}),
+		))
+
+	it("no card while the read is out, and none when it fails", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* drawn({}, { overview: OVERVIEW }, { serviceName: "checkout-api" })
+				s.expect(TEMPLATE_LINK).toBeAbsent()
+				s.loadFailed("runtimeMetrics", toLoadFailure("boom"))
+				s.expect(TEMPLATE_LINK).toBeAbsent()
+				s.expect(Locator.text("No runtime metrics", { exact: false })).toBeAbsent()
 			}),
 		))
 })

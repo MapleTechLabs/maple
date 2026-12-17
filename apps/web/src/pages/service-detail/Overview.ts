@@ -22,6 +22,7 @@ import { footprintPanel } from "./Footprint"
 import { deployCallout, healthStrip } from "./Health"
 import { ServiceDetailMessage as Message } from "./messages"
 import { SPARKLINE_TOKEN, topOperationsPanel } from "./panels"
+import { runtimePanel } from "./Runtime"
 import { SourceMapsPanel } from "./SourceMaps"
 import { type Detail, mergedPoints } from "./state"
 import { uptimePanel } from "./Uptime"
@@ -129,7 +130,12 @@ export const overviewTab = (h: H, model: Detail) => {
 	const deploys = deployChecksOf(model)
 	// The optional cards share one two-column row; alone, a card takes the full width.
 	const sideCards = Arr.filter(
-		[uptimePanel(h, model), SourceMapsPanel(h, model, clock), footprintPanel(h, model, envFilterActive)],
+		[
+			uptimePanel(h, model),
+			SourceMapsPanel(h, model, clock),
+			runtimePanel(h, model),
+			footprintPanel(h, model, envFilterActive),
+		],
 		(card) => card !== null,
 	)
 	return VStack(h, { gap: "3" }).children(
