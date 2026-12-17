@@ -28,9 +28,9 @@ export const DECISION_KIND_LABEL = {
 
 /** One line per kind, under the filter that lists it. */
 export const DECISION_KIND_MEANING = {
-	page: "A page for the service, sent to the Pages destinations",
-	update: "An update on an open page, sent to the Pages destinations",
-	warn: "A low-urgency warning, sent to the Warnings destinations",
+	page: "A page for the service. It goes to the Pages destinations, when any are set",
+	update: "An update on an open page. It goes to the Pages destinations, when any are set",
+	warn: "A low-urgency warning. It goes to the Warnings destinations, when any are set",
 	held: "A candidate that was held back, with no notification",
 	database_review: "A database signal flagged for review, with no notification",
 	recurrence_review: "A recurring pattern flagged for review, with no notification",

@@ -157,7 +157,7 @@ export const DecisionFilter = (
 export const Legend = (h: H, selected: Kind | null) =>
 	Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 		selected === null
-			? "Pages, updates and warnings go to the destinations above. Held, review and diagnostic rows never notify."
+			? "Pages, updates and warnings go to the destinations above, when any are set. Held, review and diagnostic rows never notify."
 			: `${DECISION_KIND_MEANING[selected]}.`,
 	)
 

@@ -170,7 +170,9 @@ describe("smart alerts", () => {
 					s.loaded("pages", pageArgs("warn"), decisionPage(warns))
 					s.expect(HtmlLocator.role("row")).toHaveCount(warns.length + 1)
 					s.expect(
-						Locator.text("A low-urgency warning, sent to the Warnings destinations."),
+						Locator.text(
+							"A low-urgency warning. It goes to the Warnings destinations, when any are set.",
+						),
 					).toExist()
 					s.expect(tab(/^Warnings/)).toHaveAttribute("aria-selected", "true")
 					s.expect(tab(/^All/)).toHaveAttribute("aria-selected", "false")
