@@ -9982,6 +9982,19 @@ SELECT
         LIMIT 10000
         FORMAT JSON
 
+-- builder:promql:promqlMetricResourceValuesQuery:default  [bd735d11]
+SELECT
+          metric_resources.ResourceAttributes['k8s.pod.name'] AS attributeValue
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toStartOfFiveMinutes(toDateTime(intDiv((1767263400000), 1000))))
+          AND (metric_resources.Bucket <= toDateTime(intDiv((1767449700000), 1000)))
+          AND metric_resources.ResourceAttributes['k8s.pod.name'] != ''
+        GROUP BY attributeValue
+        ORDER BY attributeValue ASC
+        LIMIT 10000
+        FORMAT JSON
+
 -- builder:promql:promqlPushdownGroupQuery:default  [2d87a209]
 SELECT
           ('') AS series,

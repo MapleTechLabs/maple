@@ -13,7 +13,12 @@ import { resolveColor, type ThemeColors } from "@maple/views/kit/charts/ChartEnv
 import { Sparkline } from "@maple/views/kit/charts/Sparkline"
 import { Badge } from "@maple/views/kit/Display"
 import { ListFooter } from "@maple/views/kit/ListFooter"
-import { METRIC_TYPE_COLORS, MetricTypeBadge } from "@maple/views/kit/MetricType"
+import {
+	METRIC_TYPE_COLORS,
+	MetricTemporalityBadge,
+	metricTemporalityLabel,
+	MetricTypeBadge,
+} from "@maple/views/kit/MetricType"
 import { rowFocusAttributes } from "@maple/views/kit/RowFocus"
 import type { SelectOption } from "@maple/views/kit/Select"
 import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
@@ -139,6 +144,15 @@ const SparklineChart = <M>(
 	)
 }
 
+/** `cumulative: Each data point is…`, or no tooltip when no temporality is known. */
+const temporalityTitle = (temporalities: PreviewEntry["temporalities"]): string | undefined =>
+	Option.getOrUndefined(
+		Option.map(
+			Option.fromNullOr(metricTemporalityLabel(temporalities)),
+			({ label, title }) => `${label}: ${title}`,
+		),
+	)
+
 const PreviewCard = <M>(
 	h: Html.H<M>,
 	options: GridOptions<M>,
@@ -160,7 +174,12 @@ const PreviewCard = <M>(
 					mono: true,
 					className: typographyClass({ size: "xs", weight: "medium" }),
 				}),
-				MetricTypeBadge(h, entry.metricType),
+				// A card leaves the name about 24 characters: the temporality is the type's tooltip
+				// here, and a badge in the table and on the metric's page.
+				h.span
+					.class("shrink-0")
+					.attr("title", temporalityTitle(entry.temporalities))
+					.children(MetricTypeBadge(h, entry.metricType)),
 			),
 			h.div.class("h-12 w-full").children(
 				values.length >= 2
@@ -219,6 +238,8 @@ export const PreviewGrid = <M>(h: Html.H<M>, options: GridOptions<M>) => {
 // --- the table ----------------------------------------------------------------------------------
 
 const MD_CELL = "hidden md:table-cell"
+/** Room for the type badge and the temporality badge beside it. */
+const TYPE_COLUMN = "w-44"
 
 /** The keyboard-focused row, which a step scrolls into view. */
 export const MetricsFocusedRow = Html.ref("MetricsFocusedRow", "tr")
@@ -227,7 +248,12 @@ export const LoadingTable = <M>(h: Html.H<M>) =>
 	TableSkeleton(h, {
 		columns: [
 			{ header: "Metric name", headClassName: "w-[40%]", skeleton: "w-48" },
-			{ header: "Type", headClassName: `${MD_CELL} w-24`, cellClassName: MD_CELL, skeleton: "w-16" },
+			{
+				header: "Type",
+				headClassName: `${MD_CELL} ${TYPE_COLUMN}`,
+				cellClassName: MD_CELL,
+				skeleton: "w-16",
+			},
 			{
 				header: "Service",
 				headClassName: `${MD_CELL} w-32`,
@@ -297,7 +323,12 @@ const MetricTableRow = <M>(
 					),
 			),
 		),
-		TableCell(h, MD_CELL).children(MetricTypeBadge(h, metric.metricType)),
+		TableCell(h, MD_CELL).children(
+			HStack(h, { gap: "1", wrap: true }).children(
+				MetricTypeBadge(h, metric.metricType),
+				MetricTemporalityBadge(h, metric.temporalities),
+			),
+		),
 		TableCell(h, `${MD_CELL} overflow-hidden`).children(
 			metric.serviceName === ""
 				? EmptyValue(h, "text-xs")
@@ -329,7 +360,7 @@ export const MetricsTable = <M>(h: Html.H<M>, options: TableOptions<M>) => {
 						TableHeader(h).children(
 							TableRow(h).children(
 								TableHead(h, ["Metric name"], "w-[40%]"),
-								TableHead(h, ["Type"], "w-24"),
+								TableHead(h, ["Type"], TYPE_COLUMN),
 								TableHead(h, ["Service"], "w-32"),
 								TableHead(h, ["Points"], "w-24"),
 								TableHead(h, ["Last seen"], "w-24"),

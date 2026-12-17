@@ -86,6 +86,9 @@ export {
 } from "./metric-exemplars"
 export { metricDeclaredUnit, type MetricDeclaredUnit, type MetricDeclaredUnitInput } from "./metric-unit"
 export {
+	listMetricsWithTemporality,
+	type ListMetricsWithTemporalityInput,
+	type MetricCatalogEntry,
 	metricTemporality,
 	type MetricTemporalityInput,
 	type MetricTemporalityResult,

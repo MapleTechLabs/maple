@@ -175,20 +175,23 @@ const ALLOWED_AGGREGATIONS = {
 
 const ALLOWED_TRACES_NUMERIC_AGGREGATIONS: ReadonlySet<string> = new Set(TRACES_NUMERIC_AGGREGATIONS)
 
-// `sum` belongs here alongside rate/increase because those two assume
-// *cumulative* temporality — they lower to `metricsTimeseriesRateQuery`, which
-// reconstructs increments with `lagInFrame` over per-replica accumulation
-// epochs. A delta-temporality counter already exports its increment per
-// interval, so the correct aggregation is a plain `sum(Value)` per bucket, and
-// running rate/increase over it would double-difference the data. The query
-// builder has no temporality dimension to branch on, so both are offered and
-// `rate` stays first to keep the default unchanged for the common cumulative
-// case.
+// `sum` stays beside rate and increase: a delta counter exports its increment per interval, so
+// `sum(Value)` per bucket is its total. Rate and increase read both temporalities (a delta sample
+// is already the increment), so `rate` is first and the default whatever the counter reports.
 const METRICS_AGGREGATIONS_MONOTONIC_SUM = [
 	{ label: "rate", value: "rate" },
 	{ label: "increase", value: "increase" },
 	{ label: "sum", value: "sum" },
 ]
+
+/** Why `sum` says nothing about a counter that reports running totals. */
+export const CUMULATIVE_SUM_NOTE =
+	"This counter reports running totals, so sum adds the same total once per sample. Use rate or increase."
+
+// A counter seen as cumulative only: `sum` stays listed, since a saved query may hold it, but marked.
+const METRICS_AGGREGATIONS_CUMULATIVE_COUNTER = Arr.map(METRICS_AGGREGATIONS_MONOTONIC_SUM, (option) =>
+	option.value === "sum" ? { ...option, note: "not meaningful", title: CUMULATIVE_SUM_NOTE } : option,
+)
 
 const METRICS_AGGREGATIONS_GAUGE_LIKE = [
 	{ label: "avg", value: "avg" },
@@ -206,15 +209,42 @@ const METRICS_AGGREGATIONS_HISTOGRAM = [
 	...METRICS_AGGREGATIONS_PERCENTILES,
 ]
 
+/** An aggregation the picker lists; `note` and `title` mark one that says nothing for the metric. */
+export type MetricsAggregationOption = Readonly<{
+	label: string
+	value: string
+	note?: string
+	title?: string
+}>
+
+/** The temporalities a metric reported with: none when unknown (a gauge, hours from before the catalog column). */
+export type MetricTemporalities = ReadonlyArray<"delta" | "cumulative">
+
+/** A monotonic sum seen as cumulative only: every sample is a running total. */
+export const isCumulativeCounter = (
+	metricType: QueryBuilderMetricType,
+	isMonotonic: boolean | undefined,
+	temporalities: MetricTemporalities | undefined,
+): boolean =>
+	metricType === "sum" &&
+	isMonotonic !== false &&
+	temporalities !== undefined &&
+	temporalities.length === 1 &&
+	temporalities[0] === "cumulative"
+
 export function getMetricsAggregations(
 	metricType: QueryBuilderMetricType,
 	isMonotonic?: boolean,
-): Array<{ label: string; value: string }> {
+	temporalities?: MetricTemporalities,
+): ReadonlyArray<MetricsAggregationOption> {
 	// A Sum metric explicitly flagged non-monotonic is an UpDownCounter — it can
 	// decrease, so rate/increase are meaningless for it and the gauge-like set is
 	// correct. `undefined` keeps the old assumption (Sum metrics in OpenTelemetry
 	// are overwhelmingly monotonic counters) so callers that don't know stay on
 	// rate/increase.
+	if (isCumulativeCounter(metricType, isMonotonic, temporalities)) {
+		return METRICS_AGGREGATIONS_CUMULATIVE_COUNTER
+	}
 	if (metricType === "sum" && isMonotonic !== false) {
 		return METRICS_AGGREGATIONS_MONOTONIC_SUM
 	}
@@ -224,13 +254,18 @@ export function getMetricsAggregations(
 	return METRICS_AGGREGATIONS_GAUGE_LIKE
 }
 
+/**
+ * The aggregation a metric keeps when it is picked: the current one when it is listed and means
+ * something for the metric, else the first listed. A marked option is never picked for the user.
+ */
 export function resetAggregationForMetricType(
 	currentAggregation: string,
 	metricType: QueryBuilderMetricType,
 	isMonotonic: boolean,
+	temporalities?: MetricTemporalities,
 ): string {
-	const validOptions = getMetricsAggregations(metricType, isMonotonic)
-	if (Arr.some(validOptions, (opt) => opt.value === currentAggregation)) {
+	const validOptions = getMetricsAggregations(metricType, isMonotonic, temporalities)
+	if (Arr.some(validOptions, (opt) => opt.value === currentAggregation && opt.note === undefined)) {
 		return currentAggregation
 	}
 	return validOptions[0]?.value ?? "avg"

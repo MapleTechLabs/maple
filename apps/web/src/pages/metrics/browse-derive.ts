@@ -19,6 +19,8 @@ export interface PreviewEntry {
 	readonly metricUnit: string
 	readonly metricDescription: string
 	readonly serviceNames: ReadonlyArray<string>
+	/** Every temporality a service reported the metric with. */
+	readonly temporalities: MetricRow["temporalities"]
 }
 
 export const entryKey = (metricName: string, metricType: string): string => `${metricName}::${metricType}`
@@ -30,9 +32,14 @@ export const toEntries = (rows: ReadonlyArray<MetricRow>): ReadonlyArray<Preview
 		const key = entryKey(row.metricName, row.metricType)
 		const existing = byMetric.get(key)
 		if (existing !== undefined) {
-			if (row.serviceName !== "" && !existing.serviceNames.includes(row.serviceName)) {
-				byMetric.set(key, { ...existing, serviceNames: [...existing.serviceNames, row.serviceName] })
-			}
+			byMetric.set(key, {
+				...existing,
+				serviceNames:
+					row.serviceName !== "" && !existing.serviceNames.includes(row.serviceName)
+						? [...existing.serviceNames, row.serviceName]
+						: existing.serviceNames,
+				temporalities: Arr.dedupe([...existing.temporalities, ...row.temporalities]),
+			})
 			return
 		}
 		byMetric.set(key, {
@@ -41,6 +48,7 @@ export const toEntries = (rows: ReadonlyArray<MetricRow>): ReadonlyArray<Preview
 			metricUnit: row.metricUnit,
 			metricDescription: row.metricDescription,
 			serviceNames: row.serviceName === "" ? [] : [row.serviceName],
+			temporalities: row.temporalities,
 		})
 	})
 	return [...byMetric.values()]

@@ -38,15 +38,27 @@ const timeScope = (output: Output): NonNullable<ToolDoc["scope"]> => [
 	["Service", output.service],
 ]
 
-/** A log's resource attributes have no key catalogue: the rollup's `resource` scope is fed by spans. */
+/** A log record listing leaves the resource out: it has its own scope. */
 const LOG_RESOURCE_NOTE =
-	"Log resource attributes (k8s.pod.name, host.name, service.version) have no key catalogue, so they are not listed here. " +
-	"Read them off real entries with search_logs include_attributes=true limit=5. Services that also send traces usually carry the same resource: explore_attributes source=traces scope=resource. " +
+	"Log resource attributes (k8s.pod.name, host.name, service.version) are listed by scope=resource. " +
 	'Filter logs on one with search_logs attribute_filters=[{"key":"...","value":"...","scope":"resource"}].'
+
+/** The rollup falls back to the trace-fed scope for a window with no log resource rows. */
+const LOG_RESOURCE_SCOPE_NOTE =
+	"Listed from the resources of log records. A window that holds none yet (hours from before log resources were catalogued, or no logs) lists the resources of spans instead."
+
+/** The log resource value rollup leaves out the keys that name one instance. */
+const LOG_RESOURCE_VALUES_HINT =
+	"Values of per-instance keys (k8s.pod.name, k8s.pod.uid, container.name, process.pid, ip and mac addresses) are not catalogued. search_logs include_attributes=true shows them on real entries."
 
 /** The value rollup leaves some keys out, so an empty listing does not mean the key is unused. */
 const LOG_VALUES_HINT =
 	"Values of id-like keys, header keys and long numbers are not catalogued. search_logs with attribute_filters on the key (mode exists) and include_attributes shows real values."
+
+/** The metric label rollup covers every metric type; hours from before that hold sum labels only. */
+const METRIC_ROLLUP_NOTE =
+	"Keys from an org-wide rollup of the data-point labels of every metric type (sums, gauges, histograms; span-metrics labels included). " +
+	"Hours recorded before the rollup covered gauges and histograms hold sum labels only. Pass metric_name for one metric's own labels."
 
 const LOG_SERVICE_NOTE =
 	"`service` was not applied: log attribute keys and values come from an org-wide hourly rollup that holds no service."
@@ -61,7 +73,9 @@ const sourceLabelOf = (output: Output): string =>
 const otherSourceLabel = (output: Output): string =>
 	output.source === "metrics"
 		? output.metricName === undefined
-			? "metrics (all sum metrics)"
+			? output.scope === "resource"
+				? "metrics (resource attributes)"
+				: "metrics (all metrics)"
 			: `metrics (${output.metricName})`
 		: output.source === "product_events"
 			? output.eventName === undefined
@@ -81,36 +95,18 @@ const eventScope = (output: Output) => ({
 	end_time: output.timeRange.end,
 })
 
-/** source=logs scope=resource: there is no catalogue to read, so the answer is where the keys are. */
-const renderLogResource = (output: Output): ToolDoc => ({
-	title: output.key === undefined ? "Attribute Keys" : `Attribute Values: ${output.key}`,
-	scope: [["Source", sourceLabelOf(output)], ...(timeScope(output) ?? [])],
-	blocks: [],
-	empty: {
-		message: "Nothing to list: log resource attributes are not catalogued.",
-		hints: output.notes ?? [],
-	},
-	next: [
-		doc.next(
-			"explore_attributes",
-			{
-				source: "traces",
-				scope: "resource",
-				...(output.key === undefined ? undefined : { key: output.key }),
-			},
-			"list the resource attributes services put on their spans",
-		),
-	],
-})
-
-/** The logs that carry a log record key, at its most common value when one was found. */
+/** The logs that carry a key, on the record or on its resource, at its most common value when one was found. */
 const logValueNext = (output: Output, key: string): NextCall => {
 	const top = output.values?.[0]
 	return doc.next(
 		"search_logs",
 		{
 			attribute_filters: stringifyJson([
-				{ key, ...(top === undefined ? undefined : { value: top.value }), scope: "span" },
+				{
+					key,
+					...(top === undefined ? undefined : { value: top.value }),
+					scope: output.scope === "resource" ? "resource" : "span",
+				},
 			]),
 			start_time: output.timeRange.start,
 			end_time: output.timeRange.end,
@@ -183,7 +179,15 @@ const renderValues = (output: Output, key: string): ToolDoc => {
 			? {
 					empty: {
 						message: "No values found for this key.",
-						...(output.source === "logs" ? { hints: [LOG_VALUES_HINT] } : undefined),
+						...(output.source === "logs"
+							? {
+									hints: [
+										output.scope === "resource"
+											? LOG_RESOURCE_VALUES_HINT
+											: LOG_VALUES_HINT,
+									],
+								}
+							: undefined),
 					},
 				}
 			: undefined),
@@ -250,15 +254,9 @@ const renderKeys = (output: Output): ToolDoc => {
 		output.source === "group_properties"
 			? output.source
 			: "traces"
-	const unscopedMetrics = output.source === "metrics" && output.metricName === undefined
-	const rollupNote = unscopedMetrics
-		? [
-				doc.text(
-					"Keys from an org-wide rollup of sum metrics (span-metrics labels included; gauges and " +
-						"histograms are not). Pass metric_name for one metric's own labels.",
-				),
-			]
-		: []
+	const unscopedMetrics =
+		output.source === "metrics" && output.metricName === undefined && output.scope !== "resource"
+	const rollupNote = unscopedMetrics ? [doc.text(METRIC_ROLLUP_NOTE)] : []
 	return {
 		title: "Attribute Keys",
 		scope: [["Source", sourceLabelOf(output)], ...(timeScope(output) ?? [])],
@@ -315,7 +313,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 		title: "Explore Attributes",
 		description:
 			"Discover attribute keys and their values, for filtering in query_data, search_traces and search_logs. " +
-			"source=logs lists the attributes log records carry (for search_logs attribute_filters); a log's resource attributes are not catalogued, so use source=traces scope=resource for those keys. " +
+			"source=logs lists the attributes log records carry (for search_logs attribute_filters), and with scope=resource the resource attributes of logs (k8s.pod.name, host.name). " +
 			"source=product_events lists the properties `track()` and server events carry (narrow to one event with event_name). " +
 			"source=user_properties and group_properties list the properties users and accounts carry (identify() traits, set/set_once writes), at their current value, for user_property_filters and group_by=user_property. " +
 			"source=services instead lists the environments and commit SHAs seen in the window.",
@@ -330,15 +328,15 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 					"group_properties",
 					"services",
 				],
-				"'traces' for span or resource attributes, 'logs' for log record attributes, 'metrics' for metric labels, 'product_events' for event properties, 'user_properties' / 'group_properties' for user and account properties, 'services' for environments and commit SHAs",
+				"'traces' for span or resource attributes, 'logs' for log record or log resource attributes, 'metrics' for metric labels, 'product_events' for event properties, 'user_properties' / 'group_properties' for user and account properties, 'services' for environments and commit SHAs",
 			),
 			scope: P.optionalOneOf(
 				["span", "resource"],
-				"Span or resource attributes (traces only; default span). source=logs has no resource catalogue: scope=resource there returns a pointer to source=traces scope=resource instead of keys",
+				"'span' (default) for the attributes of spans or log records, 'resource' for the resource attributes of the source's own rows (traces and logs; for metrics without metric_name or service)",
 			),
 			metric_name: P.optionalText(
 				"source=metrics: list this metric's own data-point labels (any metric type). Without it, keys come " +
-					"from an org-wide rollup of sum metrics only",
+					"from an org-wide rollup of every metric type's labels",
 			),
 			metric_type: P.optionalOneOf(
 				MetricType.literals,
@@ -449,33 +447,30 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 			}
 
 			if (params.source === "logs") {
-				// Never the rollup's `resource` scope: spans feed it, so its keys are not log keys.
-				if (scope === "resource") {
-					return {
-						source: "logs",
-						scope,
-						timeRange,
-						...(params.key === undefined ? { keys: [] } : { key: params.key, values: [] }),
-						notes: [LOG_RESOURCE_NOTE],
-					}
-				}
+				// The log's own scopes: `log` for the record, `log_resource` for its resource.
+				const isResource = scope === "resource"
 				const logs = {
 					source: "logs",
+					...(isResource ? { scope } : undefined),
 					timeRange: { startTime: st, endTime: et },
 					limit: params.limit,
 				} satisfies ExploreAttributesInput
+				const scopeOf = isResource ? { scope } : undefined
 				const serviceNote = params.service === undefined ? [] : [LOG_SERVICE_NOTE]
+				const scopeNotes = isResource ? [LOG_RESOURCE_SCOPE_NOTE] : []
 				if (params.key !== undefined) {
 					const values = yield* exploreAttributeValues({ ...logs, key: params.key }).pipe(
 						provideExecutor,
 						Effect.mapError(mapError),
 					)
+					const notes = [...scopeNotes, ...serviceNote]
 					return {
 						source: "logs",
+						...scopeOf,
 						key: params.key,
 						timeRange,
 						values: Arr.map(values, (v) => ({ value: v.value, count: v.count })),
-						...(serviceNote.length > 0 ? { notes: serviceNote } : undefined),
+						...(notes.length > 0 ? { notes } : undefined),
 					}
 				}
 				const keys = yield* exploreAttributeKeys(logs).pipe(
@@ -484,9 +479,10 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 				)
 				return {
 					source: "logs",
+					...scopeOf,
 					timeRange,
 					keys: Arr.map(keys, (k) => ({ key: k.key, count: k.count })),
-					notes: [LOG_RESOURCE_NOTE, ...serviceNote],
+					notes: [...(isResource ? scopeNotes : [LOG_RESOURCE_NOTE]), ...serviceNote],
 				}
 			}
 
@@ -500,8 +496,14 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 								: { metricType: params.metric_type }),
 						}
 					: undefined
-			// Span/resource scoping is a traces concept; metrics output carries none.
-			const scopeField = params.source === "traces" ? { scope } : undefined
+			// Metric labels are one scope; a metrics output names `resource` only when the resource
+			// rollup answered, which a metric name or a service rules out (`signalResourceScope`).
+			const isMetricResources =
+				isMetrics &&
+				scope === "resource" &&
+				params.metric_name === undefined &&
+				params.service === undefined
+			const scopeField = params.source === "traces" || isMetricResources ? { scope } : undefined
 			const baseInput = {
 				source: params.source,
 				scope,
@@ -565,12 +567,10 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 			}
 		}),
 		render: (output) =>
-			output.source === "logs" && output.scope === "resource"
-				? renderLogResource(output)
-				: output.key !== undefined
-					? renderValues(output, output.key)
-					: output.source === "services"
-						? renderServices(output)
-						: renderKeys(output),
+			output.key !== undefined
+				? renderValues(output, output.key)
+				: output.source === "services"
+					? renderServices(output)
+					: renderKeys(output),
 	})
 }

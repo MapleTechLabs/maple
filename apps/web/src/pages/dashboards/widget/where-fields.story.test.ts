@@ -116,6 +116,26 @@ describe("widget where fields", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("a list on logs reads its attribute and resource values from logs, not from traces", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const active = yield* edited(
+						Msg.ClickedPanelType({ panel: "list" }),
+						Msg.ChangedProduct({ edit: ProductEdit.SetListSource({ source: "logs" }) }),
+						Msg.FocusedQueryEditor(),
+					)
+					active.keepPending("autocomplete")
+					const view = yield* drawn(active.model)
+					view.keepPending("autocomplete").expectMount(MountListColumnDrag({}))
+					expect(fieldProps(view, "widget-list-filter")?.lookups).toMatchObject({
+						attr: { _tag: "Span", source: "logs" },
+						resource: { _tag: "Resource", source: "logs" },
+					})
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("the paths population offers the facets' countries and writes what the field asks for", () =>
 		expect(
 			run(

@@ -306,6 +306,7 @@ describe("logs advanced filter", () => {
 				assert.deepStrictEqual(argsOf(s, "resourceKeys"), {
 					orgId: "org_parity",
 					window: FIXTURE_WINDOW,
+					signal: "logs",
 				})
 				s.keepPending("resourceKeys")
 			}),

@@ -7,14 +7,16 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { defaultSpaceAggregation, MetricsMetric } from "@maple/domain/query-engine"
-import { getMetricsAggregations } from "@maple/query-client/query-builder"
+import { getMetricsAggregations, type MetricsAggregationOption } from "@maple/query-client/query-builder"
 import { QUERY_BUILDER_SPACE_AGGREGATIONS } from "@maple/query-model"
 import { Combobox } from "@maple/views/kit/Combobox"
 import { ComboboxChipsView, ComboboxView } from "@maple/views/kit/ComboboxView"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { MetricTemporalityBadge } from "@maple/views/kit/MetricType"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { groupBySelectionOf, type QueryDraft } from "../query-builder/draft"
+import { AggregationWarning } from "../query-builder/aggregation-options"
 import { metricValueOf } from "../query-builder/metric-options"
 import { groupByChoicesOf } from "../query-builder/metrics-body"
 import { metricPickerIdOf } from "../query-builder/panel"
@@ -36,6 +38,15 @@ const optionsWith = (query: MetricsQuery, value: string, options: ReadonlyArray<
 				{ value, label: `${query.metricName} (${query.metricType})`, isMonotonic: query.isMonotonic },
 				...options,
 			]
+
+/** What the draft's metric reported with, when the fetched page lists it; unknown otherwise. */
+const temporalitiesOf = (props: QueryPanelProps, query: MetricsQuery) =>
+	Option.getOrUndefined(
+		Option.flatMapNullishOr(
+			Arr.findFirst(props.metricOptions, (option) => option.value === metricValueOf(query)),
+			(option) => option.temporalities,
+		),
+	)
 
 const Picker = (h: H, props: QueryPanelProps, query: MetricsQuery) => {
 	const value = query.metricName === "" ? "" : metricValueOf(query)
@@ -90,6 +101,8 @@ const Picker = (h: H, props: QueryPanelProps, query: MetricsQuery) => {
 					Typography(h, { size: "xs", tone: "muted", mono: true, className: "shrink-0" }).children(
 						query.metricType,
 					),
+				query.metricName !== "" &&
+					MetricTemporalityBadge(h, temporalitiesOf(props, query) ?? [], "xs"),
 				parts.rest,
 			)
 		},
@@ -132,7 +145,7 @@ const AggregationRow = (
 	select: Readonly<{
 		field: "aggregation" | "aggregation-across"
 		value: string
-		options: ReadonlyArray<{ value: string; label: string }>
+		options: ReadonlyArray<MetricsAggregationOption>
 	}>,
 	label: string,
 	tail: ReadonlyArray<Content>,
@@ -147,7 +160,12 @@ const AggregationRow = (
 		toView: (parts) =>
 			h.div
 				.class("flex items-center gap-2 flex-wrap")
-				.children(Eyebrow(h, { className: "shrink-0" }, [label]), parts, tail),
+				.children(
+					Eyebrow(h, { className: "shrink-0" }, [label]),
+					parts,
+					tail,
+					AggregationWarning(h, select.options, select.value),
+				),
 	})
 
 // Histogram buckets merge across series; there is no per-series value to combine.
@@ -174,7 +192,11 @@ export const MetricsBody = (
 		{
 			field: "aggregation",
 			value: query.aggregation,
-			options: getMetricsAggregations(query.metricType, query.isMonotonic),
+			options: getMetricsAggregations(
+				query.metricType,
+				query.isMonotonic,
+				temporalitiesOf(props, query),
+			),
 		},
 		"Aggregate within time series",
 		[

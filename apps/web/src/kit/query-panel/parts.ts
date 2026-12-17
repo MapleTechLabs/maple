@@ -67,7 +67,13 @@ const lookupsOf = (
 		}
 	}
 	if (query.dataSource === "product_events" || window === null) return { attr: null, resource: null }
-	return { attr: { _tag: "Span", ...window }, resource: { _tag: "Resource", ...window } }
+	// A logs query filters on its own records and resources, which the traces need not hold.
+	return query.dataSource === "logs"
+		? {
+				attr: { _tag: "Span", source: "logs", ...window },
+				resource: { _tag: "Resource", source: "logs", ...window },
+			}
+		: { attr: { _tag: "Span", ...window }, resource: { _tag: "Resource", ...window } }
 }
 
 /** The text editor: the textarea under its highlight overlay, and its suggestion list. */
