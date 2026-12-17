@@ -28,8 +28,8 @@ export const RESULT_TTL_SECONDS = 60
 /** How long an identical call that hit a query limit is refused without running. */
 const BUDGET_TTL_SECONDS = 300
 
-const RESULT_BUCKET = "mcp-repeat-result"
-const BUDGET_BUCKET = "mcp-repeat-budget"
+/** One entry per call holds its last outcome, so a guarded call costs a single cache read. */
+const BUCKET = "mcp-repeat"
 
 /** Limits that depend on load rather than on the query, so a repeat may well pass. */
 const TRANSIENT_SETTINGS: ReadonlySet<string> = new Set(["max_threads", "data_source_rate_limit"])
@@ -38,19 +38,20 @@ const TRANSIENT_SETTINGS: ReadonlySet<string> = new Set(["max_threads", "data_so
 export const isTransientBudgetSetting = (setting: string): boolean => TRANSIENT_SETTINGS.has(setting)
 
 const StoredResult = Schema.Struct({
+	kind: Schema.Literal("result"),
 	at: Schema.Number,
 	content: Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })),
 	structuredContent: Schema.optional(Schema.Json),
 })
 
 const StoredBudget = Schema.Struct({
+	kind: Schema.Literal("budget"),
 	at: Schema.Number,
 	setting: Schema.String,
 	message: Schema.String,
 })
 
-const decodeResult = Schema.decodeUnknownOption(StoredResult)
-const decodeBudget = Schema.decodeUnknownOption(StoredBudget)
+const decodeOutcome = Schema.decodeUnknownOption(Schema.Union([StoredResult, StoredBudget]))
 const isBudgetError = Schema.is(McpQueryBudgetError)
 
 // BOUNDARY: tool input is unparsed JSON from the caller; only its shape is read, to order keys.
@@ -93,9 +94,12 @@ export const repeatKey = (
 const ageSeconds = (now: number, at: number): number =>
 	Num.max(0, Num.round(Num.divideUnsafe(Num.subtract(now, at), 1000), 0))
 
-/** A cache read that never fails the call: an unreadable entry is a miss. */
-const read = (cache: EdgeCacheServiceApi, bucket: string, key: string) =>
-	cache.rawGet<unknown>(bucket, key).pipe(Effect.orElseSucceed(() => Option.none<unknown>()))
+/** A cache read that never fails the call: an unreadable or undecodable entry is a miss. */
+const readOutcome = (cache: EdgeCacheServiceApi, key: string) =>
+	cache.rawGet<unknown>(BUCKET, key).pipe(
+		Effect.orElseSucceed(() => Option.none<unknown>()),
+		Effect.map(Option.flatMap(decodeOutcome)),
+	)
 
 /**
  * Wrap one tool call: refuse an identical call that just hit a query limit, reuse an identical
@@ -119,47 +123,43 @@ export const guardRepeats =
 		if (Option.isNone(encoded)) return run
 		const key = encoded.value
 		return Effect.gen(function* () {
-			const [budget, cached] = yield* Effect.all(
-				[read(cache, BUDGET_BUCKET, key), read(cache, RESULT_BUCKET, key)],
-				{ concurrency: 2 },
-			)
+			const outcome = yield* readOutcome(cache, key)
 			const now = yield* Clock.currentTimeMillis
-			const refused = Option.flatMap(budget, decodeBudget)
-			if (Option.isSome(refused)) {
+			const stored = Option.getOrUndefined(outcome)
+			if (stored?.kind === "budget") {
 				yield* Effect.annotateCurrentSpan("maple.mcp.repeat", "refused")
 				return yield* new McpQueryBudgetError({
-					message: `This exact call hit its query limit ${ageSeconds(now, refused.value.at)}s ago and would again, so it was not run. Change the call before retrying (a narrower window, more filters, a rollup table). The earlier failure: ${refused.value.message}`,
+					message: `This exact call hit its query limit ${ageSeconds(now, stored.at)}s ago and would again, so it was not run. Change the call before retrying (a narrower window, more filters, a rollup table). The earlier failure: ${stored.message}`,
 					pipeName: call.name,
-					setting: refused.value.setting,
+					setting: stored.setting,
 				})
 			}
-			const reused = Option.flatMap(cached, decodeResult)
-			if (Option.isSome(reused)) {
+			if (stored?.kind === "result") {
 				yield* Effect.annotateCurrentSpan("maple.mcp.repeat", "reused")
 				return {
-					...Option.match(Option.fromUndefinedOr(reused.value.structuredContent), {
+					...Option.match(Option.fromUndefinedOr(stored.structuredContent), {
 						onNone: () => undefined,
 						onSome: (structuredContent) => ({ structuredContent }),
 					}),
 					content: [
-						...reused.value.content,
+						...stored.content,
 						{
 							type: "text",
-							text: `(Same answer as the identical call ${ageSeconds(now, reused.value.at)}s ago: identical calls reuse it for ${RESULT_TTL_SECONDS}s. Change the arguments for a fresh read.)`,
+							text: `(Same answer as the identical call ${ageSeconds(now, stored.at)}s ago: identical calls reuse it for ${RESULT_TTL_SECONDS}s. Change the arguments for a fresh read.)`,
 						},
 					],
 				}
 			}
 			const defer = yield* EdgeCacheWriteDeferral
-			const remember = (bucket: string, value: unknown, ttlSeconds: number) =>
-				defer(cache.rawPut(bucket, key, value, ttlSeconds).pipe(Effect.ignore))
+			const remember = (value: unknown, ttlSeconds: number) =>
+				defer(cache.rawPut(BUCKET, key, value, ttlSeconds).pipe(Effect.ignore))
 			return yield* run.pipe(
 				Effect.tap((result) =>
 					result.isError === true
 						? Effect.void
 						: remember(
-								RESULT_BUCKET,
 								{
+									kind: "result",
 									at: now,
 									content: result.content,
 									structuredContent: result.structuredContent,
@@ -170,8 +170,7 @@ export const guardRepeats =
 				Effect.tapError((error) =>
 					isBudgetError(error) && !isTransientBudgetSetting(error.setting)
 						? remember(
-								BUDGET_BUCKET,
-								{ at: now, setting: error.setting, message: error.message },
+								{ kind: "budget", at: now, setting: error.setting, message: error.message },
 								BUDGET_TTL_SECONDS,
 							)
 						: Effect.void,
