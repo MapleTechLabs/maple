@@ -16,6 +16,8 @@ import {
 import type { AlertChecksRow } from "@maple/domain/tinybird"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertIncidents, AlertRuleClaims, AlertRules, AlertRuleStates } from "@maple/db/tables"
+import type { MapleDb } from "@maple/db/client"
+import { SILENT_GROUP_RESOLVE_DETAIL } from "./delivery/resolution-notes"
 import {
 	Number as Num,
 	Array as Arr,
@@ -89,7 +91,7 @@ import {
 	type RuleStateWrites,
 } from "./alert-service-shared"
 
-const NO_ABSENT_GROUPS: AbsentGroupPlan = { check: [], forget: [], deferred: [] }
+const NO_ABSENT_GROUPS: AbsentGroupPlan = { check: [], forget: [], deferred: [], expired: [] }
 
 // Storm fuse: cap issue-hub upserts per scheduler tick so a pathological
 // group-by rule opening hundreds of incidents can't stall the per-minute tick.
@@ -778,6 +780,7 @@ export const makeAlertScheduler = (options: {
 								const open = prefetch.openIncidentFor(row.orgId, row.id, groupKey) !== null
 								return {
 									groupKey,
+									lastReportedAt: known === null ? null : known.lastReportedAt,
 									lastEvaluatedAt: known === null ? null : known.lastEvaluatedAt,
 									firing: open || (known !== null && known.signalSince !== null),
 									retired: !open && HashSet.has(retiredGroups, groupKey),
@@ -877,6 +880,9 @@ export const makeAlertScheduler = (options: {
 				// A retired group still remembered (its flow episode runs) keeps its quiet, or
 				// the next tick would expect it again.
 				const forgotten = HashSet.fromIterable(absent.forget)
+				// A group silent past the rule's memory: its episode or incident ends on that alone,
+				// with no telemetry check. The silence is what it fired for.
+				const expiredGroups = HashSet.fromIterable(absent.expired)
 				const staysRetired = (groupKey: string) =>
 					tracked &&
 					HashSet.has(retiredGroups, groupKey) &&
@@ -914,37 +920,55 @@ export const makeAlertScheduler = (options: {
 					: []
 				yield* Effect.forEach(
 					routedQuiet,
-					(quiet) =>
-						signalEpisodeQuietEnded(
-							row.orgId,
-							normalized,
-							quiet.groupKey,
-							quiet.signalSince,
-							timestamp,
-						).pipe(
-							Effect.flatMap((ended) =>
-								ended
-									? // Fenced to the episode the probe read: a newer one for the group stays.
-										dbExecute((db) =>
-											db.transaction(
-												closeSignalEpisode(
-													db,
-													{
-														orgId: row.orgId,
-														ruleId: row.id,
-														groupKey: quiet.groupKey,
-														severity: normalized.severity,
-														value: null,
-														labels: {},
-														nowMs: timestamp,
-													},
-													quiet.signalSince,
-												),
-											),
-										)
-									: Effect.void,
-							),
-						),
+					(quiet) => {
+						const expired = HashSet.has(expiredGroups, quiet.groupKey)
+						// Fenced to the episode the probe read: a newer one for the group stays.
+						const close = (db: MapleDb) =>
+							closeSignalEpisode(
+								db,
+								{
+									orgId: row.orgId,
+									ruleId: row.id,
+									groupKey: quiet.groupKey,
+									severity: normalized.severity,
+									value: null,
+									labels: {},
+									nowMs: timestamp,
+								},
+								quiet.signalSince,
+								expired ? SILENT_GROUP_RESOLVE_DETAIL : null,
+							)
+						if (!expired) {
+							return signalEpisodeQuietEnded(
+								row.orgId,
+								normalized,
+								quiet.groupKey,
+								quiet.signalSince,
+								timestamp,
+							).pipe(
+								Effect.flatMap((ended) =>
+									ended ? dbExecute((db) => db.transaction(close(db))) : Effect.void,
+								),
+							)
+						}
+						// Forgotten with its episode, or a group that comes back on the next check
+						// would count the breaches of its silence toward a new one.
+						return writeUnderClaim(
+							{ ruleId: row.id, claimedAt: timestamp, ruleUpdatedAt: row.updatedAt },
+							(db) =>
+								Effect.andThen(
+									close(db),
+									db.run(
+										PG.deleteFrom(AlertRuleStates).where(($) => [
+											$.orgId.eq(row.orgId),
+											$.ruleId.eq(row.id),
+											$.groupKey.eq(quiet.groupKey),
+											$.signalSince.isNull(),
+										]),
+									),
+								),
+						)
+					},
 					{ discard: true },
 				)
 				if (normalized.signalType !== "anomaly") {
@@ -957,6 +981,7 @@ export const makeAlertScheduler = (options: {
 						prefetch.openIncidentsForRule(row.orgId, row.id),
 						pushBudget,
 						{ ruleId: row.id, claimedAt: timestamp, ruleUpdatedAt: row.updatedAt },
+						expiredGroups,
 					)
 				}
 

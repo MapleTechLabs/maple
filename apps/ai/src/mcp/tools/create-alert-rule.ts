@@ -125,7 +125,7 @@ export const CreateAlertRuleParameters = Schema.Struct({
 		"Skip evaluation below this many samples in the window (default: 0). For raw_query it sums the `samples` column; without one each returned row counts as 1, so it gates on buckets, not events.",
 	),
 	alert_on_no_data: P.optionalFlag(
-		"Count a window with no data as a breach, so a rule whose query stops matching opens an incident instead of going quiet (default false: such windows are skipped). With group_by it applies per group: a group the rule has seen that stops reporting breaches, until it reports again or its incident is resolved by hand. Resolving by hand does not retire the group while a live alert flow handles the rule.",
+		"Count a window with no data as a breach, so a rule whose query stops matching opens an incident instead of going quiet (default false: such windows are skipped). With group_by it applies per group: a group the rule has seen that stops reporting breaches, until it reports again, its incident is resolved by hand, or it has sent no data for 24 hours, when the rule stops expecting it and resolves the incident. Resolving by hand does not retire the group while a live alert flow handles the rule.",
 	),
 	consecutive_breaches: P.optionalNumber("Consecutive breaches before alerting (default: 2)"),
 	breaches_out_of: P.optionalNumber(BREACHES_OUT_OF_DESCRIPTION),
