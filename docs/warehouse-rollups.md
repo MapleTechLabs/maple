@@ -414,10 +414,11 @@ the range the raw branch has nothing to read, and a constant condition says so: 
 bounds contradict then, which a part's min and max cannot show, so without it a range near the end
 of a UTC day read that day's part of all four tables to return nothing.
 
-The four `metric_resources_*_mv` views deploy without `deploymentMethod: "alter"`: the managed
-warehouse refuses it on a view's first deploy. After that first deploy a follow-up must set it on
-all four. Until then they must not be edited: a changed view without it is rebuilt, which replays
-every raw metric table. `metric-resources-views.test.ts` fails on such an edit and says this. The chDB suites
+The four `metric_resources_*_mv` views deploy with `deploymentMethod: "alter"`, so an edit changes
+them in place. Without it a changed view is rebuilt, which replays every raw metric table;
+`metric-resources-views.test.ts` fails if one of them loses the setting. Their first deploy
+(2026-12-17) went without it, since the managed warehouse refuses it on a view that does not exist
+yet. `span_links_mv` is set the same way, for the same reason over `traces`. The chDB suites
 `apps/cli/test/promql-source.test.ts` and `apps/cli/test/metric-catalog-rollups.test.ts` pin each
 tier with rows only it holds, and compare the two reads.
 
