@@ -1,0 +1,416 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** `/alerts/smart`: where Smart Alerts sends pages and warnings for the org, and what it decided. */
+import type { V2SmartAlertsShadowDecision } from "@maple/domain/http/v2"
+import * as Policy from "@maple/domain/policy"
+import { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
+import { Component, Subscription, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { BorderedBox } from "@maple/views/kit/BorderedBox"
+import { ErrorState } from "@maple/views/kit/ErrorState"
+import { VStack } from "@maple/views/kit/Stack"
+import { Array as Arr, Clock, Duration, Effect, Number as Num, Option, Schema, Stream } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { appRequestsLayer, Navigate, ReconnectOrgCollections, toast } from "../../../app-requests"
+import type { BreadcrumbEntry } from "../../../breadcrumb"
+import { reportBreadcrumbs } from "../../../chrome"
+import { nativePageProps } from "../../../context"
+import { pollTicks } from "../../../data/poll"
+import { DashboardPage } from "../../../kit/DashboardPage"
+import { latestValueOf } from "../../../queries/result"
+import { ReadSessionGrants } from "../../../queries/session-grants"
+import { WatchEscalationDestinations } from "../../../queries/settings-automation"
+import {
+	GetSmartAlertsShadow,
+	ListSmartAlertsDecisionsPage,
+	ReadSmartAlertsSettings,
+	RefreshSmartAlerts,
+	SaveSmartAlertsSettings,
+} from "../../../queries/smart-alerts"
+import { SmartAlertsSearch } from "../../../route/search"
+import { smartAlertsHref } from "../model/smart/data"
+import { uniqueDecisions } from "../model/smart/decisions"
+import {
+	draftOfSettings,
+	isSameDraft,
+	paramsOfDraft,
+	SettingsDraft,
+	withDestination,
+	withoutDestination,
+} from "../model/smart/settings"
+import { ReadSmartAlertsClock, SmartAlertsMessage } from "./messages"
+import {
+	DecisionFilter,
+	DECISIONS_HEADING_ID,
+	DecisionsEmpty,
+	DecisionsHeading,
+	DecisionsSkeleton,
+	DecisionsTable,
+	kindOfFilter,
+	Legend,
+	LoadMore,
+	type Paging,
+	StatusLine,
+	StatusLineSkeleton,
+} from "./view"
+import { Notifications, type SettingsAccess, type SettingsState } from "./view-settings"
+
+export const SmartAlertsProps = nativePageProps({ search: SmartAlertsSearch })
+export type SmartAlertsProps = typeof SmartAlertsProps.Type
+
+export const SMART_ALERTS_BREADCRUMBS: ReadonlyArray<BreadcrumbEntry> = [
+	{ label: "Alerts", href: "/alerts" },
+	{ label: "Smart Alerts" },
+]
+
+export const SmartAlertsModel = Schema.Struct({
+	/** `Date.now()`, read on entry and on each live tick; 0 until then. */
+	nowMs: Schema.Number,
+	/** Later pages asked for by "Load more", and the filter they were asked under. */
+	more: Schema.Struct({
+		decision: Schema.NullOr(SmartAlertsShadowDecisionKind),
+		cursors: Schema.Array(Schema.String),
+	}),
+	/** The destinations as edited, `null` while the form follows what is stored. */
+	edits: Schema.NullOr(SettingsDraft),
+	isSaving: Schema.Boolean,
+	/** Why the last save failed; the next edit, save or discard clears it. */
+	saveError: Schema.NullOr(Schema.String),
+	brokenLogos: Schema.Array(Schema.String),
+})
+export type SmartAlertsModel = typeof SmartAlertsModel.Type
+
+export const ENTRY_MODEL: SmartAlertsModel = {
+	nowMs: 0,
+	more: { decision: null, cursors: [] },
+	edits: null,
+	isSaving: false,
+	saveError: null,
+	brokenLogos: [],
+}
+
+const selectedOf = (props: SmartAlertsProps) => props.search.decision ?? null
+
+/** The cursors that belong to the filter shown: another filter starts again from page one. */
+const cursorsOf = (props: SmartAlertsProps, model: SmartAlertsModel): ReadonlyArray<string> =>
+	model.more.decision === selectedOf(props) ? model.more.cursors : []
+
+export const SmartAlertsDef = Html.component({
+	name: "SmartAlertsPage",
+	props: SmartAlertsProps,
+	model: SmartAlertsModel,
+	message: SmartAlertsMessage,
+	queries: {
+		status: { query: GetSmartAlertsShadow, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		/** Page one of the filter shown, then each "Load more" cursor. */
+		pages: {
+			queryMany: ListSmartAlertsDecisionsPage,
+			args: ({ props, model }) => {
+				const page = { orgId: props.context.orgId, decision: selectedOf(props) }
+				return [
+					{ ...page, cursor: null },
+					...Arr.map(cursorsOf(props, model), (cursor) => ({ ...page, cursor })),
+				]
+			},
+		},
+		settings: { query: ReadSmartAlertsSettings, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		/** The org's alert destinations, the same ones alert rules send to. */
+		destinations: {
+			query: WatchEscalationDestinations,
+			args: ({ props }) => ({
+				orgId: props.context.orgId,
+				loadTimeoutMs: DESTINATIONS_LOAD_TIMEOUT_MS,
+			}),
+		},
+		// Self-hosted mode has no session and holds every permission.
+		grants: {
+			query: ReadSessionGrants,
+			args: ({ props }) => (props.context.requiresSession ? { orgId: props.context.orgId } : undefined),
+		},
+	},
+})
+
+type Queries = Parameters<Parameters<typeof SmartAlertsDef.view>[0]>[0]["queries"]
+type PagesRead = Queries["pages"]
+
+/** How long the destinations' live sync may load before the card says it is unavailable. */
+const DESTINATIONS_LOAD_TIMEOUT_MS = 10_000
+
+const READ_FAILURE = toLoadFailure("Smart Alerts couldn't be loaded.")
+
+/** A read's failure, whether it failed or died. */
+const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFailure =>
+	AsyncResult.matchWithError(result, {
+		onInitial: () => READ_FAILURE,
+		onError: (failure) => failure,
+		onDefect: (defect) => toLoadFailure(defect),
+		onSuccess: () => READ_FAILURE,
+	})
+
+type FirstPage =
+	| Readonly<{ _tag: "Loading" }>
+	| Readonly<{ _tag: "Failed"; failure: LoadFailure }>
+	| Readonly<{ _tag: "Ready" }>
+
+const firstPageOf = (pages: PagesRead): FirstPage => {
+	const first = pages[0]
+	if (first === undefined) return { _tag: "Loading" }
+	if (AsyncResult.isFailure(first.result)) return { _tag: "Failed", failure: failureOf(first.result) }
+	return AsyncResult.isSuccess(first.result) ? { _tag: "Ready" } : { _tag: "Loading" }
+}
+
+/** The pages read in a row from the first: rows past one that failed or is loading would hide a gap. */
+const readOf = (pages: PagesRead): ReadonlyArray<PagesRead[number]> =>
+	Arr.takeWhile(pages, (entry) => AsyncResult.isSuccess(entry.result))
+
+const rowsOf = (pages: PagesRead): ReadonlyArray<V2SmartAlertsShadowDecision> =>
+	uniqueDecisions(
+		Arr.flatMap(readOf(pages), (entry) =>
+			AsyncResult.isSuccess(entry.result) ? entry.result.value.data : [],
+		),
+	)
+
+/** The first later page that is not read yet, whichever page that is: it failed or is loading. */
+const stoppedAtOf = (pages: PagesRead): PagesRead[number] | undefined => {
+	const index = readOf(pages).length
+	return index > 0 ? pages[index] : undefined
+}
+
+/** The last page's cursor while every page is read and it says there is more. */
+const pagingOf = (pages: PagesRead): Paging => {
+	const stopped = stoppedAtOf(pages)
+	if (stopped !== undefined) return { cursor: null, isLoadingMore: !AsyncResult.isFailure(stopped.result) }
+	const last = pages[Num.decrement(pages.length)]
+	return last !== undefined && AsyncResult.isSuccess(last.result) && last.result.value.hasMore
+		? { cursor: last.result.value.nextCursor, isLoadingMore: false }
+		: { cursor: null, isLoadingMore: false }
+}
+
+/** A later page that failed, so the rows above it stay and the read can be tried again. */
+const failedMoreOf = (pages: PagesRead): LoadFailure | null => {
+	const stopped = stoppedAtOf(pages)
+	return stopped !== undefined && AsyncResult.isFailure(stopped.result) ? failureOf(stopped.result) : null
+}
+
+type Source = Readonly<{ props: SmartAlertsProps; queries: Pick<Queries, "grants"> }>
+
+/**
+ * Whether the viewer may change the destinations (`alerts:manage`); `locked` until the grants
+ * answer. A session that could not be read is not a denial: the controls show and the API decides.
+ */
+export const accessOf = ({ props, queries }: Source): SettingsAccess => {
+	if (!props.context.requiresSession) return "manage"
+	if (!AsyncResult.isSuccess(queries.grants))
+		return AsyncResult.isFailure(queries.grants) ? "manage" : "locked"
+	const grants = queries.grants.value
+	return grants === null || Policy.can(grants, "alerts:manage") ? "manage" : "read"
+}
+
+/** The stored lists as the form edits them; `null` until the settings are read. */
+const storedDraftOf = (queries: Pick<Queries, "settings">): SettingsDraft | null => {
+	const stored = latestValueOf(queries.settings)
+	return stored === null ? null : draftOfSettings(stored)
+}
+
+/** The destinations the live sync has delivered; none before its first answer or once it is unavailable. */
+const destinationsOf = (queries: Pick<Queries, "destinations">) => {
+	const destinations = latestValueOf(queries.destinations)
+	return destinations?._tag === "Rows" ? destinations.rows : []
+}
+
+/** The Notifications card: the edits over what is stored, once the settings and the destinations are read. */
+const settingsStateOf = (
+	props: SmartAlertsProps,
+	model: SmartAlertsModel,
+	queries: Queries,
+): SettingsState => {
+	const stored = storedDraftOf(queries)
+	if (stored === null)
+		return AsyncResult.isFailure(queries.settings)
+			? { _tag: "Failed", failure: failureOf(queries.settings) }
+			: { _tag: "Loading" }
+	const destinations = latestValueOf(queries.destinations)
+	// A sync that died or stalled answers nothing more: say so, where a skeleton would wait forever.
+	if (destinations?._tag === "Unavailable" || AsyncResult.isFailure(queries.destinations))
+		return { _tag: "SyncFailed" }
+	if (destinations === null) return { _tag: "Loading" }
+	return {
+		_tag: "Ready",
+		form: {
+			draft: model.edits ?? stored,
+			destinations: destinations.rows,
+			access: accessOf({ props, queries }),
+			isDirty: model.edits !== null && !isSameDraft(model.edits, stored),
+			isSaving: model.isSaving,
+			saveError: model.saveError,
+			brokenLogos: model.brokenLogos,
+		},
+	}
+}
+
+const HEADER = {
+	title: "Smart Alerts",
+	description:
+		"Maple scores your services every minute and decides when to page or warn. Choose where that goes; with no destination it only records what it decided.",
+	gap: "lg",
+} as const
+
+/** The worker reports every minute: a tick each minute reads the clock and every read again. */
+const liveRefresh = Subscription.make("smart-alerts-live", true, () =>
+	pollTicks(Duration.minutes(1)).pipe(
+		Stream.mapEffect(() =>
+			Effect.map(Clock.currentTimeMillis, (nowMs) => SmartAlertsMessage.TickedLive({ nowMs })),
+		),
+	),
+)
+
+type SmartAlertsImpl = Parameters<typeof SmartAlertsDef.make>[0]
+type Update = Extract<SmartAlertsImpl["update"], { readonly ClickedSaveSettings: unknown }>
+type Step = Parameters<Update["ClickedSaveSettings"]>[0]
+
+/** An edit to the lists; one that lands back on what is stored is no edit. A viewer without the grant makes none. */
+const edit = ($: Step, change: (draft: SettingsDraft) => SettingsDraft) => {
+	const stored = storedDraftOf($.queries)
+	if (stored === null || accessOf($) !== "manage" || $.model.isSaving) return $.model
+	const next = change($.model.edits ?? stored)
+	return $.evolve({ edits: isSameDraft(next, stored) ? null : next, saveError: null })
+}
+
+/** The page's init, update, subscriptions and view; tests and the lab make it again over a seeded Model. */
+export const smartAlertsPageImpl: SmartAlertsImpl = {
+	init: ($) => $.set(ENTRY_MODEL).run(ReadSmartAlertsClock.make({})),
+	update: {
+		ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
+		TickedLive: ($, { nowMs }) => $.evolve({ nowMs }).run(RefreshSmartAlerts.make({})),
+		ClickedRetry: ($) => $.run(RefreshSmartAlerts.make({})),
+		ClickedReconnect: ($) => $.run(ReconnectOrgCollections.make({})),
+		ClickedLoadMore: ($, { cursor }) => {
+			const cursors = cursorsOf($.props, $.model)
+			return cursors.includes(cursor)
+				? $.model
+				: $.evolve({ more: { decision: selectedOf($.props), cursors: [...cursors, cursor] } })
+		},
+		SelectedDecision: ($, { value }) => {
+			const decision = kindOfFilter(value)
+			return decision === selectedOf($.props)
+				? $.model
+				: $.run(Navigate.make({ url: smartAlertsHref(decision), isReplace: false }))
+		},
+		ClickedClearFilter: ($) => $.run(Navigate.make({ url: smartAlertsHref(), isReplace: false })),
+		FailedLoadProviderLogo: ($, { type }) =>
+			$.model.brokenLogos.includes(type)
+				? $.model
+				: $.evolve({ brokenLogos: [...$.model.brokenLogos, type] }),
+		PickedDestination: ($, { row, value }) =>
+			Option.match(
+				Arr.findFirst(destinationsOf($.queries), (entry) => entry.id === value),
+				{
+					onNone: () => $.model,
+					onSome: (destination) => edit($, (draft) => withDestination(draft, row, destination.id)),
+				},
+			),
+		ClickedRemoveDestination: ($, { row, id }) => edit($, (draft) => withoutDestination(draft, row, id)),
+		ClickedDiscardSettings: ($) =>
+			$.model.isSaving ? $.model : $.evolve({ edits: null, saveError: null }),
+		ClickedSaveSettings: ($) => {
+			const edits = $.model.edits
+			return edits === null || $.model.isSaving || accessOf($) !== "manage"
+				? $.model
+				: $.evolve({ isSaving: true, saveError: null }).run(
+						SaveSmartAlertsSettings.make({
+							orgId: $.props.context.orgId,
+							params: paramsOfDraft(edits),
+						}),
+					)
+		},
+		// The saved lists are what is stored now: the form follows them again.
+		SavedSettings: ($) =>
+			$.evolve({ isSaving: false, edits: null, saveError: null }).run(
+				toast("success", "Smart Alerts destinations saved"),
+			),
+		// The edits stay, so Save sends them again.
+		FailedSaveSettings: ($, { error }) => $.evolve({ isSaving: false, saveError: error }),
+	},
+	subscriptions: () => [reportBreadcrumbs(SMART_ALERTS_BREADCRUMBS), liveRefresh],
+	view: (h, model) => {
+		const selected = selectedOf(h.props)
+		const clock = { nowMs: model.nowMs, timeZone: h.props.context.timeZone }
+		const { status, pages } = h.queries
+		const retry = SmartAlertsMessage.ClickedRetry()
+		if (AsyncResult.isFailure(status))
+			return DashboardPage(h, HEADER, [
+				ErrorState(h, {
+					failure: failureOf(status),
+					title: "Couldn't load Smart Alerts",
+					onRetry: retry,
+				}),
+			])
+		const shadow = AsyncResult.isSuccess(status) ? status.value : null
+		const first = firstPageOf(pages)
+		const filter = VStack(h, { gap: "2" }).children(
+			DecisionsHeading(h),
+			DecisionFilter(h, selected, shadow?.decision_counts ?? null),
+			Legend(h, selected),
+		)
+		const head = [
+			shadow === null ? StatusLineSkeleton(h) : StatusLine(h, shadow, clock),
+			Notifications(h, settingsStateOf(h.props, model, h.queries)),
+		]
+		/** The list under its heading and filter, as one section below the destinations. */
+		const decisions = (list: View.Content<SmartAlertsMessage>) =>
+			VStack(h, { gap: "4", as: "section", className: "min-w-0" })
+				.attr("aria-labelledby", DECISIONS_HEADING_ID)
+				.children(filter, list)
+		if (first._tag === "Failed")
+			return DashboardPage(h, HEADER, [
+				...head,
+				decisions(
+					ErrorState(h, {
+						failure: first.failure,
+						title: "Couldn't load decisions",
+						onRetry: retry,
+					}),
+				),
+			])
+		if (shadow === null || first._tag === "Loading")
+			return DashboardPage(h, HEADER, [...head, decisions(DecisionsSkeleton(h))])
+		const rows = rowsOf(pages)
+		const paging = pagingOf(pages)
+		const failedMore = failedMoreOf(pages)
+		return DashboardPage(h, HEADER, [
+			...head,
+			decisions(
+				BorderedBox(h, { overflow: "hidden" }).children(
+					rows.length === 0
+						? DecisionsEmpty(h, shadow, selected)
+						: DecisionsTable(h, rows, clock.timeZone),
+					(paging.cursor !== null || paging.isLoadingMore) && LoadMore(h, paging),
+					failedMore !== null &&
+						ErrorState(h, {
+							failure: failedMore,
+							title: "Couldn't load more decisions",
+							variant: "row",
+							onRetry: retry,
+						}),
+				),
+			),
+		])
+	},
+}
+
+/** The page's subscriptions and view; tests and the lab make it again over fixture layers. */
+export const SmartAlertsPageNoDeps = SmartAlertsDef.make(smartAlertsPageImpl)
+
+export const SmartAlertsPage = SmartAlertsPageNoDeps.pipe(
+	Component.provide([
+		GetSmartAlertsShadow.layer,
+		ListSmartAlertsDecisionsPage.layer,
+		ReadSmartAlertsSettings.layer,
+		WatchEscalationDestinations.layer,
+		ReadSessionGrants.layer,
+		RefreshSmartAlerts.layer,
+		SaveSmartAlertsSettings.layer,
+		...appRequestsLayer,
+	]),
+)

@@ -4,6 +4,7 @@ export const middleTruncateStyles = "inline-flex max-w-full min-w-0 items-baseli
 
 export const middleTruncateMonoStyles = "font-mono"
 
-export const middleTruncateHeadStyles = "min-w-0 shrink truncate"
+// `whitespace-pre`, not `truncate`'s `nowrap`: a space at the end of the head would collapse and join two words.
+export const middleTruncateHeadStyles = "min-w-0 shrink overflow-hidden text-ellipsis whitespace-pre"
 
 export const middleTruncateTailStyles = "shrink-0 whitespace-pre"

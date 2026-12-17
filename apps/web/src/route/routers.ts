@@ -179,6 +179,11 @@ const routers = {
 		Route.mapTo(AppRoute.AlertFlowRun),
 	),
 	AlertFlow: pipe(path("alerts", "flows"), slash(segment("flowId")), Route.mapTo(AppRoute.AlertFlow)),
+	SmartAlerts: pipe(
+		path("alerts", "smart"),
+		search(Search.SmartAlertsSearch),
+		Route.mapTo(AppRoute.SmartAlerts),
+	),
 	IngestRuleNew: pipe(
 		path("settings", "ingestion", "rules", "new"),
 		search(Search.IngestRuleNewSearch),
@@ -673,6 +678,7 @@ export const urlToAppRoute = Route.parseUrlWithFallback(
 		routers.AlertFlowRun,
 		routers.AlertFlow,
 		routers.AlertFlows,
+		routers.SmartAlerts,
 		routers.AlertsSection,
 		routers.AlertsCreate,
 		routers.AlertsUptimeNew,
