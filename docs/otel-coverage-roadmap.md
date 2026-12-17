@@ -389,6 +389,14 @@ read resource keys from the trace-fed scope. Nothing is backfilled: hours from b
 hold no temporality, sum labels only and trace resources only, and each read falls back for them
 (`docs/warehouse-rollups.md`).
 
+Lane f, runtime half (R16), built 2026-12-17 with no migration: the metric names every runtime
+template and the service page read are one sourced list (`packages/domain/src/runtime-metrics.ts`,
+current semconv names and the older ones still emitted). Go, .NET and Python templates exist, the
+Node and JVM ones read current and older names, and the service page has a Runtime card. Still
+open: an older name in another unit (Node event loop lag in ms or ns, .NET GC time in ns) is read
+on the card but not charted in a template; the card ignores the environment filter and is not shown
+to a namespace-limited role; no real runtime's metrics were ingested end to end. S14 is untouched.
+
 #### Wave 2 status (2026-12-17)
 
 Three of the six migrations are merged and live in both production regions (local schema v76,
