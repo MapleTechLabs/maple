@@ -12,6 +12,7 @@ import { DateTime, Context, Effect, Layer, Option, Schema, Array as Arr } from "
 import { HttpClient } from "effect/http"
 import { dispatchDelivery as dispatchDeliveryImpl } from "./delivery/dispatch"
 import type { DispatchContext } from "./delivery/context"
+import type { SignalDisplay } from "./alert-signal-display"
 import { hydrateDestinationRow } from "./AlertDestinationHydration"
 import { secretKeyringFromEnv } from "@maple/backend/platform/SecretBox"
 import { ChatAlertPoster } from "./ChatAlertPoster"
@@ -65,6 +66,8 @@ export interface NotificationRequest {
 	readonly sampleCount: number | null
 	/** What happened in the sender's own words; signal types that carry one show it as the summary. */
 	readonly detail?: string | null
+	/** Names what was measured when `signalType` alone would name it wrongly. */
+	readonly signalDisplay?: SignalDisplay | null
 	readonly linkUrl: string
 	/**
 	 * Epoch ms fixed when the notification was queued, sent as `sentAt`: every attempt of one
@@ -192,6 +195,7 @@ const make: Effect.Effect<
 			value: request.value,
 			sampleCount: request.sampleCount,
 			detail: request.detail ?? null,
+			signalDisplay: request.signalDisplay ?? null,
 		}
 		// Links are composed on Maple's dashboard; a product's org opens them in its own app, and its
 		// emails carry the product's name.
@@ -220,6 +224,7 @@ const make: Effect.Effect<
 				value: request.value,
 				sampleCount: request.sampleCount,
 			},
+			...(request.detail != null ? { detail: request.detail } : undefined),
 			linkUrl,
 			chatUrl,
 			sentAt: DateTime.formatIso(DateTime.makeUnsafe(request.occurredAtMs)),

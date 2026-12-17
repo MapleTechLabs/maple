@@ -1,8 +1,20 @@
+import { createHash } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { SmartAlertsShadowDecisions, type SmartAlertsShadowDecisionRow } from "@maple/db/tables"
 import { SmartAlertsShadowPersistenceError } from "@maple/domain/http"
 import type { AlertDestinationId, OrgId } from "@maple/primitives"
-import { Array as Arr, Clock, Context, Duration, Effect, Layer, Number as Num, String as Str } from "effect"
+import {
+	Array as Arr,
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Number as Num,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { Env } from "@maple/backend/platform/Env"
@@ -11,13 +23,24 @@ import { SmartAlertsShadowService } from "./SmartAlertsShadowService"
 
 /** How long after its minute a decision is still sent: past this it is history, not news. */
 export const SMART_ALERTS_NOTIFY_WINDOW_MS = Duration.toMillis(Duration.minutes(15))
-/** Decisions sent in one pass; the worker's next report, a minute on, takes the rest. */
-const NOTIFY_BATCH = 20
+/** Decisions one pass takes for pages and updates, and again for warnings. */
+const NOTIFY_BATCH = 10
+/** Decisions of one batch sent at once, so one slow destination does not hold the rest in line. */
+const NOTIFY_CONCURRENCY = 3
 /**
- * How long a pass may keep starting sends. The worker waits on its report for 45 seconds, and a
- * send already started is left to finish, so its ledger entry is always written.
+ * How long a pass may keep starting sends, and how long one decision's send may take. Together
+ * they stay under the 45 seconds the worker waits on its report.
  */
 export const SMART_ALERTS_NOTIFY_BUDGET_MS = Duration.toMillis(Duration.seconds(15))
+const NOTIFY_SEND_TIMEOUT = Duration.seconds(20)
+/**
+ * How long a pass holds a decision it took. Shorter than the minute between reports, so a refused
+ * decision is free again for the next one, and longer than any pass, so two never send it at once.
+ */
+export const SMART_ALERTS_NOTIFY_LEASE_MS = Duration.toMillis(Duration.seconds(50))
+/** How far back an update looks for the page it belongs to. */
+const PAGE_LOOKBACK_MS = Duration.toMillis(Duration.days(1))
+const ONE_MINUTE_MS = Duration.toMillis(Duration.minutes(1))
 
 /** The decisions that reach someone. The rest are held back or for review. */
 const NOTIFIED = {
@@ -31,19 +54,24 @@ const NOTIFIED = {
 } as const
 type NotifiedKind = keyof typeof NOTIFIED
 
-const isNotifiedKind = (decision: string): decision is NotifiedKind => decision in NOTIFIED
+const isNotifiedKind: (decision: string) => decision is NotifiedKind = Schema.is(
+	Schema.Literals(["page", "update", "warn"]),
+)
 
 export interface SmartAlertsNotifyResult {
-	/** Decisions every destination of their kind took. */
+	/** Decisions at least one destination took. */
 	readonly sent: number
-	/** Decisions a destination refused; they are tried again on the next pass. */
+	/** Decisions every destination refused; they are tried again on a later pass. */
 	readonly failed: number
+	/** Decisions that just left the window unsent: a page or warning nobody received. */
+	readonly expired: number
 }
 
 export interface SmartAlertsNotifierApi {
 	/**
 	 * Sends the org's recent unsent pages, updates and warnings to its Smart Alerts destinations and
-	 * stamps the ones that went out. With no destination for a kind, its decisions stay unsent.
+	 * stamps the ones a destination took. With no enabled destination for a kind, its decisions stay
+	 * unsent.
 	 */
 	readonly notifyPending: (
 		orgId: OrgId,
@@ -58,32 +86,48 @@ const makePersistenceError = makePersistenceErrorMapper(
 /** The worker's reason code as a sentence: `severe_errors, http_5xx` reads "Severe errors, http 5xx." */
 const reasonSentence = (reason: string, fallback: string): string => {
 	const text = Str.trim(Str.replaceAll("_", " ")(reason))
-	return Str.isEmpty(text) ? fallback : `${Str.capitalize(text)}.`
+	if (Str.isEmpty(text)) return fallback
+	return /[.!?]$/u.test(text) ? Str.capitalize(text) : `${Str.capitalize(text)}.`
 }
 
-/** What one decision sends. Every field comes from the stored row, so a retry sends the same body. */
+/**
+ * A short ASCII stand-in for text the worker sent. Keys built from it go into headers, provider
+ * dedup fields and logs, where a service name may be too long, non-ASCII, or the org's own data.
+ */
+const digest = (...parts: ReadonlyArray<string>): string =>
+	Str.slice(0, 32)(createHash("sha256").update(Arr.join(parts, "\u0000")).digest("hex"))
+
+const NO_RESULT: SmartAlertsNotifyResult = { sent: 0, failed: 0, expired: 0 }
+
+/**
+ * What one decision sends. Every field comes from stored rows, so a retry sends the same body.
+ * `pageMinute` is the minute of the page the decision belongs to: its own for a page or a warning.
+ */
 export const smartAlertsNotification = (
 	orgId: OrgId,
 	row: Pick<SmartAlertsShadowDecisionRow, "minute" | "service" | "reason">,
 	kind: NotifiedKind,
+	pageMinute: number,
 	appBaseUrl: string,
 ): NotificationRequest => {
 	const { label, severity, fallback } = NOTIFIED[kind]
 	return {
-		deliveryKey: `smart:${orgId}:${row.minute}:${kind}:${row.service}:${row.reason}`,
+		deliveryKey: `smart:${orgId}:${row.minute}:${kind}:${digest(row.service, row.reason)}`,
 		ruleId: "smart-alerts",
 		ruleName: `Smart Alerts ${label} for ${row.service}`,
 		groupKey: row.service,
 		// The signal type whose summary line is the sender's own sentence.
 		signalType: "audit",
+		signalDisplay: { label: "Smart Alerts", unit: "count" },
 		severity,
 		comparator: "gte",
 		threshold: 0,
 		eventType: "trigger",
 		incidentId: null,
 		incidentStatus: "open",
-		// A page and its updates share a key, so a pager keeps them as one incident.
-		dedupeKey: `smart:${orgId}:${row.service}${kind === "warn" ? ":warn" : ""}`,
+		// A page and its updates share a key, so a pager keeps them as one incident. The page's minute
+		// is in it: nothing here ever resolves, and the next page must not vanish into the last one.
+		dedupeKey: `smart:${orgId}:${kind === "warn" ? "warn" : "page"}:${pageMinute}:${digest(row.service)}`,
 		windowMinutes: 1,
 		value: null,
 		sampleCount: null,
@@ -107,18 +151,48 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 				orgId: OrgId,
 				row: SmartAlertsShadowDecisionRow,
 				kind: NotifiedKind,
+				pageMinute: number,
 				destinationIds: ReadonlyArray<AlertDestinationId>,
 			) {
-				const result = yield* dispatcher.dispatch(
-					orgId,
-					destinationIds,
-					smartAlertsNotification(orgId, row, kind, env.MAPLE_APP_BASE_URL),
+				const claimedAt = yield* Clock.currentTimeMillis
+				// The claim is the lock: a second pass over the same rows finds them taken.
+				const claimed = yield* dbExecute((db) =>
+					db.run(
+						PG.update(SmartAlertsShadowDecisions)
+							.set({ notifyClaimedAt: claimedAt })
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.minute.eq(row.minute),
+								$.decision.eq(row.decision),
+								$.service.eq(row.service),
+								$.reason.eq(row.reason),
+								$.notifiedAt.isNull(),
+								PG.or(
+									$.notifyClaimedAt.isNull(),
+									$.notifyClaimedAt.lt(
+										Num.subtract(claimedAt, SMART_ALERTS_NOTIFY_LEASE_MS),
+									),
+								),
+							])
+							.returning("minute"),
+					),
 				)
-				// A refused destination keeps the row unsent: the next pass retries it, and the send
-				// ledger keeps the destinations that took it from hearing it twice.
-				if (result.failed > 0) return "failed" as const
-				// Every destination is disabled: nothing went out, and nothing will.
-				if (result.delivered === 0) return "skipped" as const
+				if (!Arr.isReadonlyArrayNonEmpty(claimed)) return "skipped" as const
+				const result = yield* dispatcher
+					.dispatch(
+						orgId,
+						destinationIds,
+						smartAlertsNotification(orgId, row, kind, pageMinute, env.MAPLE_APP_BASE_URL),
+					)
+					.pipe(Effect.timeoutOption(NOTIFY_SEND_TIMEOUT))
+				const delivered = Option.match(result, { onNone: () => 0, onSome: (sent) => sent.delivered })
+				// Nobody took it: the claim runs out and a later pass tries again. A destination that
+				// refused while another took it is not retried, so one broken destination never holds
+				// back what the others receive.
+				if (delivered === 0)
+					return Option.exists(result, (sent) => sent.failed === 0)
+						? ("skipped" as const)
+						: ("failed" as const)
 				const now = yield* Clock.currentTimeMillis
 				yield* dbExecute((db) =>
 					db.run(
@@ -136,53 +210,123 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 				return "sent" as const
 			})
 
+			/** The minute of each service's latest page, which its updates belong to. */
+			const latestPages = (orgId: OrgId, services: ReadonlyArray<string>, now: number) =>
+				Arr.isReadonlyArrayNonEmpty(services)
+					? dbExecute(
+							(db) =>
+								db.run(
+									PG.from(SmartAlertsShadowDecisions)
+										.select("service", "minute")
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.decision.eq("page"),
+											$.service.in_(...services),
+											$.minute.gte(Num.subtract(now, PAGE_LOOKBACK_MS)),
+										])
+										.orderBy(["minute", "asc"]),
+								),
+							// Oldest first, so the newest page of a service is the one left in the map.
+						).pipe(
+							Effect.map((rows) => new Map(Arr.map(rows, (row) => [row.service, row.minute]))),
+						)
+					: Effect.succeed(new Map<string, number>())
+
+			/** One pass over the kinds that share `destinationIds`. */
+			const notifyKinds = (
+				orgId: OrgId,
+				kinds: Arr.NonEmptyReadonlyArray<NotifiedKind>,
+				destinationIds: ReadonlyArray<AlertDestinationId>,
+				now: number,
+			) =>
+				Effect.gen(function* () {
+					if (!Arr.isReadonlyArrayNonEmpty(destinationIds)) return NO_RESULT
+					const oldest = Num.subtract(now, SMART_ALERTS_NOTIFY_WINDOW_MS)
+					// Newest first: what just happened goes out before a retry of something older.
+					const pending = yield* dbExecute((db) =>
+						db.run(
+							PG.from(SmartAlertsShadowDecisions)
+								.select()
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.notifiedAt.isNull(),
+									$.minute.gte(oldest),
+									$.decision.in_(...kinds),
+									PG.or(
+										$.notifyClaimedAt.isNull(),
+										$.notifyClaimedAt.lt(Num.subtract(now, SMART_ALERTS_NOTIFY_LEASE_MS)),
+									),
+								])
+								.orderBy(["minute", "desc"])
+								.limit(NOTIFY_BATCH),
+						),
+					)
+					// The minute that left the window since the last pass, seen once on its way out.
+					const gone = yield* dbExecute((db) =>
+						db.run(
+							PG.from(SmartAlertsShadowDecisions)
+								.select("minute")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.notifiedAt.isNull(),
+									$.decision.in_(...kinds),
+									$.minute.lt(oldest),
+									$.minute.gte(Num.subtract(oldest, ONE_MINUTE_MS)),
+								])
+								.limit(NOTIFY_BATCH),
+						),
+					)
+					const pages = yield* latestPages(
+						orgId,
+						Arr.dedupe(
+							Arr.flatMap(pending, (row) => (row.decision === "update" ? [row.service] : [])),
+						),
+						now,
+					)
+					const stopAt = Num.sum(now, SMART_ALERTS_NOTIFY_BUDGET_MS)
+					const outcomes = yield* Effect.forEach(
+						pending,
+						(row) =>
+							Effect.flatMap(Clock.currentTimeMillis, (startedAt) =>
+								startedAt < stopAt && isNotifiedKind(row.decision)
+									? notifyOne(
+											orgId,
+											row,
+											row.decision,
+											row.decision === "update"
+												? (pages.get(row.service) ?? row.minute)
+												: row.minute,
+											destinationIds,
+										)
+									: Effect.succeed("skipped" as const),
+							),
+						{ concurrency: NOTIFY_CONCURRENCY },
+					)
+					return {
+						sent: Arr.filter(outcomes, (outcome) => outcome === "sent").length,
+						failed: Arr.filter(outcomes, (outcome) => outcome === "failed").length,
+						expired: gone.length,
+					} satisfies SmartAlertsNotifyResult
+				})
+
 			const notifyPending = Effect.fn("SmartAlertsNotifier.notifyPending")(function* (orgId: OrgId) {
 				yield* Effect.annotateCurrentSpan({ orgId })
-				const settings = yield* shadow.settings(orgId)
-				// Only the kinds with somewhere to go: the rest would fill the batch and never leave it.
-				const kinds: ReadonlyArray<NotifiedKind> = [
-					...(Arr.isReadonlyArrayNonEmpty(settings.pageDestinationIds)
-						? (["page", "update"] as const)
-						: []),
-					...(Arr.isReadonlyArrayNonEmpty(settings.warningDestinationIds)
-						? (["warn"] as const)
-						: []),
-				]
-				if (!Arr.isReadonlyArrayNonEmpty(kinds)) return { sent: 0, failed: 0 }
+				const settings = yield* shadow.enabledSettings(orgId)
 				const now = yield* Clock.currentTimeMillis
-				const pending = yield* dbExecute((db) =>
-					db.run(
-						PG.from(SmartAlertsShadowDecisions)
-							.select()
-							.where(($) => [
-								$.orgId.eq(orgId),
-								$.notifiedAt.isNull(),
-								$.minute.gte(Num.subtract(now, SMART_ALERTS_NOTIFY_WINDOW_MS)),
-								$.decision.in_(...kinds),
-							])
-							.orderBy(["minute", "asc"])
-							.limit(NOTIFY_BATCH),
-					),
-				)
-				const stopAt = Num.sum(now, SMART_ALERTS_NOTIFY_BUDGET_MS)
-				const outcomes = yield* Effect.forEach(pending, (row) =>
-					Effect.flatMap(Clock.currentTimeMillis, (startedAt) =>
-						startedAt < stopAt && isNotifiedKind(row.decision)
-							? notifyOne(
-									orgId,
-									row,
-									row.decision,
-									row.decision === "warn"
-										? settings.warningDestinationIds
-										: settings.pageDestinationIds,
-								)
-							: Effect.succeed("skipped" as const),
-					),
+				// Pages and warnings each get their own batch and time, so a broken page destination
+				// cannot hold warnings back, or the other way round.
+				const [pages, warnings] = yield* Effect.all(
+					[
+						notifyKinds(orgId, ["page", "update"], settings.pageDestinationIds, now),
+						notifyKinds(orgId, ["warn"], settings.warningDestinationIds, now),
+					],
+					{ concurrency: 2 },
 				)
 				return {
-					sent: Arr.filter(outcomes, (outcome) => outcome === "sent").length,
-					failed: Arr.filter(outcomes, (outcome) => outcome === "failed").length,
-				}
+					sent: Num.sum(pages.sent, warnings.sent),
+					failed: Num.sum(pages.failed, warnings.failed),
+					expired: Num.sum(pages.expired, warnings.expired),
+				} satisfies SmartAlertsNotifyResult
 			})
 
 			return { notifyPending } satisfies SmartAlertsNotifierApi

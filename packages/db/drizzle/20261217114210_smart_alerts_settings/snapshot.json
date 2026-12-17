@@ -1,7 +1,7 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "1ef05a5bbd685a465eb65ec564c597573bcda2ebcd5d848027d78446e218f30b",
+	"id": "e1c1658eebbf18524e7a1a3b67d1641035be687762cd523c34e414af22c49d26",
 	"prevIds": [
 		"35918abc1dff2e2df3ca40c6f8200996cbd980417310cce02dc2b972dd17f036"
 	],
@@ -21147,6 +21147,16 @@
 			"table": "smart_alerts_shadow_decisions",
 			"name": "notified_at",
 			"position": 7,
+			"type": "timestamp with time zone",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "smart_alerts_shadow_decisions",
+			"name": "notify_claimed_at",
+			"position": 8,
 			"type": "timestamp with time zone",
 			"notNull": false,
 			"default": null,

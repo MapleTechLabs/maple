@@ -103,7 +103,7 @@ export const V2SmartAlertsShadowDecision = Schema.Struct({
 	recorded_at: Timestamp.annotate({ description: "When the decision was stored." }),
 	notified_at: Schema.NullOr(Timestamp).annotate({
 		description:
-			"When the decision was sent to the destinations in the Smart Alerts settings. Null when nothing was sent: no destination was set for its kind, or its kind never notifies.",
+			"When a destination in the Smart Alerts settings first took the decision. Null when none did: no enabled destination was set for its kind, every one refused it, or its kind never notifies.",
 	}),
 }).annotate({
 	identifier: "SmartAlertsShadowDecision",
@@ -136,8 +136,11 @@ export const V2SmartAlertsShadowDecisionsListQuery = Schema.Struct({
 })
 export type V2SmartAlertsShadowDecisionsListQuery = typeof V2SmartAlertsShadowDecisionsListQuery.Type
 
-/** How many destinations one kind of decision may notify. */
-export const SMART_ALERTS_MAX_DESTINATIONS = 10
+/**
+ * How many destinations one kind of decision may notify. It is how many the dispatcher sends to at
+ * once, so a decision's send never takes longer than one delivery timeout.
+ */
+export const SMART_ALERTS_MAX_DESTINATIONS = 5
 
 const destinationIds = Schema.Array(AlertDestinationPublicId).check(
 	Schema.isMaxLength(SMART_ALERTS_MAX_DESTINATIONS),
@@ -245,7 +248,7 @@ export class V2SmartAlertsApiGroup extends HttpApiGroup.make("smartAlerts")
 					identifier: "updateSmartAlertsSettings",
 					summary: "Update Smart Alerts settings",
 					description:
-						"Replaces where Smart Alerts sends pages and warnings. Every id must be a destination of your organization. A decision made in the ten minutes before a destination is added is sent to it. Requires `alerts:manage`.",
+						"Replaces where Smart Alerts sends pages and warnings. Every id must be a destination of your organization. A decision made in the fifteen minutes before a destination is added is sent to it, unless another destination already took it. Requires `alerts:manage`.",
 				}),
 			),
 	)

@@ -15,12 +15,12 @@ import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDestinations } from "@maple/db/tables"
 import { AlertDestinationId, OrgId, UserId } from "@maple/domain/http"
-import { AlertDestinationPublicId, MapleApiV2 } from "@maple/domain/http/v2"
+import { AlertDestinationPublicId, MapleApiV2, SMART_ALERTS_MAX_DESTINATIONS } from "@maple/domain/http/v2"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
@@ -74,6 +74,7 @@ const testConfig = () =>
 
 const makeHarness = () => {
 	const testDb = createTestDb(createdDbs)
+	const audit = makeMemoryAuditLog()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
@@ -87,7 +88,7 @@ const makeHarness = () => {
 		Layer.provide(HttpV2SmartAlertsLive),
 		Layer.provide(V2TransportErrorBoundaryLive),
 		Layer.provideMerge(ApiAuthorizationV2Live),
-		Layer.provideMerge(AuditLogService.layerMemory),
+		Layer.provideMerge(Layer.succeed(AuditLogService, audit)),
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
@@ -176,6 +177,13 @@ const makeHarness = () => {
 		bootstrapKey,
 		report,
 		addDestination,
+		/** The actions recorded for `ORG`, oldest first. */
+		auditActions: () =>
+			Effect.runPromise(
+				Effect.map(audit.list(ORG, { limit: 50, offset: 0 }), (entries) =>
+					Arr.reverse(Arr.map(entries, (entry) => entry.action)),
+				),
+			),
 		dispose: async () => {
 			await disposeHandler()
 			await runtime.dispose()
@@ -364,6 +372,8 @@ describe("v2 smart alerts shadow", () => {
 			})
 			expect(typeof saved.body.updated_at).toBe("string")
 			expect((await harness.request(path, key.secret)).body).toEqual(saved.body)
+			// Reads leave no entry here; the one change does.
+			expect(await harness.auditActions()).toEqual(["smart_alerts_settings.updated"])
 		} finally {
 			await harness.dispose()
 		}
@@ -393,6 +403,11 @@ describe("v2 smart alerts shadow", () => {
 			expect((await harness.request(path, undefined, settings)).status).toBe(401)
 			const readOnly = await harness.bootstrapKey(["traces:read"])
 			expect((await harness.request(path, readOnly.secret, settings)).status).toBe(403)
+			const tooMany = await harness.request(path, key.secret, {
+				page_destination_ids: Arr.makeBy(SMART_ALERTS_MAX_DESTINATIONS + 1, () => theirs),
+				warning_destination_ids: [],
+			})
+			expect(tooMany.status).toBe(400)
 			// Nothing was saved by any of them.
 			expect((await harness.request(path, key.secret)).body.updated_at).toBeNull()
 		} finally {

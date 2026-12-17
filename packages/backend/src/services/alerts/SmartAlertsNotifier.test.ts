@@ -1,16 +1,36 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Clock, ConfigProvider, Effect, Layer, Schema } from "effect"
+import {
+	Array as Arr,
+	Clock,
+	ConfigProvider,
+	Effect,
+	Fiber,
+	Layer,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
+import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDestinations, SmartAlertsShadowDecisions } from "@maple/db/tables"
-import { AlertDestinationId, OrgId, UserId } from "@maple/domain/http"
+import { AlertDestinationId, AlertValidationError, OrgId, UserId } from "@maple/domain/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { EmailService } from "@maple/backend/platform/EmailService"
 import { Env } from "@maple/backend/platform/Env"
+import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
+import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
+import { requestBodyText } from "@maple/backend/services/warehouse/warehouse-driver-test-support"
+import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { ChatAlertPoster } from "./ChatAlertPoster"
 import { buildChatAlertBlocks } from "./delivery/transports/chat"
+import { LinearIssueTracker } from "./LinearIssueTracker"
 import { NotificationDispatcher, type NotificationRequest } from "./NotificationDispatcher"
 import {
 	SMART_ALERTS_NOTIFY_BUDGET_MS,
+	SMART_ALERTS_NOTIFY_LEASE_MS,
 	SMART_ALERTS_NOTIFY_WINDOW_MS,
 	SmartAlertsNotifier,
 	smartAlertsNotification,
@@ -51,20 +71,28 @@ interface Sent {
 	readonly request: NotificationRequest
 }
 
-/** The notifier over a dispatcher that records each send and refuses while `refusing` is set. */
+interface HarnessState {
+	/** How many of a send's destinations refuse it; `"all"` for every one. */
+	refusing: number | "all"
+	/** The time a send finishes at, for a destination that is slow to answer. */
+	sendEndsAtMs: number | null
+	hanging: boolean
+}
+
+const NOTHING = { sent: 0, failed: 0, expired: 0 }
+
+/** The notifier over a dispatcher that records each send and answers as `state` says. */
 const makeHarness = () => {
 	const sent: Sent[] = []
-	const state = { refusing: false, sendTakesMs: 0 }
+	const state: HarnessState = { refusing: 0, sendEndsAtMs: null, hanging: false }
 	const dispatcher = Layer.succeed(NotificationDispatcher, {
 		dispatch: (_orgId, destinationIds, request) =>
 			Effect.gen(function* () {
 				sent.push({ destinationIds: [...destinationIds], request })
-				yield* TestClock.adjust(state.sendTakesMs)
-				return {
-					delivered: state.refusing ? 0 : destinationIds.length,
-					failed: state.refusing ? destinationIds.length : 0,
-					destinations: [],
-				}
+				if (state.hanging) return yield* Effect.never
+				if (state.sendEndsAtMs !== null) yield* TestClock.setTime(state.sendEndsAtMs)
+				const failed = state.refusing === "all" ? destinationIds.length : state.refusing
+				return { delivered: destinationIds.length - failed, failed, destinations: [] }
 			}),
 	})
 	const base = Layer.mergeAll(createTestDb(trackedDbs).layer, Env.layer.pipe(Layer.provide(testConfig())))
@@ -76,7 +104,7 @@ const makeHarness = () => {
 	return { sent, state, layer }
 }
 
-const addDestination = (id: AlertDestinationId, name: string) =>
+const addDestination = (id: AlertDestinationId, name: string, enabled = true) =>
 	Effect.gen(function* () {
 		const database = yield* Database
 		const now = yield* Clock.currentTimeMillis
@@ -87,7 +115,7 @@ const addDestination = (id: AlertDestinationId, name: string) =>
 					orgId: ORG,
 					name,
 					type: "webhook",
-					enabled: true,
+					enabled,
 					configJson: { url: "https://example.test/hook" },
 					secretCiphertext: "test",
 					secretIv: "test",
@@ -118,14 +146,34 @@ const reportEvents = (events: ReadonlyArray<SmartAlertsShadowReportEvent> = EVEN
 		}),
 	)
 
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
 const notifiedKinds = Effect.gen(function* () {
 	const shadow = yield* SmartAlertsShadowService
 	const rows = yield* shadow.listDecisions(ORG, { limit: 50, offset: 0 })
 	return Arr.sort(
 		Arr.flatMap(rows, (row) => (row.notifiedAtMs === null ? [] : [row.decision])),
-		(a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0),
+		byText,
 	)
 })
+
+/** The sends so far by name: a pass sends several decisions at once, in no fixed order. */
+const sentNames = (sent: ReadonlyArray<Sent>) =>
+	Arr.sort(
+		Arr.map(sent, (call) => call.request.ruleName),
+		byText,
+	)
+
+/** Waits in real time, for work the test clock does not drive. */
+const until = (ready: () => boolean): Effect.Effect<void> =>
+	Effect.suspend(() =>
+		ready()
+			? Effect.void
+			: Effect.flatMap(
+					Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 5))),
+					() => until(ready),
+				),
+	)
 
 describe("SmartAlertsNotifier", () => {
 	it.effect("sends nothing and stamps nothing while the org has no destination", () => {
@@ -134,7 +182,7 @@ describe("SmartAlertsNotifier", () => {
 			yield* TestClock.setTime(NOW_MS)
 			yield* reportEvents()
 			const notifier = yield* SmartAlertsNotifier
-			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { sent: 0, failed: 0 })
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
 			assert.deepStrictEqual(sent, [])
 			assert.deepStrictEqual(yield* notifiedKinds, [])
 		}).pipe(Effect.provide(layer))
@@ -153,18 +201,24 @@ describe("SmartAlertsNotifier", () => {
 			})
 			yield* reportEvents()
 			const notifier = yield* SmartAlertsNotifier
-			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { sent: 3, failed: 0 })
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 3 })
 			assert.deepStrictEqual(
-				Arr.map(sent, (call) => [call.request.ruleName, call.destinationIds]),
+				Arr.sort(
+					Arr.map(
+						sent,
+						(call) => `${call.request.ruleName} > ${Arr.join(call.destinationIds, ",")}`,
+					),
+					byText,
+				),
 				[
-					["Smart Alerts page for checkout-api", [PAGER, CHANNEL]],
-					["Smart Alerts update for checkout-api", [PAGER, CHANNEL]],
-					["Smart Alerts warning for maple-ingest", [CHANNEL]],
+					`Smart Alerts page for checkout-api > ${PAGER},${CHANNEL}`,
+					`Smart Alerts update for checkout-api > ${PAGER},${CHANNEL}`,
+					`Smart Alerts warning for maple-ingest > ${CHANNEL}`,
 				],
 			)
 			// A held decision never notifies, and a sent one is not sent again.
 			assert.deepStrictEqual(yield* notifiedKinds, ["page", "update", "warn"])
-			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { sent: 0, failed: 0 })
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
 			assert.strictEqual(sent.length, 3)
 		}).pipe(Effect.provide(layer))
 	})
@@ -178,18 +232,18 @@ describe("SmartAlertsNotifier", () => {
 			yield* shadow.saveSettings(ORG, USER, { pageDestinationIds: [PAGER], warningDestinationIds: [] })
 			yield* reportEvents()
 			const notifier = yield* SmartAlertsNotifier
-			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { sent: 2, failed: 0 })
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 2 })
 			assert.deepStrictEqual(yield* notifiedKinds, ["page", "update"])
 			yield* shadow.saveSettings(ORG, USER, {
 				pageDestinationIds: [PAGER],
 				warningDestinationIds: [PAGER],
 			})
-			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { sent: 1, failed: 0 })
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 1 })
 			assert.strictEqual(sent.length, 3)
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("keeps a refused decision unsent and sends it on the next pass", () => {
+	it.effect("keeps a decision nobody took unsent, and tries it again once its claim has run out", () => {
 		const { sent, state, layer } = makeHarness()
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW_MS)
@@ -198,19 +252,48 @@ describe("SmartAlertsNotifier", () => {
 			yield* shadow.saveSettings(ORG, USER, { pageDestinationIds: [PAGER], warningDestinationIds: [] })
 			yield* reportEvents()
 			const notifier = yield* SmartAlertsNotifier
-			state.refusing = true
-			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { sent: 0, failed: 2 })
+			state.refusing = "all"
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, failed: 2 })
 			assert.deepStrictEqual(yield* notifiedKinds, [])
-			state.refusing = false
-			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { sent: 2, failed: 0 })
+			state.refusing = 0
+			// Still claimed: a pass that overlaps the failed one leaves them alone.
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
+			yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 2 })
 			// The retry carries the same key, which is what the send ledger dedupes on.
-			const keys = Arr.map(sent, (call) => call.request.deliveryKey)
-			assert.deepStrictEqual(Arr.take(keys, 2), Arr.drop(keys, 2))
+			const keys = Arr.sort(
+				Arr.map(sent, (call) => call.request.deliveryKey),
+				byText,
+			)
+			assert.strictEqual(keys.length, 4)
+			assert.strictEqual(Arr.dedupe(keys).length, 2)
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("stops starting sends once a pass has used its time, and the next pass takes the rest", () => {
+	it.effect("stamps a decision one destination took though another refused it, and does not resend", () => {
 		const { sent, state, layer } = makeHarness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(PAGER, "Pager")
+			yield* addDestination(CHANNEL, "Channel")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, {
+				pageDestinationIds: [PAGER, CHANNEL],
+				warningDestinationIds: [],
+			})
+			yield* reportEvents()
+			const notifier = yield* SmartAlertsNotifier
+			state.refusing = 1
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 2 })
+			assert.deepStrictEqual(yield* notifiedKinds, ["page", "update"])
+			yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
+			assert.strictEqual(sent.length, 2)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("sends each decision once when two passes run at the same time", () => {
+		const { sent, layer } = makeHarness()
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW_MS)
 			yield* addDestination(PAGER, "Pager")
@@ -221,17 +304,68 @@ describe("SmartAlertsNotifier", () => {
 			})
 			yield* reportEvents()
 			const notifier = yield* SmartAlertsNotifier
-			// A slow destination: the first send alone uses the whole budget.
-			state.sendTakesMs = SMART_ALERTS_NOTIFY_BUDGET_MS
-			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { sent: 1, failed: 0 })
-			assert.deepStrictEqual(yield* notifiedKinds, ["page"])
-			state.sendTakesMs = 0
-			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { sent: 2, failed: 0 })
-			assert.strictEqual(sent.length, 3)
+			const [first, second] = yield* Effect.all(
+				[notifier.notifyPending(ORG), notifier.notifyPending(ORG)],
+				{ concurrency: 2 },
+			)
+			assert.strictEqual(first.sent + second.sent, 3)
+			assert.deepStrictEqual(sentNames(sent), [
+				"Smart Alerts page for checkout-api",
+				"Smart Alerts update for checkout-api",
+				"Smart Alerts warning for maple-ingest",
+			])
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("does not send a decision older than the window", () => {
+	it.effect("stops starting sends once a pass has used its time, and the next pass takes the rest", () => {
+		const { sent, state, layer } = makeHarness()
+		const services = ["a", "b", "c", "d", "e"]
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(PAGER, "Pager")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, { pageDestinationIds: [PAGER], warningDestinationIds: [] })
+			yield* reportEvents(
+				Arr.map(services, (service) => ({
+					minute: NOW - 300,
+					decision: "page" as const,
+					service,
+					reason: "severe_errors",
+				})),
+			)
+			const notifier = yield* SmartAlertsNotifier
+			// A slow destination: the sends that start together use the whole budget.
+			state.sendEndsAtMs = NOW_MS + SMART_ALERTS_NOTIFY_BUDGET_MS
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 3 })
+			state.sendEndsAtMs = null
+			// The two it never started were never claimed, so the next pass has them at once.
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 2 })
+			assert.deepStrictEqual(
+				sentNames(sent),
+				Arr.map(services, (service) => `Smart Alerts page for ${service}`),
+			)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("gives up on a send that never answers, and counts it as failed", () => {
+		const { sent, state, layer } = makeHarness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(PAGER, "Pager")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, { pageDestinationIds: [], warningDestinationIds: [PAGER] })
+			yield* reportEvents()
+			const notifier = yield* SmartAlertsNotifier
+			state.hanging = true
+			const pass = yield* Effect.forkChild(notifier.notifyPending(ORG))
+			yield* until(() => sent.length === 1)
+			yield* TestClock.adjust("20 seconds")
+			assert.deepStrictEqual(yield* Fiber.join(pass), { ...NOTHING, failed: 1 })
+			assert.deepStrictEqual(yield* notifiedKinds, [])
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("does not send a decision older than the window, and counts it once as it leaves", () => {
 		const { sent, layer } = makeHarness()
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW_MS)
@@ -239,52 +373,133 @@ describe("SmartAlertsNotifier", () => {
 			const shadow = yield* SmartAlertsShadowService
 			yield* shadow.saveSettings(ORG, USER, { pageDestinationIds: [PAGER], warningDestinationIds: [] })
 			yield* reportEvents()
-			// The worker's backlog after an outage, or a destination added long after the fact.
-			yield* TestClock.setTime(NOW_MS + SMART_ALERTS_NOTIFY_WINDOW_MS)
+			// The page's minute has just left the window; the update, a minute newer, is still in it.
+			yield* TestClock.setTime(NOW_MS + SMART_ALERTS_NOTIFY_WINDOW_MS - 299_000)
 			const notifier = yield* SmartAlertsNotifier
-			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { sent: 0, failed: 0 })
-			assert.deepStrictEqual(sent, [])
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { sent: 1, failed: 0, expired: 1 })
+			assert.deepStrictEqual(sentNames(sent), ["Smart Alerts update for checkout-api"])
+			// A minute on, the page is no longer news to report either.
+			yield* TestClock.adjust("1 minute")
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
+			assert.strictEqual(sent.length, 1)
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("stops sending to a destination that was deleted", () => {
+	it.effect("sends nothing to a destination that was deleted or switched off", () => {
 		const { sent, layer } = makeHarness()
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW_MS)
 			yield* addDestination(PAGER, "Pager")
+			yield* addDestination(CHANNEL, "Channel", false)
 			const shadow = yield* SmartAlertsShadowService
-			yield* shadow.saveSettings(ORG, USER, { pageDestinationIds: [PAGER], warningDestinationIds: [] })
+			yield* shadow.saveSettings(ORG, USER, {
+				pageDestinationIds: [PAGER],
+				warningDestinationIds: [CHANNEL],
+			})
 			const database = yield* Database
 			yield* database.execute((db) =>
 				db.run(PG.deleteFrom(AlertDestinations).where(($) => [$.id.eq(PAGER)])),
 			)
 			yield* reportEvents()
 			const notifier = yield* SmartAlertsNotifier
-			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { sent: 0, failed: 0 })
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
 			assert.deepStrictEqual(sent, [])
 			const rows = yield* database.execute((db) =>
-				db.run(PG.from(SmartAlertsShadowDecisions).select("notifiedAt")),
+				db.run(PG.from(SmartAlertsShadowDecisions).select("notifiedAt", "notifyClaimedAt")),
 			)
-			assert.isTrue(Arr.every(rows, (row) => row.notifiedAt === null))
+			assert.isTrue(Arr.every(rows, (row) => row.notifiedAt === null && row.notifyClaimedAt === null))
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("keys an update to the latest page of its service, so a new page is a new incident", () => {
+		const { sent, layer } = makeHarness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(PAGER, "Pager")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, { pageDestinationIds: [PAGER], warningDestinationIds: [] })
+			yield* reportEvents([
+				{ minute: NOW - 600, decision: "page", service: "checkout-api", reason: "severe_errors" },
+				{ minute: NOW - 360, decision: "page", service: "checkout-api", reason: "severe_errors" },
+				{ minute: NOW - 300, decision: "update", service: "checkout-api", reason: "request_errors" },
+			])
+			const notifier = yield* SmartAlertsNotifier
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 3 })
+			const keyAt = (minute: number, label: string) =>
+				Arr.findFirst(
+					sent,
+					({ request }) =>
+						request.occurredAtMs === minute * 1000 && Str.includes(label)(request.ruleName),
+				).pipe(Option.map((call) => call.request.dedupeKey))
+			const older = keyAt(NOW - 600, "page")
+			const newer = keyAt(NOW - 360, "page")
+			assert.isTrue(Option.isSome(older) && Option.isSome(newer))
+			assert.notDeepEqual(older, newer)
+			assert.deepStrictEqual(keyAt(NOW - 300, "update"), newer)
 		}).pipe(Effect.provide(layer))
 	})
 
 	it("words a decision from its stored row, so every attempt sends the same body", () => {
 		const row = { minute: NOW_MS - 300000, service: "checkout-api", reason: "severe_errors, http_5xx" }
-		const page = smartAlertsNotification(ORG, row, "page", "https://app.maple.test")
-		assert.deepStrictEqual(page, smartAlertsNotification(ORG, row, "page", "https://app.maple.test"))
+		const base = "https://app.maple.test"
+		const page = smartAlertsNotification(ORG, row, "page", row.minute, base)
+		assert.deepStrictEqual(page, smartAlertsNotification(ORG, row, "page", row.minute, base))
 		assert.strictEqual(page.detail, "Severe errors, http 5xx.")
 		assert.strictEqual(page.severity, "critical")
 		assert.strictEqual(page.linkUrl, "https://app.maple.test/alerts/smart")
 		assert.strictEqual(page.occurredAtMs, row.minute)
-		const update = smartAlertsNotification(ORG, row, "update", "https://app.maple.test")
-		const warning = smartAlertsNotification(ORG, { ...row, reason: "" }, "warn", "https://app.maple.test")
+		const update = smartAlertsNotification(
+			ORG,
+			{ ...row, minute: row.minute + 60000 },
+			"update",
+			row.minute,
+			base,
+		)
+		const warning = smartAlertsNotification(ORG, { ...row, reason: "" }, "warn", row.minute, base)
 		// A pager keeps a page and its updates as one incident; a warning never joins it.
 		assert.strictEqual(update.dedupeKey, page.dedupeKey)
 		assert.notStrictEqual(warning.dedupeKey, page.dedupeKey)
 		assert.notStrictEqual(update.deliveryKey, page.deliveryKey)
 		assert.strictEqual(warning.severity, "warning")
 		assert.strictEqual(warning.detail, "Smart Alerts raised a warning for this service.")
+		// A reason that already ends a sentence is not given a second full stop.
+		assert.strictEqual(
+			smartAlertsNotification(ORG, { ...row, reason: "errors rising." }, "page", row.minute, base)
+				.detail,
+			"Errors rising.",
+		)
+	})
+
+	it("builds keys that are short, plain ASCII and free of the org's own text", () => {
+		const base = "https://app.maple.test"
+		const minute = NOW_MS - 300000
+		const hostile = {
+			minute,
+			service: `checkout\r\nx-injected: 1 ${Str.repeat(190)("é")}`,
+			reason: "a:b",
+		}
+		const request = smartAlertsNotification(ORG, hostile, "page", minute, base)
+		Arr.forEach([request.deliveryKey, request.dedupeKey], (key) => {
+			assert.match(key, /^[0-9A-Za-z:_-]+$/u)
+			assert.isBelow(key.length, 120)
+			assert.notInclude(key, "checkout")
+		})
+		// Text that would run together when joined still gives different keys.
+		const left = smartAlertsNotification(
+			ORG,
+			{ minute, service: "a", reason: "b:c" },
+			"page",
+			minute,
+			base,
+		)
+		const right = smartAlertsNotification(
+			ORG,
+			{ minute, service: "a:b", reason: "c" },
+			"page",
+			minute,
+			base,
+		)
+		assert.notStrictEqual(left.deliveryKey, right.deliveryKey)
 	})
 
 	it("reads as a sentence about the service on a chat card", () => {
@@ -294,7 +509,7 @@ describe("SmartAlertsNotifier", () => {
 			linkUrl,
 			occurredAtMs,
 			...request
-		} = smartAlertsNotification(ORG, row, "page", "https://app.maple.test")
+		} = smartAlertsNotification(ORG, row, "page", row.minute, "https://app.maple.test")
 		// The fields the dispatcher hands a transport for a request with no rule behind it.
 		const [card] = buildChatAlertBlocks({
 			context: { ...request, thresholdUpper: null, sentAtMs: occurredAtMs },
@@ -308,4 +523,106 @@ describe("SmartAlertsNotifier", () => {
 			"Group",
 		])
 	})
+})
+
+describe("SmartAlertsNotifier through the real dispatcher", () => {
+	const GOOD_URL = "https://good.example.com/hook"
+	const BAD_URL = "https://bad.example.com/hook"
+	const sealError = (message: string) => new AlertValidationError({ message, details: [] })
+
+	/** A webhook destination sealed with the key `testConfig` gives the dispatcher. */
+	const seedWebhook = (id: AlertDestinationId, url: string) =>
+		Effect.gen(function* () {
+			const database = yield* Database
+			const keyring = yield* parseSecretKeyring(
+				{ primary: Buffer.alloc(32, 1).toString("base64"), decryptOnly: Option.none() },
+				sealError,
+			)
+			const sealed = yield* sealSecret(
+				keyring,
+				alertDestinationSecretSlot,
+				{ orgId: ORG, id },
+				JSON.stringify({ type: "webhook", url, signingSecret: null }),
+				sealError,
+			)
+			const now = yield* Clock.currentTimeMillis
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(AlertDestinations).values({
+						id,
+						orgId: ORG,
+						name: url,
+						type: "webhook",
+						enabled: true,
+						configJson: { summary: `POST ${url}`, channelLabel: null },
+						secretCiphertext: sealed.ciphertext,
+						secretIv: sealed.iv,
+						secretTag: sealed.tag,
+						createdAt: now,
+						updatedAt: now,
+						createdBy: "test",
+						updatedBy: "test",
+					}),
+				),
+			)
+		})
+
+	it.effect(
+		"delivers a decision with a hostile service name, and one refusal does not hold it back",
+		() => {
+			const received: Array<{ readonly url: string; readonly key: string; readonly body: string }> = []
+			const receiver: typeof fetch = async (input, init) => {
+				const url = input instanceof Request ? input.url : String(input)
+				received.push({
+					url,
+					key: new Headers(init?.headers).get("x-maple-delivery-key") ?? "",
+					body: requestBodyText(init?.body),
+				})
+				return new Response("", { status: url === GOOD_URL ? 200 : 500 })
+			}
+			const base = Layer.mergeAll(createTestDb(trackedDbs).layer, EnvTestLive)
+			const dispatcher = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+				Layer.provide(ChatAlertPoster.layer),
+				Layer.provide(LinearIssueTracker.layer),
+				Layer.provide(Layer.succeed(EmailService, { isConfigured: true, send: () => Effect.void })),
+				Layer.provide(FetchHttpClient.layer),
+				Layer.provide(OrgProductService.fixed()),
+				Layer.provide(Layer.succeed(FetchHttpClient.Fetch, receiver)),
+			)
+			const layer = Layer.effect(SmartAlertsNotifier, SmartAlertsNotifier.make).pipe(
+				Layer.provide(dispatcher),
+				Layer.provideMerge(SmartAlertsShadowService.layer),
+				Layer.provideMerge(base),
+				Layer.provide(testConfig()),
+			)
+			const service = "checkout\r\nx-injected: 1 ünïcode:svc"
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(NOW_MS)
+				yield* seedWebhook(PAGER, GOOD_URL)
+				yield* seedWebhook(CHANNEL, BAD_URL)
+				const shadow = yield* SmartAlertsShadowService
+				yield* shadow.saveSettings(ORG, USER, {
+					pageDestinationIds: [PAGER, CHANNEL],
+					warningDestinationIds: [],
+				})
+				yield* reportEvents([
+					{ minute: NOW - 300, decision: "page", service, reason: "severe_errors" },
+				])
+				const notifier = yield* SmartAlertsNotifier
+				assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 1 })
+				const good = Arr.filter(received, (call) => call.url === GOOD_URL)
+				assert.strictEqual(good.length, 1)
+				assert.match(good[0]?.key ?? "", /^[0-9A-Za-z:_-]+$/u)
+				const body: unknown = JSON.parse(good[0]?.body ?? "{}")
+				assert.deepInclude(body, { detail: "Severe errors.", eventType: "trigger" })
+				assert.include(good[0]?.body ?? "", "Smart Alerts page for checkout")
+				// Stamped, so the destination that refused is not tried again and the other gets no repeat.
+				assert.deepStrictEqual(yield* notifiedKinds, ["page"])
+				const attempts = received.length
+				yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
+				assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
+				assert.strictEqual(received.length, attempts)
+			}).pipe(Effect.provide(layer))
+		},
+	)
 })

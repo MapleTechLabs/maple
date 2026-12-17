@@ -73,7 +73,13 @@ export const shadowHandler =
 			orgId: OrgId,
 			report: SmartAlertsShadowReport,
 		) => Effect.Effect<{ readonly stored: number }, E2, R2>,
-		notify: (orgId: OrgId) => Effect.Effect<{ readonly sent: number; readonly failed: number }, E3, R3>,
+		notify: (
+			orgId: OrgId,
+		) => Effect.Effect<
+			{ readonly sent: number; readonly failed: number; readonly expired: number },
+			E3,
+			R3
+		>,
 	) =>
 	(req: HttpServerRequest.HttpServerRequest) =>
 		Effect.gen(function* () {
@@ -118,13 +124,14 @@ export const shadowHandler =
 				}).pipe(Effect.mapError(() => "report"))
 				// Every report sends what is still unsent, so one that fails here goes out a minute on.
 				// The report itself is stored either way: a failed send must not make the worker resend it.
+				// A defect is caught too: nothing in sending may turn a stored report into a 503.
 				const notified = yield* notify(OrgId.make(org)).pipe(
-					Effect.tapError(() =>
+					Effect.catchCause(() =>
 						Effect.logWarning("Smart Alerts shadow request failed").pipe(
 							Effect.annotateLogs({ stage: "notify" }),
+							Effect.as({ sent: 0, failed: 0, expired: 0 }),
 						),
 					),
-					Effect.orElseSucceed(() => ({ sent: 0, failed: 0 })),
 				)
 				// Counts only: service names and reasons are the org's data.
 				yield* Effect.logInfo("Smart Alerts shadow report").pipe(
@@ -135,6 +142,8 @@ export const shadowHandler =
 						warmup,
 						sent: notified.sent,
 						sendFailures: notified.failed,
+						// Pages and warnings that left the send window with nobody receiving them.
+						expired: notified.expired,
 					}),
 				)
 				return yield* HttpServerResponse.json({ stored: result.stored }, { headers })

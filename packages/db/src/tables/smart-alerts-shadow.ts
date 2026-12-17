@@ -35,8 +35,10 @@ export const SmartAlertsShadowDecisions = PG.table("smart_alerts_shadow_decision
 		reason: PG.text,
 		version: PG.text,
 		recordedAt: PG.column(PG.timestamptzMillis, { name: "recorded_at" }),
-		/** When it was sent to the org's Smart Alerts destinations; null while unsent. */
+		/** When a destination of the org first took it; null while unsent. */
 		notifiedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "notified_at" }),
+		/** When a send pass last took it, so two passes never send the same decision at once. */
+		notifyClaimedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "notify_claimed_at" }),
 	},
 	primaryKey: {
 		columns: ["orgId", "minute", "decision", "service", "reason"],

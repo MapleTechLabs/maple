@@ -26,7 +26,7 @@ const harness = (
 	warehouseUnavailable = false,
 	configured = true,
 	storageUnavailable = false,
-	sendingUnavailable = false,
+	sendingUnavailable: boolean | "defect" = false,
 ) => {
 	const notified: string[] = []
 	const seen: string[] = []
@@ -59,8 +59,9 @@ const harness = (
 		(orgId) =>
 			Effect.gen(function* () {
 				notified.push(orgId)
+				if (sendingUnavailable === "defect") return yield* Effect.die("private delivery details")
 				if (sendingUnavailable) return yield* Effect.fail("private delivery details")
-				return { sent: 1, failed: 0 }
+				return { sent: 1, failed: 0, expired: 0 }
 			}),
 	)
 	return {
@@ -148,7 +149,7 @@ describe("internal shadow aggregates", () => {
 			() =>
 				Effect.succeed({ stored: 2 }).pipe(Effect.withSpan("SmartAlertsShadowService.recordReport")),
 			() =>
-				Effect.succeed({ sent: 1, failed: 0 }).pipe(
+				Effect.succeed({ sent: 1, failed: 0, expired: 0 }).pipe(
 					Effect.withSpan("SmartAlertsNotifier.notifyPending"),
 				),
 		)
@@ -236,6 +237,10 @@ describe("internal shadow aggregates", () => {
 		expect(response.status).toBe(200)
 		expect(await response.json()).toEqual({ stored: 2 })
 		expect(failing.reports).toHaveLength(1)
+		// A bug in sending is no different: the report is stored and the worker is not told to retry.
+		const broken = await harness(token, false, true, false, "defect").send(report)
+		expect(broken.status).toBe(200)
+		expect(await broken.json()).toEqual({ stored: 2 })
 		// Nothing is stored for a refused report, so nothing is sent for it either.
 		const refused = harness()
 		expect((await refused.send({ ...report, org: "org_b" })).status).toBe(403)

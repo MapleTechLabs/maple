@@ -1,8 +1,8 @@
 import { Schema } from "effect"
 
 /**
- * What the Smart Alerts shadow worker would have done in a minute. Shadow mode notifies nobody: a
- * `page` here is a page it would have sent.
+ * What the Smart Alerts worker decided for a minute. A `page`, `update` or `warn` is sent only to
+ * the destinations the org chose; with none chosen it is a page it would have sent.
  */
 export const SmartAlertsShadowDecisionKind = Schema.Literals([
 	"page",

@@ -117,6 +117,10 @@ export interface SmartAlertsShadowServiceApi {
 	readonly settings: (
 		orgId: OrgId,
 	) => Effect.Effect<SmartAlertsSettingsSnapshot, SmartAlertsShadowPersistenceError>
+	/** The saved destinations a send can reach: those that still exist and are switched on. */
+	readonly enabledSettings: (
+		orgId: OrgId,
+	) => Effect.Effect<SmartAlertsSettingsSnapshot, SmartAlertsShadowPersistenceError>
 	/** Replaces both lists. Every id must be one of the org's destinations. */
 	readonly saveSettings: (
 		orgId: OrgId,
@@ -181,6 +185,7 @@ export class SmartAlertsShadowService extends Context.Service<
 										version: report.version,
 										recordedAt: now,
 										notifiedAt: null,
+										notifyClaimedAt: null,
 									})),
 								)
 								.onConflictDoNothing()
@@ -315,45 +320,68 @@ export class SmartAlertsShadowService extends Context.Service<
 			return Arr.map(rows, toDecision)
 		})
 
-		/** Which of `ids` are destinations of the org, disabled ones included. */
-		const existingDestinations = (orgId: OrgId, ids: ReadonlyArray<AlertDestinationId>) =>
+		/** Which of `ids` are destinations of the org; disabled ones too unless `enabledOnly`. */
+		const existingDestinations = (
+			orgId: OrgId,
+			ids: ReadonlyArray<AlertDestinationId>,
+			enabledOnly = false,
+		) =>
 			Arr.isReadonlyArrayNonEmpty(ids)
 				? dbExecute((db) =>
 						db.run(
 							PG.from(AlertDestinations)
 								.select("id")
-								.where(($) => [$.orgId.eq(orgId), $.id.in_(...ids)]),
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.id.in_(...ids),
+									enabledOnly ? $.enabled.eq(true) : undefined,
+								]),
 						),
 					).pipe(Effect.map((rows) => new Set(Arr.map(rows, (row) => row.id))))
 				: Effect.succeed(new Set<AlertDestinationId>())
 
+		const readSettings = (orgId: OrgId, enabledOnly: boolean) =>
+			Effect.gen(function* () {
+				const rows = yield* dbExecute((db) =>
+					db.run(
+						PG.from(SmartAlertsSettings)
+							.select()
+							.where(($) => [$.orgId.eq(orgId)])
+							.limit(1),
+					),
+				)
+				const row = rows[0]
+				if (row === undefined)
+					return {
+						pageDestinationIds: [],
+						warningDestinationIds: [],
+						updatedAtMs: null,
+					} satisfies SmartAlertsSettingsSnapshot
+				// A destination deleted since the save is dropped here, so nothing reads or sends to it.
+				const existing = yield* existingDestinations(
+					orgId,
+					Arr.dedupe([...row.pageDestinationIdsJson, ...row.warningDestinationIdsJson]),
+					enabledOnly,
+				)
+				return {
+					pageDestinationIds: Arr.filter(row.pageDestinationIdsJson, (id) => existing.has(id)),
+					warningDestinationIds: Arr.filter(row.warningDestinationIdsJson, (id) =>
+						existing.has(id),
+					),
+					updatedAtMs: row.updatedAt,
+				} satisfies SmartAlertsSettingsSnapshot
+			})
+
 		const settings = Effect.fn("SmartAlertsShadowService.settings")(function* (orgId: OrgId) {
 			yield* Effect.annotateCurrentSpan({ orgId })
-			const rows = yield* dbExecute((db) =>
-				db.run(
-					PG.from(SmartAlertsSettings)
-						.select()
-						.where(($) => [$.orgId.eq(orgId)])
-						.limit(1),
-				),
-			)
-			const row = rows[0]
-			if (row === undefined)
-				return {
-					pageDestinationIds: [],
-					warningDestinationIds: [],
-					updatedAtMs: null,
-				} satisfies SmartAlertsSettingsSnapshot
-			// A destination deleted since the save is dropped here, so nothing reads or sends to it.
-			const existing = yield* existingDestinations(
-				orgId,
-				Arr.dedupe([...row.pageDestinationIdsJson, ...row.warningDestinationIdsJson]),
-			)
-			return {
-				pageDestinationIds: Arr.filter(row.pageDestinationIdsJson, (id) => existing.has(id)),
-				warningDestinationIds: Arr.filter(row.warningDestinationIdsJson, (id) => existing.has(id)),
-				updatedAtMs: row.updatedAt,
-			} satisfies SmartAlertsSettingsSnapshot
+			return yield* readSettings(orgId, false)
+		})
+
+		const enabledSettings = Effect.fn("SmartAlertsShadowService.enabledSettings")(function* (
+			orgId: OrgId,
+		) {
+			yield* Effect.annotateCurrentSpan({ orgId })
+			return yield* readSettings(orgId, true)
 		})
 
 		const saveSettings = Effect.fn("SmartAlertsShadowService.saveSettings")(function* (
@@ -395,6 +423,7 @@ export class SmartAlertsShadowService extends Context.Service<
 			status,
 			listDecisions,
 			settings,
+			enabledSettings,
 			saveSettings,
 		} satisfies SmartAlertsShadowServiceApi
 	}),

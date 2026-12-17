@@ -9,6 +9,7 @@ import type {
 } from "@maple/domain/http/v2"
 import { SMART_ALERTS_SHADOW_WARMUP_MINUTES } from "@maple/domain/smart-alerts-shadow"
 import { Array as Arr, Clock, Duration, Effect, Number as Num } from "effect"
+import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import {
 	SmartAlertsShadowService,
 	type SmartAlertsSettingsSnapshot,
@@ -116,6 +117,12 @@ export const HttpV2SmartAlertsLive = HttpApiBuilder.group(MapleApiV2, "smartAler
 									),
 							),
 						)
+					yield* recordHttpAudit("smart_alerts_settings.updated", {
+						metadata: {
+							page_destinations: saved.pageDestinationIds.length,
+							warning_destinations: saved.warningDestinationIds.length,
+						},
+					})
 					return toV2Settings(saved)
 				}),
 			)

@@ -10,3 +10,6 @@ CREATE TABLE IF NOT EXISTS "smart_alerts_settings" (
 --> statement-breakpoint
 -- metadata
 ALTER TABLE "smart_alerts_shadow_decisions" ADD COLUMN IF NOT EXISTS "notified_at" timestamp with time zone;
+--> statement-breakpoint
+-- metadata
+ALTER TABLE "smart_alerts_shadow_decisions" ADD COLUMN IF NOT EXISTS "notify_claimed_at" timestamp with time zone;
