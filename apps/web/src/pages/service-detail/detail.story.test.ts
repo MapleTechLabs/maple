@@ -1151,9 +1151,7 @@ describe("service detail, Runtime card", () => {
 					series: [],
 				})
 				s.expect(
-					Locator.text(
-						"checkout-api sends runtime metrics, but none of the series this card charts.",
-					),
+					Locator.text("checkout-api sends runtime metrics, but none that this card charts."),
 				).toExist()
 				s.expect(Locator.text("none has a point in this window", { exact: false })).toBeAbsent()
 				s.expect(

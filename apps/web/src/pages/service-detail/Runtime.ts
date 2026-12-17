@@ -25,7 +25,7 @@ const lineOf = (card: Exclude<RuntimeCard, { kind: "series" }>, serviceName: str
 		case "quiet":
 			return `${serviceName} sends runtime metrics, but none has a point in this window.`
 		case "uncharted":
-			return `${serviceName} sends runtime metrics, but none of the series this card charts.`
+			return `${serviceName} sends runtime metrics, but none that this card charts.`
 	}
 }
 
