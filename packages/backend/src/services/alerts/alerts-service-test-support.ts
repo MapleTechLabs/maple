@@ -45,6 +45,8 @@ import {
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { AlertRuntime, type AlertRuntimeApi, AlertsService, type AlertsServiceApi } from "./AlertsService"
+import { AlertIncidentLifecycle, type AlertIncidentLifecycleApi } from "./AlertIncidentLifecycle"
+import { AlertDestinationDelivery } from "./AlertDestinationDelivery"
 import { AlertDestinationsService, type AlertDestinationsServiceApi } from "./AlertDestinationsService"
 import { AlertReadModelsService, type AlertReadModelsServiceApi } from "./AlertReadModelsService"
 import { AlertSilencesService } from "./AlertSilencesService"
@@ -379,6 +381,16 @@ export const makeLayer = (
 	const orgChSettingsLive = OrgClickHouseRuntimeConfig.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, databaseLive, edgeCacheLive)),
 	)
+	const destinationDeliveryLive = Layer.effect(
+		AlertDestinationDelivery,
+		AlertDestinationDelivery.make,
+	).pipe(
+		Layer.provide(FetchHttpClient.layer),
+		Layer.provide(chatAlertPoster),
+		Layer.provide(
+			Layer.mergeAll(envLive, databaseLive, runtimeLive, linearIssuesLive, emailLive, orgProductLive),
+		),
+	)
 	const alertDestinationsLive = Layer.effect(AlertDestinationsService, AlertDestinationsService.make).pipe(
 		Layer.provide(FetchHttpClient.layer),
 		Layer.provide(chatAlertPoster),
@@ -388,10 +400,8 @@ export const makeLayer = (
 				databaseLive,
 				runtimeLive,
 				linearOAuthLive,
-				linearIssuesLive,
-				emailLive,
 				orgMembersLive,
-				orgProductLive,
+				destinationDeliveryLive,
 			),
 		),
 	)
@@ -420,8 +430,7 @@ export const makeLayer = (
 		Layer.provide(queryEngineLive),
 		Layer.provide(warehouseLive),
 		Layer.provide(runtimeLive),
-		Layer.provide(linearIssuesLive),
-		Layer.provide(emailLive),
+		Layer.provide(destinationDeliveryLive),
 		Layer.provide(orgMembersLive),
 		Layer.provide(orgChSettingsLive),
 		Layer.provide(investigationsLive),
@@ -460,17 +469,30 @@ export const makeLayer = (
 	const alertMaintenanceWindowsLive = AlertMaintenanceWindowsService.layer.pipe(
 		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive)),
 	)
+	const alertIncidentLifecycleLive = Layer.effect(AlertIncidentLifecycle, AlertIncidentLifecycle.make).pipe(
+		Layer.provide(mobilePushLive),
+		Layer.provide(
+			Layer.mergeAll(
+				envLive,
+				databaseLive,
+				runtimeLive,
+				warehouseLive,
+				alertReadModelsLive,
+				orgProductLive,
+			),
+		),
+	)
 	const alertFlowRunnerLive = Layer.effect(AlertFlowRunner, AlertFlowRunner.make).pipe(
-		Layer.provide(Layer.mergeAll(alertsLive, warehouseLive, databaseLive, runtimeLive)),
+		Layer.provide(Layer.mergeAll(alertIncidentLifecycleLive, warehouseLive, databaseLive, runtimeLive)),
 		Layer.provide(InvestigationStarter.layer),
 		Layer.provide(chatSessions === undefined ? Layer.empty : Layer.succeed(ChatSessions, chatSessions)),
 		Layer.provide(databaseLive),
 	)
-	const alertFlowsLive = AlertFlowsService.layer.pipe(
-		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive, alertsLive, engineFlagsLive)),
+	const alertFlowsLive = Layer.effect(AlertFlowsService, AlertFlowsService.make).pipe(
+		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive, alertIncidentLifecycleLive, engineFlagsLive)),
 	)
 	const alertFlowBacktestLive = Layer.effect(AlertFlowBacktestService, AlertFlowBacktestService.make).pipe(
-		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive, warehouseLive, alertFlowsLive)),
+		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive, warehouseLive, engineFlagsLive)),
 	)
 	return Layer.mergeAll(
 		alertDestinationsLive,
@@ -478,6 +500,7 @@ export const makeLayer = (
 		alertRulesLive,
 		alertSilencesLive,
 		alertMaintenanceWindowsLive,
+		alertIncidentLifecycleLive,
 		alertFlowsLive,
 		alertFlowBacktestLive,
 		alertFlowRunnerLive,
@@ -485,8 +508,9 @@ export const makeLayer = (
 	).pipe(Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, fetchImpl)))
 }
 
-/** The alert services a suite drives, read off one value so a test need not yield four. */
+/** The alert services a suite drives, read off one value so a test need not yield five. */
 export type AlertServices = AlertsServiceApi &
+	AlertIncidentLifecycleApi &
 	AlertDestinationsServiceApi &
 	AlertRulesServiceApi &
 	AlertReadModelsServiceApi
@@ -496,6 +520,7 @@ export const alertServices = Effect.gen(function* () {
 		...(yield* AlertDestinationsService),
 		...(yield* AlertRulesService),
 		...(yield* AlertReadModelsService),
+		...(yield* AlertIncidentLifecycle),
 		...(yield* AlertsService),
 	}
 	return services

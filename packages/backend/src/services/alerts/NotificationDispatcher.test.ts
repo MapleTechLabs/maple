@@ -4,7 +4,17 @@ import { afterEach, assert, describe, it } from "@effect/vitest"
 import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDeliverySends, AlertDestinations, ErrorNotificationDeliveries } from "@maple/db/tables"
-import { Array as Arr, Clock, ConfigProvider, DateTime, Effect, Layer, Option, Schema } from "effect"
+import {
+	Array as Arr,
+	Clock,
+	ConfigProvider,
+	DateTime,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import { AlertValidationError } from "@maple/domain/http"
@@ -14,10 +24,14 @@ import { makeErrorDatabaseExecute } from "@maple/backend/services/errors/error-p
 import { makeErrorNotificationOutbox } from "@maple/backend/services/errors/error-notification-outbox"
 import { requestBodyText } from "@maple/backend/services/warehouse/warehouse-driver-test-support"
 import { AlertDestinationId, ChatWorkspaceId, OrgId } from "@maple/domain/http"
+import { ProductId } from "@maple/domain/product"
 import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
+import { EmailSender } from "@maple/backend/platform/bindings"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { AlertDestinationDelivery } from "./AlertDestinationDelivery"
+import { AlertRuntime } from "./AlertRuntime"
 import { LinearIssueTracker } from "./LinearIssueTracker"
 import { NotificationDispatcher, type NotificationRequest } from "./NotificationDispatcher"
 
@@ -79,12 +93,15 @@ describe("NotificationDispatcher.dispatch", () => {
 		const failingDb = Layer.succeed(Database, {
 			execute: () => Effect.fail(new DatabaseError({ message: "connection reset", cause: null })),
 		})
-		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+		const delivery = Layer.effect(AlertDestinationDelivery, AlertDestinationDelivery.make).pipe(
 			Layer.provide(ChatAlertPoster.layer),
 			Layer.provide(LinearIssueTracker.layer),
 			Layer.provide(Layer.succeed(EmailService, emailStub)),
 			Layer.provide(FetchHttpClient.layer),
 			Layer.provide(OrgProductService.fixed()),
+		)
+		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+			Layer.provide(delivery),
 			Layer.provideMerge(failingDb),
 			Layer.provideMerge(EnvTestLive),
 			Layer.provide(testConfig()),
@@ -102,12 +119,15 @@ describe("NotificationDispatcher.dispatch", () => {
 
 	it.effect("still reports a genuinely absent destination as missing", () => {
 		const testDb = createTestDb(createdDbs)
-		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+		const delivery = Layer.effect(AlertDestinationDelivery, AlertDestinationDelivery.make).pipe(
 			Layer.provide(ChatAlertPoster.layer),
 			Layer.provide(LinearIssueTracker.layer),
 			Layer.provide(Layer.succeed(EmailService, emailStub)),
 			Layer.provide(FetchHttpClient.layer),
 			Layer.provide(OrgProductService.fixed()),
+		)
+		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+			Layer.provide(delivery),
 			Layer.provideMerge(testDb.layer),
 			Layer.provideMerge(EnvTestLive),
 			Layer.provide(testConfig()),
@@ -190,12 +210,15 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 				status: attempts.length === 1 ? 503 : 200,
 			})
 		}
-		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+		const delivery = Layer.effect(AlertDestinationDelivery, AlertDestinationDelivery.make).pipe(
 			Layer.provide(ChatAlertPoster.layer),
 			Layer.provide(LinearIssueTracker.layer),
 			Layer.provide(Layer.succeed(EmailService, emailStub)),
 			Layer.provide(FetchHttpClient.layer),
 			Layer.provide(OrgProductService.fixed()),
+		)
+		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+			Layer.provide(delivery),
 			Layer.provideMerge(testDb.layer),
 			Layer.provideMerge(EnvTestLive),
 			Layer.provide(testConfig()),
@@ -268,12 +291,15 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 				keys.push(new Headers(init?.headers).get("idempotency-key") ?? "")
 				return new Response("ok", { status: 200 })
 			}
-			const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+			const delivery = Layer.effect(AlertDestinationDelivery, AlertDestinationDelivery.make).pipe(
 				Layer.provide(ChatAlertPoster.layer),
 				Layer.provide(LinearIssueTracker.layer),
 				Layer.provide(Layer.succeed(EmailService, emailStub)),
 				Layer.provide(FetchHttpClient.layer),
 				Layer.provide(OrgProductService.fixed()),
+			)
+			const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+				Layer.provide(delivery),
 				Layer.provideMerge(testDb.layer),
 				Layer.provideMerge(EnvTestLive),
 				Layer.provide(testConfig()),
@@ -314,12 +340,15 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 			calls += 1
 			return new Response("busy", { status: calls === 1 ? 503 : 200 })
 		}
-		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+		const delivery = Layer.effect(AlertDestinationDelivery, AlertDestinationDelivery.make).pipe(
 			Layer.provide(ChatAlertPoster.layer),
 			Layer.provide(LinearIssueTracker.layer),
 			Layer.provide(Layer.succeed(EmailService, emailStub)),
 			Layer.provide(FetchHttpClient.layer),
 			Layer.provide(OrgProductService.fixed()),
+		)
+		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+			Layer.provide(delivery),
 			Layer.provideMerge(testDb.layer),
 			Layer.provideMerge(EnvTestLive),
 			Layer.provide(testConfig()),
@@ -351,12 +380,15 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 			postDirect: () => Effect.die("no person is paged here"),
 			findChannel: () => Effect.die("no channel is looked up here"),
 		})
-		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+		const delivery = Layer.effect(AlertDestinationDelivery, AlertDestinationDelivery.make).pipe(
 			Layer.provide(poster),
 			Layer.provide(LinearIssueTracker.layer),
 			Layer.provide(Layer.succeed(EmailService, emailStub)),
 			Layer.provide(FetchHttpClient.layer),
 			Layer.provide(OrgProductService.fixed()),
+		)
+		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+			Layer.provide(delivery),
 			Layer.provideMerge(testDb.layer),
 			Layer.provideMerge(EnvTestLive),
 			Layer.provide(testConfig()),
@@ -410,4 +442,294 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 			assert.deepStrictEqual(ledger, [])
 		}).pipe(Effect.provide(layer))
 	})
+
+	it.effect(
+		"rebases links onto the org product, keeps chatUrl equal to linkUrl, and brands email deliveries",
+		() => {
+			const testDb = createTestDb(createdDbs)
+			const webhookId = asDestinationId("00000000-0000-4000-8000-000000000011")
+			const pagerDutyId = asDestinationId("00000000-0000-4000-8000-000000000012")
+			const emailId = asDestinationId("00000000-0000-4000-8000-000000000013")
+			const productBaseUrl = "https://console.acme-cloud.example"
+			const productId = Schema.decodeSync(ProductId)("acme")
+			const WebhookLinksSchema = Schema.fromJsonString(
+				Schema.Struct({ linkUrl: Schema.String, chatUrl: Schema.String }),
+			)
+			const PagerDutyLinksSchema = Schema.fromJsonString(
+				Schema.Struct({
+					payload: Schema.Struct({
+						custom_details: Schema.Struct({ linkUrl: Schema.String, chatUrl: Schema.String }),
+					}),
+					links: Schema.Array(Schema.Struct({ href: Schema.String, text: Schema.String })),
+				}),
+			)
+			const httpBodies: Array<{ readonly url: string; readonly body: string }> = []
+			const receiver: typeof fetch = async (input, init) => {
+				const url = input instanceof Request ? input.url : String(input)
+				httpBodies.push({
+					url,
+					body: requestBodyText(init?.body),
+				})
+				return new Response(JSON.stringify({ status: "success", dedup_key: "k" }), { status: 202 })
+			}
+			const sentEmails: Array<{
+				readonly to: string
+				readonly subject: string
+				readonly html: string
+				readonly fromName: string | undefined
+			}> = []
+			const delivery = Layer.effect(AlertDestinationDelivery, AlertDestinationDelivery.make).pipe(
+				Layer.provide(ChatAlertPoster.layer),
+				Layer.provide(LinearIssueTracker.layer),
+				Layer.provide(
+					Layer.succeed(EmailService, {
+						isConfigured: true,
+						send: (to, subject, html, options) =>
+							Effect.sync(() => {
+								sentEmails.push({ to, subject, html, fromName: options?.fromName })
+							}),
+					}),
+				),
+				Layer.provide(FetchHttpClient.layer),
+				Layer.provide(
+					OrgProductService.fixed({
+						productId,
+						name: "Acme Cloud",
+						baseUrl: productBaseUrl,
+						fromName: "Acme Cloud Alerts",
+						emailMarkUrl: "https://cdn.acme-cloud.example/mark.png",
+					}),
+				),
+			)
+			const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+				Layer.provide(delivery),
+				Layer.provideMerge(testDb.layer),
+				Layer.provideMerge(EnvTestLive),
+				Layer.provide(testConfig()),
+				Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, receiver)),
+			)
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const keyring = yield* parseSecretKeyring(
+					{ primary: Buffer.alloc(32, 1).toString("base64"), decryptOnly: Option.none() },
+					sealError,
+				)
+				const now = yield* Clock.currentTimeMillis
+				const seed = (
+					id: typeof webhookId,
+					name: string,
+					type: string,
+					publicConfig: Record<string, unknown>,
+					secretConfig: unknown,
+				) =>
+					Effect.gen(function* () {
+						const sealed = yield* sealSecret(
+							keyring,
+							alertDestinationSecretSlot,
+							{ orgId: ORG, id },
+							JSON.stringify(secretConfig),
+							sealError,
+						)
+						yield* database.execute((db) =>
+							db.run(
+								PG.insertInto(AlertDestinations).values({
+									id,
+									orgId: ORG,
+									name,
+									type,
+									enabled: true,
+									configJson: publicConfig,
+									secretCiphertext: sealed.ciphertext,
+									secretIv: sealed.iv,
+									secretTag: sealed.tag,
+									createdAt: now,
+									updatedAt: now,
+									createdBy: "test",
+									updatedBy: "test",
+								}),
+							),
+						)
+					})
+				yield* seed(
+					webhookId,
+					"Webhook",
+					"webhook",
+					{ summary: "POST receiver.example.com", channelLabel: null },
+					{ type: "webhook", url: "https://receiver.example.com/hook", signingSecret: null },
+				)
+				yield* seed(
+					pagerDutyId,
+					"PagerDuty",
+					"pagerduty",
+					{ summary: "PagerDuty", channelLabel: null },
+					{ type: "pagerduty", integrationKey: Str.repeat(32)("b") },
+				)
+				yield* seed(
+					emailId,
+					"Email",
+					"email",
+					{ summary: "ops@acme.test", channelLabel: null },
+					{ type: "email", members: [{ userId: "user_1", email: "ops@acme.test", name: "Ops" }] },
+				)
+
+				const dispatcher = yield* NotificationDispatcher
+				const result = yield* dispatcher.dispatch(ORG, [webhookId, pagerDutyId, emailId], {
+					...request,
+					linkUrl: "http://127.0.0.1:3471/errors/issues/issue_42",
+				})
+				assert.strictEqual(result.delivered, 3)
+				assert.strictEqual(result.failed, 0)
+
+				const expectedUrl = `${productBaseUrl}/errors/issues/issue_42`
+				const webhookBody = Arr.findFirst(httpBodies, (entry) =>
+					Str.includes("receiver.example.com")(entry.url),
+				)
+				if (Option.isNone(webhookBody)) assert.fail("expected webhook request")
+				const webhookPayload = Schema.decodeSync(WebhookLinksSchema)(webhookBody.value.body)
+				assert.strictEqual(webhookPayload.linkUrl, expectedUrl)
+				assert.strictEqual(webhookPayload.chatUrl, expectedUrl)
+
+				const pdBody = Arr.findFirst(httpBodies, (entry) => Str.includes("pagerduty.com")(entry.url))
+				if (Option.isNone(pdBody)) assert.fail("expected pagerduty request")
+				const pd = Schema.decodeSync(PagerDutyLinksSchema)(pdBody.value.body)
+				assert.strictEqual(pd.payload.custom_details.linkUrl, expectedUrl)
+				assert.strictEqual(pd.payload.custom_details.chatUrl, expectedUrl)
+				assert.strictEqual(pd.links[0]?.text, "Open in Acme Cloud")
+
+				assert.lengthOf(sentEmails, 1)
+				assert.strictEqual(sentEmails[0]?.fromName, "Acme Cloud Alerts")
+				assert.include(sentEmails[0]?.html ?? "", expectedUrl)
+				assert.include(sentEmails[0]?.html ?? "", "Acme Cloud")
+			}).pipe(Effect.provide(layer))
+		},
+	)
+
+	it.live(
+		"isolates hydration failures to per-destination failed rows and honors AlertRuntime timeout overrides via NotificationDispatcher.layer",
+		() => {
+			const testDb = createTestDb(createdDbs)
+			const badDecryptId = asDestinationId("00000000-0000-4000-8000-000000000021")
+			const badConfigId = asDestinationId("00000000-0000-4000-8000-000000000022")
+			const slowWebhookId = asDestinationId("00000000-0000-4000-8000-000000000023")
+			const slowFetch: typeof fetch = (_input, init) =>
+				new Promise((_resolve, reject) => {
+					init?.signal?.addEventListener("abort", () => {
+						reject(new DOMException("Aborted", "AbortError"))
+					})
+				})
+			const shortRuntime = Layer.succeed(AlertRuntime, {
+				now: Clock.currentTimeMillis,
+				makeUuid: () => "00000000-0000-4000-8000-000000000099",
+				deliveryTimeoutMs: () => 25,
+				schedulerTickBudgetMs: () => 25_000,
+				schedulerEvalTimeoutMs: () => 15_000,
+				schedulerSpreadMs: () => 0,
+			})
+			const layer = NotificationDispatcher.layer.pipe(
+				Layer.provide(FetchHttpClient.layer),
+				Layer.provide(EmailSender.none),
+				Layer.provideMerge(testDb.layer),
+				Layer.provideMerge(EnvTestLive),
+				Layer.provide(testConfig()),
+				Layer.provide(shortRuntime),
+				Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, slowFetch)),
+			)
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const keyring = yield* parseSecretKeyring(
+					{ primary: Buffer.alloc(32, 1).toString("base64"), decryptOnly: Option.none() },
+					sealError,
+				)
+				const now = yield* Clock.currentTimeMillis
+				const sealedSlow = yield* sealSecret(
+					keyring,
+					alertDestinationSecretSlot,
+					{ orgId: ORG, id: slowWebhookId },
+					JSON.stringify({
+						type: "webhook",
+						url: "https://93.184.216.34/slow",
+						signingSecret: null,
+					}),
+					sealError,
+				)
+				const sealedBadConfig = yield* sealSecret(
+					keyring,
+					alertDestinationSecretSlot,
+					{ orgId: ORG, id: badConfigId },
+					JSON.stringify({
+						type: "webhook",
+						url: "https://receiver.example.com/hook",
+						signingSecret: null,
+					}),
+					sealError,
+				)
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(AlertDestinations).values([
+							{
+								id: badDecryptId,
+								orgId: ORG,
+								name: "Bad decrypt",
+								type: "webhook",
+								enabled: true,
+								configJson: { summary: "POST receiver.example.com", channelLabel: null },
+								secretCiphertext: "not-valid-ciphertext",
+								secretIv: sealedSlow.iv,
+								secretTag: sealedSlow.tag,
+								createdAt: now,
+								updatedAt: now,
+								createdBy: "test",
+								updatedBy: "test",
+							},
+							{
+								id: badConfigId,
+								orgId: ORG,
+								name: "Bad config",
+								type: "webhook",
+								enabled: true,
+								configJson: { missingSummary: true },
+								secretCiphertext: sealedBadConfig.ciphertext,
+								secretIv: sealedBadConfig.iv,
+								secretTag: sealedBadConfig.tag,
+								createdAt: now,
+								updatedAt: now,
+								createdBy: "test",
+								updatedBy: "test",
+							},
+							{
+								id: slowWebhookId,
+								orgId: ORG,
+								name: "Slow webhook",
+								type: "webhook",
+								enabled: true,
+								configJson: { summary: "POST 93.184.216.34", channelLabel: null },
+								secretCiphertext: sealedSlow.ciphertext,
+								secretIv: sealedSlow.iv,
+								secretTag: sealedSlow.tag,
+								createdAt: now,
+								updatedAt: now,
+								createdBy: "test",
+								updatedBy: "test",
+							},
+						]),
+					),
+				)
+
+				const dispatcher = yield* NotificationDispatcher
+				const result = yield* dispatcher.dispatch(
+					ORG,
+					[badDecryptId, badConfigId, slowWebhookId],
+					request,
+				)
+				assert.strictEqual(result.delivered, 0)
+				assert.strictEqual(result.failed, 3)
+				assert.strictEqual(result.destinations[0]?.status, "failed")
+				assert.strictEqual(result.destinations[0]?.error, "Failed to decrypt destination secret")
+				assert.strictEqual(result.destinations[1]?.status, "failed")
+				assert.strictEqual(result.destinations[1]?.error, "Stored destination config is invalid")
+				assert.strictEqual(result.destinations[2]?.status, "failed")
+				assert.include(result.destinations[2]?.error ?? "", "25ms")
+			}).pipe(Effect.provide(layer))
+		},
+	)
 })

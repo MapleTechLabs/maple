@@ -41,7 +41,7 @@ import {
 } from "./alert-flow-workflow"
 import { decodeInterruptSignalReason, INTERRUPT_SIGNAL_NAME } from "./pg-workflow-engine"
 import type { AlertRuntimeApi } from "./AlertRuntime"
-import type { AlertsServiceApi } from "./AlertsService"
+import type { AlertIncidentLifecycleApi } from "./AlertIncidentLifecycle"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import type { InvestigationStarterApi } from "@maple/backend/services/errors/InvestigationStarter"
 
@@ -368,7 +368,7 @@ export const makeFlowRunInputs = (dbExecute: FlowDbExecute, warehouse: Warehouse
 export interface FlowAdvanceOptions {
 	readonly dbExecute: FlowDbExecute
 	readonly runtime: AlertRuntimeApi
-	readonly alerts: Pick<AlertsServiceApi, "flowAct" | "flowResolveRun" | "flowSilenced">
+	readonly alerts: Pick<AlertIncidentLifecycleApi, "flowAct" | "flowResolveRun" | "flowSilenced">
 	readonly starter: InvestigationStarterApi
 	readonly inputs: ReturnType<typeof makeFlowRunInputs>
 }

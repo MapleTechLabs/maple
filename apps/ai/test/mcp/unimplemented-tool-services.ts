@@ -7,6 +7,7 @@ import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
 import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
 import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
 import { AlertIncidentAckService } from "@maple/backend/services/alerts/AlertIncidentAckService"
+import { AlertIncidentResolver } from "@maple/backend/services/alerts/AlertIncidentResolver"
 import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
 import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
 import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
@@ -67,6 +68,7 @@ export const unimplementedMcpToolServices = Layer.mergeAll(
 	Layer.mock(AlertDestinationsService)({}),
 	Layer.mock(AlertReadModelsService)({}),
 	Layer.mock(AlertIncidentAckService)({}),
+	Layer.mock(AlertIncidentResolver)({}),
 	Layer.mock(AlertIncidentPagesService)({}),
 	Layer.mock(AlertRulesService)({}),
 	Layer.mock(EscalationChainsService)({}),

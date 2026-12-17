@@ -17,7 +17,8 @@ import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse
 import type { AlertRuntimeApi } from "./AlertRuntime"
 import type { AlertRulePersistenceApi, AlertIncidentResolution } from "./alert-incident-resolution"
 import type { AlertRuleClaimsApi } from "./alert-rule-claims"
-import type { AlertIncidentNotifications, AlertDestinationDeliveryApi } from "./alert-incident-notifications"
+import type { AlertDestinationDeliveryApi } from "./AlertDestinationDelivery"
+import type { AlertIncidentNotifications } from "./alert-incident-notifications"
 import type { MobilePushServiceApi } from "@maple/backend/services/push/MobilePushService"
 
 const make = Effect.gen(function* () {

@@ -2,21 +2,20 @@
  * Alert flows: CRUD with versioning, graph validation (structure and references), and run reads.
  * The runner that advances runs is `AlertFlowRunner`. Design: docs/multi-step-alerts-plan.md.
  */
-import { flowRuleIds, summarizeFlow, validateFlowGraph } from "@maple/alerting-core/flows"
+import { flowRuleIds } from "@maple/alerting-core/flows"
 import { ALERT_FLOW_SHADOW_MODE } from "@maple/domain/alert-flows"
 import {
 	AlertFlowDocument,
 	AlertFlowId as AlertFlowIdSchema,
 	AlertFlowInvalidError,
-	type AlertFlowIssue,
 	AlertFlowNotFoundError,
 	type AlertFlowPatchRequest,
 	AlertFlowRunDocument,
 	AlertFlowRunNotFoundError,
 	AlertFlowRunStepDocument,
-	AlertFlowsDisabledError,
+	type AlertFlowsDisabledError,
 	type AlertFlowUpsertRequest,
-	AlertFlowValidationResult,
+	type AlertFlowValidationResult,
 	AlertForbiddenError,
 	AlertPersistenceError,
 	IsoDateTimeString,
@@ -29,28 +28,33 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
-	AlertDestinations,
 	AlertFlowRuns,
 	AlertFlowRunSteps,
 	AlertFlows,
 	AlertFlowVersions,
 	AlertRuleStates,
-	AlertRules,
-	EscalationChains,
-	StatusPageComponents,
 	type AlertFlowRow,
 	type AlertFlowRunRow,
 	type AlertFlowRunStepRow,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { DateTime, Number as Num, Array as Arr, Context, Effect, Layer, Option, Order, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Context, Effect, Layer, Order, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import * as Policy from "@maple/domain/policy"
+import {
+	type AlertFlowNames,
+	checkAlertFlowGraph,
+	flowIssue,
+	loadAlertFlowNames,
+	requireAlertFlowsEnabled,
+	requireValidAlertFlow,
+	validateAlertFlow,
+} from "./alert-flow-validation"
 import { lockOrgAlertRules, makePersistenceError } from "./alert-persistence"
+import { AlertIncidentLifecycle } from "./AlertIncidentLifecycle"
 import { AlertRuntime } from "./AlertRuntime"
-import { AlertsService } from "./AlertsService"
 import { interruptFlowRun, interruptFlowRunsForFlow } from "./pg-workflow-engine"
 
 export const MAX_FLOWS_PER_ORG = 200
@@ -113,133 +117,10 @@ export interface AlertFlowsServiceApi {
 	) => Effect.Effect<AlertFlowRunDocument, FlowsError | AlertForbiddenError | AlertFlowRunNotFoundError>
 }
 
-const issue = (code: string, message: string, nodeId?: string): AlertFlowIssue => ({
-	code,
-	message,
-	node_id: nodeId ?? null,
-})
-
-interface Names {
-	readonly rules: ReadonlyMap<string, string>
-	readonly destinations: ReadonlyMap<string, string>
-	readonly chains: ReadonlyMap<string, string>
-	/** Components by id, with the page each belongs to. */
-	readonly components: ReadonlyMap<string, string>
-}
-
-const referencedIds = (graph: AlertFlowGraph) => ({
-	ruleIds: flowRuleIds(graph),
-	destinationIds: Arr.dedupe(
-		Arr.flatMap(graph.nodes, (node) => (node.kind === "notify" ? node.destination_ids : [])),
-	),
-	chainIds: Arr.dedupe(
-		Arr.flatMap(graph.nodes, (node) => (node.kind === "page" ? [node.escalation_chain_id] : [])),
-	),
-	componentIds: Arr.dedupe(
-		Arr.flatMap(graph.nodes, (node) => (node.kind === "status_page" ? [node.component_id] : [])),
-	),
-})
-
-/** Names of everything the graph references that exists in the org; a missing id is absent. */
-const loadNames = (db: MapleDb, orgId: OrgId, graph: AlertFlowGraph) =>
-	Effect.gen(function* () {
-		const ids = referencedIds(graph)
-		const none = Effect.succeed<ReadonlyArray<{ readonly id: string; readonly name: string }>>([])
-		const [rules, destinations, chains, components] = yield* Effect.all([
-			Arr.isReadonlyArrayNonEmpty(ids.ruleIds)
-				? db.run(
-						PG.from(AlertRules)
-							.select(($) => ({ id: $.id, name: $.name }))
-							.where(($) => [$.orgId.eq(orgId), $.id.in_(...ids.ruleIds)]),
-					)
-				: none,
-			Arr.isReadonlyArrayNonEmpty(ids.destinationIds)
-				? db.run(
-						PG.from(AlertDestinations)
-							.select(($) => ({ id: $.id, name: $.name }))
-							.where(($) => [$.orgId.eq(orgId), $.id.in_(...ids.destinationIds)]),
-					)
-				: none,
-			Arr.isReadonlyArrayNonEmpty(ids.chainIds)
-				? db.run(
-						PG.from(EscalationChains)
-							.select(($) => ({ id: $.id, name: $.name }))
-							.where(($) => [$.orgId.eq(orgId), $.id.in_(...ids.chainIds)]),
-					)
-				: none,
-			Arr.isReadonlyArrayNonEmpty(ids.componentIds)
-				? db.run(
-						PG.from(StatusPageComponents)
-							.select(($) => ({ id: $.id, name: $.pageId }))
-							.where(($) => [$.orgId.eq(orgId), $.id.in_(...ids.componentIds)]),
-					)
-				: none,
-		])
-		const toMap = (rows: ReadonlyArray<{ readonly id: string; readonly name: string }>) =>
-			new Map(Arr.map(rows, (row) => [row.id, row.name] as const))
-		return {
-			rules: toMap(rules),
-			destinations: toMap(destinations),
-			chains: toMap(chains),
-			components: toMap(components),
-		} satisfies Names
-	})
-
-/** Structural issues from the graph, plus every reference the org does not have. */
-const checkGraph = (graph: AlertFlowGraph, names: Names) => {
-	const structure = validateFlowGraph(graph)
-	const issues: Array<AlertFlowIssue> = Arr.map(structure.issues, (i) => issue(i.code, i.message, i.nodeId))
-	for (const node of graph.nodes) {
-		if (node.kind === "signal" && !names.rules.has(node.rule_id))
-			issues.push(
-				issue(
-					"unknown_rule",
-					`"${node.id}" reads rule ${node.rule_id}, which does not exist.`,
-					node.id,
-				),
-			)
-		if (node.kind === "notify")
-			for (const id of node.destination_ids)
-				if (!names.destinations.has(id))
-					issues.push(
-						issue(
-							"unknown_destination",
-							`"${node.id}" notifies destination ${id}, which does not exist.`,
-							node.id,
-						),
-					)
-		if (node.kind === "page" && !names.chains.has(node.escalation_chain_id))
-			issues.push(
-				issue(
-					"unknown_chain",
-					`"${node.id}" pages escalation chain ${node.escalation_chain_id}, which does not exist.`,
-					node.id,
-				),
-			)
-		if (node.kind === "status_page" && names.components.get(node.component_id) !== node.status_page_id)
-			issues.push(
-				issue(
-					"unknown_component",
-					`"${node.id}" sets component ${node.component_id}, which is not on that status page.`,
-					node.id,
-				),
-			)
-	}
-	return {
-		issues,
-		warnings: Arr.map(structure.warnings, (w) => issue(w.code, w.message, w.nodeId)),
-		summary: summarizeFlow(graph, {
-			rule: (id) => names.rules.get(id),
-			destination: (id) => names.destinations.get(id),
-			chain: (id) => names.chains.get(id),
-		}),
-	}
-}
-
 type LastRun = AlertFlowDocument["lastRun"]
 
-const toDocument = (row: AlertFlowRow, names: Names, lastRun: LastRun) => {
-	const checked = checkGraph(row.graphJson, names)
+const toDocument = (row: AlertFlowRow, names: AlertFlowNames, lastRun: LastRun) => {
+	const checked = checkAlertFlowGraph(row.graphJson, names)
 	return new AlertFlowDocument({
 		id: row.id,
 		name: row.name,
@@ -339,16 +220,8 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 			const database = yield* Database
 			const runtime = yield* AlertRuntime
 			const featureFlags = yield* OrganizationFeatureFlagsService
-			const alertsOption = yield* Effect.serviceOption(AlertsService)
+			const lifecycle = yield* AlertIncidentLifecycle
 			const dbExecute = makeDbExecute(database, "AlertFlowsService", makePersistenceError)
-
-			const requireEnabled = Effect.fn("AlertFlowsService.requireEnabled")(function* (orgId: OrgId) {
-				const flags = yield* featureFlags.flags(orgId)
-				if (!flags.alertFlows)
-					return yield* new AlertFlowsDisabledError({
-						message: "Alert flows are not enabled for this organization.",
-					})
-			})
 
 			const requireManage = (permissions: Policy.Grants) =>
 				Policy.check(
@@ -379,21 +252,6 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 							}),
 						),
 					)
-
-			const requireValid = (db: MapleDb, orgId: OrgId, graph: AlertFlowGraph) =>
-				Effect.gen(function* () {
-					const names = yield* loadNames(db, orgId, graph)
-					const checked = checkGraph(graph, names)
-					if (Arr.isReadonlyArrayNonEmpty(checked.issues))
-						return yield* new AlertFlowInvalidError({
-							message: `The flow has ${checked.issues.length} problem${checked.issues.length === 1 ? "" : "s"}: ${Arr.join(
-								Arr.map(checked.issues, (i) => i.message),
-								" ",
-							)}`,
-							issues: checked.issues,
-						})
-					return names
-				})
 
 			/**
 			 * A disabled or deleted flow's runs are interrupted and woken for the runner to stop:
@@ -454,7 +312,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 								.limit(MAX_FLOWS_PER_ORG),
 						)
 						// One lookup for every flow's references, not one per flow.
-						const names = yield* loadNames(db, orgId, {
+						const names = yield* loadAlertFlowNames(db, orgId, {
 							nodes: Arr.flatMap(rows, (row) => row.graphJson.nodes),
 							edges: [],
 						})
@@ -472,7 +330,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 				return yield* dbExecute((db) =>
 					Effect.gen(function* () {
 						const row = yield* findRow(db, orgId, flowId)
-						const names = yield* loadNames(db, orgId, row.graphJson)
+						const names = yield* loadAlertFlowNames(db, orgId, row.graphJson)
 						const lastRuns = yield* loadLastRuns(db, orgId, [row.id])
 						return toDocument(row, names, lastRuns.get(row.id) ?? null)
 					}),
@@ -483,15 +341,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 				orgId: OrgId,
 				graph: AlertFlowGraph,
 			) {
-				yield* requireEnabled(orgId)
-				const names = yield* dbExecute((db) => loadNames(db, orgId, graph))
-				const checked = checkGraph(graph, names)
-				return new AlertFlowValidationResult({
-					valid: Arr.isReadonlyArrayEmpty(checked.issues),
-					issues: checked.issues,
-					warnings: checked.warnings,
-					summary: checked.summary,
-				})
+				return yield* validateAlertFlow(dbExecute, featureFlags, orgId, graph)
 			})
 
 			const create = Effect.fn("AlertFlowsService.create")(function* (
@@ -500,7 +350,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 				permissions: Policy.Grants,
 				request: AlertFlowUpsertRequest,
 			) {
-				yield* requireEnabled(orgId)
+				yield* requireAlertFlowsEnabled(featureFlags, orgId)
 				yield* requireManage(permissions)
 				const nowMs = yield* runtime.now
 				const id = decodeFlowIdSync(runtime.makeUuid())
@@ -519,13 +369,13 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 								return yield* new AlertFlowInvalidError({
 									message: `Organizations may have at most ${MAX_FLOWS_PER_ORG} alert flows`,
 									issues: [
-										issue(
+										flowIssue(
 											"too_many_flows",
 											`At most ${MAX_FLOWS_PER_ORG} alert flows per organization.`,
 										),
 									],
 								})
-							const names = yield* requireValid(db, orgId, request.graph)
+							const names = yield* requireValidAlertFlow(db, orgId, request.graph)
 							const [row] = yield* db.run(
 								PG.insertInto(AlertFlows)
 									.values({
@@ -587,8 +437,8 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 								(request.enabled === true && !current.enabled) ||
 								(request.mode === "live" && current.mode !== "live")
 							const names = checksReferences
-								? yield* requireValid(db, orgId, graph)
-								: yield* loadNames(db, orgId, graph)
+								? yield* requireValidAlertFlow(db, orgId, graph)
+								: yield* loadAlertFlowNames(db, orgId, graph)
 							const version =
 								request.graph === undefined ? current.version : Num.increment(current.version)
 							const [row] = yield* db.run(
@@ -759,10 +609,9 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 			) {
 				yield* requireManage(permissions)
 				const nowMs = yield* runtime.now
-				const hasAlerts = Option.isSome(alertsOption)
 				// Step 1: fence out any in-flight tick (`attempt + 1`) and persist the durable interrupt
-				// signal. When AlertsService is present, keep the run in its active status until incident
-				// cleanup completes so `AlertFlowRunner.selectDue` durably recovers cleanup on crash.
+				// signal while keeping the run in its active status until incident cleanup completes so
+				// `AlertFlowRunner.selectDue` durably recovers cleanup on crash.
 				const fenced = yield* dbExecute((db) => {
 					const fenceOnce = Effect.gen(function* () {
 						const before = yield* findRun(db, orgId, runId)
@@ -773,23 +622,12 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 							Effect.gen(function* () {
 								const rows = yield* db.run(
 									PG.update(AlertFlowRuns)
-										.set(
-											hasAlerts
-												? {
-														nextWakeAt: nowMs,
-														claimedAt: null,
-														attempt: Num.increment(before.attempt),
-														updatedAt: nowMs,
-													}
-												: {
-														status: "cancelled" as const,
-														endedAt: nowMs,
-														nextWakeAt: null,
-														claimedAt: null,
-														attempt: Num.increment(before.attempt),
-														updatedAt: nowMs,
-													},
-										)
+										.set({
+											nextWakeAt: nowMs,
+											claimedAt: null,
+											attempt: Num.increment(before.attempt),
+											updatedAt: nowMs,
+										})
 										.where(($) => [
 											$.orgId.eq(orgId),
 											$.id.eq(runId),
@@ -824,13 +662,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 
 				// Step 2: resolve the run's incident + status pages while the run is still durably
 				// selectable on crash (also runs for already-cancelled retries to finish status pages).
-				if (Option.isSome(alertsOption)) {
-					yield* alertsOption.value.flowResolveRun(
-						orgId,
-						runId,
-						"Resolved: the alert flow run was cancelled",
-					)
-				}
+				yield* lifecycle.flowResolveRun(orgId, runId, "Resolved: the alert flow run was cancelled")
 
 				// Step 3: mark the run terminally cancelled now that incident cleanup has succeeded.
 				return yield* dbExecute((db) => {
@@ -862,7 +694,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 						return rows.length > 0
 					})
 					return Effect.gen(function* () {
-						if (hasAlerts && !fenced.alreadyTerminal) {
+						if (!fenced.alreadyTerminal) {
 							yield* finalizeOnce.pipe(
 								Effect.repeat({ until: (done) => done, times: Num.decrement(CANCEL_TRIES) }),
 							)
@@ -893,5 +725,5 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 		}),
 	},
 ) {
-	static readonly layer = Layer.effect(this, this.make)
+	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(AlertIncidentLifecycle.layer))
 }

@@ -44,6 +44,7 @@ import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesServ
 import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
 import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
 import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
+import { AlertIncidentResolver } from "@maple/backend/services/alerts/AlertIncidentResolver"
 import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
 import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
 import { ErrorPolicyService } from "@maple/backend/services/errors/ErrorPolicyService"
@@ -350,21 +351,22 @@ const layer = (seen: Seen) =>
 							}),
 				)
 			},
-			resolveIncident: (_org: unknown, incidentId: string, actor: unknown) => {
+		} as never),
+		Layer.succeed(AlertIncidentResolver, {
+			resolve: (_org, incidentId, actor) => {
 				seen.resolvedBy = actor
-				const resolvedId = Schema.decodeSync(AlertIncidentId)(incidentId)
 				if (incidentId === RESOLVED_INCIDENT_ID)
 					return Effect.fail(
 						new AlertIncidentResolvedError({
 							message: "This incident is already resolved.",
-							incidentId: resolvedId,
+							incidentId,
 						}),
 					)
 				if (incidentId !== INCIDENT_ID)
 					return Effect.fail(
 						new AlertIncidentNotFoundError({
 							message: "Alert incident not found",
-							incidentId: resolvedId,
+							incidentId,
 						}),
 					)
 				const resolved = Schema.decodeUnknownSync(AlertIncidentsListResponse)({
@@ -372,7 +374,7 @@ const layer = (seen: Seen) =>
 				}).incidents
 				return Effect.fromNullishOr(resolved[0]).pipe(Effect.orDie)
 			},
-		} as never),
+		}),
 		Layer.succeed(AlertDestinationsService, {
 			listDestinations: () =>
 				Effect.succeed(

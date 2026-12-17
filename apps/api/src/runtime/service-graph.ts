@@ -341,9 +341,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	AlertMaintenanceWindowsService.layer,
 	AlertsService.layer,
 	EscalationChainsService.layer,
-	AlertFlowsService.layer.pipe(
-		Layer.provide(Layer.mergeAll(OrganizationFeatureFlagsService.layer, AlertsService.layer)),
-	),
+	AlertFlowsService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
 	AlertFlowBacktestService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
 	OnCallSchedulesService.layer,
 	AnomalyDetectionService.layer,

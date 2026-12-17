@@ -148,8 +148,7 @@ const laneLayerFactories = (
 		escalation: () =>
 			Layer.mergeAll(
 				EscalationService.layer,
-				// One AlertsService for the flow runner's actions.
-				AlertFlowRunner.layer.pipe(Layer.provideMerge(AlertsService.layer)),
+				AlertFlowRunner.layer,
 				// Read by `maybeEnqueueTriage` when present.
 				IncidentClassifier.layer,
 				statusPagesLayerIfBound(statusPages),

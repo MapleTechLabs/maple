@@ -1,7 +1,7 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { toMcpHttpError } from "../lib/map-http-error"
 import { Effect, Schema } from "effect"
-import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
+import { AlertIncidentResolver } from "@maple/backend/services/alerts/AlertIncidentResolver"
 import { auditAttribution } from "@maple/backend/services/audit/audit-access"
 import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
 import { CurrentMcpTenant } from "../tenant"
@@ -25,13 +25,13 @@ export function registerResolveAlertIncidentTool(server: McpToolRegistrar) {
 		handler: Effect.fn("McpTool.resolveAlertIncident")(function* (params) {
 			const incidentId = yield* P.decodeResourceId("alertIncident", "incident_id")(params.incident_id)
 			const tenant = yield* CurrentMcpTenant
-			const alerts = yield* AlertsService
+			const resolver = yield* AlertIncidentResolver
 			// Attributed as the audit log attributes this call: Maple itself and a chat connector's
 			// placeholder carry no user, an agent is named by its client.
 			const credential = yield* CurrentAuditActor
 			const attribution = auditAttribution(tenant, credential)
-			const incident = yield* alerts
-				.resolveIncident(tenant.orgId, incidentId, {
+			const incident = yield* resolver
+				.resolve(tenant.orgId, incidentId, {
 					userId: attribution.actor.userId ?? null,
 					name: attribution.actor.label ?? (attribution.actor.type === "system" ? "Maple" : null),
 					source: "mcp",

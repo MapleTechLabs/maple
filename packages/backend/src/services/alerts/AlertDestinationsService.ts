@@ -5,7 +5,6 @@ import {
 	rowToDestinationDocument,
 	makeDestinationList,
 } from "./AlertSetupReads"
-import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import {
 	type AlertDeliveryFailure,
 	AlertDestinationDecryptionError,
@@ -42,7 +41,6 @@ import type { EncryptedValue } from "@maple/backend/platform/Crypto"
 import { sealSecret, type SecretKeyring } from "@maple/backend/platform/SecretBox"
 import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { EmailService } from "@maple/backend/platform/EmailService"
 import { Env } from "@maple/backend/platform/Env"
 import { currentTxid, readTxid } from "@maple/backend/platform/electric-txid"
 import {
@@ -54,7 +52,6 @@ import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { makePersistenceError } from "./alert-persistence"
 import { OrgMembersService, type OrgMembersServiceApi } from "@maple/backend/services/org/OrgMembersService"
 import { ChatAlertPoster } from "./ChatAlertPoster"
-import { LinearIssueTracker } from "./LinearIssueTracker"
 import { PAGERDUTY_ROUTING_KEY_PATTERN, verifyPagerDutyRoutingKey } from "./delivery/transports/pagerduty"
 import {
 	fetchTelegramChats,
@@ -63,7 +60,7 @@ import {
 	type TelegramChat,
 } from "./delivery/transports/telegram"
 import { type DestinationSecretConfig } from "./AlertDestinationHydration"
-import { alertDestinationKeyringFromEnv, makeAlertDestinationDelivery } from "./AlertDestinationDelivery"
+import { AlertDestinationDelivery, alertDestinationKeyringFromEnv } from "./AlertDestinationDelivery"
 import { AlertRuntime } from "./AlertRuntime"
 import { normalizeOptionalString, decodeStoredAlertRuleDestinationIds } from "./AlertRuleModel"
 
@@ -176,20 +173,10 @@ export class AlertDestinationsService extends Context.Service<
 		const runtime = yield* AlertRuntime
 		const httpClient = yield* HttpClient.HttpClient
 		const linearOAuth = yield* LinearOAuthService
-		const email = yield* EmailService
 		const orgMembers = yield* OrgMembersService
 		const chatAlertPoster = yield* ChatAlertPoster
 		const keyring = yield* alertDestinationKeyringFromEnv(env)
-		const delivery = makeAlertDestinationDelivery({
-			keyring,
-			appBaseUrl: env.MAPLE_APP_BASE_URL,
-			runtime,
-			httpClient,
-			email,
-			postChatAlert: chatAlertPoster.post,
-			linear: yield* LinearIssueTracker,
-			orgProduct: yield* OrgProductService,
-		})
+		const delivery = (yield* AlertDestinationDelivery).withRuntime(runtime)
 
 		const dbExecute = makeDbExecute(database, "AlertDestinationsService", makePersistenceError)
 
@@ -617,14 +604,12 @@ export class AlertDestinationsService extends Context.Service<
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(
-		Layer.provide(ChatAlertPoster.layer),
 		Layer.provide(
 			Layer.mergeAll(
-				EmailService.layer,
+				AlertDestinationDelivery.layer,
+				ChatAlertPoster.layer,
 				LinearOAuthService.layer,
-				LinearIssueTracker.layer,
 				OrgMembersService.layer,
-				OrgProductService.layer,
 			),
 		),
 	)

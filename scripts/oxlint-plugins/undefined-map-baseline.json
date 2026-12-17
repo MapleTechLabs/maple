@@ -331,7 +331,6 @@
 	"packages/backend/src/services/alerts/alert-rule-evaluator.ts": 1,
 	"packages/backend/src/services/alerts/alert-rule-operations.ts": 3,
 	"packages/backend/src/services/alerts/AlertChatCardService.ts": 1,
-	"packages/backend/src/services/alerts/AlertDestinationDelivery.ts": 2,
 	"packages/backend/src/services/alerts/AlertDestinationsService.ts": 1,
 	"packages/backend/src/services/alerts/AlertFlowsService.ts": 5,
 	"packages/backend/src/services/alerts/AlertMaintenanceWindowsService.test.ts": 1,

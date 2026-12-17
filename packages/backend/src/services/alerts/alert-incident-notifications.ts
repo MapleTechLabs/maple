@@ -37,7 +37,7 @@ import {
 	type StoredSilenceRow,
 } from "./alert-silence-store"
 import { ruleAtSeverity, tierRoutedUpTo, type EscalationChainTier } from "./alert-thresholds"
-import type { makeAlertDestinationDelivery } from "./AlertDestinationDelivery"
+import type { AlertNotificationPayload } from "./AlertNotificationPayload"
 import type { AlertReadModelsServiceApi } from "./AlertReadModelsService"
 import { makeAlertValidationError as makeValidationError, type NormalizedRule } from "./AlertRuleModel"
 import type { AlertRuntimeApi } from "./AlertRuntime"
@@ -80,8 +80,6 @@ export interface NotificationPreread {
 	readonly destinations: ReadonlyMap<AlertDestinationId, DestinationState>
 }
 
-export type AlertDestinationDeliveryApi = ReturnType<typeof makeAlertDestinationDelivery>
-
 /**
  * Prepares, silences, queues, and pushes incident notifications (plus status-page sync and
  * escalation-start payload preparation) shared across evaluation, incident resolution, delivery
@@ -94,7 +92,7 @@ export const makeAlertIncidentNotifications = (options: {
 	readonly warehouse: WarehouseQueryServiceApi
 	readonly readModels: AlertReadModelsServiceApi
 	readonly mobilePush: MobilePushServiceApi
-	readonly destinationDelivery: AlertDestinationDeliveryApi
+	readonly destinationDelivery: Pick<AlertNotificationPayload, "composeLinkUrl" | "buildPayload">
 }) => {
 	const { database, env, runtime, warehouse, readModels, mobilePush, destinationDelivery } = options
 	const { composeLinkUrl, buildPayload } = destinationDelivery
