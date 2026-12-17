@@ -9,11 +9,13 @@ The only changed edges are in onboarding. `OnboardingStepReads` now reads `Alert
 Run these from the repository root with dependencies installed. Each command scans the checkout directly. The dashboard and CLI use the same graph queries.
 
 ```bash
-bun run audit:effect --graph split --limit 10 --json
+bun run audit:effect --graph split --json
 bun run audit:effect --graph cross --from backend/org --to backend/alerts --json
 bun run audit:effect --focus OnboardingStepReads --json
 bun run audit:effect --focus AlertDestinationsService --json
 bun run audit:effect --focus EnterpriseSsoService --json
+bun run audit:effect --focus OrgClickHouseSettingsService --json
+bun run audit:effect --focus ScrapeTargetsService --json
 bun run audit:effect --graph issues --json
 bun run audit:effect --graph all --json > /tmp/maple-graph.json
 ```
@@ -48,10 +50,50 @@ Keep the validated reads for now. A raw existence check would allow malformed ro
 
 [SSO tests](../packages/backend/src/services/org/enterprise-sso/EnterpriseSsoService.test.ts) cover concurrent setup, cleanup after lost or failed claims, connection replacement, rotation after plan expiry and a failed timestamp write after rotation. The public service and error types are unchanged.
 
-## Leave these together for now
+## Next changes in priority order
 
-- [AlertEvaluation](../packages/backend/src/services/alerts/alert-evaluation.ts#L23) spans seven other domains in 87 lines. It wires specialized sources into the shared evaluator for preview and scheduled execution. Preserve that shared path. Revisit if a source starts taking on scheduling or delivery decisions.
-- [CostSyncService](../packages/backend/src/services/cost/CostSyncService.ts#L200) wires a typed provider registry. Keep the exhaustive provider mapping and lease handling together. Revisit when adding a provider requires changing the sync algorithm.
+The review at `85cb14cdf6` found two services whose callers need different capabilities. Start with ClickHouse because the six backend callers can all use one narrower interface. The scraper change needs an additional decision about who starts the first probe. Neither change requires a migration or a public API change.
+
+### 1. Separate ClickHouse routing from settings administration
+
+[Warehouse queries](../packages/backend/src/services/warehouse/WarehouseQueryService.ts#L46) resolve and invalidate routing. Alert evaluation, anomaly detection, error processing and service map rollups prime the cache. [Cloudflare analytics](../packages/backend/src/services/integrations/cloudflare-analytics/status-and-settings.ts#L222) checks where the gateway writes. These callers construct [OrgClickHouseSettingsService](../packages/backend/src/services/org/OrgClickHouseSettingsService.ts#L960), including billing and HTTP dependencies used by the [settings routes](../apps/api/src/routes/internal/org-clickhouse-settings.http.ts#L12).
+
+1. Add an org-owned `OrgClickHouseRuntimeConfig` reader with `resolveRuntimeConfig`, `primeRuntimeConfigs`, `invalidateRuntimeConfig` and `isWarehouseWriteReady`. Keep one owner for the per-isolate memo, in-flight refreshes, secret recovery and shared cache bucket. Leave all three settings writes, billing and schema administration in the existing service.
+2. Keep [write readiness](../packages/backend/src/services/org/OrgClickHouseSettingsService.ts#L1818) fresh. It checks connection state and the current schema version directly. A cached routing answer can send a read to the wrong warehouse immediately after setup. Preserve the [invalidation result](../packages/backend/src/services/org/OrgClickHouseSettingsService.ts#L1085) used to decide whether to retry a query.
+3. Switch the six services and [retention route](../apps/api/src/routes/v2/retention.http.ts#L95) together. Verify that a routing-only test layer works without billing, HTTP or the schema workflow. Keep one revertible commit with the same cache keys and shared invalidation on save, deletion, schema repair and workflow completion.
+
+**Acceptance** — Run the [cache tests](../packages/backend/src/services/org/OrgClickHouseSettingsService.test.ts#L613), warehouse routing, alerting, rollup, retention and schema workflow suites. Test a readiness change while a cached route is still fresh. Compare both focused graphs and verify that the six callers no longer construct the admin service.
+
+### 2. Separate scrape target management from executing scrapes
+
+[ScrapeTargetsService](../packages/backend/src/services/integrations/ScrapeTargetsService.ts#L630) combines target editing and deletion with OAuth token resolution, HTTP probing and health reporting. The [internal scraper](../apps/api/src/routes/scraper-internal.http.ts#L151) needs enabled targets, authentication and result recording. Source removal only needs deletion.
+
+1. Add a scraper runtime service for `listAllEnabled`, `authHeaders`, `recordScrapeResults` and `probe`. Keep configuration writes, managed ownership, check history reads and discovery invalidation with target management. Share the scoped row lookup and credential handling.
+2. Preserve the [initial probe](../packages/backend/src/services/integrations/ScrapeTargetsService.ts#L905) for every current creation path, including API, MCP and managed targets. Use a shared create-and-probe operation. Keep the probe request-scoped because it uses the request's database connection. Changing the behavior for disabled targets is a separate product decision.
+3. Account for the [raw SQL update](../packages/backend/src/services/integrations/ScrapeTargetsService.ts#L1316) as well as the graph's recorded writes. The runtime owns health timestamps, errors, checks and source reporting. Preserve the timestamp guard so a late probe cannot overwrite a newer report.
+
+**Acceptance** — Verify that deletion works without provider OAuth or a probe client. Test exactly one initial probe, early probe failure, managed ownership, and a late report racing a newer one. Run the [target](../packages/backend/src/services/integrations/ScrapeTargetsService.test.ts), PlanetScale, source removal, Supabase, [internal scraper](../apps/api/src/routes/scraper-internal.test.ts) and API/MCP creation suites. Keep this change independently revertible.
+
+## Decisions for the other twelve candidates
+
+| Service                   | Decision    | Reason or trigger to revisit                                                                                                                                                                                                                                                        |
+| ------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AlertDestinationsService  | Defer       | [Test sends](../packages/backend/src/services/alerts/AlertDestinationsService.ts#L183) and [scheduled delivery](../packages/backend/src/services/alerts/alert-delivery.ts#L78) construct the same delivery helper. Share that wiring if another provider change would duplicate it. |
+| AlertMemberNotifier       | Investigate | Check whether [workspace selection](../packages/backend/src/services/alerts/AlertMemberNotifier.ts#L495) duplicates chat routing policy before moving it.                                                                                                                           |
+| SetupAuditService         | Investigate | Check [configuration reads](../packages/backend/src/services/org/SetupAuditService.ts#L163) for drift from the owning domains. Group projections internally if their schemas change together.                                                                                       |
+| ExternalDataSourceService | Investigate | Separate catalog and query helpers only if both can share the same cooldowns and connection version checks.                                                                                                                                                                         |
+| VercelIntegrationService  | Investigate | Isolate [polling](../packages/backend/src/services/integrations/VercelIntegrationService.ts#L987) if lease handling and connection changes start interfering.                                                                                                                       |
+| CostSyncService           | Keep        | The [provider registry](../packages/backend/src/services/cost/CostSyncService.ts#L200) uses one lease and backoff algorithm.                                                                                                                                                        |
+| CancellationReportBuilder | Keep        | Specialized readers already gather the evidence. The builder assembles one report.                                                                                                                                                                                                  |
+| VcsSyncService            | Keep        | The dispatcher shares one installation-disconnect policy across specialized handlers.                                                                                                                                                                                               |
+| SecurityFindingSources    | Keep        | The [source adapters](../packages/backend/src/services/security/SecurityFindingsService.ts#L289) apply a common unavailable-source policy.                                                                                                                                          |
+| AlertEvaluation           | Keep        | [Preview and scheduled evaluation](../packages/backend/src/services/alerts/alert-evaluation.ts#L23) should continue to use the same evaluator.                                                                                                                                      |
+| AlertDelivery             | Keep        | The factory shares the worker identity and runtime across paging and delivery.                                                                                                                                                                                                      |
+| OnCallSchedulesService    | Keep        | Schedule math is already separate. The remaining operations share a directory cache and rule locks.                                                                                                                                                                                 |
+
+### Smaller onboarding follow-up
+
+[Onboarding](../packages/backend/src/services/org/OnboardingChecklistService.ts#L138) only needs [support channel status](../packages/backend/src/services/support/SupportChannelService.ts#L161). A narrow read could avoid constructing invitation and membership services. Preserve the Slack configuration check and distinguish unavailable, uncreated and active channels in both checklist and claim tests. A support-owned reader would still leave an org-to-support edge. The benefit is fewer dependencies behind the read.
 
 ## Verify each change
 
