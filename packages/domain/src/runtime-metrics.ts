@@ -1,5 +1,5 @@
 import { Array as Arr, Option, Order, String as Str } from "effect"
-import { normalizeRuntimeVersion, runtimeProductOf, type RuntimeProduct } from "./runtime-posture"
+import { normalizeRuntimeVersion, runtimeProductOnExecutable, type RuntimeProduct } from "./runtime-posture"
 // Language runtime metrics: the names Maple reads per runtime, each with the instrumentation that
 // emits it, and the few series the service page shows. Pure, so the templates, the API and the web
 // bundle share it. Names were read from the sources below on 2026-12-17, never written from memory.
@@ -214,6 +214,8 @@ export const runtimeOfMetricNames = (names: ReadonlyArray<string>): RuntimeId | 
 export interface ReportedRuntime {
 	readonly runtimeName: string
 	readonly runtimeVersion: string
+	/** `process.executable.name`: a Node.js SDK on `bun` or `deno` is not Node.js. */
+	readonly executableName?: string
 	readonly sdkLanguage: string
 	readonly spans: number
 }
@@ -236,7 +238,7 @@ export const serviceRuntimeIdentity = (
 	const known = Arr.filter(
 		Arr.map(reported, (row) => ({
 			row,
-			product: runtimeProductOf(row.runtimeName, row.sdkLanguage),
+			product: runtimeProductOnExecutable(row.runtimeName, row.sdkLanguage, row.executableName ?? ""),
 		})),
 		(entry) => entry.product !== undefined,
 	)

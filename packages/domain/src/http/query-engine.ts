@@ -1974,6 +1974,7 @@ export class ServiceProcessRuntimesRequest extends Schema.Class<ServiceProcessRu
 export const ServiceProcessRuntimeRow = Schema.Struct({
 	runtimeName: Schema.String,
 	runtimeVersion: Schema.String,
+	executableName: Schema.String,
 	sdkLanguage: Schema.String,
 	spans: Schema.Number,
 })

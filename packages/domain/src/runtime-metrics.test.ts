@@ -252,6 +252,19 @@ describe("which runtime a service runs on", () => {
 		).toEqual({ runtime: "nodejs", version: "" })
 	})
 
+	// The stock Node.js SDK reports `nodejs` on Bun and Deno: only the executable tells them apart.
+	it("does not take a Bun or Deno process on the Node.js SDK for Node.js", () => {
+		const on = (executableName: string) =>
+			serviceRuntimeIdentity(
+				[{ ...spans("nodejs", "v24.3.0", "nodejs", 900), executableName }],
+				["nodejs.eventloop.delay.max", "v8js.memory.heap.used"],
+			)
+		expect(on("bun")).toBeNull()
+		expect(on("Deno")).toBeNull()
+		expect(on("node")).toEqual({ runtime: "nodejs", version: "24.3.0" })
+		expect(on("")).toEqual({ runtime: "nodejs", version: "24.3.0" })
+	})
+
 	it("falls back to the SDK language, then to the metric names", () => {
 		expect(serviceRuntimeIdentity([spans("", "", "go", 10)], [])).toEqual({ runtime: "go", version: "" })
 		// Go reports `go1.25.4`: the card shows the dotted version, once across environments.

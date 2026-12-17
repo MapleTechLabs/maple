@@ -11986,10 +11986,11 @@ SELECT
         LIMIT 2000
         FORMAT JSON
 
--- builder:security-telemetry:serviceProcessRuntimesQuery:default  [fe46d568]
+-- builder:security-telemetry:serviceProcessRuntimesQuery:default  [3d28b0cc]
 SELECT
           service_runtimes_hourly.RuntimeName AS runtimeName,
           service_runtimes_hourly.RuntimeVersion AS runtimeVersion,
+          service_runtimes_hourly.ExecutableName AS executableName,
           service_runtimes_hourly.SdkLanguage AS sdkLanguage,
           sum(service_runtimes_hourly.SpanCount) AS spans
         FROM service_runtimes_hourly
@@ -11997,8 +11998,8 @@ SELECT
           AND service_runtimes_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
           AND service_runtimes_hourly.Hour <= '2026-01-03 14:15:00'
           AND service_runtimes_hourly.ServiceName = 'api'
-        GROUP BY runtimeName, runtimeVersion, sdkLanguage
-        ORDER BY spans DESC, runtimeName ASC, runtimeVersion ASC, sdkLanguage ASC
+        GROUP BY runtimeName, runtimeVersion, executableName, sdkLanguage
+        ORDER BY spans DESC, runtimeName ASC, runtimeVersion ASC, executableName ASC, sdkLanguage ASC
         LIMIT 20
         FORMAT JSON
 

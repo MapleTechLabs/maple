@@ -137,6 +137,7 @@ const NODE_GAUGES: ReadonlyArray<Level> = [
 const ProcessRuntimeRow = Schema.Struct({
 	runtimeName: Schema.String,
 	runtimeVersion: Schema.String,
+	executableName: Schema.String,
 	sdkLanguage: Schema.String,
 	spans: CH.CHNumber,
 })
@@ -206,6 +207,7 @@ describeWithChdb("the service page's runtime series on chDB", () => {
 				`('${ORG}', '${clock(0)}', 'fleet-api', 'production', 'go', 'go1.25.4', '', 'go', 'opentelemetry', '1.40.0', 900), ` +
 				`('${ORG}', '${clock(0)}', 'fleet-api', 'staging', 'go', 'go1.25.4', '', 'go', 'opentelemetry', '1.40.0', 100), ` +
 				`('${ORG}', '${clock(0)}', 'fleet-web', 'production', 'nodejs', '22.11.0', 'node', 'nodejs', 'opentelemetry', '2.2.0', 5000), ` +
+				`('${ORG}', '${clock(0)}', 'fleet-edge', 'production', 'nodejs', 'v24.3.0', 'bun', 'nodejs', 'opentelemetry', '2.2.0', 700), ` +
 				`('org_other', '${clock(0)}', 'fleet-api', 'production', 'python', '3.13.1', '', 'python', 'opentelemetry', '1.30.0', 99999)`,
 		)
 	})
@@ -264,13 +266,36 @@ describeWithChdb("the service page's runtime series on chDB", () => {
 
 	test("the spans' runtime is read for one service and one org, the busiest first", () => {
 		expect(reportedRuntimes("fleet-api")).toEqual([
-			{ runtimeName: "go", runtimeVersion: "go1.25.4", sdkLanguage: "go", spans: 1000 },
+			{
+				runtimeName: "go",
+				runtimeVersion: "go1.25.4",
+				executableName: "",
+				sdkLanguage: "go",
+				spans: 1000,
+			},
 		])
 		expect(serviceRuntimeIdentity(reportedRuntimes("fleet-api"), [])).toEqual({
 			runtime: "go",
 			version: "1.25.4",
 		})
 		expect(reportedRuntimes("legacy-node")).toEqual([])
+	})
+
+	test("a Bun process the Node.js SDK reports as nodejs is told apart by its executable", () => {
+		expect(reportedRuntimes("fleet-edge")).toEqual([
+			{
+				runtimeName: "nodejs",
+				runtimeVersion: "v24.3.0",
+				executableName: "bun",
+				sdkLanguage: "nodejs",
+				spans: 700,
+			},
+		])
+		expect(serviceRuntimeIdentity(reportedRuntimes("fleet-edge"), [])).toBeNull()
+		expect(serviceRuntimeIdentity(reportedRuntimes("fleet-web"), [])).toEqual({
+			runtime: "nodejs",
+			version: "22.11.0",
+		})
 	})
 
 	test("a Go service on the current names: memory adds types and instances, the pause is the p99 of its buckets", async () => {

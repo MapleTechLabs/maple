@@ -19,9 +19,10 @@ import { getServiceRuntimePanel } from "./service-runtime-metrics"
 
 const WINDOW = { startTime: "2026-10-01 11:00:00", endTime: "2026-10-01 12:00:00" }
 
-const spans = (runtimeName: string, runtimeVersion: string, sdkLanguage: string) => ({
+const spans = (runtimeName: string, runtimeVersion: string, sdkLanguage: string, executableName = "") => ({
 	runtimeName,
 	runtimeVersion,
+	executableName,
 	sdkLanguage,
 	spans: 100,
 })
@@ -180,6 +181,16 @@ describe("getServiceRuntimePanel", () => {
 			values: { "go.goroutine.count": 240 },
 		})
 		expect(Arr.map((await panel())?.series ?? [], (s) => s.id)).toEqual(["goroutines"])
+	})
+
+	it("answers null for a Bun process that the Node.js SDK reports as nodejs", async () => {
+		given({
+			runtimes: [spans("nodejs", "v24.3.0", "nodejs", "bun")],
+			metrics: [metric("v8js.memory.heap.used", "gauge")],
+			values: { "v8js.memory.heap.used": 64_000_000 },
+		})
+		expect(await panel()).toBeNull()
+		expect(executeQueryEngineMock).not.toHaveBeenCalled()
 	})
 
 	it("answers null for a service with no known runtime, without reading any series", async () => {

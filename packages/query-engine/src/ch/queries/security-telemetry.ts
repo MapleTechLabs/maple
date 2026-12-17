@@ -309,6 +309,8 @@ export function runtimeVersionsQuery(): CHQuery<ColumnDefs, RuntimeVersionsOutpu
 export interface ServiceProcessRuntimesOutput {
 	readonly runtimeName: string
 	readonly runtimeVersion: string
+	/** Tells Bun and Deno apart from Node.js, which their Node.js SDK reports as the runtime. */
+	readonly executableName: string
 	readonly sdkLanguage: string
 	readonly spans: number
 }
@@ -322,6 +324,7 @@ export function serviceProcessRuntimesQuery(): CHQuery<ColumnDefs, ServiceProces
 		.select(($) => ({
 			runtimeName: $.RuntimeName,
 			runtimeVersion: $.RuntimeVersion,
+			executableName: $.ExecutableName,
 			sdkLanguage: $.SdkLanguage,
 			spans: CH.sum($.SpanCount),
 		}))
@@ -331,8 +334,14 @@ export function serviceProcessRuntimesQuery(): CHQuery<ColumnDefs, ServiceProces
 			$.Hour.lte(utcSecondsParam("endTime")),
 			$.ServiceName.eq(param.string("serviceName")),
 		])
-		.groupBy("runtimeName", "runtimeVersion", "sdkLanguage")
-		.orderBy(["spans", "desc"], ["runtimeName", "asc"], ["runtimeVersion", "asc"], ["sdkLanguage", "asc"])
+		.groupBy("runtimeName", "runtimeVersion", "executableName", "sdkLanguage")
+		.orderBy(
+			["spans", "desc"],
+			["runtimeName", "asc"],
+			["runtimeVersion", "asc"],
+			["executableName", "asc"],
+			["sdkLanguage", "asc"],
+		)
 		.limit(20)
 		.format("JSON")
 }
