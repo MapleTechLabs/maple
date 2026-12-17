@@ -63,6 +63,8 @@ export interface NotificationRequest {
 	readonly windowMinutes: number
 	readonly value: number | null
 	readonly sampleCount: number | null
+	/** What happened in the sender's own words; signal types that carry one show it as the summary. */
+	readonly detail?: string | null
 	readonly linkUrl: string
 	/**
 	 * Epoch ms fixed when the notification was queued, sent as `sentAt`: every attempt of one
@@ -189,6 +191,7 @@ const make: Effect.Effect<
 			windowMinutes: request.windowMinutes,
 			value: request.value,
 			sampleCount: request.sampleCount,
+			detail: request.detail ?? null,
 		}
 		// Links are composed on Maple's dashboard; a product's org opens them in its own app, and its
 		// emails carry the product's name.

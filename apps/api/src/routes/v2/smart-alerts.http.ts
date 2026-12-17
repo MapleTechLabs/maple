@@ -1,7 +1,8 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant } from "@maple/domain/http"
-import { isoTimestamp, MapleApiV2, paginateOffsetQuery } from "@maple/domain/http/v2"
+import { isoTimestamp, MapleApiV2, paginateOffsetQuery, V2ParameterInvalid } from "@maple/domain/http/v2"
 import type {
+	V2SmartAlertsSettings,
 	V2SmartAlertsShadow,
 	V2SmartAlertsShadowDecision,
 	V2SmartAlertsShadowStatus,
@@ -10,6 +11,7 @@ import { SMART_ALERTS_SHADOW_WARMUP_MINUTES } from "@maple/domain/smart-alerts-s
 import { Array as Arr, Clock, Duration, Effect, Number as Num } from "effect"
 import {
 	SmartAlertsShadowService,
+	type SmartAlertsSettingsSnapshot,
 	type SmartAlertsShadowDecision,
 	type SmartAlertsShadowStateSnapshot,
 	type SmartAlertsShadowStatus,
@@ -48,6 +50,14 @@ const toV2Decision = (decision: SmartAlertsShadowDecision): V2SmartAlertsShadowD
 	service_name: decision.service,
 	reason: decision.reason,
 	recorded_at: isoTimestamp(decision.recordedAtMs),
+	notified_at: decision.notifiedAtMs === null ? null : isoTimestamp(decision.notifiedAtMs),
+})
+
+const toV2Settings = (settings: SmartAlertsSettingsSnapshot): V2SmartAlertsSettings => ({
+	object: "smart_alerts_settings",
+	page_destination_ids: settings.pageDestinationIds,
+	warning_destination_ids: settings.warningDestinationIds,
+	updated_at: settings.updatedAtMs === null ? null : isoTimestamp(settings.updatedAtMs),
 })
 
 export const HttpV2SmartAlertsLive = HttpApiBuilder.group(MapleApiV2, "smartAlerts", (handlers) =>
@@ -72,6 +82,41 @@ export const HttpV2SmartAlertsLive = HttpApiBuilder.group(MapleApiV2, "smartAler
 							.pipe(Effect.map((rows) => Arr.map(rows, toV2Decision))),
 					)
 					return { object: "list" as const, ...page }
+				}),
+			)
+			.handle("getSettings", () =>
+				Effect.gen(function* () {
+					const tenant = yield* CurrentTenant.Context
+					return yield* Effect.map(shadow.settings(tenant.orgId), toV2Settings)
+				}),
+			)
+			.handle("updateSettings", ({ payload }) =>
+				Effect.gen(function* () {
+					const tenant = yield* CurrentTenant.Context
+					const saved = yield* shadow
+						.saveSettings(tenant.orgId, tenant.userId, {
+							pageDestinationIds: payload.page_destination_ids,
+							warningDestinationIds: payload.warning_destination_ids,
+						})
+						.pipe(
+							Effect.catchTag(
+								"@maple/backend/services/alerts/SmartAlertsUnknownDestinationError",
+								(error) =>
+									Effect.fail(
+										V2ParameterInvalid.make(
+											"A destination id is not one of this organization's destinations.",
+											{
+												param: Arr.some(payload.page_destination_ids, (id) =>
+													Arr.contains(error.destinationIds, id),
+												)
+													? "page_destination_ids"
+													: "warning_destination_ids",
+											},
+										),
+									),
+							),
+						)
+					return toV2Settings(saved)
 				}),
 			)
 	}),

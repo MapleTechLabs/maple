@@ -1,13 +1,15 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
+	AlertDestinations,
 	OrgErasures,
+	SmartAlertsSettings,
 	SmartAlertsShadowDecisions,
 	SmartAlertsShadowState,
 	type SmartAlertsShadowDecisionRow,
 } from "@maple/db/tables"
 import { SmartAlertsShadowPersistenceError } from "@maple/domain/http"
 import { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
-import type { OrgId } from "@maple/primitives"
+import type { AlertDestinationId, OrgId, UserId } from "@maple/primitives"
 import {
 	Array as Arr,
 	Clock,
@@ -64,7 +66,30 @@ export interface SmartAlertsShadowDecision {
 	readonly service: string
 	readonly reason: string
 	readonly recordedAtMs: number
+	/** When it reached the org's destinations; null while unsent. */
+	readonly notifiedAtMs: number | null
 }
+
+/** Where an org's Smart Alerts decisions are sent. */
+export interface SmartAlertsSettingsSnapshot {
+	/** A page and its updates. */
+	readonly pageDestinationIds: ReadonlyArray<AlertDestinationId>
+	/** A warning that does not page. */
+	readonly warningDestinationIds: ReadonlyArray<AlertDestinationId>
+	/** Null until the settings are saved. */
+	readonly updatedAtMs: number | null
+}
+
+export type SmartAlertsSettingsInput = Pick<
+	SmartAlertsSettingsSnapshot,
+	"pageDestinationIds" | "warningDestinationIds"
+>
+
+/** A save named destinations the org does not have. */
+export class SmartAlertsUnknownDestinationError extends Schema.TaggedError<SmartAlertsUnknownDestinationError>()(
+	"@maple/backend/services/alerts/SmartAlertsUnknownDestinationError",
+	{ destinationIds: Schema.Array(Schema.String) },
+) {}
 
 export interface SmartAlertsShadowServiceApi {
 	/**
@@ -88,6 +113,19 @@ export interface SmartAlertsShadowServiceApi {
 			readonly decision?: SmartAlertsShadowDecisionKind | undefined
 		},
 	) => Effect.Effect<ReadonlyArray<SmartAlertsShadowDecision>, SmartAlertsShadowPersistenceError>
+	/** The saved destinations that still exist; an org that never saved has none. */
+	readonly settings: (
+		orgId: OrgId,
+	) => Effect.Effect<SmartAlertsSettingsSnapshot, SmartAlertsShadowPersistenceError>
+	/** Replaces both lists. Every id must be one of the org's destinations. */
+	readonly saveSettings: (
+		orgId: OrgId,
+		userId: UserId,
+		input: SmartAlertsSettingsInput,
+	) => Effect.Effect<
+		SmartAlertsSettingsSnapshot,
+		SmartAlertsShadowPersistenceError | SmartAlertsUnknownDestinationError
+	>
 }
 
 const makePersistenceError = makePersistenceErrorMapper(
@@ -111,6 +149,7 @@ const toDecision = (row: SmartAlertsShadowDecisionRow): SmartAlertsShadowDecisio
 	service: row.service,
 	reason: row.reason,
 	recordedAtMs: row.recordedAt,
+	notifiedAtMs: row.notifiedAt,
 })
 
 export class SmartAlertsShadowService extends Context.Service<
@@ -141,6 +180,7 @@ export class SmartAlertsShadowService extends Context.Service<
 										reason: storable(event.reason),
 										version: report.version,
 										recordedAt: now,
+										notifiedAt: null,
 									})),
 								)
 								.onConflictDoNothing()
@@ -275,7 +315,88 @@ export class SmartAlertsShadowService extends Context.Service<
 			return Arr.map(rows, toDecision)
 		})
 
-		return { recordReport, status, listDecisions } satisfies SmartAlertsShadowServiceApi
+		/** Which of `ids` are destinations of the org, disabled ones included. */
+		const existingDestinations = (orgId: OrgId, ids: ReadonlyArray<AlertDestinationId>) =>
+			Arr.isReadonlyArrayNonEmpty(ids)
+				? dbExecute((db) =>
+						db.run(
+							PG.from(AlertDestinations)
+								.select("id")
+								.where(($) => [$.orgId.eq(orgId), $.id.in_(...ids)]),
+						),
+					).pipe(Effect.map((rows) => new Set(Arr.map(rows, (row) => row.id))))
+				: Effect.succeed(new Set<AlertDestinationId>())
+
+		const settings = Effect.fn("SmartAlertsShadowService.settings")(function* (orgId: OrgId) {
+			yield* Effect.annotateCurrentSpan({ orgId })
+			const rows = yield* dbExecute((db) =>
+				db.run(
+					PG.from(SmartAlertsSettings)
+						.select()
+						.where(($) => [$.orgId.eq(orgId)])
+						.limit(1),
+				),
+			)
+			const row = rows[0]
+			if (row === undefined)
+				return {
+					pageDestinationIds: [],
+					warningDestinationIds: [],
+					updatedAtMs: null,
+				} satisfies SmartAlertsSettingsSnapshot
+			// A destination deleted since the save is dropped here, so nothing reads or sends to it.
+			const existing = yield* existingDestinations(
+				orgId,
+				Arr.dedupe([...row.pageDestinationIdsJson, ...row.warningDestinationIdsJson]),
+			)
+			return {
+				pageDestinationIds: Arr.filter(row.pageDestinationIdsJson, (id) => existing.has(id)),
+				warningDestinationIds: Arr.filter(row.warningDestinationIdsJson, (id) => existing.has(id)),
+				updatedAtMs: row.updatedAt,
+			} satisfies SmartAlertsSettingsSnapshot
+		})
+
+		const saveSettings = Effect.fn("SmartAlertsShadowService.saveSettings")(function* (
+			orgId: OrgId,
+			userId: UserId,
+			input: SmartAlertsSettingsInput,
+		) {
+			yield* Effect.annotateCurrentSpan({ orgId })
+			const pageDestinationIds = Arr.dedupe(input.pageDestinationIds)
+			const warningDestinationIds = Arr.dedupe(input.warningDestinationIds)
+			const asked = Arr.dedupe([...pageDestinationIds, ...warningDestinationIds])
+			const existing = yield* existingDestinations(orgId, asked)
+			const unknown = Arr.filter(asked, (id) => !existing.has(id))
+			if (Arr.isReadonlyArrayNonEmpty(unknown))
+				return yield* new SmartAlertsUnknownDestinationError({ destinationIds: unknown })
+			const now = yield* Clock.currentTimeMillis
+			const saved = {
+				pageDestinationIdsJson: pageDestinationIds,
+				warningDestinationIdsJson: warningDestinationIds,
+				updatedAt: now,
+				updatedBy: userId,
+			}
+			yield* dbExecute((db) =>
+				db.run(
+					PG.insertInto(SmartAlertsSettings)
+						.values({ orgId, ...saved })
+						.onConflictDoUpdate({ target: ["orgId"], set: () => saved }),
+				),
+			)
+			return {
+				pageDestinationIds,
+				warningDestinationIds,
+				updatedAtMs: now,
+			} satisfies SmartAlertsSettingsSnapshot
+		})
+
+		return {
+			recordReport,
+			status,
+			listDecisions,
+			settings,
+			saveSettings,
+		} satisfies SmartAlertsShadowServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make)

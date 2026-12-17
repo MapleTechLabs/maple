@@ -135,7 +135,11 @@ import {
 } from "./status-pages"
 import { UptimeMonitorDaily, UptimeMonitorStates, UptimeMonitors } from "./uptime"
 import { Slos } from "./slos"
-import { SmartAlertsShadowDecisions, SmartAlertsShadowState } from "./smart-alerts-shadow"
+import {
+	SmartAlertsSettings,
+	SmartAlertsShadowDecisions,
+	SmartAlertsShadowState,
+} from "./smart-alerts-shadow"
 import {
 	VcsInstallations,
 	VcsRepositories,
@@ -389,6 +393,7 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	Slos,
 	SmartAlertsShadowState,
 	SmartAlertsShadowDecisions,
+	SmartAlertsSettings,
 	StatusPages,
 	StatusPageComponents,
 	StatusPageIncidents,

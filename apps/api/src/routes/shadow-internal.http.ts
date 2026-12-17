@@ -12,6 +12,7 @@ import { isValidInternalBearer } from "@maple/backend/services/auth/internal-aut
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { shadowDirectory } from "@maple/backend/services/org/shadow-directory"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
+import { SmartAlertsNotifier } from "@maple/backend/services/alerts/SmartAlertsNotifier"
 import {
 	SmartAlertsShadowService,
 	type SmartAlertsShadowReport,
@@ -64,7 +65,7 @@ const empty = (status: number) => HttpServerResponse.empty({ status })
 const headers = { "cache-control": "private, no-store" }
 
 export const shadowHandler =
-	<E, R, E2, R2>(
+	<E, R, E2, R2, E3, R3>(
 		token: string | undefined,
 		directory: ReturnType<typeof shadowDirectory>,
 		run: (input: ShadowInput) => Effect.Effect<{ readonly rows: unknown }, E, R>,
@@ -72,6 +73,7 @@ export const shadowHandler =
 			orgId: OrgId,
 			report: SmartAlertsShadowReport,
 		) => Effect.Effect<{ readonly stored: number }, E2, R2>,
+		notify: (orgId: OrgId) => Effect.Effect<{ readonly sent: number; readonly failed: number }, E3, R3>,
 	) =>
 	(req: HttpServerRequest.HttpServerRequest) =>
 		Effect.gen(function* () {
@@ -114,9 +116,26 @@ export const shadowHandler =
 						reason,
 					})),
 				}).pipe(Effect.mapError(() => "report"))
+				// Every report sends what is still unsent, so one that fails here goes out a minute on.
+				// The report itself is stored either way: a failed send must not make the worker resend it.
+				const notified = yield* notify(OrgId.make(org)).pipe(
+					Effect.tapError(() =>
+						Effect.logWarning("Smart Alerts shadow request failed").pipe(
+							Effect.annotateLogs({ stage: "notify" }),
+						),
+					),
+					Effect.orElseSucceed(() => ({ sent: 0, failed: 0 })),
+				)
 				// Counts only: service names and reasons are the org's data.
 				yield* Effect.logInfo("Smart Alerts shadow report").pipe(
-					Effect.annotateLogs({ orgId: org, events: events.length, through, warmup }),
+					Effect.annotateLogs({
+						orgId: org,
+						events: events.length,
+						through,
+						warmup,
+						sent: notified.sent,
+						sendFailures: notified.failed,
+					}),
 				)
 				return yield* HttpServerResponse.json({ stored: result.stored }, { headers })
 			}
@@ -169,6 +188,7 @@ export const ShadowInternalRouter = HttpRouter.use((router) =>
 		const warehouse = yield* WarehouseQueryService
 		const query = makeShadowRead(warehouse)
 		const shadow = yield* SmartAlertsShadowService
+		const notifier = yield* SmartAlertsNotifier
 		yield* router.add(
 			"POST",
 			SMART_ALERTS_INTERNAL_PATH,
@@ -177,6 +197,7 @@ export const ShadowInternalRouter = HttpRouter.use((router) =>
 				directory,
 				(input) => query(input).pipe(Effect.provideService(AuditLogService, audit)),
 				shadow.recordReport,
+				notifier.notifyPending,
 			),
 		)
 	}),

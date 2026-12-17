@@ -12,8 +12,11 @@ import {
 } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { OrgId, UserId } from "@maple/domain/http"
-import { MapleApiV2 } from "@maple/domain/http/v2"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { AlertDestinations } from "@maple/db/tables"
+import { AlertDestinationId, OrgId, UserId } from "@maple/domain/http"
+import { AlertDestinationPublicId, MapleApiV2 } from "@maple/domain/http/v2"
+import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
@@ -94,11 +97,22 @@ const makeHarness = () => {
 	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
-	const request = async (path: string, token?: string) => {
+	const request = async (path: string, token?: string, put?: unknown) => {
+		const body = Option.fromUndefinedOr(put)
 		const response = await handler(
 			new Request(`http://maple.test${path}`, {
-				method: "GET",
-				headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
+				method: Option.isSome(body) ? "PUT" : "GET",
+				headers: {
+					...Option.match(Option.fromUndefinedOr(token), {
+						onNone: () => undefined,
+						onSome: (value) => ({ authorization: `Bearer ${value}` }),
+					}),
+					...(Option.isSome(body) ? { "content-type": "application/json" } : undefined),
+				},
+				...Option.match(body, {
+					onNone: () => undefined,
+					onSome: (value) => ({ body: JSON.stringify(value) }),
+				}),
 			}),
 			Context.empty(),
 		)
@@ -128,10 +142,40 @@ const makeHarness = () => {
 			}),
 		)
 
+	/** A destination of `orgId`, as its public id. */
+	const addDestination = (orgId: OrgId, uuid: string) =>
+		runtime.runPromise(
+			Effect.gen(function* () {
+				const database = yield* Database
+				const id = Schema.decodeSync(AlertDestinationId)(uuid)
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(AlertDestinations).values({
+							id,
+							orgId,
+							name: uuid,
+							type: "webhook",
+							enabled: true,
+							configJson: { url: "https://example.test/hook" },
+							secretCiphertext: "test",
+							secretIv: "test",
+							secretTag: "test",
+							createdAt: 0,
+							updatedAt: 0,
+							createdBy: "user_test",
+							updatedBy: "user_test",
+						}),
+					),
+				)
+				return Schema.encodeSync(AlertDestinationPublicId)(id)
+			}),
+		)
+
 	return {
 		request,
 		bootstrapKey,
 		report,
+		addDestination,
 		dispose: async () => {
 			await disposeHandler()
 			await runtime.dispose()
@@ -211,6 +255,7 @@ describe("v2 smart alerts shadow", () => {
 					service_name: "checkout-api",
 					reason: "database_latency",
 					recorded_at: status.body.reported_at,
+					notified_at: null,
 				},
 				{
 					object: "smart_alerts_shadow.decision",
@@ -219,6 +264,7 @@ describe("v2 smart alerts shadow", () => {
 					service_name: "checkout-api",
 					reason: "low_traffic",
 					recorded_at: status.body.reported_at,
+					notified_at: null,
 				},
 				{
 					object: "smart_alerts_shadow.decision",
@@ -227,6 +273,7 @@ describe("v2 smart alerts shadow", () => {
 					service_name: "ingest",
 					reason: "error_rate",
 					recorded_at: status.body.reported_at,
+					notified_at: null,
 				},
 			])
 		} finally {
@@ -287,6 +334,67 @@ describe("v2 smart alerts shadow", () => {
 				expect((await harness.request(path)).status).toBe(401)
 				expect((await harness.request(path, restricted.secret)).status).toBe(403)
 			}
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("saves where pages and warnings go and reads it back", async () => {
+		const harness = makeHarness()
+		try {
+			const key = await harness.bootstrapKey()
+			const path = "/v2/smart_alerts/settings"
+			expect((await harness.request(path, key.secret)).body).toEqual({
+				object: "smart_alerts_settings",
+				page_destination_ids: [],
+				warning_destination_ids: [],
+				updated_at: null,
+			})
+			const pager = await harness.addDestination(ORG, "00000000-0000-4000-8000-000000000001")
+			const channel = await harness.addDestination(ORG, "00000000-0000-4000-8000-000000000002")
+			const saved = await harness.request(path, key.secret, {
+				page_destination_ids: [pager, channel],
+				warning_destination_ids: [channel],
+			})
+			expect(saved.status).toBe(200)
+			expect(saved.body).toMatchObject({
+				object: "smart_alerts_settings",
+				page_destination_ids: [pager, channel],
+				warning_destination_ids: [channel],
+			})
+			expect(typeof saved.body.updated_at).toBe("string")
+			expect((await harness.request(path, key.secret)).body).toEqual(saved.body)
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("refuses another org's destination, a malformed id, and a caller who may not manage alerts", async () => {
+		const harness = makeHarness()
+		try {
+			const key = await harness.bootstrapKey()
+			const path = "/v2/smart_alerts/settings"
+			const theirs = await harness.addDestination(OTHER_ORG, "00000000-0000-4000-8000-000000000003")
+			const foreign = await harness.request(path, key.secret, {
+				page_destination_ids: [],
+				warning_destination_ids: [theirs],
+			})
+			expect(foreign.status).toBe(400)
+			expect(foreign.body.error).toMatchObject({
+				code: "parameter_invalid",
+				param: "warning_destination_ids",
+			})
+			const malformed = await harness.request(path, key.secret, {
+				page_destination_ids: ["not-a-destination"],
+				warning_destination_ids: [],
+			})
+			expect(malformed.status).toBe(400)
+			const settings = { page_destination_ids: [], warning_destination_ids: [] }
+			expect((await harness.request(path, undefined, settings)).status).toBe(401)
+			const readOnly = await harness.bootstrapKey(["traces:read"])
+			expect((await harness.request(path, readOnly.secret, settings)).status).toBe(403)
+			// Nothing was saved by any of them.
+			expect((await harness.request(path, key.secret)).body.updated_at).toBeNull()
 		} finally {
 			await harness.dispose()
 		}
