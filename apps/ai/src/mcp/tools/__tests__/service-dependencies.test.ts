@@ -63,8 +63,16 @@ const EXTERNAL_EDGES = [
 ]
 
 const issued: Array<string> = []
-/** Switched per case: what the three reads answer with, and whether the minute tier exists. */
-const world = { empty: false, minuteTier: true }
+/** Switched per case: what the reads answer with, and whether the minute tier exists. */
+const world = { empty: false, minuteTier: true, callers: 0 }
+
+/** `count` callers of checkout, each busier than its one traced callee. */
+const callers = (count: number) =>
+	Arr.makeBy(count, (index) => ({
+		sourceService: `caller-${index}`,
+		targetService: "checkout",
+		...edge(1000, 0, 5, 50),
+	}))
 
 const fixtures: FixtureRule[] = [
 	{
@@ -85,11 +93,13 @@ const fixtures: FixtureRule[] = [
 	},
 	{ match: readsDatabases, rows: DB_EDGES },
 	{
-		// Asked for one service's own edges, the warehouse returns none it is not the caller of.
+		// One read per direction: the edges into the service, or the edges out of it.
 		match: readsServices,
 		rows: (sql) =>
 			Str.includes("TargetService = 'checkout'")(sql)
-				? SERVICE_EDGES
+				? world.callers > 0
+					? callers(world.callers)
+					: Arr.filter(SERVICE_EDGES, (row) => row.targetService === "checkout")
 				: Arr.filter(SERVICE_EDGES, (row) => row.sourceService === "checkout"),
 	},
 ]
@@ -105,6 +115,7 @@ beforeEach(() => {
 	issued.length = 0
 	world.empty = false
 	world.minuteTier = true
+	world.callers = 0
 })
 
 afterAll(async () => {
@@ -134,8 +145,8 @@ describe("service_dependencies", () => {
 			"mobile-bff x100",
 		])
 		expect(output.truncated).toBe(false)
-		// Edges on either end, the databases and the external targets: three reads.
-		expect(issued.length).toBe(3)
+		// Edges out, edges in, the databases and the external targets: four reads.
+		expect(issued.length).toBe(4)
 	})
 
 	it("reports a percentile only where the rollup holds one", async () => {
@@ -175,7 +186,7 @@ describe("service_dependencies", () => {
 
 	it("passes the environment to every read", async () => {
 		await call({ environment: "production" })
-		expect(issued.length).toBe(3)
+		expect(issued.length).toBe(4)
 		expect(Arr.every(issued, Str.includes("'production'"))).toBe(true)
 	})
 
@@ -185,6 +196,26 @@ describe("service_dependencies", () => {
 		expect(Arr.map(output.outbound, (row) => row.name)).toEqual(["orders"])
 		expect(Arr.map(output.inbound, (row) => row.name)).toEqual(["web"])
 		expect(output.truncated).toBe(true)
+	})
+
+	it("keeps what the service calls when its callers fill their own read", async () => {
+		world.callers = 200
+		const output = decode(await call({ limit: 200 }))
+		expect(output.inbound.length).toBe(200)
+		expect(Arr.map(output.outbound, (row) => row.name)).toContain("inventory")
+		// The callers' read came back full, so quieter callers may be missing.
+		expect(output.truncated).toBe(true)
+	})
+
+	it("keeps a follow-up call on the window and environment it answered for", async () => {
+		const text = markdown(await call({ environment: "staging" }))
+		const next = Arr.findFirst(Str.split("\n")(text), Str.includes("diagnose_service"))
+		expect(next._tag).toBe("Some")
+		const line = next._tag === "Some" ? next.value : ""
+		expect(line).toContain("inventory")
+		expect(line).toContain(WINDOW.start_time)
+		expect(line).toContain(WINDOW.end_time)
+		expect(line).toContain("staging")
 	})
 
 	it("falls back to raw spans on a cluster without the database minute tier", async () => {
@@ -217,5 +248,12 @@ describe("service_dependencies", () => {
 	it("requires a service", async () => {
 		const result = await runToolDirect(rt, "service_dependencies", WINDOW)
 		expect(result.isError).toBe(true)
+	})
+
+	it("refuses a blank service before it reads anything", async () => {
+		const result = await call({ service: "  " })
+		expect(result.isError).toBe(true)
+		expect(markdown(result)).toContain("service is required")
+		expect(issued).toEqual([])
 	})
 })

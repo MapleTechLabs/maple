@@ -1,6 +1,6 @@
-import { Array as Arr, Effect, Option, Order, Schema } from "effect"
+import { Array as Arr, Effect, Option, Order, Schema, String as Str } from "effect"
 import { serviceDependencies, type ServiceDependency } from "@maple/query-engine/observability"
-import type { McpToolRegistrar } from "./types"
+import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
@@ -88,6 +88,14 @@ export function registerServiceDependenciesTool(server: McpToolRegistrar) {
 		permission: "telemetry:read",
 		phrases: ["Reading service dependencies", "Looking at what a service calls"],
 		handler: Effect.fn("McpTool.serviceDependencies")(function* (params) {
+			// A blank name scopes nothing: the database read would answer for every service.
+			if (Str.trim(params.service) === "") {
+				return yield* new McpInvalidInputError({
+					message: "service is required: the exact `service.name` to read dependencies for.",
+					parameter: "service",
+					next: [doc.next("list_services", {}, "the service names in this org")],
+				})
+			}
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
 			const tenant = yield* CurrentMcpTenant
 			const direction = params.direction ?? "both"
@@ -121,11 +129,24 @@ export function registerServiceDependenciesTool(server: McpToolRegistrar) {
 				direction,
 				outbound: Arr.map(Arr.take(result.outbound, params.limit), rowOf),
 				inbound: Arr.map(Arr.take(result.inbound, params.limit), rowOf),
-				truncated: result.outbound.length > params.limit || result.inbound.length > params.limit,
+				// A read at its own row limit may have dropped quieter edges before the cut here.
+				truncated:
+					result.capped ||
+					result.outbound.length > params.limit ||
+					result.inbound.length > params.limit,
 			}
 		}),
 		render: (output) => {
 			const { outbound, inbound } = output
+			// A follow-up call stays on the window and environment this answer came from.
+			const scope = {
+				start_time: output.timeRange.start,
+				end_time: output.timeRange.end,
+				...Option.match(Option.fromUndefinedOr(output.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
+			}
 			const shown = [...outbound, ...inbound]
 			const failing = Arr.head(
 				Arr.sort(
@@ -194,25 +215,31 @@ export function registerServiceDependenciesTool(server: McpToolRegistrar) {
 					onNone: () => [
 						doc.next(
 							"diagnose_service",
-							{ service: output.service },
+							{ service: output.service, ...scope },
 							`health of ${output.service}`,
 						),
 					],
 					onSome: (row) =>
 						row.kind === "service"
-							? [doc.next("diagnose_service", { service: row.name }, "the failing callee")]
+							? [
+									doc.next(
+										"diagnose_service",
+										{ service: row.name, ...scope },
+										"the failing callee",
+									),
+								]
 							: row.kind === "database"
 								? [
 										doc.next(
 											"db_query_volume",
-											{ service: output.service, db_system: row.system },
+											{ service: output.service, db_system: row.system, ...scope },
 											"the query shapes behind the failing database",
 										),
 									]
 								: [
 										doc.next(
 											"find_errors",
-											{ service: output.service },
+											{ service: output.service, ...scope },
 											"errors of the caller while this target fails",
 										),
 									],

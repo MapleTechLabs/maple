@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Number as Num, Option, Order } from "effect"
+import { Array as Arr, Effect, Number as Num, Option, Order, String as Str } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import * as CH from "../ch"
 import { isMissingWarehouseTable } from "../capabilities"
@@ -50,6 +50,11 @@ export interface ServiceDependenciesResult {
 	readonly outbound: ReadonlyArray<ServiceDependency>
 	/** The services that call it, busiest first. Empty when only `outbound` was asked. */
 	readonly inbound: ReadonlyArray<ServiceDependency>
+	/**
+	 * An edge read returned as many rows as it may (`SERVICE_EDGE_ROW_LIMIT`), so quieter
+	 * dependencies may be missing from the lists.
+	 */
+	readonly capped: boolean
 }
 
 /** The rows of the three edge reads, as the service map queries return them. */
@@ -106,7 +111,7 @@ const byCalls: Order.Order<ServiceDependency> = Order.combineAll([
 export const foldServiceDependencies = (
 	service: string,
 	rows: DependencyEdgeRows,
-): ServiceDependenciesResult => {
+): Omit<ServiceDependenciesResult, "capped"> => {
 	const calls = (edge: CH.ServiceDependenciesOutput) =>
 		edge.sourceService === service && edge.targetService !== ""
 	const calledBy = (edge: CH.ServiceDependenciesOutput) =>
@@ -174,18 +179,27 @@ export const serviceDependencies = Effect.fn("Observability.serviceDependencies"
 		}),
 	}
 	const wantsOutbound = direction !== "inbound"
+	const wantsInbound = direction !== "outbound"
+	// A blank name would drop the service predicate from the database read and list the whole org's.
+	if (Str.trim(input.service) === "") {
+		const nothing: ServiceDependenciesResult = {
+			service: input.service,
+			outbound: [],
+			inbound: [],
+			capped: false,
+		}
+		return nothing
+	}
 	const none = Effect.succeed([])
+	const serviceEdgesOf = (query: ReturnType<typeof CH.serviceDependenciesForServiceQuery>) =>
+		executor.compiledQuery(CH.compile(query, params), {
+			profile: "aggregation",
+			context: "serviceDependencies.services",
+		})
 
-	// Callers need edges with the service on either end; without them the read stays on its own rows.
-	const serviceEdges = executor.compiledQuery(
-		CH.compile(
-			direction === "outbound"
-				? CH.serviceDependenciesForServiceQuery(scope)
-				: CH.serviceDependenciesInvolvingServiceQuery(scope),
-			params,
-		),
-		{ profile: "aggregation", context: "serviceDependencies.services" },
-	)
+	// One read per direction: a shared limit would let busy callers push every callee out.
+	const calledEdges = serviceEdgesOf(CH.serviceDependenciesForServiceQuery(scope))
+	const callerEdges = serviceEdgesOf(CH.serviceDependenciesCallingServiceQuery(scope))
 	const dbEdgesAt = (minuteTier: boolean) =>
 		executor.compiledQuery(
 			CH.compile(CH.serviceDbEdgesForServiceQuery({ ...scope, minuteTier }), params),
@@ -199,19 +213,28 @@ export const serviceDependencies = Effect.fn("Observability.serviceDependencies"
 	})
 
 	if (executor.warmRoute !== undefined) yield* executor.warmRoute
-	const [serviceRows, dbRows, externalRows] = yield* Effect.all(
-		[serviceEdges, wantsOutbound ? dbEdges : none, wantsOutbound ? externalEdges : none],
-		{ concurrency: 3 },
+	const [calledRows, callerRows, dbRows, externalRows] = yield* Effect.all(
+		[
+			wantsOutbound ? calledEdges : none,
+			wantsInbound ? callerEdges : none,
+			wantsOutbound ? dbEdges : none,
+			wantsOutbound ? externalEdges : none,
+		],
+		{ concurrency: 4 },
 	)
-	const folded = foldServiceDependencies(input.service, {
-		serviceEdges: serviceRows,
-		dbEdges: dbRows,
-		externalEdges: externalRows,
-	})
-	const result: ServiceDependenciesResult = wantsOutbound ? folded : { ...folded, outbound: [] }
+	const atLimit = (rows: ReadonlyArray<unknown>) => rows.length >= CH.SERVICE_EDGE_ROW_LIMIT
+	const result: ServiceDependenciesResult = {
+		...foldServiceDependencies(input.service, {
+			serviceEdges: [...calledRows, ...callerRows],
+			dbEdges: dbRows,
+			externalEdges: externalRows,
+		}),
+		capped: Arr.some([calledRows, callerRows, dbRows, externalRows], atLimit),
+	}
 	yield* Effect.annotateCurrentSpan({
 		"result.outboundCount": result.outbound.length,
 		"result.inboundCount": result.inbound.length,
+		"result.capped": result.capped,
 	})
 	return result
 })

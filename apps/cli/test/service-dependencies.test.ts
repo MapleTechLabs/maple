@@ -157,7 +157,7 @@ describeWithChdb("service dependencies", () => {
 		if (root) rmSync(root, { recursive: true, force: true })
 	})
 
-	const read = (input: Omit<ServiceDependenciesInput, "service">) => {
+	const read = (input: Omit<ServiceDependenciesInput, "service"> & { readonly service?: string }) => {
 		const client: WarehouseSqlClient = {
 			sql: (statement) =>
 				Effect.sync(() => ({
@@ -238,6 +238,16 @@ describeWithChdb("service dependencies", () => {
 		const inbound = await read({ timeRange: liveWindow, direction: "inbound" })
 		expect(inbound.outbound).toEqual([])
 		expect(facts(inbound.inbound)).toEqual(INBOUND)
+	})
+
+	test("a blank service has no dependencies, not the whole org's", async () => {
+		const result = await read({ service: "", timeRange: sealedWindow, direction: "both" })
+		expect(result.outbound).toEqual([])
+		expect(result.inbound).toEqual([])
+	})
+
+	test("a read under its row limit says nothing was cut", async () => {
+		expect((await read({ timeRange: sealedWindow, direction: "both" })).capped).toBe(false)
 	})
 
 	test("an environment no span carries has no dependencies", async () => {
