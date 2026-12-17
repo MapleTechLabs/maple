@@ -33,6 +33,7 @@ import {
 	asIssueId,
 	ORG,
 	seedIssue,
+	loadIncidentsForIssue,
 	seedIngestKeys,
 	DAY_MS,
 	TICK_MS,
@@ -727,6 +728,140 @@ describe("ErrorsService.runTick idle cursors", () => {
 		}).pipe(Effect.provide(h.layer))
 	})
 
+	it.effect("a quiet stateful org keeps its cursor and replays a late error exactly once", () => {
+		const h = makeIdleTickHarness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(T)
+			yield* seedIssue(asIssueId(randomUUID()))
+			yield* seedIdleOrgs([{ orgId: ORG, cursorMs: cutoffAt(T) - MINUTE_MS }])
+
+			const quiet = yield* tickAt(T)
+			assert.strictEqual(quiet.orgsProcessed, 1)
+			assert.lengthOf(h.callsTo(SCAN), 0)
+			assert.strictEqual(yield* cursorOf(ORG), cutoffAt(T) - MINUTE_MS)
+			assert.isNull((yield* tickStates).get(ORG)?.claimToken)
+
+			// A row for the deferred minute arrives after discovery.
+			h.errors.push({ orgId: ORG, atMs: cutoffAt(T) - 1, count: 3 })
+			yield* tickAt(T + MINUTE_MS)
+			yield* tickAt(T + MINUTE_MS)
+			assert.deepStrictEqual(
+				Arr.map(h.callsTo(SCAN), (call) => [call.startMs, call.endMs]),
+				[[cutoffAt(T) - MINUTE_MS, T]],
+			)
+			const issues = yield* issuesOf(ORG)
+			const matches = Arr.filter(issues, (issue) => issue.fingerprintHash === SCAN_FINGERPRINT)
+			assert.deepStrictEqual(
+				Arr.map(matches, (issue) => issue.occurrenceCount),
+				[3],
+			)
+		}).pipe(Effect.provide(h.layer))
+	})
+
+	it.effect("cached absence cannot suppress a stateful scan when discovery fails", () => {
+		let down = false
+		const h = makeIdleTickHarness({
+			onWarehouseCall: (call) =>
+				down && call.context === DISCOVERY
+					? Effect.fail(
+							new WarehouseQueryError({ message: "discovery failed", pipeName: DISCOVERY }),
+						)
+					: Effect.void,
+		})
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(T)
+			yield* seedIssue(asIssueId(randomUUID()))
+			yield* tickAt(T)
+			assert.lengthOf(h.callsTo(SCAN), 1) // bootstrap
+			down = true
+			h.errors.push({ orgId: ORG, atMs: cutoffAt(T) })
+			yield* tickAt(T + MINUTE_MS)
+			assert.lengthOf(h.callsTo(SCAN), 2)
+			assert.lengthOf(yield* candidatesOf(ORG), 1)
+		}).pipe(Effect.provide(h.layer))
+	})
+
+	it.effect("scans through a finite snooze before a later wake can replay a suppressed occurrence", () => {
+		let active = false
+		const start = cutoffAt(T) - MINUTE_MS
+		const h = makeIdleTickHarness({
+			activeOrgs: () => (active ? [ORG] : []),
+			errors: [{ orgId: ORG, atMs: start, count: 3 }],
+		})
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(T)
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(issueId, {
+				fingerprintHash: SCAN_FINGERPRINT,
+				workflowState: "wontfix",
+				snoozeUntil: T + 30_000,
+				occurrenceCount: 5,
+			})
+			yield* seedIdleOrgs([{ orgId: ORG, cursorMs: start }])
+			yield* tickAt(T)
+			assert.lengthOf(h.callsTo(SCAN), 1)
+			assert.strictEqual(yield* cursorOf(ORG), cutoffAt(T))
+			active = true
+			const next = yield* tickAt(T + MINUTE_MS)
+			assert.strictEqual(next.issuesReopened, 1)
+			assert.strictEqual((yield* issuesOf(ORG))[0]?.occurrenceCount, 5)
+			assert.lengthOf(yield* loadIncidentsForIssue(issueId), 0)
+		}).pipe(Effect.provide(h.layer))
+	})
+
+	it.effect("an hour of negative discovery still scans every bucket exactly once", () => {
+		const h = makeIdleTickHarness({ activeOrgs: () => [], errors: [{ orgId: ORG, atMs: cutoffAt(T) }] })
+		return Effect.gen(function* () {
+			const start = T - 2 * MINUTE_MS
+			yield* TestClock.setTime(start)
+			yield* seedIssue(asIssueId(randomUUID()))
+			yield* seedIdleOrgs([{ orgId: ORG, cursorMs: cutoffAt(start) }])
+			for (let minute = 1; minute <= 60; minute++) {
+				yield* tickAt(start + minute * MINUTE_MS)
+			}
+			assert.lengthOf(h.callsTo(DISCOVERY), 60)
+			assert.deepStrictEqual(
+				Arr.map(h.callsTo(SCAN), (call) => [call.startMs, call.endMs]),
+				Array.from({ length: 12 }, (_, i) => [
+					cutoffAt(start) + i * 5 * MINUTE_MS,
+					cutoffAt(start) + (i + 1) * 5 * MINUTE_MS,
+				]),
+			)
+			assert.lengthOf(yield* candidatesOf(ORG), 1)
+			assert.strictEqual(yield* cursorOf(ORG), cutoffAt(start + HOUR_MS))
+		}).pipe(Effect.provide(h.layer))
+	})
+
+	it.effect("a tick delayed by a minute refreshes the scan before committing", () => {
+		const h = makeIdleTickHarness({
+			onWarehouseCall: (call) =>
+				call.context === DISCOVERY ? TestClock.setTime(T + MINUTE_MS) : Effect.void,
+		})
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(T)
+			yield* seedIssue(asIssueId(randomUUID()))
+			yield* seedIdleOrgs([{ orgId: ORG, cursorMs: cutoffAt(T) - MINUTE_MS }])
+			yield* tickAt(T)
+			assert.lengthOf(h.callsTo(SCAN), 1)
+			assert.strictEqual(yield* cursorOf(ORG), cutoffAt(T))
+		}).pipe(Effect.provide(h.layer))
+	})
+
+	it.effect("backlog windows are scanned in full even inside discovery", () => {
+		const start = T - 16 * MINUTE_MS
+		const h = makeIdleTickHarness({ errors: [{ orgId: ORG, atMs: start }] })
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(T)
+			yield* seedIssue(asIssueId(randomUUID()))
+			yield* seedIdleOrgs([{ orgId: ORG, cursorMs: start }])
+			yield* tickAt(T)
+			yield* tickAt(T)
+			assert.lengthOf(h.callsTo(SCAN), 2)
+			assert.lengthOf(yield* candidatesOf(ORG), 1)
+			assert.strictEqual(yield* cursorOf(ORG), start + 10 * MINUTE_MS)
+		}).pipe(Effect.provide(h.layer))
+	})
+
 	it.effect("an org holding issue state is replayed from a stale cursor, never parked or looked up", () => {
 		const h = makeIdleTickHarness()
 		return Effect.gen(function* () {
@@ -767,6 +902,19 @@ describe("ErrorsService.runTick idle cursors", () => {
 
 			assert.strictEqual(yield* cursorOf(IDLE), T - 3 * HOUR_MS + 5 * MINUTE_MS)
 			assert.lengthOf(h.callsTo(LOOKUP), 0)
+			// Even a fully covered window must still query the org's own warehouse.
+			yield* seedIssue(asIssueId(randomUUID()), { orgId: IDLE })
+			yield* database.execute((db) =>
+				db.run(
+					PG.update(ErrorTickStates)
+						.set({
+							processedThrough: T - 2 * MINUTE_MS,
+						})
+						.where(($) => [$.orgId.eq(IDLE)]),
+				),
+			)
+			yield* tickAt(T)
+			assert.lengthOf(h.callsTo(SCAN, IDLE), 2)
 		}).pipe(Effect.provide(h.layer))
 	})
 
@@ -788,6 +936,9 @@ describe("ErrorsService.runTick idle cursors", () => {
 			assert.strictEqual(yield* cursorOf(OTHER), T - 3 * HOUR_MS)
 			assert.lengthOf(h.callsTo(LOOKUP), 0)
 			assert.lengthOf(h.callsTo(SCAN), 0)
+			yield* seedIssue(asIssueId(randomUUID()), { orgId: IDLE })
+			yield* tickAt(T)
+			assert.lengthOf(h.callsTo(SCAN, IDLE), 1)
 		}).pipe(Effect.provide(h.layer))
 	})
 

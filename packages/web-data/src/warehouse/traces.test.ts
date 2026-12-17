@@ -16,7 +16,13 @@ vi.mock("./effect-utils", async () => {
 })
 
 import { isWarehouseApiError } from "./effect-utils"
-import { earliestStartTime, getTracesFacets, listTraces } from "./traces"
+import {
+	earliestStartTime,
+	getResourceAttributeKeys,
+	getResourceAttributeValues,
+	getTracesFacets,
+	listTraces,
+} from "./traces"
 
 const WINDOW = { startTime: "2026-02-01 00:00:00", endTime: "2026-02-01 01:00:00" }
 
@@ -328,6 +334,72 @@ describe("tinybird traces attribute filter params", () => {
 
 			expect(isWarehouseApiError(error) && error._tag).toBe("@maple/web/errors/WarehouseDecodeError")
 			expect(executeQueryEngineMock).not.toHaveBeenCalled()
+		}).pipe(mockedWarehouse),
+	)
+})
+
+describe("resource attribute reads", () => {
+	const window = { startTime: "2026-02-01 00:00:00", endTime: "2026-02-01 01:00:00" }
+	const expectQuery = (operation: string, query: Record<string, unknown>) =>
+		expect(executeQueryEngineMock).toHaveBeenCalledWith(
+			operation,
+			expect.objectContaining({ query: expect.objectContaining(query) }),
+		)
+
+	beforeEach(() => {
+		executeQueryEngineMock.mockReset()
+		executeQueryEngineMock.mockReturnValue(
+			Effect.succeed({ result: { kind: "attributeKeys", source: "traces", data: [] } }),
+		)
+	})
+
+	it.effect("reads the keys of the signal a caller names, and of traces when it names none", () =>
+		Effect.gen(function* () {
+			yield* getResourceAttributeKeys({ data: { ...window, source: "logs" } })
+			expectQuery("queryEngine.getResourceAttributeKeys", {
+				kind: "attributeKeys",
+				source: "logs",
+				scope: "resource",
+			})
+			executeQueryEngineMock.mockClear()
+			yield* getResourceAttributeKeys({ data: window })
+			expectQuery("queryEngine.getResourceAttributeKeys", {
+				source: "traces",
+				scope: "resource",
+			})
+		}).pipe(mockedWarehouse),
+	)
+
+	it.effect("reads a key's values from the same signal", () =>
+		Effect.gen(function* () {
+			yield* getResourceAttributeValues({
+				data: { ...window, attributeKey: "service.version", source: "logs" },
+			})
+			expectQuery("queryEngine.getResourceAttributeValues", {
+				kind: "attributeValues",
+				source: "logs",
+				scope: "resource",
+				attributeKey: "service.version",
+			})
+		}).pipe(mockedWarehouse),
+	)
+
+	it.effect("reads a per-instance key's values from traces: the other signals' rollups hold none", () =>
+		Effect.gen(function* () {
+			yield* getResourceAttributeValues({
+				data: { ...window, attributeKey: "k8s.pod.name", source: "logs" },
+			})
+			expectQuery("queryEngine.getResourceAttributeValues", {
+				kind: "attributeValues",
+				source: "traces",
+				scope: "resource",
+				attributeKey: "k8s.pod.name",
+			})
+			executeQueryEngineMock.mockClear()
+			yield* getResourceAttributeValues({
+				data: { ...window, attributeKey: "k8s.pod.uid", source: "metrics" },
+			})
+			expectQuery("queryEngine.getResourceAttributeValues", { source: "traces" })
 		}).pipe(mockedWarehouse),
 	)
 })

@@ -19,6 +19,7 @@ import {
 } from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { CHNumber } from "../schema"
+import type { AttributeScope } from "@maple/domain/tinybird/attribute-scopes"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgId, orgIdParam, utcSecondsParam } from "../tables"
 import {
@@ -1547,11 +1548,12 @@ export function promqlIdentityValuesQuery(opts: {
 }
 
 /**
- * Metric data-point attribute values for the raw keys a label name normalizes from, read from the
- * hourly rollup (fed by `metrics_sum` only) so a bare label-values call never scans metric tables.
+ * Attribute values for the raw keys a label name normalizes from, read from one scope of the
+ * hourly rollup (data-point labels, or the resources of metrics) so a bare label-values call
+ * never scans metric tables.
  */
 export function promqlAttributeValuesQuery(opts: {
-	readonly scope: "metric" | "resource"
+	readonly scope: AttributeScope
 	readonly keys: ReadonlyArray<string>
 	readonly limit: number
 }) {
@@ -1564,6 +1566,26 @@ export function promqlAttributeValuesQuery(opts: {
 			$.AttributeScope.eq(opts.scope),
 			CH.inList($.AttributeKey, opts.keys),
 			$.AttributeValue.neq(""),
+		])
+		.groupBy("attributeValue")
+		.orderBy(["attributeValue", "asc"])
+		.limit(opts.limit)
+		.format("JSON")
+}
+
+/**
+ * One resource key's values off `metric_resources`: the per-instance keys (`k8s.pod.name`) the
+ * `metric_resource` value rollup leaves out. Bounded by org, the millisecond window and the limit.
+ */
+export function promqlMetricResourceValuesQuery(opts: { readonly key: string; readonly limit: number }) {
+	return from(Datasources.metricResources)
+		.select(($) => ({ attributeValue: $.ResourceAttributes.get(opts.key) }))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			// Floored to the bucket, so the one the window starts in is read.
+			sql.cond`${$.Bucket} >= toStartOfFiveMinutes(toDateTime(intDiv(${param.int("startMs")}, 1000)))`,
+			sql.cond`${$.Bucket} <= toDateTime(intDiv(${param.int("endMs")}, 1000))`,
+			$.ResourceAttributes.get(opts.key).neq(""),
 		])
 		.groupBy("attributeValue")
 		.orderBy(["attributeValue", "asc"])

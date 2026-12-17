@@ -35,8 +35,18 @@ import { SuggestionListbox, WhereEditorFrame, whereKeyMessage } from "./WhereEdi
 
 /** Where an active key's values are read from; the key itself is filled in from the caret. */
 export const WhereKeyLookup = Schema.Union([
-	Schema.TaggedStruct("Span", { startTime: Schema.String, endTime: Schema.String }),
-	Schema.TaggedStruct("Resource", { startTime: Schema.String, endTime: Schema.String }),
+	Schema.TaggedStruct("Span", {
+		startTime: Schema.String,
+		endTime: Schema.String,
+		/** `logs`: a log record's attributes. A span's when absent. */
+		source: Schema.optional(Schema.Literals(["traces", "logs"])),
+	}),
+	Schema.TaggedStruct("Resource", {
+		startTime: Schema.String,
+		endTime: Schema.String,
+		/** The signal whose resources hold the key; traces when absent. */
+		source: Schema.optional(Schema.Literals(["traces", "logs"])),
+	}),
 	Schema.TaggedStruct("Metric", {
 		metricName: Schema.String,
 		metricType: Schema.Literals(QUERY_BUILDER_METRIC_TYPES),

@@ -642,6 +642,37 @@ describe("mapWarehouseError on structured driver errors", () => {
 		expect(mapped).toMatchObject({ upstreamStatus: 503 })
 	})
 
+	it.each(["caller", "maple"] as const)(
+		"recognizes a gateway 503 echoed as a code for %s SQL",
+		(author) => {
+			const mapped = mapWarehouseError(
+				"p",
+				driver({
+					reason: "server",
+					status: 503,
+					code: "503",
+					message: "HTTP 503: Query execution failed due to high load or a backend issue.",
+				}),
+				author,
+			)
+			expect(mapped).toBeInstanceOf(WarehouseUpstreamError)
+			expect(mapped).toMatchObject({ upstreamStatus: 503, clickhouseCode: "503" })
+		},
+	)
+
+	it("preserves database identities and never infers an echoed status from message text", () => {
+		for (const fields of [
+			{ status: 500, code: "503" },
+			{ status: 503, code: "503", type: "OTHER_EXCEPTION" },
+			{ status: 503, code: "999" },
+			{ code: "503", message: "HTTP 503: unavailable" },
+		]) {
+			expect(mapWarehouseError("p", driver({ reason: "server", ...fields }))).toBeInstanceOf(
+				WarehouseQueryError,
+			)
+		}
+	})
+
 	it("classifies a 401 with no ClickHouse identity as an auth failure", () => {
 		const mapped = mapWarehouseError("p", driver({ reason: "server", status: 401 }))
 		expect(mapped).toBeInstanceOf(WarehouseAuthError)

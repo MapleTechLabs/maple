@@ -18,7 +18,7 @@ import type { EditorState, ListDataSource } from "./editor-state"
 import { buildListLogsParams } from "./list-logs-params"
 import { getListPerformanceHints } from "./performance-hints"
 import { ProductEdit } from "./product-edit"
-import { lookupField } from "../../../kit/autocomplete-lookups"
+import { type AutocompleteLookup, lookupField } from "../../../kit/autocomplete-lookups"
 import { WhereField } from "../../../kit/WhereField"
 import { autocompleteWindowOf } from "./data"
 import type { EditorH, EditorR, EditorView } from "./editor"
@@ -78,6 +78,12 @@ const ATTRIBUTE_PREFIX = {
 	product_events: "attributes.",
 } as const
 
+/** The lookups that hold each source's own keys: a log list suggests log keys, not span keys. */
+const ATTRIBUTE_LOOKUPS = {
+	traces: { attr: "spanAttributeKeys", resource: "resourceAttributeKeys" },
+	logs: { attr: "logAttributeKeys", resource: "logResourceAttributeKeys" },
+} as const satisfies Record<string, Readonly<Record<"attr" | "resource", AutocompleteLookup>>>
+
 const lookupNames = (v: EditorView, lookup: string): ReadonlyArray<string> =>
 	lookupField(v.slots?.[lookup], "keys")
 
@@ -88,8 +94,11 @@ export const suggestedFieldsOf = (v: EditorView, source: ListDataSource): Readon
 		source === "product_events"
 			? Arr.map(lookupNames(v, "productEventAttributeKeys"), (key) => `${prefix}${key}`)
 			: [
-					...Arr.map(lookupNames(v, "spanAttributeKeys"), (key) => `${prefix}${key}`),
-					...Arr.map(lookupNames(v, "resourceAttributeKeys"), (key) => `resourceAttributes.${key}`),
+					...Arr.map(lookupNames(v, ATTRIBUTE_LOOKUPS[source].attr), (key) => `${prefix}${key}`),
+					...Arr.map(
+						lookupNames(v, ATTRIBUTE_LOOKUPS[source].resource),
+						(key) => `resourceAttributes.${key}`,
+					),
 				]
 	return [...KNOWN_FIELDS[source], ...dynamic]
 }
@@ -196,8 +205,18 @@ const filterField = (h: EditorH, v: EditorView, state: EditorState) => {
 			dataSource: source,
 			values: providerValuesOf(v, source),
 			lookups: {
-				attr: window === null ? null : { _tag: "Span", ...window },
-				resource: window === null ? null : { _tag: "Resource", ...window },
+				attr:
+					window === null
+						? null
+						: source === "logs"
+							? { _tag: "Span", source: "logs", ...window }
+							: { _tag: "Span", ...window },
+				resource:
+					window === null
+						? null
+						: source === "logs"
+							? { _tag: "Resource", source: "logs", ...window }
+							: { _tag: "Resource", ...window },
 			},
 		},
 		onEmit: (event) =>

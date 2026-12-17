@@ -32,6 +32,7 @@ import {
 import { CH } from "@maple/query-engine"
 import {
 	Array as Arr,
+	Clock,
 	DateTime,
 	Duration,
 	Effect,
@@ -330,6 +331,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 		cutoffMs: number,
 		nowMs: number,
 		runRetention: boolean,
+		quietSinceMs: number | null,
 	) {
 		yield* Effect.annotateCurrentSpan({ orgId, "maple.errors.run_retention": runRetention })
 		const tickWindow = yield* claimTickWindow(orgId, cutoffMs, nowMs)
@@ -432,9 +434,64 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 				),
 			)
 		}
+		// Discovery is a scheduling hint, never a watermark. Coalesce quiet minutes
+		// behind the unchanged cursor. A newly active org reads the whole pending
+		// range, and even persistent false negatives force a read at five minutes.
+		const covered = quietSinceMs !== null && !tickWindow.isBootstrap && windowStartMs >= quietSinceMs
+		const scanAtMs = yield* Clock.currentTimeMillis
+		if (
+			covered &&
+			!runRetention &&
+			Num.subtract(scanAtMs, nowMs) < TICK_MINUTE_MS &&
+			Num.subtract(tickWindow.windowEndMs, windowStartMs) < TICK_MAX_WINDOW_MS
+		) {
+			// A later tick may clear a finite snooze before reading this window.
+			// Scan now while suppression still applies. Also scan before resolving
+			// an incident, since a late occurrence can keep it open.
+			const finiteSnooze = PG.from(ErrorIssues)
+				.select("id")
+				.where(($) => [
+					$.orgId.eq(orgId),
+					$.workflowState.in_(...SYSTEM_WORKFLOW_MOVES.wake.from),
+					$.snoozeUntil.isNotNull(),
+				])
+			const staleBefore = Num.subtract(
+				tickWindow.windowEndMs,
+				Num.multiply(ERROR_INCIDENT_AUTO_RESOLVE_MINUTES, TICK_MINUTE_MS),
+			)
+			const due = PG.from(ErrorIncidents)
+				.select("id")
+				.where(($) => [$.orgId.eq(orgId), $.status.eq("open"), $.lastTriggeredAt.lt(staleBefore)])
+			const deferred = yield* dbExecute((db) =>
+				db.run(
+					PG.update(ErrorTickStates)
+						.set({ claimToken: null, claimExpiresAt: null, updatedAt: nowMs })
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.claimToken.eq(tickWindow.claimToken),
+							PG.not(PG.exists(finiteSnooze)),
+							PG.not(PG.exists(due)),
+						])
+						.returning("orgId"),
+				),
+			).pipe(Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
+			if (deferred.length > 0) {
+				yield* Effect.annotateCurrentSpan("maple.errors.scan_deferred", true)
+				return {
+					issuesTouched: 0,
+					incidentsOpened: 0,
+					incidentsResolved: 0,
+					issuesReopened,
+					issuesArchived: 0,
+					issuesDeleted: 0,
+					leasesExpired,
+				}
+			}
+		}
+		const initialRows = yield* scanWindow(tickWindow.windowEndMs)
 		const { windowEndMs, issuesRaw, splits } = yield* shedWindow({
 			windowEndMs: tickWindow.windowEndMs,
-			issuesRaw: yield* scanWindow(tickWindow.windowEndMs),
+			issuesRaw: initialRows,
 			splits: 0,
 		})
 		if (issuesRaw.length > TICK_MAX_WINDOW_ROWS) {
@@ -454,6 +511,8 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 		yield* Effect.annotateCurrentSpan({
 			windowEndMs,
 			"maple.errors.window_splits": splits,
+			"maple.errors.scan_deferred": false,
+			"maple.errors.discovery_mismatch": covered && initialRows.length > 0,
 			"maple.errors.scan_fingerprints": issuesRaw.length,
 		})
 
@@ -636,13 +695,11 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 				),
 			)
 			if (verifyingIssues.length > 0) {
-				const versionsByFingerprint = new Map(
-					Arr.map(rows, (row) => [row.fingerprintHash, row.serviceVersions]),
-				)
+				const observationsByFingerprint = new Map(Arr.map(rows, (row) => [row.fingerprintHash, row]))
 				yield* Effect.forEach(
 					verifyingIssues,
 					(issue) => {
-						const observed = versionsByFingerprint.get(issue.fingerprintHash)
+						const observed = observationsByFingerprint.get(issue.fingerprintHash)
 						if (observed === undefined) return Effect.void
 						return fixVerification
 							.refuteOnPostMergeOccurrence(orgId, issue.id, observed, nowMs)

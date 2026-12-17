@@ -16,6 +16,7 @@ import {
 	type AttributeFilterLeaf,
 } from "@maple/domain/query-engine"
 import { TraceId, SpanId } from "@maple/domain"
+import { isPerInstanceResourceKey } from "@maple/domain/tinybird/attribute-scopes"
 import {
 	DeploymentEnvironment,
 	ServiceName,
@@ -1111,9 +1112,14 @@ const getSpanAttributeValuesEffect = Effect.fn("QueryEngine.getSpanAttributeValu
 	}
 })
 
+/** The signal whose rows' resources are listed: a log's resource keys are not a span's. */
+const ResourceSignalSchema = Schema.Literals(["traces", "logs", "metrics"])
+
 const GetResourceAttributeKeysInputSchema = Schema.Struct({
 	startTime: Schema.optional(WarehouseDateTimeString),
 	endTime: Schema.optional(WarehouseDateTimeString),
+	/** Traces when absent. */
+	source: Schema.optional(ResourceSignalSchema),
 })
 
 export type GetResourceAttributeKeysInput = typeof GetResourceAttributeKeysInputSchema.Type
@@ -1137,7 +1143,11 @@ const getResourceAttributeKeysEffect = Effect.fn("QueryEngine.getResourceAttribu
 	const request = new QueryEngineExecuteRequest({
 		startTime: input.startTime ?? fallback.startTime,
 		endTime: input.endTime ?? fallback.endTime,
-		query: { kind: "attributeKeys" as const, source: "traces" as const, scope: "resource" as const },
+		query: {
+			kind: "attributeKeys" as const,
+			source: input.source ?? ("traces" as const),
+			scope: "resource" as const,
+		},
 	})
 	const response = yield* executeQueryEngine("queryEngine.getResourceAttributeKeys", request)
 	const result = response.result
@@ -1155,6 +1165,8 @@ const GetResourceAttributeValuesInputSchema = Schema.Struct({
 	startTime: Schema.optional(WarehouseDateTimeString),
 	endTime: Schema.optional(WarehouseDateTimeString),
 	attributeKey: Schema.String,
+	/** Traces when absent. */
+	source: Schema.optional(ResourceSignalSchema),
 })
 
 export type GetResourceAttributeValuesInput = typeof GetResourceAttributeValuesInputSchema.Type
@@ -1180,6 +1192,10 @@ const getResourceAttributeValuesEffect = Effect.fn("QueryEngine.getResourceAttri
 		return { data: [] }
 	}
 
+	// The log and metric resource rollups hold no value of a per-instance key (a pod's name): these
+	// suggestions come from the trace-fed one, as every signal's did before those rollups.
+	const source = isPerInstanceResourceKey(input.attributeKey) ? "traces" : (input.source ?? "traces")
+
 	const now = yield* Clock.currentTimeMillis
 	const fallback = defaultTimeRange(now)
 	const response = yield* executeQueryEngine(
@@ -1189,7 +1205,7 @@ const getResourceAttributeValuesEffect = Effect.fn("QueryEngine.getResourceAttri
 			endTime: input.endTime ?? fallback.endTime,
 			query: {
 				kind: "attributeValues" as const,
-				source: "traces" as const,
+				source,
 				scope: "resource" as const,
 				attributeKey: input.attributeKey,
 			},

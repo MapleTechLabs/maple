@@ -388,13 +388,23 @@ filters beside a span count search in `search_traces`, the linked-from read in M
 rail service counts that follow the missing-root filter.
 
 Migration b (ClickHouse migration 0084) covers M3, M8, R6 and the `target_info` rollup; M12 is the
-gateway's and has its own lane. What it leaves to the consumer lanes: the metric page badge and
-`list_metrics` read `Observability.metricTemporality` and `listMetricsWithTemporalityQuery`;
-`explore_attributes` still answers a log's resource scope with a note instead of the read, and
-its metrics note still says labels come from sum metrics only; the PromQL label endpoints still
-read resource keys from the trace-fed scope. Nothing is backfilled: hours from before the deploy
-hold no temporality, sum labels only and trace resources only, and each read falls back for them
+gateway's and has its own lane. Nothing is backfilled: hours from before the deploy hold no
+temporality, sum labels only and trace resources only, and each read falls back for them
 (`docs/warehouse-rollups.md`).
+
+Its consumer lane, built 2026-12-17: the metric list, the metric page and the metric pickers show a
+temporality badge beside the type, read from the catalog mask (`listMetricsWithTemporalityQuery`,
+with a logged fallback to the plain list on a catalog without the column). On a counter that
+reports only running totals `sum` is marked "not meaningful" and a newly picked metric defaults to
+rate; a saved query keeps its `sum` and shows why it says nothing. `list_metrics` returns
+`temporalities`. `explore_attributes` answers a log's resource scope with the read. Logs filters
+and the query builder suggest log record keys and log resource keys, and a logs query reads a
+key's values from log records. The PromQL label endpoints
+read resource keys from the `metric_resource` scope, per-instance values (`k8s_pod_name`) from
+`metric_resources`, and fall back to the trace-fed scope with a warning where the scope is empty.
+Still open: the metric page does not ask `Observability.metricTemporality` for a metric whose
+window predates the column, so that metric shows no badge; a metrics read narrowed to a service
+alone still lists org-wide label keys.
 
 Migration a (ClickHouse migration 0085, local schema v77) covers T4, L8, L9 and the L6 column.
 `traces` stores the span's `Flags` and its three dropped counts, `logs` stores `ObservedTimestamp`,
@@ -407,17 +417,29 @@ means unknown, and computes its event name from the attribute it already holds. 
 does not write the new columns to a self-managed ClickHouse yet; see "Fidelity columns on `traces`
 and `logs`" in `docs/warehouse-rollups.md`.
 
+Lane d consumers, built 2026-12-17: the Dependencies tab already existed on the service page (a
+bundle of the three service-scoped edge reads), so the lane extended it instead of adding one. A
+service row links to that service, a service edge shows no p95 (its rollup stores an average and a
+max), and the empty state names all five naming attributes. `Observability.serviceDependencies`
+folds the same three reads into one list per direction (what a service calls, who calls it) and the
+`service_dependencies` tool returns it; `service_map` now says it holds traced service-to-service
+edges only. The tab and the tool read the same edges but do not group them alike: the tab folds an
+HTTP host that names a traced service into that service's row and sums their calls, the tool lists
+the host and the service as two edges. No warehouse change. Still open: callers on the tab (the tool and `maple service-map -s`
+have them), a p95 for service edges (needs the edge rollup off its JSON bridge), and an internal
+gRPC call with a traced callee is still listed twice, as a service and as an RPC target.
+
 #### Wave 2 status (2026-12-17)
 
 Three of the six migrations are merged and live in both production regions (local schema v76,
-ClickHouse migration 0084). No consumer lane has started.
+ClickHouse migration 0084). The first consumer lane (d: Dependencies tab and tool) is in review.
 
 | Migration                        | PRs   | State       | Still open after these PRs                                                                                          |
 | -------------------------------- | ----- | ----------- | ------------------------------------------------------------------------------------------------------------------- |
 | a Span and log fidelity          | #3519 | in review   | the hosted gateway does not write the six stored columns to a self-managed ClickHouse; the consumers named above    |
 | b Metric catalog and key rollups | #3478 | merged      | M12; `timestamp(target_info)` is exact to the 5-minute bucket; the consumers named above                            |
 | c Trace index                    | #3479 | merged      | a Maple Local store with a raised retention floor reads its index for 30 days only; the consumers named above       |
-| d Edges and endpoints            | #3469 | merged      | S6, S9, R3 and T3; the agent tool half of S5; the Dependencies tab and the dependencies tool                        |
+| d Edges and endpoints            | #3469 | merged      | S6, S9, R3 and T3; the Dependencies tab and the `service_dependencies` tool are in the lane d consumer PR           |
 | e Infra rollup                   |       | not started | #3492 and #3493 fixed host CPU and memory state and the Kubernetes semconv names; cut the lane's scope against them |
 | f Runtime and GenAI              |       | not started |                                                                                                                     |
 

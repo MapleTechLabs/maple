@@ -600,8 +600,13 @@ describe("traces list: the advanced filter", () => {
 				const s = yield* entered({ whereClause: 'service.name = "a"' })
 				listed(s)
 				s.send(TracesListMessage.PressedListKey({ key: "f" }))
-					.keepPending("attributeKeys")
-					.keepPending("resourceKeys")
+				// A trace's resource keys, not a log's: the two pages share the query.
+				assert.deepStrictEqual(argsOf(s, "resourceKeys"), {
+					orgId: "org_parity",
+					window: FIXTURE_WINDOW,
+					signal: "traces",
+				})
+				s.keepPending("attributeKeys").keepPending("resourceKeys")
 				assert.isTrue(s.current.model.isAdvancedOpen)
 				assert.strictEqual(s.current.model.advancedDraft, 'service.name = "a"')
 				s.send(

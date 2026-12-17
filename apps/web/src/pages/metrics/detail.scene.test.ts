@@ -7,6 +7,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Scene } from "effect/ui/testing"
 import { componentHtml } from "@maple/views/testing/render"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
+import { CUMULATIVE_SUM_NOTE } from "@maple/query-client/query-builder"
 import { describe, expect, it } from "vitest"
 import type { MetricSearch } from "../../route/search"
 import { WhereFieldEvents, WhereFieldNoDeps } from "../../kit/WhereField"
@@ -101,6 +102,36 @@ describe("metric page view", () => {
 					s.expect(text("No datapoints match this query in this window")).toExist()
 					s.expect(text("http.route")).toExist()
 					s.expect(role("button", { name: "Copy Link" })).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("names a metric's temporality beside its type, and says sum means nothing for running totals", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const counter = (temporalities: ReadonlyArray<"delta" | "cumulative">) =>
+						shown({ agg: "sum" }, [detailRow("sum", { isMonotonic: true, temporalities })])
+					const cumulative = yield* counter(["cumulative"])
+					cumulative.expect(Locator.text("cumulative", { exact: true })).toExist()
+					cumulative.expect(text(CUMULATIVE_SUM_NOTE)).toExist()
+					// Deltas add up: the badge names them and sum carries no warning.
+					const delta = yield* counter(["delta"])
+					delta.expect(Locator.text("delta", { exact: true })).toExist()
+					delta.expect(text(CUMULATIVE_SUM_NOTE)).toBeAbsent()
+					const both = yield* counter(["delta", "cumulative"])
+					both.expect(Locator.text("cumulative + delta", { exact: true })).toExist()
+					both.expect(text(CUMULATIVE_SUM_NOTE)).toBeAbsent()
+					// No known temporality: no badge and no warning.
+					const unknown = yield* counter([])
+					unknown.expect(text("cumulative")).toBeAbsent()
+					unknown.expect(text("delta")).toBeAbsent()
+					unknown.expect(text(CUMULATIVE_SUM_NOTE)).toBeAbsent()
+					// Another aggregation on the same counter needs no warning.
+					const rate = yield* shown({ agg: "rate" }, [
+						detailRow("sum", { isMonotonic: true, temporalities: ["cumulative"] }),
+					])
+					rate.expect(text(CUMULATIVE_SUM_NOTE)).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined())

@@ -3,8 +3,8 @@
 /** One of the query panel's selects (Effect UI), as `page/kit/query-builder/panel-select`. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
-import { Array as Arr } from "effect"
+import { Select, SelectView } from "@maple/views/kit/Select"
+import { AggregationItem, aggregationEntries } from "../query-builder/aggregation-options"
 import type { QueryPanelMessage as Msg } from "./messages"
 
 type H = Html.H<Msg>
@@ -14,7 +14,8 @@ export type PanelSelectOptions<R = never> = Readonly<{
 	id: string
 	/** Always the draft's value. */
 	value: string
-	options: ReadonlyArray<Readonly<{ value: string; label: string }>>
+	/** `note` and `title` mark an option that says nothing here: the note beside it, the reason on hover. */
+	options: ReadonlyArray<Readonly<{ value: string; label: string; note?: string; title?: string }>>
 	onPick: (value: string) => Msg | undefined
 	size?: "sm" | "default" | undefined
 	className?: string | undefined
@@ -26,10 +27,7 @@ export type PanelSelectOptions<R = never> = Readonly<{
 }>
 
 export const PanelSelectView = <R = never>(h: H, options: PanelSelectOptions<R>) => {
-	const entries: ReadonlyArray<SelectEntry> = Arr.map(options.options, (item) => ({
-		_tag: "Item" as const,
-		item,
-	}))
+	const entries = aggregationEntries(options.options)
 	return Select(h, {
 		key: options.id,
 		props: {
@@ -47,6 +45,7 @@ export const PanelSelectView = <R = never>(h: H, options: PanelSelectOptions<R>)
 					className: options.className,
 					ariaLabel: options.ariaLabel,
 					alignItemWithTrigger: options.alignItemWithTrigger,
+					renderItem: (option) => AggregationItem(h, options.options, option.value, option.label),
 				}),
 			),
 	})

@@ -115,6 +115,37 @@ export const ServiceMapOutput = Schema.Struct({
 	environment: Schema.optionalKey(Schema.String),
 })
 
+export const ServiceDependencyRow = Schema.Struct({
+	kind: Schema.Literals(["service", "database", "http", "rpc", "messaging"]),
+	/** A `service.name`, a database (its namespace, else its system), a host, an RPC service or a destination. */
+	name: Schema.String,
+	/** The database, RPC or messaging system. Absent for a service or an HTTP host. */
+	system: Schema.optionalKey(Schema.String),
+	callCount: Schema.Number,
+	/** Calls scaled by sampling weight. Equal to `callCount` when nothing was sampled. */
+	estimatedCallCount: Schema.Number,
+	errorCount: Schema.Number,
+	errorRate: Schema.Number,
+	avgDurationMs: Schema.Number,
+	/** Absent where the edge rollup holds no percentile: every service edge. */
+	p95DurationMs: Schema.optionalKey(Schema.Number),
+	/** Slowest call in the window, not a percentile. */
+	maxDurationMs: Schema.Number,
+})
+
+export const ServiceDependenciesOutput = Schema.Struct({
+	timeRange: OutputTimeRange,
+	service: Schema.String,
+	environment: Schema.optionalKey(Schema.String),
+	direction: Schema.Literals(["outbound", "inbound", "both"]),
+	/** What the service calls, busiest first. */
+	outbound: Schema.Array(ServiceDependencyRow),
+	/** The services that call it, busiest first. */
+	inbound: Schema.Array(ServiceDependencyRow),
+	/** A direction held more rows than `limit` returned. */
+	truncated: Schema.Boolean,
+})
+
 export const ListMetricsMetricRow = Schema.Struct({
 	metricName: Schema.String,
 	metricType: Schema.String,
@@ -123,6 +154,11 @@ export const ListMetricsMetricRow = Schema.Struct({
 	/** What the metric measures, as its instrumentation declared it. Absent when it declared nothing. */
 	metricDescription: Schema.optionalKey(Schema.String),
 	isMonotonic: Schema.Boolean,
+	/**
+	 * How the metric's points report: `cumulative` (running totals), `delta` (changes), or both when
+	 * its sources disagree in the window. Absent when unknown: a gauge, or hours from before it was recorded.
+	 */
+	temporalities: Schema.optionalKey(Schema.Array(Schema.Literals(["delta", "cumulative"]))),
 	dataPointCount: Schema.Number,
 	/** The names query_promql reads it by, one per component (`_bucket`, `_count`, `_sum` for a histogram). */
 	promqlNames: Schema.Array(Schema.String),

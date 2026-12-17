@@ -289,6 +289,7 @@ const ANONYMOUS_TOOLS: ReadonlySet<string> = new Set([
 	"route_usage",
 	"search_logs",
 	"search_traces",
+	"service_dependencies",
 	"service_deployments",
 	"service_map",
 	"who_is_on_call",

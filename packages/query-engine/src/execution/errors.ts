@@ -520,7 +520,11 @@ export const mapWarehouseError = (
 	}
 
 	const upstreamStatus = error.status ?? extractUpstreamStatus(rawMessage)
-	const hasIdentity = code !== undefined || ruleType !== undefined
+	// The Tinybird gateway echoes HTTP 503 in X-ClickHouse-Exception-Code on overload.
+	// Only the matching structured pair without a named exception is a gateway status.
+	// Other numbers (including code 503 on HTTP 500) still name database errors.
+	const echoedUnavailable = error.status === 503 && code === "503"
+	const hasIdentity = (code !== undefined && !echoedUnavailable) || ruleType !== undefined
 	for (const rule of CLASSIFICATION_RULES) {
 		if (rule.authoredBy !== undefined && rule.authoredBy !== authoredBy) continue
 		const matches =

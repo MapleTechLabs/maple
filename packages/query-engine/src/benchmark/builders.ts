@@ -4054,6 +4054,13 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "service-map",
+		name: "serviceDependenciesCallingServiceQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(CH.serviceDependenciesCallingServiceQuery({ serviceName: "web" }), window),
+	},
+	{
+		module: "service-map",
 		name: "serviceDependenciesInvolvingServiceQuery",
 		label: "default",
 		compile: () =>
@@ -4678,6 +4685,16 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			CH.compileUnsafe(
 				CH.promqlAttributeValuesQuery({ scope: "metric", keys: ["http.route"], limit: 10_000 }),
 				window,
+			),
+	},
+	{
+		module: "promql",
+		name: "promqlMetricResourceValuesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlMetricResourceValuesQuery({ key: "k8s.pod.name", limit: 10_000 }),
+				PROMQL_RANGE_PARAMS,
 			),
 	},
 	// uptime

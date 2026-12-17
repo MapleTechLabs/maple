@@ -37,6 +37,7 @@ export const EXEMPLARS_CATALOG: ReadonlyArray<MetricRow> = [
 		firstSeen: "2026-11-21 09:12:00",
 		lastSeen: "2026-11-22 15:00:00",
 		isMonotonic: false,
+		temporalities: [],
 	},
 ]
 

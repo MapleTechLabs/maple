@@ -365,7 +365,11 @@ const TracesListDef = Html.component({
 			query: ReadResourceAttributeKeys,
 			args: ({ props, model, queries }) =>
 				model.isAdvancedOpen && AsyncResult.isSuccess(queries.window)
-					? { orgId: props.context.orgId, window: queries.window.value.window }
+					? {
+							orgId: props.context.orgId,
+							window: queries.window.value.window,
+							signal: "traces" as const,
+						}
 					: undefined,
 		},
 	},

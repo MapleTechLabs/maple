@@ -135,6 +135,7 @@ import {
 	ListServicesOutput,
 	QueryDataOutput,
 	RunSqlOutput,
+	ServiceDependenciesOutput,
 	ServiceMapOutput,
 } from "./services"
 import {
@@ -378,6 +379,7 @@ export const McpToolOutputs = {
 	search_traces: SearchTracesOutput,
 	send_maple_feedback: SendMapleFeedbackOutput,
 	list_maple_feedback: ListMapleFeedbackOutput,
+	service_dependencies: ServiceDependenciesOutput,
 	service_deployments: ServiceDeploymentsOutput,
 	service_map: ServiceMapOutput,
 	sync_railway: SyncRailwayOutput,

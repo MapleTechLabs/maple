@@ -4,6 +4,7 @@ import {
 	type AlertEvaluationIntervalMinutes,
 	AlertValidationError,
 	WarehouseQuotaExceededError,
+	WarehouseQueryError,
 } from "@maple/domain/http"
 import type { WarehouseQuerySettings } from "@maple/query-engine/profiles"
 import { afterEach, assert, describe, it } from "@effect/vitest"
@@ -227,6 +228,98 @@ describe("AlertsService evaluation cadence", () => {
 			const afterEdit = yield* alerts.runSchedulerTick()
 			assert.strictEqual(afterEdit.evaluatedCount, 1)
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub({}), { fetch: okFetch })))
+	})
+})
+
+describe("AlertsService raw log counts", () => {
+	it.effect("claimed rules keep independent counts and retry individually on a batch timeout", () => {
+		const testDb = createTestDb(trackedDbs)
+		const queries: string[] = []
+		let timeout = false
+		const warehouse: WarehouseQueryServiceApi = {
+			...makeWarehouseStub({}),
+			rawSqlQuery: (_, sql) =>
+				Effect.gen(function* () {
+					queries.push(sql)
+					// Cross the threshold in both directions so neither state update
+					// is skipped by the unchanged-status heartbeat gate.
+					if (!Str.includes("arrayJoin")(sql))
+						return [{ value: Str.includes("ServiceName = 'api'")(sql) ? 2 : 9 }]
+					if (timeout)
+						return yield* new WarehouseQueryError({
+							message: "client deadline",
+							pipeName: "rawSqlQuery",
+							cause: new Cause.TimeoutError(),
+						})
+					// Return slots in reverse order. Rule claim order can also vary.
+					const firstIsApi = Str.includes("('0', countIf(ServiceName IN ('api'))")(sql)
+					assert.isTrue(firstIsApi || Str.includes("('0', countIf(ServiceName IN ('jobs'))")(sql))
+					assert.include(sql, "AND LogAttributes['kind'] = 'fail'")
+					return [
+						{ group: "1", value: firstIsApi ? 0 : 7 },
+						{ group: "0", value: firstIsApi ? 7 : 0 },
+					]
+				}),
+		}
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_log_counts")
+			const userId = asUserId("user_counts")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rules = yield* Effect.forEach(["api", "jobs"], (service) =>
+				alerts.createRule(
+					orgId,
+					userId,
+					adminGrants,
+					new AlertRuleUpsertRequest({
+						name: service,
+						severity: "warning",
+						enabled: true,
+						signalType: "raw_query",
+						rawQuerySql: `SELECT count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp) AND ServiceName = '${service}' AND LogAttributes['kind'] = 'fail'`,
+						comparator: "gt",
+						threshold: 5,
+						windowMinutes: 5,
+						destinationIds: [destination.id],
+					}),
+				),
+			)
+			queries.length = 0
+			const result = yield* alerts.runSchedulerTick()
+			assert.strictEqual(result.evaluatedCount, 2)
+			assert.lengthOf(queries, 1)
+			assert.include(queries[0] ?? "", "arrayJoin")
+			const states = Effect.forEach(rules, (rule) =>
+				Effect.promise(() =>
+					queryFirstRow<{ group_key: string; last_value: number; last_sample_count: number }>(
+						testDb,
+						"SELECT group_key, last_value, last_sample_count FROM alert_rule_states WHERE rule_id = $1",
+						[rule.id],
+					),
+				),
+			)
+			assert.deepStrictEqual(yield* states, [
+				{ group_key: "all", last_value: 7, last_sample_count: 1 },
+				{ group_key: "all", last_value: 0, last_sample_count: 1 },
+			])
+			yield* TestClock.adjust("1 minute")
+			yield* alerts.runSchedulerTick()
+			assert.lengthOf(queries, 2)
+			assert.notStrictEqual(queries[0], queries[1])
+
+			timeout = true
+			queries.length = 0
+			yield* TestClock.adjust("1 minute")
+			const retried = yield* alerts.runSchedulerTick()
+			assert.strictEqual(retried.evaluatedCount, 2)
+			assert.lengthOf(queries, 3)
+			assert.include(queries[0] ?? "", "arrayJoin")
+			assert.deepStrictEqual(yield* states, [
+				{ group_key: "all", last_value: 2, last_sample_count: 1 },
+				{ group_key: "all", last_value: 9, last_sample_count: 1 },
+			])
+		}).pipe(Effect.provide(makeLayer(testDb, warehouse, { fetch: okFetch })))
 	})
 })
 

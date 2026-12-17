@@ -88,9 +88,11 @@ Every span name the service handles, with **Calls /s**, **Errors**, **p50** and 
 
 ### Dependencies
 
-Everything this service calls, with **Calls /s**, **Errors** and **p95**. Each row has a type badge: **Service**, **Database**, **HTTP**, **Queue** or **RPC**. The header highlights the **Busiest**, **Most errors** and **Slowest p95** dependency. Click a row to open the traces for those calls.
+Everything this service calls, with **Calls /s**, **Errors**, **Avg** and **p95**. Each row has a type badge: **Service**, **Database**, **HTTP**, **Queue** or **RPC**. The header highlights the **Busiest**, **Most errors** and **Slowest p95** dependency. A **Service** row opens that service's page over the same time range. Any other row opens the traces for those calls.
 
-Dependencies come from spans with kind `Client` or `Producer`. See [Service map](/docs/explore/service-map) for how Maple identifies the target of a call.
+A **Service** row shows no **p95**: Maple stores an average and the slowest call for a service-to-service edge. Hover the cell for the slowest call.
+
+Dependencies come from spans with kind `Client` or `Producer`. See [Service map](/docs/explore/service-map) for how Maple identifies the target of a call. Agents read the same list, and the services that call this one, with the `service_dependencies` [MCP tool](/docs/reference/mcp).
 
 ### Profiles
 
