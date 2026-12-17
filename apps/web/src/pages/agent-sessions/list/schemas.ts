@@ -19,6 +19,8 @@ export const Facets = Schema.Struct({
 	models: Schema.Array(AiSessionFacetItem),
 	agents: Schema.Array(AiSessionFacetItem),
 	tools: Schema.Array(AiSessionFacetItem),
+	providers: Schema.Array(AiSessionFacetItem),
+	operations: Schema.Array(AiSessionFacetItem),
 })
 export type Facets = typeof Facets.Type
 
@@ -36,7 +38,16 @@ export const RangeKey = Schema.Literals(["duration", "cost", "tokens", "llmCalls
 export type RangeKey = typeof RangeKey.Type
 
 /** The rail's counted list filters, by their URL param. */
-export const ListFacet = Schema.Literals(["vendors", "services", "environments", "models", "agents", "tools"])
+export const ListFacet = Schema.Literals([
+	"vendors",
+	"services",
+	"environments",
+	"models",
+	"agents",
+	"tools",
+	"providers",
+	"operations",
+])
 export type ListFacet = typeof ListFacet.Type
 
 /** Each range section's unit. */

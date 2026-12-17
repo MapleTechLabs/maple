@@ -180,3 +180,80 @@ describe("traces table: span count and the root marker", () => {
 			),
 		).resolves.toBeUndefined())
 })
+
+describe("traces table: model, tokens and cost of GenAI traces", () => {
+	const headers = (s: HtmlScene.Steps<typeof TracesTable>): ReadonlyArray<string> =>
+		Arr.map(s.all(HtmlLocator.role("columnheader")), (head) => Locator.textOf(head))
+	const genAi = {
+		models: ["claude-sonnet-4-5"],
+		llmCalls: 3,
+		inputTokens: 4120,
+		outputTokens: 386,
+		totalTokens: 21_506,
+		cost: 0.0412,
+	}
+
+	it("a list with no GenAI trace keeps the columns it had", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(TracesTable, tableProps(FIXTURE_PAGE.rows, {}))
+					s.expectMount(VirtualizeTraces()).expectMount(TrackPeekClicks())
+					assert.deepStrictEqual(headers(s), [
+						"Trace ID",
+						"Root span",
+						"Services",
+						"Spans",
+						"Duration",
+						"Status",
+					])
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("one GenAI trace adds Model, with its tokens, and Cost: filled on that row, empty on the others", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const rows = [
+						fixtureRow(1),
+						fixtureRow(2, { genAi }),
+						fixtureRow(3, {
+							genAi: { ...genAi, models: ["gpt-4.1-mini", "claude-haiku-4-5"], cost: 0 },
+						}),
+					]
+					const s = yield* HtmlScene.make(TracesTable, tableProps(rows, {}))
+					s.expectMount(VirtualizeTraces()).expectMount(TrackPeekClicks())
+					assert.deepStrictEqual(headers(s), [
+						"Trace ID",
+						"Root span",
+						"Services",
+						"Spans",
+						"Duration",
+						"Model",
+						"Cost",
+						"Status",
+					])
+					const texts = rowTexts(s)
+					assert.notInclude(texts[0] ?? "", "claude")
+					assert.include(texts[1] ?? "", "claude-sonnet-4-5")
+					assert.include(texts[1] ?? "", "$0.04")
+					assert.include(texts[1] ?? "", "tok")
+					assert.notInclude(texts[0] ?? "", "tok")
+					// Several models read as a count, and a trace no one priced shows no cost.
+					assert.include(texts[2] ?? "", "2 models")
+					assert.notInclude(texts[2] ?? "", "$")
+					s.expect(Locator.attr("title", "gpt-4.1-mini, claude-haiku-4-5")).toExist()
+					assert.lengthOf(
+						s.all(
+							Locator.attr(
+								"title",
+								"4,120 input and 386 output tokens, 21,506 with cache and reasoning",
+							),
+						),
+						2,
+					)
+				}),
+			),
+		).resolves.toBeUndefined())
+})

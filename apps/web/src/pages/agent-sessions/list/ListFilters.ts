@@ -346,6 +346,30 @@ const LoadedRail = (h: H, state: RailState, facets: Facets, isWaiting: boolean) 
 					getOptionIconColor: (name) => modelVendorColor(detect(name)),
 				},
 			),
+			FacetSection(
+				h,
+				state,
+				{
+					title: "Provider",
+					facet: "providers",
+					isSearchable: true,
+					description:
+						"Sessions where any agent span names this provider (gen_ai.provider.name, or the older gen_ai.system).",
+				},
+				facets.providers,
+			),
+			FacetSection(
+				h,
+				state,
+				{
+					title: "Operation",
+					facet: "operations",
+					isSearchable: false,
+					description:
+						"Sessions where any agent span is this kind of call (gen_ai.operation.name).",
+				},
+				facets.operations,
+			),
 			FilterSidebarDivider(h),
 			...Arr.map(RANGES, (spec) => RangeSection(h, state, spec)),
 		]),

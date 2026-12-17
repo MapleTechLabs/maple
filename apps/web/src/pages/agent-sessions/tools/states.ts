@@ -43,7 +43,14 @@ export const toolsTotalsOf = (selection: Selection): TotalsResult => {
 	}
 }
 
-export const TOOLS_FACETS = { vendors: [], agents: [], tools: [], ...toolFixtureFacets(cells) }
+export const TOOLS_FACETS = {
+	vendors: [],
+	agents: [],
+	tools: [],
+	providers: [],
+	operations: [],
+	...toolFixtureFacets(cells),
+}
 
 /** No tool calls in the window, and a week since the last trace. */
 export const NO_TRACES: SignalPresences = {

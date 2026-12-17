@@ -594,6 +594,8 @@ export const AgentSessionsSearch = Schema.Struct({
 	models: OptionalStringArrayParam,
 	agents: OptionalStringArrayParam,
 	tools: OptionalStringArrayParam,
+	providers: OptionalStringArrayParam,
+	operations: OptionalStringArrayParam,
 	q: StringParam,
 	hasErrors: BooleanParam,
 	grouped: BooleanParam,

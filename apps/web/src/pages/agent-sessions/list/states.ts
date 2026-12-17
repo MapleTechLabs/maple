@@ -41,6 +41,17 @@ export const LIST_FACETS: Facets = {
 		{ name: "search_traces", count: 4 },
 		{ name: "web_fetch", count: 2 },
 	],
+	providers: [
+		{ name: "anthropic", count: 4 },
+		{ name: "openai", count: 2 },
+		{ name: "gcp.vertex_ai", count: 1 },
+	],
+	operations: [
+		{ name: "chat", count: 6 },
+		{ name: "execute_tool", count: 5 },
+		{ name: "invoke_agent", count: 4 },
+		{ name: "embeddings", count: 1 },
+	],
 }
 
 const spread = (floors: ReadonlyArray<number>, p50: number, p95: number) => ({
