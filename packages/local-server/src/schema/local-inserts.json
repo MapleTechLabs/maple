@@ -1,5 +1,5 @@
 {
-	"projectRevision": "817fac9a37c0193806879e88c7eb514e894e3b28cd77a04d5ae9245d2e219a30",
+	"projectRevision": "7e4393b9c8537548ed7c4ee02f3e11c47cfaad651a765940eb505e9f0881000c",
 	"orgPlaceholder": "__ORG__",
 	"datasources": {
 		"traces": {
@@ -30,7 +30,11 @@
 				"LinksTraceId",
 				"LinksSpanId",
 				"LinksTraceState",
-				"LinksAttributes"
+				"LinksAttributes",
+				"Flags",
+				"DroppedAttributesCount",
+				"DroppedEventsCount",
+				"DroppedLinksCount"
 			],
 			"selects": [
 				"__ORG__",
@@ -58,9 +62,13 @@
 				"links_trace_id",
 				"links_span_id",
 				"links_trace_state",
-				"links_attributes"
+				"links_attributes",
+				"flags",
+				"dropped_attributes_count",
+				"dropped_events_count",
+				"dropped_links_count"
 			],
-			"inputSchema": "start_time DateTime64(9), trace_id String, span_id String, parent_span_id String, trace_state String, span_name LowCardinality(String), span_kind LowCardinality(String), service_name LowCardinality(String), resource_schema_url String, resource_attributes Map(LowCardinality(String), String), scope_schema_url String, scope_name String, scope_version String, scope_attributes Map(LowCardinality(String), String), duration UInt64, status_code LowCardinality(String), status_message String, span_attributes Map(LowCardinality(String), String), events_timestamp Array(DateTime64(9)), events_name Array(LowCardinality(String)), events_attributes Array(Map(LowCardinality(String), String)), links_trace_id Array(String), links_span_id Array(String), links_trace_state Array(String), links_attributes Array(Map(LowCardinality(String), String))"
+			"inputSchema": "start_time DateTime64(9), trace_id String, span_id String, parent_span_id String, trace_state String, span_name LowCardinality(String), span_kind LowCardinality(String), service_name LowCardinality(String), resource_schema_url String, resource_attributes Map(LowCardinality(String), String), scope_schema_url String, scope_name String, scope_version String, scope_attributes Map(LowCardinality(String), String), duration UInt64, status_code LowCardinality(String), status_message String, span_attributes Map(LowCardinality(String), String), events_timestamp Array(DateTime64(9)), events_name Array(LowCardinality(String)), events_attributes Array(Map(LowCardinality(String), String)), links_trace_id Array(String), links_span_id Array(String), links_trace_state Array(String), links_attributes Array(Map(LowCardinality(String), String)), flags Nullable(UInt32), dropped_attributes_count Nullable(UInt32), dropped_events_count Nullable(UInt32), dropped_links_count Nullable(UInt32)"
 		},
 		"logs": {
 			"table": "logs",
@@ -81,7 +89,9 @@
 				"ScopeName",
 				"ScopeVersion",
 				"ScopeAttributes",
-				"LogAttributes"
+				"LogAttributes",
+				"ObservedTimestamp",
+				"DroppedAttributesCount"
 			],
 			"selects": [
 				"__ORG__",
@@ -100,9 +110,11 @@
 				"scope_name",
 				"scope_version",
 				"scope_attributes",
-				"log_attributes"
+				"log_attributes",
+				"observed_timestamp",
+				"dropped_attributes_count"
 			],
-			"inputSchema": "timestamp DateTime64(9), trace_id String, span_id String, flags UInt8, severity_text LowCardinality(String), severity_number UInt8, service_name LowCardinality(String), body String, resource_schema_url String, resource_attributes Map(LowCardinality(String), String), scope_schema_url String, scope_name String, scope_version String, scope_attributes Map(LowCardinality(String), String), log_attributes Map(LowCardinality(String), String)"
+			"inputSchema": "timestamp DateTime64(9), trace_id String, span_id String, flags UInt8, severity_text LowCardinality(String), severity_number UInt8, service_name LowCardinality(String), body String, resource_schema_url String, resource_attributes Map(LowCardinality(String), String), scope_schema_url String, scope_name String, scope_version String, scope_attributes Map(LowCardinality(String), String), log_attributes Map(LowCardinality(String), String), observed_timestamp Nullable(DateTime64(9)), dropped_attributes_count Nullable(UInt32)"
 		},
 		"metrics_sum": {
 			"table": "metrics_sum",

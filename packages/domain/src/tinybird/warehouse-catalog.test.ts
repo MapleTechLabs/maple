@@ -55,6 +55,13 @@ describe("suggestWarehouseTables", () => {
 describe("OTel table notes", () => {
 	const notesOf = (table: string) => Arr.join(describeWarehouseTable(table)?.notes ?? [], "\n")
 	const columnsOf = (table: string) => Arr.map(describeWarehouseTable(table)?.columns ?? [], (c) => c.name)
+	const typeOf = (table: string, column: string) =>
+		Option.getOrUndefined(
+			Option.map(
+				Arr.findFirst(describeWarehouseTable(table)?.columns ?? [], (c) => c.name === column),
+				(c) => c.type,
+			),
+		)
 	/** Every `Identifier` a note names in its own code span. */
 	const namedColumns = (notes: string) =>
 		Arr.dedupe(Arr.map([...Str.matchAll(/`([A-Z][A-Za-z0-9]*)`/g)(notes)], (match) => match[1] ?? ""))
@@ -76,6 +83,25 @@ describe("OTel table notes", () => {
 		)
 		expect(explained).toHaveLength(12)
 		expect(Arr.filter(explained, (name) => !Str.includes(`\`${name}\``)(notesOf("traces")))).toEqual([])
+	})
+
+	it.each([
+		["traces", ["Flags", "DroppedAttributesCount", "DroppedEventsCount", "DroppedLinksCount"]],
+		["logs", ["ObservedTimestamp", "EventName", "DroppedAttributesCount"]],
+	] as const)("lists and explains the fidelity columns of %s", (table, columns) => {
+		// Unknown is NULL, so every stored number is Nullable; the event name is always computed.
+		const stored = Arr.filter(columns, (name) => name !== "EventName")
+		expect(Arr.filter(stored, (name) => !Str.startsWith("Nullable(")(typeOf(table, name) ?? ""))).toEqual(
+			[],
+		)
+		expect(Arr.filter(columns, (name) => !Str.includes(`\`${name}\``)(notesOf(table)))).toEqual([])
+		expect(notesOf(table)).toContain("NULL is unknown")
+	})
+
+	it("says what a log's two times mean", () => {
+		expect(typeOf("logs", "EventName")).toBe("LowCardinality(String)")
+		expect(notesOf("logs")).toContain("`Timestamp` is when the event happened")
+		expect(notesOf("logs")).toContain("`ObservedTimestamp` (Nullable DateTime64) is when")
 	})
 
 	it("explains the exemplar arrays on every table that has them, with that table in the example", () => {
