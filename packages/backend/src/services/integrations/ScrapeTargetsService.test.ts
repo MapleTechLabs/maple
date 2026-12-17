@@ -1451,8 +1451,8 @@ describe("ScrapeTargetsService", () => {
 
 			assert.strictEqual(created.name, "Scoped Target")
 			yield* Deferred.await(started)
+			assert.isFalse(yield* Deferred.isDone(interrupted))
 			yield* Scope.close(requestScope, Exit.void)
-			yield* Deferred.await(interrupted)
 			assert.isTrue(yield* Deferred.isDone(interrupted))
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
