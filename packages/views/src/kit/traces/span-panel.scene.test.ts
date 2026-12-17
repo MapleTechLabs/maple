@@ -407,6 +407,30 @@ describe("span panel links, scope and sampling", () => {
 			}),
 		))
 
+	it("keeps the Linked from section when the span's own detail fails to load", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.loadFailed("detail", FAILURE)
+					.loaded("linkedFrom", { spans: [LINKING], truncated: false })
+					.expect(text("Couldn't load all attributes. Showing the ones loaded with the trace."))
+					.toExist()
+					.expect(text("Linked from (1)"))
+					.toExist()
+					.click(
+						role("button", {
+							name: `Open linking span b7ad6b7169203331 in trace ${OTHER_TRACE}`,
+						}),
+					)
+					.emitted(
+						SpanPanelEvents.RequestedLinkedSpan({
+							traceId: OTHER_TRACE,
+							spanId: "b7ad6b7169203331",
+						}),
+					)
+			}),
+		))
+
 	it("shows the instrumentation scope, the raw trace state and the sampling the span stands for", () =>
 		expectSteps(
 			Effect.gen(function* () {

@@ -577,6 +577,8 @@ const AttributesBody = (
 					.children("Couldn't load all attributes. Showing the ones loaded with the trace."),
 				section("span", span.spanAttributes, "Span attributes"),
 				section("resource", span.resourceAttributes, "Resource attributes"),
+				// Its own read: the spans that link here can be known while the detail is not.
+				linkedFromSection,
 			],
 			onData: (found) => {
 				const full = detailOr(span, found)
