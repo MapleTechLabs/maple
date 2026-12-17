@@ -534,10 +534,10 @@ const AdvancedDialog = (h: H, model: LogsListModel, queries: Queries) => {
 						),
 					],
 				},
-				// Resource attributes are shared across signals; log attribute values have no lookup.
+				// The logs' own resources; log attribute values have no lookup.
 				lookups: {
 					attr: null,
-					resource: window === null ? null : { _tag: "Resource", ...window },
+					resource: window === null ? null : { _tag: "Resource", source: "logs", ...window },
 				},
 				isPortaled: true,
 			},

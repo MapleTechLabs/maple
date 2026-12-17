@@ -1021,9 +1021,14 @@ const getSpanAttributeValuesEffect = Effect.fn("QueryEngine.getSpanAttributeValu
 	}
 })
 
+/** The signal whose rows' resources are listed: a log's resource keys are not a span's. */
+const ResourceSignalSchema = Schema.Literals(["traces", "logs", "metrics"])
+
 const GetResourceAttributeKeysInputSchema = Schema.Struct({
 	startTime: Schema.optional(WarehouseDateTimeString),
 	endTime: Schema.optional(WarehouseDateTimeString),
+	/** Traces when absent. */
+	source: Schema.optional(ResourceSignalSchema),
 })
 
 export type GetResourceAttributeKeysInput = typeof GetResourceAttributeKeysInputSchema.Type
@@ -1047,7 +1052,11 @@ const getResourceAttributeKeysEffect = Effect.fn("QueryEngine.getResourceAttribu
 	const request = new QueryEngineExecuteRequest({
 		startTime: input.startTime ?? fallback.startTime,
 		endTime: input.endTime ?? fallback.endTime,
-		query: { kind: "attributeKeys" as const, source: "traces" as const, scope: "resource" as const },
+		query: {
+			kind: "attributeKeys" as const,
+			source: input.source ?? ("traces" as const),
+			scope: "resource" as const,
+		},
 	})
 	const response = yield* executeQueryEngine("queryEngine.getResourceAttributeKeys", request)
 	const result = response.result
@@ -1065,6 +1074,8 @@ const GetResourceAttributeValuesInputSchema = Schema.Struct({
 	startTime: Schema.optional(WarehouseDateTimeString),
 	endTime: Schema.optional(WarehouseDateTimeString),
 	attributeKey: Schema.String,
+	/** Traces when absent. */
+	source: Schema.optional(ResourceSignalSchema),
 })
 
 export type GetResourceAttributeValuesInput = typeof GetResourceAttributeValuesInputSchema.Type
@@ -1099,7 +1110,7 @@ const getResourceAttributeValuesEffect = Effect.fn("QueryEngine.getResourceAttri
 			endTime: input.endTime ?? fallback.endTime,
 			query: {
 				kind: "attributeValues" as const,
-				source: "traces" as const,
+				source: input.source ?? ("traces" as const),
 				scope: "resource" as const,
 				attributeKey: input.attributeKey,
 			},

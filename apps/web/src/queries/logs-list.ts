@@ -48,6 +48,6 @@ export class ReadResourceAttributeKeys extends Query.Service<ReadResourceAttribu
 	},
 ) {
 	static readonly layer = this.toLayer(({ window }) =>
-		warehouseRead(autocompleteLookup("resourceAttributeKeys", window)),
+		warehouseRead(autocompleteLookup("logResourceAttributeKeys", window)),
 	)
 }

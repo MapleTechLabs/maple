@@ -1,4 +1,4 @@
-import { getLogsFacets } from "@maple/web-data/warehouse/logs"
+import { getLogAttributeKeys, getLogsFacets } from "@maple/web-data/warehouse/logs"
 import { getMetricAttributeKeys } from "@maple/web-data/warehouse/metrics"
 import { getProductEventAttributeKeys, getProductEventNames } from "@maple/web-data/warehouse/product-events"
 import {
@@ -19,6 +19,8 @@ export const AutocompleteLookup = Schema.Literals([
 	"logsFacets",
 	"spanAttributeKeys",
 	"resourceAttributeKeys",
+	"logAttributeKeys",
+	"logResourceAttributeKeys",
 	"metricAttributeKeys",
 	"productEventNames",
 	"productEventAttributeKeys",
@@ -77,6 +79,11 @@ export const autocompleteLookup = (
 			return Effect.map(getSpanAttributeKeys({ data: window }), keysOf)
 		case "resourceAttributeKeys":
 			return Effect.map(getResourceAttributeKeys({ data: window }), keysOf)
+		// A logs query reads the keys of log records and of their resources, never a span's.
+		case "logAttributeKeys":
+			return Effect.map(getLogAttributeKeys({ data: window }), keysOf)
+		case "logResourceAttributeKeys":
+			return Effect.map(getResourceAttributeKeys({ data: { ...window, source: "logs" } }), keysOf)
 		case "metricAttributeKeys":
 			return Effect.map(getMetricAttributeKeys({ data: window }), keysOf)
 		case "productEventNames":
