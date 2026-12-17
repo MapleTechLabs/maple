@@ -1,6 +1,6 @@
 import { WarehouseConfigError, WarehouseSchemaDriftError } from "@maple/domain/http"
 import { Array as Arr, Schema, String as Str } from "effect"
-import { isMissingWarehouseTable } from "@maple/query-engine"
+import { isMissingWarehouseColumn, isMissingWarehouseTable } from "@maple/query-engine"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 
 const isConfigError = Schema.is(WarehouseConfigError)
@@ -56,6 +56,9 @@ export const isMissingAwsMetricsHourly = isMissingWarehouseTable(Datasources.aws
 
 /** `infra_metrics_hourly` ships in migration 0078; the infra pages then read raw points only. */
 export const isMissingInfraMetricsHourly = isMissingWarehouseTable(Datasources.infraMetricsHourly)
+
+/** `metric_resources` ships in migration 0084; `target_info` then reads raw metric points only. */
+export const isMissingMetricResources = isMissingWarehouseTable(Datasources.metricResources)
 
 export const isMissingServiceOperationsRollup = isMissingWarehouseTable(
 	Datasources.serviceOperationsMinutely,
@@ -133,3 +136,7 @@ export const isMissingReplayRetentionDays = namesDriftedColumn(/\bRetentionDays\
 /** `service_usage` predates its profile columns (migration 0068): schema drift naming one of them.
  * The billing chart then reads no profile usage. */
 export const isMissingServiceUsageProfiles = namesDriftedColumn(/\bProfile(?:RowCount|SizeBytes)\b/)
+
+/** `metric_catalog` predates `Temporalities` (migration 0084): schema drift naming it. A catalog
+ * read that asks for temporalities then reads none, as for an hour written before the column. */
+export const isMissingMetricCatalogTemporalities = isMissingWarehouseColumn("Temporalities")

@@ -358,6 +358,69 @@ The response's `sampleRate` says a share was read, and the page shows it.
 Suite: `apps/api/scripts/bench-suites/users-analytics.ts`; the chDB suite
 `apps/cli/test/user-analytics.test.ts` checks every read against a plain reading of the same rows.
 
+### The metric catalog, the key rollups and `metric_resources`
+
+Migration 0084 feeds three metric reads from rollups. All of them are pre-aggregations (shape 2),
+and each read falls back for the hours a rollup does not hold.
+
+- **`metric_catalog.Temporalities`** is a `groupBitOr` mask of the aggregation temporalities a
+  metric reported with in an hour: 1 delta, 2 cumulative, 3 for a metric that switched. It is a
+  column and not a key, so the catalog keeps its row count. Hours written before the column hold 0.
+  `listMetricsWithTemporalityQuery` returns the mask and whether a row in range names none;
+  `Observability.metricTemporality` reads the metric's raw points when one does, from the first to
+  the last hour that names none and not over the whole window. Consumer: the metric page and
+  `list_metrics`.
+- **`attribute_keys_hourly` and `attribute_values_hourly`** gain views from the gauge, histogram and
+  exponential histogram tables in scope `metric` (they were fed from `metrics_sum` only), and two
+  resource scopes beside the trace-fed `resource`: `log_resource` from `logs`, and `metric_resource`.
+  The scope is the signal, so the tables keep their shape and the trace rows stay valid. The values
+  views carry `attributeValueCardinalityBound` like the others, and the two new resource scopes
+  also leave out `PER_INSTANCE_RESOURCE_KEYS` (`attribute-scopes.ts`): an infra agent reports a
+  resource per pod and container, so the values of `k8s.pod.name`, `k8s.pod.uid`, `k8s.pod.ip`,
+  `process.pid` and the like would add a row per pod and hour. Those keys stay in the keys rollup;
+  they only suggest no values. The trace-fed `resource` scope predates the rule and is unchanged.
+  `resourceAttributeKeysQuery` and `resourceAttributeValuesQuery` take the signal; a window with
+  no row in the signal's own scope reads the trace-fed one, as every signal did before. Consumer:
+  label and resource autocomplete, `explore_attributes`, the PromQL label endpoints.
+
+    The fallback switches on "no row of its own in the window", which has two visible edges. A sparse
+    log sender sees trace resource keys in a window with no logs, and its own log resource keys once
+    one log arrives in the window. And for 90 days after the deploy, a window that straddles it lists
+    own-scope keys from the hours after the deploy only: the hours before hold trace resources, and
+    they are not read once the own scope has a row.
+
+- **`metric_resources`** holds one row per resource that reported metrics and 5-minute bucket: its
+  service, the `job` and `instance` datapoint attributes, the resource map, and the first and last
+  report. The synthesized PromQL `target_info` reads it where it scanned every metric table
+  (`targetInfoScanQuery` in `ch/queries/promql.ts`). Five minutes is Prometheus' lookback, so a
+  sample at the first and last report of each bucket keeps the series present at exactly the
+  instants a sample per datapoint did. That holds for the instant selector only: a range selector
+  shorter than five minutes (`last_over_time(target_info[1m])`) can fall between a bucket's first
+  and last report and find no sample, where a sample per datapoint gave it one. The sorting key
+  leads with `toStartOfHour(Bucket)` so a resource's twelve buckets of an hour sit together and its
+  map compresses; the primary key stops at `ServiceName`, so the resource map stays out of the
+  index. `metric_resource` keys and values are folded from this table, not from the raw tables, so
+  they cost nothing per datapoint. A role limited to namespaces reads it filtered on
+  `ResourceAttributes['service.namespace']`, like the raw metric tables (`SCOPED_DATASOURCES`).
+
+`metric_resources` is created empty (`SKIP_BACKFILL`): a deploy that replayed 90 days of every metric
+table would be the scan the rollup exists to avoid. Its views stamp `FirstInsertedAt` with the insert
+time, and the read takes the rollup from the bucket after the org's first row and the raw points
+before it (`resourceCoverageStart`). Insert time and not the bucket, because a late point with an
+old timestamp would otherwise claim buckets the table only partly holds. The raw branch runs the
+views' own aggregation, so both tiers return the same samples; `withoutRollup` on the selector plan
+is the raw read alone, for a cluster that has not applied the migration. Once coverage starts before
+the range the raw branch has nothing to read, and a constant condition says so: its two `TimeUnix`
+bounds contradict then, which a part's min and max cannot show, so without it a range near the end
+of a UTC day read that day's part of all four tables to return nothing.
+
+The four `metric_resources_*_mv` views deploy without `deploymentMethod: "alter"`: the managed
+warehouse refuses it on a view's first deploy. After that first deploy a follow-up must set it on
+all four. Until then they must not be edited: a changed view without it is rebuilt, which replays
+every raw metric table. `metric-resources-views.test.ts` fails on such an edit and says this. The chDB suites
+`apps/cli/test/promql-source.test.ts` and `apps/cli/test/metric-catalog-rollups.test.ts` pin each
+tier with rows only it holds, and compare the two reads.
+
 ### Backfilling a rollup deployed with `BACKFILL skip`
 
 Managed Tinybird deploys some rollups without replaying raw history (`SKIP_BACKFILL` in

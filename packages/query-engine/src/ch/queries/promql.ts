@@ -7,7 +7,16 @@
 
 import { Number as Num, Array as Arr, Schema, SchemaGetter } from "effect"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { from, fromQuery, fromUnion, param, sql, table, unionAll } from "@maple-dev/effect-orm/clickhouse"
+import {
+	from,
+	fromQuery,
+	fromUnion,
+	param,
+	sql,
+	subqueryExpr,
+	table,
+	unionAll,
+} from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { CHNumber } from "../schema"
 import * as Datasources from "@maple/domain/tinybird/datasources"
@@ -64,6 +73,11 @@ export interface PromqlSelectorOpts {
 	readonly conditions: ($: PromqlLabelColumns) => ReadonlyArray<CH.Condition | undefined>
 	/** `le` matchers on the expanded bucket bound, applied before the limit (`bucket` only). */
 	readonly boundConditions: (le: CH.Expr<number>) => ReadonlyArray<CH.Condition | undefined>
+	/**
+	 * `target_info` only: `false` reads raw points alone, for a cluster without `metric_resources`
+	 * (migration 0084). The result is the same either way.
+	 */
+	readonly targetInfoRollup?: boolean | undefined
 }
 
 const stringMap = T.map(T.string, T.string)
@@ -301,55 +315,172 @@ export const TARGET_INFO_METRIC = `${TARGET_INFO_NAME}${METRIC_UNIT_SEPARATOR}`
 
 const noAttributes = () => sql(stringMap)`CAST(map(), 'Map(String, String)')`
 
+/** A `metric_resources` bucket in milliseconds. */
+const RESOURCE_BUCKET_MS = Num.multiply(Datasources.METRIC_RESOURCES_BUCKET_SECONDS, 1000)
+
+/** The start, in epoch milliseconds, of the resource bucket a millisecond param falls in. */
+const bucketFloorMs = (name: "startMs" | "endMs") =>
+	sql(T.int64)`intDiv(toInt64(${param.int(name)}), ${RESOURCE_BUCKET_MS}) * ${RESOURCE_BUCKET_MS}`
+
+/** The first resource bucket the read touches, and the end of the last one. */
+const firstBucketMs = () => bucketFloorMs("startMs")
+const bucketsEndMs = () => sql(T.int64)`${bucketFloorMs("endMs")} + ${RESOURCE_BUCKET_MS}`
+
 /**
- * One table's reports for `target_info`: a row per datapoint of a resource with attributes beyond
- * its identity. The labels are built before the matchers, which read them as datapoint attributes.
+ * The bucket from which `metric_resources` holds every report of this org: the one after its views
+ * first wrote a row, by insert time. No rows means no coverage. Only the day before the range is
+ * read: an org without rows that day starts coverage later, which moves buckets to raw points.
  */
-const targetInfoReports = (tableName: PromqlMetricTable, opts: PromqlSelectorOpts) =>
-	from(metricTable(tableName))
+const resourceCoverageStart = () =>
+	subqueryExpr(
+		from(Datasources.metricResources)
+			.select(($) => ({
+				coverage: sql(
+					T.dateTime,
+				)`if(count() = 0, toDateTime(intDiv(${bucketsEndMs()}, 1000)), toStartOfFiveMinutes(min(${$.FirstInsertedAt})) + INTERVAL ${Datasources.METRIC_RESOURCES_BUCKET_SECONDS} SECOND)`,
+			}))
+			.where(($) => [
+				$.OrgId.eq(orgIdParam),
+				sql.cond`${$.Bucket} >= toDateTime(intDiv(${firstBucketMs()}, 1000)) - INTERVAL 1 DAY`,
+				sql.cond`${$.Bucket} < toDateTime(intDiv(${bucketsEndMs()}, 1000))`,
+			]),
+		T.dateTime,
+	)
+
+/**
+ * The resources `metric_resources` holds for the range's buckets, from where its coverage starts:
+ * one row per resource, bucket and part, with its first and last report.
+ */
+const rolledUpResources = () =>
+	from(Datasources.metricResources)
 		.select(($) => ({
-			service: serviceExpr($),
-			labels: targetInfoLabelsExpr($),
-			at: sql(T.int64)`toUnixTimestamp64Milli(${$.TimeUnix})`,
+			ServiceName: $.ServiceName,
+			Job: $.Job,
+			Instance: $.Instance,
+			ResourceAttributes: $.ResourceAttributes,
+			bucket: sql(T.int64)`toInt64(toUnixTimestamp(${$.Bucket})) * 1000`,
+			first: sql(T.int64)`toUnixTimestamp64Milli(${$.FirstSeen})`,
+			last: sql(T.int64)`toUnixTimestamp64Milli(${$.LastSeen})`,
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
-			sql.cond`${$.TimeUnix} > fromUnixTimestamp64Milli(toInt64(${param.int("startMs")}))`,
-			sql.cond`${$.TimeUnix} <= fromUnixTimestamp64Milli(toInt64(${param.int("endMs")}))`,
-			sql.cond`bitAnd(Flags, 1) = 0`,
-			hasTargetInfoCondition($),
-			...opts.conditions({
-				Attributes: targetInfoLabelsExpr($),
-				ResourceAttributes: noAttributes(),
-				ServiceName: serviceExpr($),
-			}),
+			sql.cond`${$.Bucket} >= toDateTime(intDiv(${firstBucketMs()}, 1000))`,
+			sql.cond`${$.Bucket} < toDateTime(intDiv(${bucketsEndMs()}, 1000))`,
+			sql.cond`${$.Bucket} >= ${resourceCoverageStart()}`,
 		])
 
 /**
- * `target_info` as scan rows: value 1 for each resource at every time it reported a metric, in any
- * of the tables. Its labels travel as datapoint attributes, so the stages after read it like a gauge.
+ * One raw table's resources for the buckets before coverage starts: what the `metric_resources`
+ * views would have written (`metricResourcesSql`), so both tiers answer alike. Whole buckets are
+ * read, as the rollup holds them; the range is applied to the samples after.
  */
-const targetInfoScanQuery = (opts: PromqlSelectorOpts) => {
-	const [first, ...rest] = METRIC_TABLES
-	const reports = unionAll(
-		targetInfoReports(first, opts),
-		...Arr.map(rest, (tableName) => targetInfoReports(tableName, opts)),
-	)
-	return fromUnion(reports, "reports")
+const rawResources = (tableName: PromqlMetricTable, rollup: boolean) =>
+	from(metricTable(tableName))
 		.select(($) => ({
-			MetricName: sql(T.string)`${TARGET_INFO_METRIC}`,
-			ServiceName: $.service,
-			Attributes: $.labels,
-			ResourceAttributes: noAttributes(),
-			t: $.at,
-			isDelta: sql(T.uint8)`0`,
-			stale: sql(T.uint8)`0`,
-			// Float literals: integer ones make the value columns unsigned, which the stages after reject.
-			pair: sql(T.array(T.float64))`[toFloat64(0), toFloat64(1)]`,
-			...noHistogramColumns(),
+			ServiceName: $.ServiceName,
+			Job: sql(T.string)`${$.Attributes}['job']`,
+			Instance: sql(T.string)`${$.Attributes}['instance']`,
+			ResourceAttributes: $.ResourceAttributes,
+			bucket: sql(
+				T.int64,
+			)`intDiv(toUnixTimestamp64Milli(${$.TimeUnix}), ${RESOURCE_BUCKET_MS}) * ${RESOURCE_BUCKET_MS}`,
+			first: sql(T.int64)`min(toUnixTimestamp64Milli(${$.TimeUnix}))`,
+			last: sql(T.int64)`max(toUnixTimestamp64Milli(${$.TimeUnix}))`,
 		}))
-		.groupBy("ServiceName", "Attributes", "t")
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			sql.cond`${$.TimeUnix} >= fromUnixTimestamp64Milli(${firstBucketMs()})`,
+			sql.cond`${$.TimeUnix} < fromUnixTimestamp64Milli(${bucketsEndMs()})`,
+			rollup ? sql.cond`${$.TimeUnix} < ${resourceCoverageStart()}` : undefined,
+			// Coverage from before the range leaves nothing to read here. The two `TimeUnix` bounds
+			// then contradict, which a part's min and max cannot show; this constant opens no part.
+			rollup
+				? sql.cond`${resourceCoverageStart()} > toDateTime(intDiv(${firstBucketMs()}, 1000))`
+				: undefined,
+			sql.cond`bitAnd(Flags, 1) = 0`,
+		])
+		.groupBy("ServiceName", "Job", "Instance", "ResourceAttributes", "bucket")
+
+/** A resource row read like a metric row: `job` and `instance` are its only datapoint attributes. */
+const resourceLabelColumns = ($: {
+	readonly ServiceName: CH.Expr<string>
+	readonly Job: CH.Expr<string>
+	readonly Instance: CH.Expr<string>
+	readonly ResourceAttributes: CH.Expr<Record<string, string>>
+}): PromqlLabelColumns => ({
+	Attributes: sql(stringMap)`map('job', ${$.Job}, 'instance', ${$.Instance})`,
+	ResourceAttributes: $.ResourceAttributes,
+	ServiceName: $.ServiceName,
+})
+
+/**
+ * `target_info` reports: per resource with attributes beyond its identity and per bucket, its
+ * labels and its first and last report. The labels are built before the matchers, which read them
+ * as datapoint attributes.
+ */
+const targetInfoReports = (opts: PromqlSelectorOpts) => {
+	const rollup = opts.targetInfoRollup !== false
+	const [first, ...rest] = METRIC_TABLES
+	const raw = Arr.map(rest, (tableName) => rawResources(tableName, rollup))
+	const resources = rollup
+		? unionAll(rolledUpResources(), rawResources(first, rollup), ...raw)
+		: unionAll(rawResources(first, rollup), ...raw)
+	return fromUnion(resources, "resources")
+		.select(($) => {
+			const columns = resourceLabelColumns($)
+			return {
+				service: serviceExpr(columns),
+				labels: targetInfoLabelsExpr(columns),
+				bucket: $.bucket,
+				first: $.first,
+				last: $.last,
+			}
+		})
+		.where(($) => {
+			const columns = resourceLabelColumns($)
+			return [
+				hasTargetInfoCondition(columns),
+				...opts.conditions({
+					Attributes: targetInfoLabelsExpr(columns),
+					ResourceAttributes: noAttributes(),
+					ServiceName: serviceExpr(columns),
+				}),
+			]
+		})
 }
+
+/** Each label set's first and last report per bucket, across the resources and tiers that carry it. */
+const targetInfoBuckets = (opts: PromqlSelectorOpts) =>
+	fromQuery(targetInfoReports(opts), "reports")
+		.select(($) => ({
+			service: $.service,
+			labels: $.labels,
+			bucket: $.bucket,
+			first: CH.min_($.first),
+			last: CH.max_($.last),
+		}))
+		.groupBy("service", "labels", "bucket")
+
+/**
+ * `target_info` as scan rows: value 1 for each resource at its first and last report of every
+ * 5 minutes (Prometheus' lookback), in any metric table. Its labels travel as datapoint
+ * attributes, so the stages after read it like a gauge.
+ */
+const targetInfoScanQuery = (opts: PromqlSelectorOpts) =>
+	fromQuery(targetInfoBuckets(opts), "buckets").select(($) => ({
+		MetricName: sql(T.string)`${TARGET_INFO_METRIC}`,
+		ServiceName: $.service,
+		Attributes: $.labels,
+		ResourceAttributes: noAttributes(),
+		t: sql(
+			T.int64,
+		)`arrayJoin(arrayFilter(_t -> _t > ${param.int("startMs")} AND _t <= ${param.int("endMs")}, arrayDistinct([${$.first}, ${$.last}])))`,
+		isDelta: sql(T.uint8)`0`,
+		stale: sql(T.uint8)`0`,
+		// Float literals: integer ones make the value columns unsigned, which the stages after reject.
+		pair: sql(T.array(T.float64))`[toFloat64(0), toFloat64(1)]`,
+		...noHistogramColumns(),
+	}))
 
 /** The selector's scan rows, from its table or synthesized: both have the same columns. */
 const scannedQuery = (opts: PromqlSelectorOpts) => {

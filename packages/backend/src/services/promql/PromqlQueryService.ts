@@ -77,6 +77,7 @@ import {
 	promqlMetadataQuery,
 	promqlIdentityValuesQuery,
 	type PushdownPlan,
+	type SelectorPlan,
 	toExemplarSeries,
 	toPushdownData,
 	toSelectorData,
@@ -85,6 +86,7 @@ import {
 import type { CatalogMetric } from "@maple/query-engine/promql"
 import type { TenantContext } from "@maple/domain/http"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { isMissingMetricResources } from "@maple/backend/services/warehouse/missing-table"
 
 /** The query is not valid PromQL, or its parameters are out of range. Prometheus' `bad_data`. */
 export class PromqlBadQueryError extends Schema.TaggedError<PromqlBadQueryError>()(
@@ -115,6 +117,9 @@ const MAX_RESPONSE_BYTES = Num.multiply(Num.multiply(24, 1024), 1024)
 
 /** Stored metrics one selector may read; `{__name__=~".+"}` would otherwise read them all. */
 const MAX_METRICS_PER_SELECTOR = 100
+
+const METRIC_RESOURCES_FALLBACK_WARNING =
+	"metric_resources is absent on this cluster; target_info reads raw metric points. Apply ClickHouse schema to restore the fast path."
 
 /** Catalog rows read to resolve names; one more comes back when the org has more. */
 const CATALOG_LIMIT = 50_000
@@ -399,17 +404,32 @@ const make = Effect.gen(function* () {
 				"maple.promql.bucket_ms": request.widthMs,
 				"maple.promql.queries": plans.length,
 			})
+			const read = (compiled: SelectorPlan["compiled"]) =>
+				warehouse.compiledQueryBounded(tenant, compiled, {
+					profile: "aggregation",
+					context: "promqlSelector",
+					responseLimits,
+				})
 			const results = yield* Effect.forEach(
 				plans,
-				(plan) =>
-					Effect.map(
-						warehouse.compiledQueryBounded(tenant, plan.compiled, {
-							profile: "aggregation",
-							context: "promqlSelector",
-							responseLimits,
-						}),
+				(plan) => {
+					const { withoutRollup } = plan
+					return Effect.map(
+						withoutRollup === undefined
+							? read(plan.compiled)
+							: // A cluster without `metric_resources` reads raw points, to the same result.
+								Effect.catchIf(read(plan.compiled), isMissingMetricResources, () =>
+									Effect.gen(function* () {
+										yield* Effect.logWarning(METRIC_RESOURCES_FALLBACK_WARNING).pipe(
+											Effect.annotateLogs({ orgId: tenant.orgId }),
+										)
+										yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
+										return yield* read(withoutRollup)
+									}),
+								),
 						(rows) => ({ plan, rows }),
-					),
+					)
+				},
 				{ concurrency: WAREHOUSE_CONCURRENCY },
 			)
 			// A query that hit its LIMIT was cut, maybe before the regex `le` check after it; refuse a partial answer.

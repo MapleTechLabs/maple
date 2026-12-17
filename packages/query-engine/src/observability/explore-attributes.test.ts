@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer } from "effect"
+import { Array as Arr, Effect, Layer } from "effect"
 import { exploreAttributeKeys, exploreAttributeValues } from "./explore-attributes"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { WarehouseExecutorApi } from "./WarehouseExecutor"
@@ -71,8 +71,9 @@ describe("exploreAttributeValues", () => {
 	)
 })
 
-// The rollup's `resource` scope is fed by traces: a log read must name the `log` scope itself.
-describe("source=logs reads the log scope of the hourly rollups", () => {
+// The rollup's `resource` scope is fed by traces: a log read names the `log` scope for its record
+// attributes and `log_resource` for its resources.
+describe("source=logs reads the log scopes of the hourly rollups", () => {
 	const capturingExecutor = (
 		sql: Array<string>,
 		rows: ReadonlyArray<Record<string, unknown>>,
@@ -85,15 +86,10 @@ describe("source=logs reads the log scope of the hourly rollups", () => {
 		},
 	})
 
-	it.effect("lists log record keys, whatever scope was asked for", () =>
+	it.effect("lists log record keys", () =>
 		Effect.gen(function* () {
 			const sql: Array<string> = []
-			const keys = yield* exploreAttributeKeys({
-				source: "logs",
-				scope: "resource",
-				timeRange,
-				limit: 25,
-			}).pipe(
+			const keys = yield* exploreAttributeKeys({ source: "logs", timeRange, limit: 25 }).pipe(
 				Effect.provide(
 					makeLayer(capturingExecutor(sql, [{ attributeKey: "event.name", usageCount: 12 }])),
 				),
@@ -105,6 +101,73 @@ describe("source=logs reads the log scope of the hourly rollups", () => {
 			assert.include(sql[0], "AttributeScope = 'log'")
 			assert.include(sql[0], "LIMIT 25")
 		}),
+	)
+
+	it.effect(
+		"lists a log's resource keys and values from its own scope, or the trace-fed one where it has none",
+		() =>
+			Effect.gen(function* () {
+				const sql: Array<string> = []
+				const keys = yield* exploreAttributeKeys({
+					source: "logs",
+					scope: "resource",
+					timeRange,
+					limit: 25,
+				}).pipe(
+					Effect.provide(
+						makeLayer(capturingExecutor(sql, [{ attributeKey: "host.name", usageCount: 3 }])),
+					),
+				)
+				assert.deepStrictEqual(keys, [{ key: "host.name", count: 3 }])
+				yield* exploreAttributeValues({
+					source: "logs",
+					scope: "resource",
+					timeRange,
+					key: "host.name",
+				}).pipe(Effect.provide(makeLayer(capturingExecutor(sql, []))))
+
+				assert.strictEqual(sql.length, 2)
+				assert.include(sql[0], "FROM attribute_keys_hourly")
+				assert.include(sql[1], "FROM attribute_values_hourly")
+				assert.include(sql[1], "AttributeKey = 'host.name'")
+				for (const read of sql) {
+					// One probe for rows in the signal's own scope picks the scope both reads filter on.
+					assert.match(read, /AttributeScope = \(if\(\(SELECT count\(\) FROM \(SELECT/)
+					assert.include(read, "attribute_keys_hourly.AttributeScope = 'log_resource'")
+					assert.match(read, /> 0, 'log_resource', 'resource'\)\)/)
+					assert.notInclude(read, "AttributeScope = 'log'")
+				}
+			}),
+	)
+
+	it.effect(
+		"lists a metric's resource keys from its own scope, and one named metric's from its points",
+		() =>
+			Effect.gen(function* () {
+				const sql: Array<string> = []
+				const captured: CapturedCalls = { pipeCalls: [] }
+				const executor: WarehouseExecutorApi = {
+					...capturingExecutor(sql, []),
+					query: makeMockExecutor(captured).query,
+				}
+				yield* exploreAttributeKeys({ source: "metrics", scope: "resource", timeRange }).pipe(
+					Effect.provide(makeLayer(executor)),
+				)
+				assert.strictEqual(sql.length, 1)
+				assert.match(sql[0] ?? "", /> 0, 'metric_resource', 'resource'\)\)/)
+				assert.deepStrictEqual(captured.pipeCalls, [])
+
+				yield* exploreAttributeKeys({
+					source: "metrics",
+					scope: "resource",
+					metricName: "http.server.request.duration",
+					metricType: "histogram",
+					timeRange,
+				}).pipe(Effect.provide(makeLayer(executor)))
+				assert.strictEqual(sql.length, 1)
+				assert.strictEqual(captured.pipeCalls[0]?.pipe, "metric_attribute_keys")
+				assert.strictEqual(captured.pipeCalls[0]?.params.metric_name, "http.server.request.duration")
+			}),
 	)
 
 	it.effect("lists a log record key's values", () =>
@@ -138,6 +201,27 @@ describe("exploreAttributeKeys", () => {
 			)
 
 			assert.strictEqual(captured.pipeCalls[0]?.pipe, "metric_attribute_keys")
+		}),
+	)
+
+	// The resource rollup holds no service: a metrics read that names one would list every service's keys.
+	it.effect("keeps a service-scoped metrics resource read on the pipe that filters by service", () =>
+		Effect.gen(function* () {
+			const captured: CapturedCalls = { pipeCalls: [] }
+			const input = { source: "metrics", scope: "resource", service: "checkout", timeRange } as const
+
+			yield* exploreAttributeKeys(input).pipe(Effect.provide(makeLayer(makeMockExecutor(captured))))
+			yield* exploreAttributeValues({ ...input, key: "host.name" }).pipe(
+				Effect.provide(makeLayer(makeMockExecutor(captured))),
+			)
+
+			assert.deepStrictEqual(
+				Arr.map(captured.pipeCalls, (call) => [call.pipe, call.params["service_name"]]),
+				[
+					["metric_attribute_keys", "checkout"],
+					["metric_attribute_values", "checkout"],
+				],
+			)
 		}),
 	)
 

@@ -87,6 +87,7 @@ import {
 	tracesAggregatesHourly,
 	logsAggregatesHourly,
 	metricCatalog,
+	metricResources,
 	awsMetricsHourly,
 	infraMetricsHourly,
 	spanMetricsCallsHourly,
@@ -123,6 +124,8 @@ import {
 	PRODUCT_EVENTS_TRACE_PROJECTION_SQL,
 } from "./product-event-attributes"
 import { DEPLOYMENT_ENV_SQL } from "./semconv-renames"
+import { ATTRIBUTE_SCOPES, PER_INSTANCE_RESOURCE_KEYS } from "./attribute-scopes"
+import { METRIC_TEMPORALITIES_SQL } from "./metric-temporality"
 import { evaluationColumnsSql } from "./gen-ai-evaluation-sql"
 import { GEN_AI_EVALUATION_EVENT } from "../gen-ai-evaluation"
 import {
@@ -2110,21 +2113,159 @@ export const logAttributeKeysMv = defineMaterializedView("log_attribute_keys_mv"
 	],
 })
 
-export const metricAttributeKeysMv = defineMaterializedView("metric_attribute_keys_mv", {
-	description: "Aggregates metric attribute keys from metrics_sum hourly.",
+export const logResourceAttributeKeysMv = defineMaterializedView("log_resource_attribute_keys_mv", {
+	description: "Aggregates resource attribute keys from logs hourly.",
 	datasource: attributeKeysHourly,
 	nodes: [
 		node({
-			name: "metric_attribute_keys_mv_node",
+			name: "log_resource_attribute_keys_mv_node",
 			sql: `
+        SELECT
+          OrgId,
+          toStartOfHour(toDateTime(Timestamp)) AS Hour,
+          arrayJoin(mapKeys(ResourceAttributes)) AS AttributeKey,
+          '${ATTRIBUTE_SCOPES.logResource}' AS AttributeScope,
+          count() AS UsageCount
+        FROM logs
+        WHERE ResourceAttributes != map()
+        GROUP BY OrgId, Hour, AttributeKey, AttributeScope
+      `,
+		}),
+	],
+})
+
+// Datapoint attribute keys of one raw metric table, in `attribute_keys_hourly`'s column order. One
+// view per table, all in the `metric` scope: label suggestions cover every metric type.
+const metricAttributeKeysSql = (table: MetricAttributeTable) => `
         SELECT
           OrgId,
           toStartOfHour(toDateTime(TimeUnix)) AS Hour,
           arrayJoin(mapKeys(Attributes)) AS AttributeKey,
-          'metric' AS AttributeScope,
+          '${ATTRIBUTE_SCOPES.metric}' AS AttributeScope,
           count() AS UsageCount
-        FROM metrics_sum
+        FROM ${table}
         WHERE Attributes != map()
+        GROUP BY OrgId, Hour, AttributeKey, AttributeScope
+      `
+
+type MetricAttributeTable =
+	| "metrics_sum"
+	| "metrics_gauge"
+	| "metrics_histogram"
+	| "metrics_exponential_histogram"
+
+export const metricAttributeKeysMv = defineMaterializedView("metric_attribute_keys_mv", {
+	description: "Aggregates metric attribute keys from metrics_sum hourly.",
+	datasource: attributeKeysHourly,
+	nodes: [node({ name: "metric_attribute_keys_mv_node", sql: metricAttributeKeysSql("metrics_sum") })],
+})
+
+export const metricGaugeAttributeKeysMv = defineMaterializedView("metric_gauge_attribute_keys_mv", {
+	description: "Aggregates metric attribute keys from metrics_gauge hourly.",
+	datasource: attributeKeysHourly,
+	nodes: [
+		node({ name: "metric_gauge_attribute_keys_mv_node", sql: metricAttributeKeysSql("metrics_gauge") }),
+	],
+})
+
+export const metricHistogramAttributeKeysMv = defineMaterializedView("metric_histogram_attribute_keys_mv", {
+	description: "Aggregates metric attribute keys from metrics_histogram hourly.",
+	datasource: attributeKeysHourly,
+	nodes: [
+		node({
+			name: "metric_histogram_attribute_keys_mv_node",
+			sql: metricAttributeKeysSql("metrics_histogram"),
+		}),
+	],
+})
+
+export const metricExpHistogramAttributeKeysMv = defineMaterializedView(
+	"metric_exp_histogram_attribute_keys_mv",
+	{
+		description: "Aggregates metric attribute keys from metrics_exponential_histogram hourly.",
+		datasource: attributeKeysHourly,
+		nodes: [
+			node({
+				name: "metric_exp_histogram_attribute_keys_mv_node",
+				sql: metricAttributeKeysSql("metrics_exponential_histogram"),
+			}),
+		],
+	},
+)
+
+// One row per resource and 5 minutes that reported a point, in `metric_resources`' column order.
+// A no-recorded-value point is no report, as in the raw `target_info` read (`targetInfoReports`).
+const metricResourcesSql = (table: MetricAttributeTable) => `
+        SELECT
+          OrgId,
+          toStartOfFiveMinutes(toDateTime(TimeUnix)) AS Bucket,
+          ServiceName,
+          Attributes['job'] AS Job,
+          Attributes['instance'] AS Instance,
+          ResourceAttributes,
+          count() AS Samples,
+          min(TimeUnix) AS FirstSeen,
+          max(TimeUnix) AS LastSeen,
+          now() AS FirstInsertedAt,
+          RetentionDays
+        FROM ${table}
+        WHERE bitAnd(Flags, 1) = 0
+        GROUP BY OrgId, Bucket, ServiceName, Job, Instance, ResourceAttributes, RetentionDays
+      `
+
+// Tinybird refuses `alter` on a view's first deploy. Once these exist, set `deploymentMethod: "alter"`
+// before changing one: a rebuilt view replays every raw metric table (`metric-resources-views.test.ts`).
+export const metricResourcesSumMv = defineMaterializedView("metric_resources_sum_mv", {
+	description: "Rolls up the resources that report sum metrics per 5 minutes into metric_resources.",
+	datasource: metricResources,
+	nodes: [node({ name: "metric_resources_sum_mv_node", sql: metricResourcesSql("metrics_sum") })],
+})
+
+export const metricResourcesGaugeMv = defineMaterializedView("metric_resources_gauge_mv", {
+	description: "Rolls up the resources that report gauge metrics per 5 minutes into metric_resources.",
+	datasource: metricResources,
+	nodes: [node({ name: "metric_resources_gauge_mv_node", sql: metricResourcesSql("metrics_gauge") })],
+})
+
+export const metricResourcesHistogramMv = defineMaterializedView("metric_resources_histogram_mv", {
+	description: "Rolls up the resources that report histogram metrics per 5 minutes into metric_resources.",
+	datasource: metricResources,
+	nodes: [
+		node({ name: "metric_resources_histogram_mv_node", sql: metricResourcesSql("metrics_histogram") }),
+	],
+})
+
+export const metricResourcesExpHistogramMv = defineMaterializedView("metric_resources_exp_histogram_mv", {
+	description:
+		"Rolls up the resources that report exponential histogram metrics per 5 minutes into metric_resources.",
+	datasource: metricResources,
+	nodes: [
+		node({
+			name: "metric_resources_exp_histogram_mv_node",
+			sql: metricResourcesSql("metrics_exponential_histogram"),
+		}),
+	],
+})
+
+/**
+ * Metric resource keys, folded from `metric_resources` and not from the raw tables: the rollup
+ * already holds each resource once per insert, so this costs nothing per datapoint.
+ */
+export const metricResourceAttributeKeysMv = defineMaterializedView("metric_resource_attribute_keys_mv", {
+	description: "Aggregates resource attribute keys of metrics hourly, from metric_resources.",
+	datasource: attributeKeysHourly,
+	nodes: [
+		node({
+			name: "metric_resource_attribute_keys_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          toStartOfHour(Bucket) AS Hour,
+          arrayJoin(mapKeys(ResourceAttributes)) AS AttributeKey,
+          '${ATTRIBUTE_SCOPES.metricResource}' AS AttributeScope,
+          sum(Samples) AS UsageCount
+        FROM metric_resources
+        WHERE ResourceAttributes != map()
         GROUP BY OrgId, Hour, AttributeKey, AttributeScope
       `,
 		}),
@@ -2135,9 +2276,14 @@ export const metricAttributeKeysMv = defineMaterializedView("metric_attribute_ke
 // Each hourly-rolls up distinct metrics so the Metrics page discovery queries
 // read the tiny catalog instead of scanning raw datapoints.
 
+// `Temporalities` keeps every temporality an hour saw (`METRIC_TEMPORALITIES_SQL`): one hour of a
+// metric that switched from cumulative to delta holds both.
+
 export const metricCatalogSumMv = defineMaterializedView("metric_catalog_sum_mv", {
 	description: "Hourly rollup of distinct sum metrics into metric_catalog.",
 	datasource: metricCatalog,
+	// Changed in place: a rebuild would replay the raw table into the catalog and drop older hours.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "metric_catalog_sum_mv_node",
@@ -2153,7 +2299,8 @@ export const metricCatalogSumMv = defineMaterializedView("metric_catalog_sum_mv"
           anyLast(toUInt8(IsMonotonic)) AS IsMonotonic,
           count() AS DataPointCount,
           min(toDateTime(TimeUnix)) AS FirstSeen,
-          max(toDateTime(TimeUnix)) AS LastSeen
+          max(toDateTime(TimeUnix)) AS LastSeen,
+          ${METRIC_TEMPORALITIES_SQL} AS Temporalities
         FROM metrics_sum
         GROUP BY OrgId, Hour, MetricType, ServiceName, MetricName
       `,
@@ -2203,6 +2350,8 @@ export const spanMetricsCallsHourlyMv = defineMaterializedView("span_metrics_cal
 export const metricCatalogGaugeMv = defineMaterializedView("metric_catalog_gauge_mv", {
 	description: "Hourly rollup of distinct gauge metrics into metric_catalog.",
 	datasource: metricCatalog,
+	// Changed in place: a rebuild would replay the raw table into the catalog and drop older hours.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "metric_catalog_gauge_mv_node",
@@ -2218,7 +2367,8 @@ export const metricCatalogGaugeMv = defineMaterializedView("metric_catalog_gauge
           toUInt8(0) AS IsMonotonic,
           count() AS DataPointCount,
           min(toDateTime(TimeUnix)) AS FirstSeen,
-          max(toDateTime(TimeUnix)) AS LastSeen
+          max(toDateTime(TimeUnix)) AS LastSeen,
+          toUInt8(0) AS Temporalities
         FROM metrics_gauge
         GROUP BY OrgId, Hour, MetricType, ServiceName, MetricName
       `,
@@ -2313,6 +2463,8 @@ export const infraMetricsHourlyGaugeMv = defineMaterializedView("infra_metrics_h
 export const metricCatalogHistogramMv = defineMaterializedView("metric_catalog_histogram_mv", {
 	description: "Hourly rollup of distinct histogram metrics into metric_catalog.",
 	datasource: metricCatalog,
+	// Changed in place: a rebuild would replay the raw table into the catalog and drop older hours.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "metric_catalog_histogram_mv_node",
@@ -2328,7 +2480,8 @@ export const metricCatalogHistogramMv = defineMaterializedView("metric_catalog_h
           toUInt8(0) AS IsMonotonic,
           count() AS DataPointCount,
           min(toDateTime(TimeUnix)) AS FirstSeen,
-          max(toDateTime(TimeUnix)) AS LastSeen
+          max(toDateTime(TimeUnix)) AS LastSeen,
+          ${METRIC_TEMPORALITIES_SQL} AS Temporalities
         FROM metrics_histogram
         GROUP BY OrgId, Hour, MetricType, ServiceName, MetricName
       `,
@@ -2339,6 +2492,8 @@ export const metricCatalogHistogramMv = defineMaterializedView("metric_catalog_h
 export const metricCatalogExpHistogramMv = defineMaterializedView("metric_catalog_exp_histogram_mv", {
 	description: "Hourly rollup of distinct exponential histogram metrics into metric_catalog.",
 	datasource: metricCatalog,
+	// Changed in place: a rebuild would replay the raw table into the catalog and drop older hours.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "metric_catalog_exp_histogram_mv_node",
@@ -2354,7 +2509,8 @@ export const metricCatalogExpHistogramMv = defineMaterializedView("metric_catalo
           toUInt8(0) AS IsMonotonic,
           count() AS DataPointCount,
           min(toDateTime(TimeUnix)) AS FirstSeen,
-          max(toDateTime(TimeUnix)) AS LastSeen
+          max(toDateTime(TimeUnix)) AS LastSeen,
+          ${METRIC_TEMPORALITIES_SQL} AS Temporalities
         FROM metrics_exponential_histogram
         GROUP BY OrgId, Hour, MetricType, ServiceName, MetricName
       `,
@@ -2363,7 +2519,7 @@ export const metricCatalogExpHistogramMv = defineMaterializedView("metric_catalo
 })
 
 /**
- * Cardinality bound shared by all four `attribute_values_hourly` materializations.
+ * Cardinality bound shared by every `attribute_values_hourly` materialization.
  *
  * That table is an AUTOCOMPLETE INDEX — it exists so the filter builder can
  * suggest values for a key. It is read a couple of hundred times a week. With
@@ -2402,6 +2558,15 @@ const attributeValueCardinalityBound = `WHERE AttributeValue != ''
           AND AttributeKey NOT LIKE 'http.request.header.%'
           AND AttributeKey NOT LIKE 'http.response.header.%'`
 
+// The bound of the `log_resource` and `metric_resource` scopes: `PER_INSTANCE_RESOURCE_KEYS` are
+// left out too. The trace-fed `resource` scope predates the rule and keeps the shared bound.
+const signalResourceValueBound = `${attributeValueCardinalityBound}
+          AND NOT match(AttributeKey, '[.](${Arr.join(PER_INSTANCE_RESOURCE_KEYS.lastSegments, "|")})$')
+          AND AttributeKey NOT IN (${Arr.join(
+				Arr.map(PER_INSTANCE_RESOURCE_KEYS.names, (name) => `'${name}'`),
+				", ",
+			)})`
+
 export const logAttributeValuesMv = defineMaterializedView("log_attribute_values_mv", {
 	description: "Aggregates log attribute values from logs hourly.",
 	datasource: attributeValuesHourly,
@@ -2427,25 +2592,113 @@ export const logAttributeValuesMv = defineMaterializedView("log_attribute_values
 	],
 })
 
-export const metricAttributeValuesMv = defineMaterializedView("metric_attribute_values_mv", {
-	description: "Aggregates metric attribute values from metrics_sum hourly.",
+export const logResourceAttributeValuesMv = defineMaterializedView("log_resource_attribute_values_mv", {
+	description: "Aggregates resource attribute values from logs hourly.",
 	datasource: attributeValuesHourly,
 	nodes: [
 		node({
-			name: "metric_attribute_values_mv_node",
+			name: "log_resource_attribute_values_mv_node",
 			sql: `
+        SELECT
+          OrgId,
+          toStartOfHour(toDateTime(Timestamp)) AS Hour,
+          AttributeKey,
+          AttributeValue,
+          '${ATTRIBUTE_SCOPES.logResource}' AS AttributeScope,
+          count() AS UsageCount
+        FROM logs
+        ARRAY JOIN
+          mapKeys(ResourceAttributes) AS AttributeKey,
+          mapValues(ResourceAttributes) AS AttributeValue
+        ${signalResourceValueBound}
+        GROUP BY OrgId, Hour, AttributeKey, AttributeValue, AttributeScope
+      `,
+		}),
+	],
+})
+
+// Datapoint attribute values of one raw metric table, the twin of `metricAttributeKeysSql`.
+const metricAttributeValuesSql = (table: MetricAttributeTable) => `
         SELECT
           OrgId,
           toStartOfHour(toDateTime(TimeUnix)) AS Hour,
           AttributeKey,
           AttributeValue,
-          'metric' AS AttributeScope,
+          '${ATTRIBUTE_SCOPES.metric}' AS AttributeScope,
           count() AS UsageCount
-        FROM metrics_sum
+        FROM ${table}
         ARRAY JOIN
           mapKeys(Attributes) AS AttributeKey,
           mapValues(Attributes) AS AttributeValue
         ${attributeValueCardinalityBound}
+        GROUP BY OrgId, Hour, AttributeKey, AttributeValue, AttributeScope
+      `
+
+export const metricAttributeValuesMv = defineMaterializedView("metric_attribute_values_mv", {
+	description: "Aggregates metric attribute values from metrics_sum hourly.",
+	datasource: attributeValuesHourly,
+	nodes: [node({ name: "metric_attribute_values_mv_node", sql: metricAttributeValuesSql("metrics_sum") })],
+})
+
+export const metricGaugeAttributeValuesMv = defineMaterializedView("metric_gauge_attribute_values_mv", {
+	description: "Aggregates metric attribute values from metrics_gauge hourly.",
+	datasource: attributeValuesHourly,
+	nodes: [
+		node({
+			name: "metric_gauge_attribute_values_mv_node",
+			sql: metricAttributeValuesSql("metrics_gauge"),
+		}),
+	],
+})
+
+export const metricHistogramAttributeValuesMv = defineMaterializedView(
+	"metric_histogram_attribute_values_mv",
+	{
+		description: "Aggregates metric attribute values from metrics_histogram hourly.",
+		datasource: attributeValuesHourly,
+		nodes: [
+			node({
+				name: "metric_histogram_attribute_values_mv_node",
+				sql: metricAttributeValuesSql("metrics_histogram"),
+			}),
+		],
+	},
+)
+
+export const metricExpHistogramAttributeValuesMv = defineMaterializedView(
+	"metric_exp_histogram_attribute_values_mv",
+	{
+		description: "Aggregates metric attribute values from metrics_exponential_histogram hourly.",
+		datasource: attributeValuesHourly,
+		nodes: [
+			node({
+				name: "metric_exp_histogram_attribute_values_mv_node",
+				sql: metricAttributeValuesSql("metrics_exponential_histogram"),
+			}),
+		],
+	},
+)
+
+/** Metric resource values, folded from `metric_resources` like `metricResourceAttributeKeysMv`. */
+export const metricResourceAttributeValuesMv = defineMaterializedView("metric_resource_attribute_values_mv", {
+	description: "Aggregates resource attribute values of metrics hourly, from metric_resources.",
+	datasource: attributeValuesHourly,
+	nodes: [
+		node({
+			name: "metric_resource_attribute_values_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          toStartOfHour(Bucket) AS Hour,
+          AttributeKey,
+          AttributeValue,
+          '${ATTRIBUTE_SCOPES.metricResource}' AS AttributeScope,
+          sum(Samples) AS UsageCount
+        FROM metric_resources
+        ARRAY JOIN
+          mapKeys(ResourceAttributes) AS AttributeKey,
+          mapValues(ResourceAttributes) AS AttributeValue
+        ${signalResourceValueBound}
         GROUP BY OrgId, Hour, AttributeKey, AttributeValue, AttributeScope
       `,
 		}),

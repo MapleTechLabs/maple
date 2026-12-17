@@ -2724,6 +2724,64 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 			},
 		],
 	},
+	{
+		// metric_catalog's four views are dropped so the bootstrap recreates them writing Temporalities;
+		// it also creates metric_resources, its views and the ten new attribute rollup views.
+		// Nothing is backfilled: each read falls back for the hours before.
+		slug: "metric-catalog-key-rollups",
+		description:
+			"Metric temporality in the catalog, label and resource key rollups for every signal, and metric_resources",
+		clonedBefore: "any DDL runs",
+		beforeBootstrap: [
+			addColumns("metric_catalog", [["Temporalities", "SimpleAggregateFunction(groupBitOr, UInt8)"]]),
+			dropViews(
+				"metric_catalog_sum_mv",
+				"metric_catalog_gauge_mv",
+				"metric_catalog_histogram_mv",
+				"metric_catalog_exp_histogram_mv",
+			),
+		],
+		plan: [
+			[
+				"add-metric-catalog-temporalities",
+				"Add Temporalities to metric_catalog and recreate its four views via the v76 bootstrap",
+			],
+			[
+				"create-metric-resources-and-key-views",
+				"Create metric_resources with its four views, and the views that feed gauge, histogram and exponential histogram labels and log and metric resource keys into the attribute rollups, via the v72 bootstrap",
+			],
+		],
+		dispositions: [
+			{
+				name: "metric_catalog",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Temporalities is added with a 0 default; existing hours keep every value and name no temporality, which the read answers from the metric's raw points.",
+			},
+			{
+				name: "metric_resources",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Created empty; no existing table is read or rewritten. target_info reads raw points until its views write their first row.",
+			},
+			{
+				name: "attribute_keys_hourly",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Existing rows are untouched; the new views add gauge, histogram and exponential histogram labels and log and metric resource keys from the rows ingested after them.",
+			},
+			{
+				name: "attribute_values_hourly",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Existing rows are untouched; the new views add their values from the rows ingested after them, under the same cardinality bound; the log and metric resource scopes also leave out per-instance keys.",
+			},
+		],
+	},
 	// local-schema:bump appends the next step above this line.
 ]
 

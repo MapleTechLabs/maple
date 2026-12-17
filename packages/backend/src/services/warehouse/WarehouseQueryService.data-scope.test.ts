@@ -17,6 +17,7 @@ import * as Policy from "@maple/domain/policy"
 import { FetchHttpClient } from "effect/http"
 import * as CH from "@maple/query-engine/ch"
 import { rawCompiledQuery } from "@maple/query-engine/ch"
+import { buildSelectorQueries } from "@maple/query-engine/promql"
 import { unsafePreparedRawSqlForTests } from "@maple/query-engine/testing/raw-sql"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import { WarehouseQueryService, WarehouseSqlClientFactory } from "./WarehouseQueryService"
@@ -300,6 +301,40 @@ describe("a read limited to namespaces", () => {
 			}).pipe(Effect.provide(buildLayer()))
 		},
 	)
+
+	// `target_info` reads `metric_resources` beside the four raw metric tables, in one statement.
+	it.effect("reads target_info, with the rollup and every metric table kept to its namespaces", () => {
+		const sent = recordSent()
+		const [plan] = buildSelectorQueries(
+			{
+				metricName: undefined,
+				matchers: [{ name: "__name__", op: "=", value: "target_info" }],
+				startMs: 0,
+				endMs: 300_000,
+				originMs: 0,
+				widthMs: 60_000,
+				needsValues: false,
+			},
+			[],
+			{ orgId: ORG, maxSeries: 100 },
+		)
+		const filter = `${ORG_ONLY} AND (ResourceAttributes['service.namespace'] IN ('checkout'))`
+		return Effect.gen(function* () {
+			assert.isDefined(plan)
+			yield* WarehouseQueryService.use((service) =>
+				service.compiledQuery(limitedTenant(["checkout"]), plan.compiled),
+			)
+			assert.strictEqual(sent.length, 1)
+			assert.include(sent[0]?.sql ?? "", "FROM metric_resources")
+			assert.deepStrictEqual(scopesOf(sent[0]?.secret ?? ""), {
+				metric_resources: filter,
+				metrics_exponential_histogram: filter,
+				metrics_gauge: filter,
+				metrics_histogram: filter,
+				metrics_sum: filter,
+			})
+		}).pipe(Effect.provide(buildLayer()))
+	})
 
 	it.effect("filters a control-plane read routed to the write pipeline the same way", () => {
 		const sent = recordSent()

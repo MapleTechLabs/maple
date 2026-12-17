@@ -21,6 +21,7 @@ import { migration_0068_service_usage_profiles } from "./0068_service_usage_prof
 import { migration_0077_retention_storage } from "./0077_retention_storage"
 import { migration_0082_trace_index_span_count_and_links } from "./0082_trace_index_span_count_and_links"
 import { migration_0083_dependency_edge_targets } from "./0083_dependency_edge_targets"
+import { migration_0084_metric_catalog_key_rollups } from "./0084_metric_catalog_key_rollups"
 import { latestSnapshotStatements } from "../../generated/clickhouse-schema"
 import { migrationFailureIsSkippable, migrations } from "./index"
 
@@ -607,6 +608,70 @@ describe("migration 0068: service_usage counts profile rows", () => {
 		expect(statements).toEqual([...statements.slice(0, 2), ...drops, ...creates])
 		for (const view of creates) expect(view).toContain("AS ProfileRowCount")
 		expect(migration_0068_service_usage_profiles.requiredForIngest).toBe(false)
+	})
+})
+
+describe("migration 0084: catalog temporality, metric_resources and the discovery views", () => {
+	const statements = migration_0084_metric_catalog_key_rollups.statements
+	const viewName = (stmt: string) => Arr.getUnsafe(Str.split(" ")(stmt), 6)
+	const creates = Arr.filter(statements, (stmt) => Str.startsWith("CREATE MATERIALIZED VIEW")(stmt))
+
+	it("adds the column, then recreates every metric_catalog view from the snapshot, outside the ingest gate", () => {
+		expect(statements[0]).toBe(
+			"ALTER TABLE metric_catalog ADD COLUMN IF NOT EXISTS Temporalities SimpleAggregateFunction(groupBitOr, UInt8)",
+		)
+		const catalogViews = Arr.filter(latestSnapshotStatements, (stmt) =>
+			Str.includes(" TO metric_catalog AS")(stmt),
+		)
+		const recreated = Arr.filter(creates, (stmt) => Str.includes(" TO metric_catalog AS")(stmt))
+		// Every view writing metric_catalog must emit the new column, so all of them are replaced.
+		expect([...recreated].sort()).toEqual([...catalogViews].sort())
+		for (const view of recreated) expect(view).toContain("AS Temporalities")
+		expect(migration_0084_metric_catalog_key_rollups.requiredForIngest).toBe(false)
+	})
+
+	// Each statement is a durable step: a stall between a drop and its create leaves that view
+	// missing, and points ingested meanwhile never reach its target.
+	it("recreates each view in the step right after its drop, and fails the apply when a step fails", () => {
+		const dropped = Arr.flatMap(statements, (stmt, index) =>
+			Str.startsWith("DROP VIEW IF EXISTS ")(stmt)
+				? [{ view: Str.replace("DROP VIEW IF EXISTS ", "")(stmt), next: statements[index + 1] ?? "" }]
+				: [],
+		)
+		expect(dropped).toHaveLength(18)
+		for (const { view, next } of dropped) {
+			expect(next, view).toMatch(new RegExp(`^CREATE MATERIALIZED VIEW IF NOT EXISTS ${view} TO `))
+		}
+		expect(migrationFailureIsSkippable(migration_0084_metric_catalog_key_rollups)).toBe(false)
+	})
+
+	it("drops each view it creates first, and creates metric_resources before the views that read or write it", () => {
+		const drops = Arr.map(
+			Arr.filter(statements, (stmt) => Str.startsWith("DROP VIEW IF EXISTS ")(stmt)),
+			(stmt) => Str.replace("DROP VIEW IF EXISTS ", "")(stmt),
+		)
+		expect([...drops].sort()).toEqual(Arr.map(creates, viewName).sort())
+		const table = indexWhere(statements, (stmt) =>
+			Str.startsWith("CREATE TABLE IF NOT EXISTS metric_resources (")(stmt),
+		)
+		expect(statements[table + 1]).toBe(
+			"ALTER TABLE metric_resources MODIFY SETTING ttl_only_drop_parts = 1",
+		)
+		const touching = Arr.filter(
+			Arr.map(statements, (stmt, index) => ({ stmt, index })),
+			({ stmt }) =>
+				Str.startsWith("CREATE MATERIALIZED VIEW")(stmt) && Str.includes("metric_resources")(stmt),
+		)
+		// Four views write it and two fold it into the attribute rollups.
+		expect(touching).toHaveLength(6)
+		for (const { index } of touching) expect(index).toBeGreaterThan(table)
+	})
+
+	it("creates every view as the schema ships it, and backfills nothing", () => {
+		for (const view of creates) expect(latestSnapshotStatements).toContain(view)
+		expect(Arr.filter(statements, isBackfill)).toEqual([])
+		// The sum label views are unchanged, so they are left alone.
+		expect(Arr.map(creates, viewName)).not.toContain("metric_attribute_keys_mv")
 	})
 })
 

@@ -66,6 +66,11 @@ export interface SelectorPlan {
 	/** Stored name to the Prometheus name its series carry. */
 	readonly promNames: ReadonlyMap<string, string>
 	readonly compiled: ReturnType<typeof compileSelector>
+	/**
+	 * The same read from raw points alone, for a warehouse without `metric_resources`
+	 * (`isMissingMetricResources`). Only the synthesized `target_info` has one.
+	 */
+	readonly withoutRollup?: ReturnType<typeof compileSelector>
 }
 
 /** A matcher on a series without a bucket bound, whose `le` is an attribute: every one runs in SQL. */
@@ -78,6 +83,7 @@ const compileSelector = (
 		readonly table: PromqlSelectorSource
 		readonly component: MetricComponent
 		readonly targets: ReadonlyArray<PromNameTarget>
+		readonly targetInfoRollup?: boolean | undefined
 	},
 	options: SelectorPlanOptions,
 ) => {
@@ -87,6 +93,7 @@ const compileSelector = (
 			table: group.table,
 			component: group.component,
 			targets: group.targets,
+			targetInfoRollup: group.targetInfoRollup,
 			widthMs: request.widthMs,
 			needsValues: request.needsValues,
 			accumulateDeltas: request.accumulateDeltas === true,
@@ -153,13 +160,20 @@ export const selectsTargetInfo = (matchers: ReadonlyArray<LabelMatcher>): boolea
 	)
 }
 
-/** The synthesized `target_info`: one query over every metric table, read like a gauge. */
-const targetInfoPlan = (request: SelectorRequest, options: SelectorPlanOptions): SelectorPlan => ({
-	table: TARGET_INFO_NAME,
-	component: "value",
-	promNames: new Map([[TARGET_INFO_METRIC, TARGET_INFO_NAME]]),
-	compiled: compileSelector(request, { table: TARGET_INFO_NAME, component: "value", targets: [] }, options),
-})
+/**
+ * The synthesized `target_info`, read like a gauge: one query over `metric_resources` and, before
+ * its coverage starts, every metric table.
+ */
+const targetInfoPlan = (request: SelectorRequest, options: SelectorPlanOptions): SelectorPlan => {
+	const group = { table: TARGET_INFO_NAME, component: "value", targets: [] } as const
+	return {
+		table: TARGET_INFO_NAME,
+		component: "value",
+		promNames: new Map([[TARGET_INFO_METRIC, TARGET_INFO_NAME]]),
+		compiled: compileSelector(request, group, options),
+		withoutRollup: compileSelector(request, { ...group, targetInfoRollup: false }, options),
+	}
+}
 
 /**
  * One compiled query per (table, component) the selector's name resolves to, and one more for
