@@ -10,12 +10,12 @@ import { Array as Arr, Number as Num, Record as Rec } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { from, fromQuery, param } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { TRACE_GENAI_MAX_NAMES } from "@maple/query-client"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../../datetime"
 import { orgIdParam } from "../tables"
 import { nettedReportersExpr, sessionLlmCalls, sessionUsageSum, traceUsageColumns } from "./ai-span-columns"
 
-/** Distinct models kept per trace: a list cell shows one name or a count. */
-export const TRACE_GENAI_MAX_NAMES = 20
+export { TRACE_GENAI_MAX_NAMES }
 
 export interface TraceGenAiMeasuresOpts {
 	/** The traces of one page. Never empty: an empty page has nothing to read. */

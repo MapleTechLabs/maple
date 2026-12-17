@@ -1,5 +1,9 @@
 import { Array as Arr, Effect, Number as Num, Option } from "effect"
-import { traceGenAiMeasures, type TraceGenAiMeasure } from "@maple/query-engine/observability"
+import {
+	genAiModelLabel,
+	traceGenAiMeasures,
+	type TraceGenAiMeasure,
+} from "@maple/query-engine/observability"
 import { formatNumber } from "./format"
 import { withTenantExecutor } from "./query-warehouse"
 
@@ -41,13 +45,7 @@ export const genAiCell = (genAi: TraceGenAiMeasure | undefined): string =>
 		onSome: (measure) =>
 			Arr.join(
 				[
-					...(measure.models.length === 0
-						? []
-						: [
-								measure.models.length > 1
-									? `${measure.models.length} models`
-									: (measure.models[0] ?? ""),
-							]),
+					...(measure.models.length === 0 ? [] : [genAiModelLabel(measure.models)]),
 					...(measure.totalTokens > 0
 						? [
 								`${formatNumber(measure.inputTokens)} in / ${formatNumber(measure.outputTokens)} out tok`,

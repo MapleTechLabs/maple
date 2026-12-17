@@ -4,6 +4,7 @@
 import { Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { parseWarehouseDateTime } from "@maple/query-client/datetime"
+import { genAiModelLabel } from "@maple/query-client/trace-genai"
 import { formatCost } from "@maple/agent-sessions"
 import { formatDuration, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
@@ -102,7 +103,7 @@ const GENAI_COLUMNS = [
 		header: "Model",
 		width: 150,
 		skeleton: "w-20",
-		responsive: "hidden @min-[800px]/page:table-cell",
+		responsive: "hidden @min-[960px]/page:table-cell",
 	},
 	{
 		id: "genAiCost",
@@ -292,10 +293,6 @@ const RootSpanCell = <M>(
 	)
 }
 
-/** What the Model cell says: the one model, or how many the trace ran on. */
-export const genAiModelLabel = (models: ReadonlyArray<string>): string =>
-	models.length > 1 ? `${models.length} models` : (models[0] ?? "")
-
 const GENAI_COST_HINT = "As the instrumentation priced the calls"
 
 const wholeNumber = (value: number): string => value.toLocaleString("en-US")
@@ -308,7 +305,7 @@ const GenAiCells = <M>(h: Html.H<M>, row: TraceRow) => {
 	const genAi = row.genAi
 	const models = genAi?.models ?? []
 	return [
-		TableCell(h, cn(CELL, "hidden @min-[800px]/page:table-cell")).children(
+		TableCell(h, cn(CELL, "hidden @min-[960px]/page:table-cell")).children(
 			genAi === null
 				? ""
 				: VStack(h, { shrink: true }).children(
