@@ -3,8 +3,15 @@ import { execFileSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, posix, resolve, win32 } from "node:path"
 import { Effect, Graph } from "effect"
-import { graphReport, type jsonReport, review, tree } from "./effect-audit"
-import { type Access, auditPath, type Service } from "./lib/effect-audit-scan"
+import { graphReport, jsonReport, review, scoreReport, tree } from "./effect-audit"
+import { type Access, auditPath, type Provision, type Service, type Write } from "./lib/effect-audit-scan"
+import {
+	compareScoreReports,
+	formatScoreReport,
+	parseBaselineReport,
+	scoreAudit,
+	type ScoreReport,
+} from "./lib/effect-score"
 
 test("Windows source paths match Git without changing literal POSIX backslashes", () => {
 	const git = "apps/api/src/routes/orders.ts"
@@ -744,6 +751,770 @@ test("detects Effect layer composition dependencies without sibling false positi
 		// Opaque multi-service layer: neither OpaqueA nor OpaqueB gets a guessed edge to Base.
 		expect(fixture.query("--focus", "OpaqueA").edges).toEqual([])
 		expect(fixture.query("--focus", "OpaqueB").edges).toEqual([])
+	} finally {
+		fixture.cleanup()
+	}
+}, 30_000)
+
+function makeServiceNode(file: string, name: string, lines = 80): Service {
+	return {
+		file,
+		line: 1,
+		id: `${file}#${name}`,
+		name,
+		key: `@test/${name}`,
+		implementations: lines > 0 ? [{ file, line: 10, lines }] : [],
+	}
+}
+
+test("scoring recommends stop for clean architecture with cohesive coordinators and legitimate collaboration", () => {
+	const writes: Write[] = []
+	const provisions: Provision[] = []
+	const graph = Graph.directed<Service, Access>((draft) => {
+		const db = Graph.addNode(
+			draft,
+			makeServiceNode("packages/backend/src/platform/Database.ts", "Database", 20),
+		)
+		Graph.addNode(draft, makeServiceNode("lib/cache/src/EdgeCache.ts", "EdgeCache", 20))
+
+		// Same-domain 9-dep coordinator (8 same-domain providers + Database) -> must NOT be penalized.
+		const sync = Graph.addNode(
+			draft,
+			makeServiceNode("packages/backend/src/services/cost/CostSyncService.ts", "CostSyncService", 420),
+		)
+		Graph.addEdge(draft, sync, db, {
+			file: "packages/backend/src/services/cost/CostSyncService.ts",
+			line: 20,
+			via: "yield*",
+			target: "packages/backend/src/platform/Database.ts#Database",
+		})
+		for (let i = 1; i <= 8; i++) {
+			const providerFile = `packages/backend/src/services/cost/Provider${i}.ts`
+			const provider = Graph.addNode(draft, makeServiceNode(providerFile, `CostProvider${i}`, 60))
+			Graph.addEdge(draft, sync, provider, {
+				file: "packages/backend/src/services/cost/CostSyncService.ts",
+				line: 20 + i,
+				via: "yield*",
+				target: `${providerFile}#CostProvider${i}`,
+			})
+		}
+
+		// Compact read-only cross-domain aggregator (8 deps across 5 external domains, 0 writes, 180 lines) -> must NOT be penalized.
+		const aggFile = "packages/backend/src/services/security/PostureAggregator.ts"
+		const agg = Graph.addNode(draft, makeServiceNode(aggFile, "PostureAggregator", 180))
+		const domains = ["org", "billing", "alerts", "audit", "uptime", "slos", "cost", "errors"]
+		for (let i = 0; i < domains.length; i++) {
+			const d = domains[i]!
+			const depFile = `packages/backend/src/services/${d}/${d}Reader.ts`
+			const dep = Graph.addNode(draft, makeServiceNode(depFile, `${d}Reader`, 50))
+			Graph.addEdge(draft, agg, dep, {
+				file: aggFile,
+				line: 15 + i,
+				via: "yield*",
+				target: `${depFile}#${d}Reader`,
+			})
+		}
+
+		// Same-domain collaborating writers on ScrapeTargets -> 0 penalty.
+		const mgmtFile = "packages/backend/src/services/integrations/ScrapeMgmt.ts"
+		const runtimeFile = "packages/backend/src/services/integrations/ScrapeRuntime.ts"
+		Graph.addNode(draft, makeServiceNode(mgmtFile, "ScrapeMgmt", 300))
+		Graph.addNode(draft, makeServiceNode(runtimeFile, "ScrapeRuntime", 250))
+		writes.push(
+			{
+				file: mgmtFile,
+				line: 40,
+				table: "ScrapeTargets",
+				operation: "insertInto",
+				owner: `${mgmtFile}#ScrapeMgmt`,
+				source: "orm",
+			},
+			{
+				file: runtimeFile,
+				line: 50,
+				table: "ScrapeTargets",
+				operation: "update",
+				owner: `${runtimeFile}#ScrapeRuntime`,
+				source: "raw-sql",
+			},
+		)
+
+		// Helper-mediated cross-domain table write (only 1 direct domain; other domain calls helper) -> 0 penalty.
+		const alertFile = "packages/backend/src/services/alerts/AlertOwner.ts"
+		const sloFile = "packages/backend/src/services/slos/SloCaller.ts"
+		Graph.addNode(draft, makeServiceNode(alertFile, "AlertOwner", 200))
+		Graph.addNode(draft, makeServiceNode(sloFile, "SloCaller", 120))
+		writes.push(
+			{
+				file: alertFile,
+				line: 30,
+				table: "AlertRules",
+				operation: "update",
+				owner: `${alertFile}#AlertOwner`,
+				source: "orm",
+			},
+			{
+				file: alertFile,
+				line: 90,
+				table: "AlertRules",
+				operation: "deleteFrom",
+				owner: `${sloFile}#SloCaller`,
+				helper: "deleteManagedRule",
+				source: "orm",
+			},
+		)
+
+		// Legitimate Layer.provide wiring on a facade.
+		const facadeFile = "packages/backend/src/services/security/PostureFacade.ts"
+		Graph.addNode(draft, makeServiceNode(facadeFile, "PostureFacade", 60))
+		provisions.push({
+			file: facadeFile,
+			line: 65,
+			source: `${facadeFile}#PostureFacade`,
+			target: "lib/cache/src/EdgeCache.ts#EdgeCache",
+			via: "Layer.provide",
+		})
+	})
+
+	const first = scoreReport({ files: 20, graph, consumers: [], writes, provisions })
+	const second = scoreReport({ files: 20, graph, consumers: [], writes, provisions })
+	expect(first).toEqual(second)
+	expect(first.action).toBe("stop")
+	expect(first.stoppingRule.canAutoStop).toBe(true)
+	expect(first.scores).toEqual({ overall: 100, hard: 100, advisory: 100 })
+	expect(first.hard.violationCount).toBe(0)
+	expect(first.advisory.context.sameDomainSharedTables).toBe(1)
+	expect(first.advisory.context.helperMediatedCrossDomainTables).toBe(1)
+	expect(first.advisory.context.retainedCoordinators.map((c) => c.name)).toEqual([
+		"CostSyncService",
+		"PostureAggregator",
+	])
+	expect(first.coverage.confidence).toBe("high")
+	expect(first.reasons).toEqual([])
+})
+
+test("scoring recommends review for ambiguous advisory hotspots or low scan confidence", () => {
+	// Case A: zero hard violations, but direct cross-domain table writes + a near-cliff stateful service.
+	const writesA: Write[] = []
+	const graphA = Graph.directed<Service, Access>((draft) => {
+		const intFile = "packages/backend/src/services/integrations/VercelService.ts"
+		const orgFile = "packages/backend/src/services/org/SourcesService.ts"
+		const retFile = "packages/backend/src/services/retention/RetentionService.ts"
+		const vercel = Graph.addNode(draft, makeServiceNode(intFile, "VercelService", 965))
+		const org = Graph.addNode(draft, makeServiceNode(orgFile, "SourcesService", 320))
+		Graph.addNode(draft, makeServiceNode(retFile, "RetentionService", 240))
+		Graph.addEdge(draft, vercel, org, {
+			file: intFile,
+			line: 20,
+			via: "yield*",
+			target: `${orgFile}#SourcesService`,
+		})
+
+		for (let i = 0; i < 10; i++) {
+			writesA.push({
+				file: intFile,
+				line: 100 + i,
+				table: "VercelDeployments",
+				operation: "insertInto",
+				owner: `${intFile}#VercelService`,
+				source: "orm",
+			})
+		}
+		writesA.push(
+			{
+				file: intFile,
+				line: 200,
+				table: "Sources",
+				operation: "deleteFrom",
+				owner: `${intFile}#VercelService`,
+				source: "orm",
+			},
+			{
+				file: orgFile,
+				line: 80,
+				table: "Sources",
+				operation: "update",
+				owner: `${orgFile}#SourcesService`,
+				source: "orm",
+			},
+			{
+				file: retFile,
+				line: 90,
+				table: "Sources",
+				operation: "update",
+				owner: `${retFile}#RetentionService`,
+				source: "orm",
+			},
+		)
+	})
+
+	const reportA = scoreReport({ files: 10, graph: graphA, consumers: [], writes: writesA })
+	expect(reportA.hard.passed).toBe(true)
+	expect(reportA.hard.score).toBe(100)
+	expect(reportA.action).toBe("review")
+	expect(reportA.stoppingRule.canAutoStop).toBe(false)
+	expect(reportA.advisory.categories.directCrossDomainWrites.count).toBe(1)
+	expect(reportA.advisory.categories.serviceHotspots.count).toBe(1)
+	expect(reportA.reasons.map((r) => `${r.tier}/${r.priority}:${r.subject}`)).toEqual([
+		"advisory/high:Sources",
+		"advisory/medium:VercelService",
+	])
+	expect(formatScoreReport(reportA)).toContain("Action: REVIEW")
+
+	// Case B: clean hard + clean advisory, but an unattributed write targets a repository-owned table -> low confidence -> review.
+	const repoFile = "packages/backend/src/services/orders/OrderRepository.ts"
+	const graphB = Graph.directed<Service, Access>((draft) => {
+		Graph.addNode(draft, makeServiceNode(repoFile, "OrderRepository", 150))
+	})
+	const writesB: Write[] = [
+		{
+			file: repoFile,
+			line: 25,
+			table: "Orders",
+			operation: "insertInto",
+			owner: `${repoFile}#OrderRepository`,
+			source: "orm",
+		},
+		{
+			file: "packages/backend/src/services/billing/dynamic-helper.ts",
+			line: 42,
+			table: "Orders",
+			operation: "update",
+			source: "orm",
+		},
+	]
+	const reportB = scoreReport({ files: 4, graph: graphB, consumers: [], writes: writesB })
+	expect(reportB.hard.score).toBe(100)
+	expect(reportB.advisory.score).toBe(100)
+	expect(reportB.coverage.confidence).toBe("low")
+	expect(reportB.coverage.unattributedWritesOnRepoTables).toBe(1)
+	expect(reportB.action).toBe("review")
+	expect(reportB.stoppingRule.canAutoStop).toBe(false)
+	expect(reportB.reasons.some((r) => r.tier === "coverage" && r.category === "scan-coverage")).toBe(true)
+
+	// Case C: empty scan must never report high confidence or stop.
+	const emptyGraph = Graph.directed<Service, Access>(() => {})
+	const emptyReport = scoreReport({ files: 0, graph: emptyGraph, consumers: [], writes: [] })
+	expect(emptyReport.coverage.confidence).toBe("low")
+	expect(emptyReport.action).toBe("review")
+	expect(emptyReport.stoppingRule.canAutoStop).toBe(false)
+})
+
+test("scoring recommends continue for hard guardrail violations and caps overall below clean codebases", () => {
+	const repoFile = "packages/backend/src/services/orders/OrderRepository.ts"
+	const billingFile = "packages/backend/src/services/billing/BillingService.ts"
+	const dbFile = "packages/backend/src/platform/Database.ts"
+	const graph = Graph.directed<Service, Access>((draft) => {
+		const db = Graph.addNode(draft, makeServiceNode(dbFile, "Database", 20))
+		const repo = Graph.addNode(draft, makeServiceNode(repoFile, "OrderRepository", 200))
+		const billing = Graph.addNode(draft, makeServiceNode(billingFile, "BillingService", 1050))
+		Graph.addEdge(draft, repo, billing, {
+			file: repoFile,
+			line: 18,
+			via: "yield*",
+			target: `${billingFile}#BillingService`,
+		})
+		Graph.addEdge(draft, billing, repo, {
+			file: billingFile,
+			line: 24,
+			via: "yield*",
+			target: `${repoFile}#OrderRepository`,
+		})
+		Graph.addEdge(draft, repo, db, {
+			file: repoFile,
+			line: 17,
+			via: "yield*",
+			target: `${dbFile}#Database`,
+		})
+	})
+	const consumers: Access[] = [
+		{ file: "apps/api/src/routes/orders.ts", line: 12, via: "yield*", target: `${dbFile}#Database` },
+	]
+	const writes: Write[] = [
+		{
+			file: repoFile,
+			line: 40,
+			table: "Orders",
+			operation: "insertInto",
+			owner: `${repoFile}#OrderRepository`,
+			source: "orm",
+		},
+		{
+			file: billingFile,
+			line: 60,
+			table: "Orders",
+			operation: "update",
+			owner: `${billingFile}#BillingService`,
+			source: "orm",
+		},
+	]
+
+	const report = scoreReport({ files: 5, graph, consumers, writes })
+	expect(report.action).toBe("continue")
+	expect(report.stoppingRule.canAutoStop).toBe(false)
+	expect(report.hard.passed).toBe(false)
+	expect(report.hard.byRule).toEqual({
+		cycle: 1,
+		"shared-write": 1,
+		"repository-dependency": 1,
+		"direct-storage": 1,
+		split: 1,
+		other: 0,
+	})
+	expect(report.scores.overall).toBeLessThanOrEqual(49)
+	expect(report.reasons[0]?.tier).toBe("hard")
+	expect(report.reasons[0]?.priority).toBe("critical")
+	// Strict split service must not be double-counted in advisory serviceHotspots.
+	expect(report.advisory.categories.serviceHotspots.count).toBe(0)
+
+	// Raw `--json` findings (which omit `serviceId`) must score identically to live `scoreReport`.
+	const rawJson = jsonReport(
+		{ files: 5, graph, consumers, writes },
+		review({ files: 5, graph, consumers, writes }),
+	)
+	const fromRaw = parseBaselineReport(rawJson)
+	expect(fromRaw.ok).toBe(true)
+	if (fromRaw.ok) {
+		expect(fromRaw.report.scores).toEqual(report.scores)
+		expect(fromRaw.report.hard.strictSplitServiceIds).toEqual(report.hard.strictSplitServiceIds)
+		expect(fromRaw.report.advisory.categories.serviceHotspots.count).toBe(0)
+	}
+
+	// Unknown hard rule goes to `other`, never mislabeled as `direct-storage`.
+	const unknownRuleReport = scoreAudit({
+		files: rawJson.files,
+		services: rawJson.services,
+		writes: rawJson.writes,
+		findings: [{ rule: "future-rule", file: billingFile, line: 10, message: "Future boundary check" }],
+		limitations: rawJson.limitations,
+	})
+	expect(unknownRuleReport.hard.byRule.other).toBe(1)
+	expect(unknownRuleReport.hard.byRule["direct-storage"]).toBe(0)
+})
+
+test("baseline comparison catches per-finding swaps, private helpers, target-level layer shifts, and sprawl monotonicity", () => {
+	const intFile = "packages/backend/src/services/integrations/BigService.ts"
+	const orgFile = "packages/backend/src/services/org/OwnerService.ts"
+	const extraDomainFiles = [
+		"packages/backend/src/services/alerts/A.ts",
+		"packages/backend/src/services/billing/B.ts",
+		"packages/backend/src/services/auth/C.ts",
+		"packages/backend/src/services/cost/D.ts",
+		"packages/backend/src/services/slos/E.ts",
+		"packages/backend/src/services/uptime/F.ts",
+	]
+
+	function buildSnapshot(opts: {
+		bigLines: number
+		directDepIndices: number[]
+		provOnlyIndices: number[]
+		crossWriteMode: "none" | "direct" | "private-helper"
+		extraUnattributedWrite?: boolean
+		addCycle?: boolean
+		secondBigLines?: number
+		addSiblingService?: boolean
+	}) {
+		const provisions: Provision[] = []
+		const secondFile = "packages/backend/src/services/integrations/OtherService.ts"
+		const graph = Graph.directed<Service, Access>((draft) => {
+			const big = Graph.addNode(draft, makeServiceNode(intFile, "BigService", opts.bigLines))
+			const owner = Graph.addNode(draft, makeServiceNode(orgFile, "OwnerService", 200))
+			if (opts.secondBigLines !== undefined) {
+				Graph.addNode(draft, makeServiceNode(secondFile, "OtherService", opts.secondBigLines))
+			}
+			if (opts.addSiblingService) {
+				const sibFile = "packages/backend/src/services/integrations/BigServicePartB.ts"
+				Graph.addNode(draft, makeServiceNode(sibFile, "BigServicePartB", 180))
+			}
+			const depNodes = extraDomainFiles.map((f, i) =>
+				Graph.addNode(draft, makeServiceNode(f, `Dep${i}`, 40)),
+			)
+			for (let i = 0; i < 4; i++) {
+				const sameFile = `packages/backend/src/services/integrations/Same${i}.ts`
+				depNodes.push(Graph.addNode(draft, makeServiceNode(sameFile, `Same${i}`, 40)))
+			}
+			for (const idx of opts.directDepIndices) {
+				const target = depNodes[idx]!
+				const targetSvc = Graph.getNode(draft, target)
+				if (targetSvc._tag === "Some") {
+					Graph.addEdge(draft, big, target, {
+						file: intFile,
+						line: 20 + idx,
+						via: "yield*",
+						target: targetSvc.value.id,
+					})
+				}
+			}
+			for (const idx of opts.provOnlyIndices) {
+				const target = depNodes[idx]!
+				const targetSvc = Graph.getNode(draft, target)
+				if (targetSvc._tag === "Some") {
+					provisions.push({
+						file: intFile,
+						line: 100 + idx,
+						source: `${intFile}#BigService`,
+						target: targetSvc.value.id,
+						via: "Layer.provide",
+					})
+				}
+			}
+			if (opts.addCycle) {
+				Graph.addEdge(draft, big, owner, {
+					file: intFile,
+					line: 90,
+					via: "yield*",
+					target: `${orgFile}#OwnerService`,
+				})
+				Graph.addEdge(draft, owner, big, {
+					file: orgFile,
+					line: 91,
+					via: "yield*",
+					target: `${intFile}#BigService`,
+				})
+			}
+		})
+		const writes: Write[] = [
+			{
+				file: orgFile,
+				line: 50,
+				table: "SharedConfig",
+				operation: "update",
+				owner: `${orgFile}#OwnerService`,
+				source: "orm",
+			},
+		]
+		if (opts.crossWriteMode === "direct") {
+			writes.push({
+				file: intFile,
+				line: 55,
+				table: "SharedConfig",
+				operation: "update",
+				owner: `${intFile}#BigService`,
+				source: "orm",
+			})
+		} else if (opts.crossWriteMode === "private-helper") {
+			writes.push({
+				file: intFile,
+				line: 15,
+				table: "SharedConfig",
+				operation: "update",
+				owner: `${intFile}#BigService`,
+				helper: "privateUpdateConfig",
+				source: "orm",
+			})
+		}
+		if (opts.extraUnattributedWrite) {
+			writes.push({
+				file: "packages/backend/src/services/integrations/opaque.ts",
+				line: 12,
+				table: "SharedConfig",
+				operation: "update",
+				source: "orm",
+			})
+		}
+		return scoreReport({ files: 12, graph, consumers: [], writes, provisions })
+	}
+
+	const baseline = buildSnapshot({
+		bigLines: 960,
+		directDepIndices: [0, 1, 2, 3, 6, 7, 8, 9],
+		provOnlyIndices: [],
+		crossWriteMode: "direct",
+	})
+
+	// 1. Clean improvement: narrowed BigService size and removed unmediated cross-domain write.
+	const cleanAfter = buildSnapshot({
+		bigLines: 520,
+		directDepIndices: [0, 1, 2, 3],
+		provOnlyIndices: [],
+		crossWriteMode: "none",
+	})
+	const improved = compareScoreReports(baseline, cleanAfter, "before.json")
+	expect(improved.verdict).toBe("improved")
+	expect(improved.regressions).toEqual([])
+	expect(improved.improvements.length).toBeGreaterThanOrEqual(2)
+
+	// 2. Private same-domain helper extraction must NOT clear an unmediated cross-domain write.
+	const privateHelperAfter = buildSnapshot({
+		bigLines: 960,
+		directDepIndices: [0, 1, 2, 3, 6, 7, 8, 9],
+		provOnlyIndices: [],
+		crossWriteMode: "private-helper",
+	})
+	expect(privateHelperAfter.advisory.categories.directCrossDomainWrites.count).toBe(1)
+	expect(privateHelperAfter.scores.advisory).toBe(baseline.scores.advisory)
+	expect(compareScoreReports(baseline, privateHelperAfter, "before.json").verdict).toBe("unchanged")
+
+	// 3. Hidden-write regression: removed cross-domain write by hiding it as an unattributed write -> mixed.
+	const hiddenWrite = buildSnapshot({
+		bigLines: 520,
+		directDepIndices: [0, 1, 2, 3],
+		provOnlyIndices: [],
+		crossWriteMode: "none",
+		extraUnattributedWrite: true,
+	})
+	const mixed = compareScoreReports(baseline, hiddenWrite, "before.json")
+	expect(mixed.verdict).toBe("mixed")
+	expect(
+		mixed.regressions.some((r) => r.axis === "coverage" && r.kind === "unattributed-writes-increased"),
+	).toBe(true)
+
+	// 4. Hard finding swap under the same rule (split on BigService -> split on OtherService) is regressed, never unchanged.
+	const splitA = buildSnapshot({
+		bigLines: 1050,
+		secondBigLines: 200,
+		directDepIndices: [0, 1],
+		provOnlyIndices: [],
+		crossWriteMode: "none",
+	})
+	const splitB = buildSnapshot({
+		bigLines: 200,
+		secondBigLines: 1050,
+		directDepIndices: [0, 1],
+		provOnlyIndices: [],
+		crossWriteMode: "none",
+	})
+	const swappedHard = compareScoreReports(splitA, splitB, "split-a.json")
+	expect(swappedHard.verdict).toBe("regressed")
+	expect(swappedHard.regressions.some((r) => r.axis === "hard" && r.subject === "split")).toBe(true)
+
+	// 5. Fixing one hard violation (split) while introducing a different hard violation (cycle) is regressed, never mixed.
+	const fixedSplitAddedCycle = buildSnapshot({
+		bigLines: 520,
+		secondBigLines: 200,
+		directDepIndices: [0, 1],
+		provOnlyIndices: [],
+		crossWriteMode: "none",
+		addCycle: true,
+	})
+	const hardSwapCrossRule = compareScoreReports(splitA, fixedSplitAddedCycle, "split-a.json")
+	expect(hardSwapCrossRule.verdict).toBe("regressed")
+	expect(hardSwapCrossRule.regressions.some((r) => r.axis === "hard" && r.subject === "cycle")).toBe(true)
+
+	// 6. Per-target Layer.provide shift caught even on a small 4-dep service, while unrelated provision does not false-positive.
+	const smallBefore = buildSnapshot({
+		bigLines: 200,
+		directDepIndices: [0, 1, 2, 3],
+		provOnlyIndices: [],
+		crossWriteMode: "none",
+	})
+	const smallShifted = buildSnapshot({
+		bigLines: 200,
+		directDepIndices: [0, 1, 2],
+		provOnlyIndices: [3],
+		crossWriteMode: "none",
+	})
+	const smallUnrelatedProv = buildSnapshot({
+		bigLines: 200,
+		directDepIndices: [0, 1, 2],
+		provOnlyIndices: [6],
+		crossWriteMode: "none",
+	})
+	expect(
+		compareScoreReports(smallBefore, smallShifted, "small.json").regressions.some(
+			(r) => r.axis === "anti-gaming" && r.kind === "layer-provision-shift",
+		),
+	).toBe(true)
+	expect(compareScoreReports(smallBefore, smallUnrelatedProv, "small.json").regressions).toEqual([])
+
+	// 7. Sprawl severity worsening (4 -> 6 external domains) is regressed, and 7 -> 8 deps never lowers penalty.
+	const sprawl4 = buildSnapshot({
+		bigLines: 520,
+		directDepIndices: [0, 1, 2, 3],
+		provOnlyIndices: [],
+		crossWriteMode: "none",
+	})
+	const sprawl6Deps7 = buildSnapshot({
+		bigLines: 520,
+		directDepIndices: [0, 1, 2, 3, 4, 5, 6],
+		provOnlyIndices: [],
+		crossWriteMode: "none",
+	})
+	const sprawl6Deps8 = buildSnapshot({
+		bigLines: 520,
+		directDepIndices: [0, 1, 2, 3, 4, 5, 6, 7],
+		provOnlyIndices: [],
+		crossWriteMode: "none",
+	})
+	expect(compareScoreReports(sprawl4, sprawl6Deps7, "sprawl4.json").verdict).toBe("regressed")
+	expect(sprawl6Deps8.scores.advisory).toBeLessThanOrEqual(sprawl6Deps7.scores.advisory)
+
+	// 8. De-escalation from hard strict-split (1050 lines) down to advisory hotspot (940 lines) is improved.
+	const deescalatedAfter = buildSnapshot({
+		bigLines: 940,
+		secondBigLines: 200,
+		directDepIndices: [0, 1],
+		provOnlyIndices: [],
+		crossWriteMode: "none",
+	})
+	const deescalated = compareScoreReports(splitA, deescalatedAfter, "hard-before.json")
+	expect(deescalated.verdict).toBe("improved")
+	expect(deescalated.regressions).toEqual([])
+	expect(deescalated.notes.some((n) => n.kind === "service-hotspot-deescalated")).toBe(true)
+
+	// 9. Sibling service added when shrinking a hotspot emits an anti-gaming review note.
+	const siblingSplit = buildSnapshot({
+		bigLines: 520,
+		directDepIndices: [0, 1, 2, 3],
+		provOnlyIndices: [],
+		crossWriteMode: "none",
+		addSiblingService: true,
+	})
+	expect(
+		compareScoreReports(baseline, siblingSplit, "before.json").notes.some(
+			(n) => n.axis === "anti-gaming" && n.kind === "same-domain-service-added-on-shrink",
+		),
+	).toBe(true)
+
+	// 10. Compact coordinator with 0 direct writes (only conservatively attributed helper writes) is retained with 0 penalty.
+	const evalFile = "packages/backend/src/services/alerts/AlertEvaluation.ts"
+	const evalGraph = Graph.directed<Service, Access>((draft) => {
+		const ev = Graph.addNode(draft, makeServiceNode(evalFile, "AlertEvaluation", 87))
+		for (let i = 0; i < 6; i++) {
+			const dep = Graph.addNode(draft, makeServiceNode(extraDomainFiles[i]!, `Source${i}`, 40))
+			Graph.addEdge(draft, ev, dep, {
+				file: evalFile,
+				line: 10 + i,
+				via: "yield*",
+				target: `${extraDomainFiles[i]}#Source${i}`,
+			})
+		}
+		for (let i = 0; i < 2; i++) {
+			const sameFile = `packages/backend/src/services/alerts/Local${i}.ts`
+			const dep = Graph.addNode(draft, makeServiceNode(sameFile, `Local${i}`, 40))
+			Graph.addEdge(draft, ev, dep, {
+				file: evalFile,
+				line: 20 + i,
+				via: "yield*",
+				target: `${sameFile}#Local${i}`,
+			})
+		}
+	})
+	const evalWrites: Write[] = Array.from({ length: 20 }, (_, i) => ({
+		file: "packages/backend/src/services/alerts/alert-rule-operations.ts",
+		line: 50 + i,
+		table: "AlertIncidents",
+		operation: "update",
+		owner: `${evalFile}#AlertEvaluation`,
+		helper: "makeAlertRuleOperations",
+		source: "orm",
+	}))
+	const evalReport = scoreReport({ files: 10, graph: evalGraph, consumers: [], writes: evalWrites })
+	expect(evalReport.advisory.categories.serviceHotspots.count).toBe(0)
+	expect(evalReport.advisory.context.retainedCoordinators.map((c) => c.name)).toEqual(["AlertEvaluation"])
+})
+
+test("CLI --score, --score --json, --limit and --baseline work end-to-end and preserve flag validation", () => {
+	const fixture = withFixture((write) => {
+		write(
+			"packages/db/src/tables/items.ts",
+			`
+			import * as PG from "@maple-dev/effect-orm/postgres"
+			export const Items = PG.table("items", {})
+		`,
+		)
+		write(
+			"packages/backend/src/services/org/ItemsService.ts",
+			`
+			import { Context, Effect } from "effect"
+			import * as PG from "@maple-dev/effect-orm/postgres"
+			import { Items } from "../../../../db/src/tables/items"
+			export class ItemsService extends Context.Service<ItemsService>()("items", {
+				make: Effect.gen(function* () {
+					PG.insertInto(Items)
+					return {}
+				}),
+			}) {}
+		`,
+		)
+		write(
+			"packages/backend/src/services/billing/BillingItemsService.ts",
+			`
+			import { Context, Effect } from "effect"
+			import * as PG from "@maple-dev/effect-orm/postgres"
+			import { Items } from "../../../../db/src/tables/items"
+			export class BillingItemsService extends Context.Service<BillingItemsService>()("billing-items", {
+				make: Effect.gen(function* () {
+					PG.update(Items)
+					return {}
+				}),
+			}) {}
+		`,
+		)
+	})
+	try {
+		const rawScoreJson = fixture.run("--score", "--json")
+		const scoreBefore: ScoreReport = JSON.parse(rawScoreJson)
+		expect(scoreBefore.hard.passed).toBe(true)
+		expect(scoreBefore.advisory.categories.directCrossDomainWrites.count).toBe(1)
+		expect(scoreBefore.reasons).toHaveLength(1)
+		expect(scoreBefore.reasons[0]?.subject).toBe("Items")
+
+		const scoreText = fixture.run("--score")
+		expect(scoreText).toContain("Action:")
+		expect(scoreText).toContain("Stopping rule")
+		expect(scoreText).toContain("Items")
+
+		// Save both --score --json and full --json baselines.
+		const scoreBaselinePath = join(fixture.cwd, "baseline-score.json")
+		const rawBaselinePath = join(fixture.cwd, "baseline-raw.json")
+		const badVersionPath = join(fixture.cwd, "baseline-bad-version.json")
+		const malformedPath = join(fixture.cwd, "baseline-malformed.json")
+		writeFileSync(scoreBaselinePath, rawScoreJson)
+		writeFileSync(rawBaselinePath, fixture.run("--json"))
+		writeFileSync(badVersionPath, JSON.stringify({ ...scoreBefore, schemaVersion: 99 }))
+		writeFileSync(
+			malformedPath,
+			JSON.stringify({ schemaVersion: 1, action: "stop", scores: {}, hard: {} }),
+		)
+
+		expect(parseBaselineReport(JSON.parse(rawScoreJson)).ok).toBe(true)
+		expect(parseBaselineReport({ invalid: true }).ok).toBe(false)
+		expect(parseBaselineReport({ ...scoreBefore, schemaVersion: 99 }).ok).toBe(false)
+		expect(parseBaselineReport({ schemaVersion: 1, action: "stop", scores: {}, hard: {} }).ok).toBe(false)
+		expect(() => fixture.run("--score", "--baseline", badVersionPath)).toThrow(
+			"Unsupported baseline schemaVersion",
+		)
+		expect(() => fixture.run("--score", "--baseline", malformedPath)).toThrow(
+			"Invalid --score --json baseline",
+		)
+
+		// Fix the direct cross-domain write by routing BillingItemsService through ItemsService instead.
+		writeFileSync(
+			join(fixture.cwd, "packages/backend/src/services/billing/BillingItemsService.ts"),
+			`
+			import { Context, Effect } from "effect"
+			import { ItemsService } from "../org/ItemsService"
+			export class BillingItemsService extends Context.Service<BillingItemsService>()("billing-items", {
+				make: Effect.gen(function* () {
+					yield* ItemsService
+					return {}
+				}),
+			}) {}
+		`,
+		)
+
+		const afterFromScore: ScoreReport = JSON.parse(
+			fixture.run("--score", "--json", "--baseline", scoreBaselinePath),
+		)
+		expect(afterFromScore.action).toBe("stop")
+		expect(afterFromScore.comparison?.verdict).toBe("improved")
+		expect(afterFromScore.comparison?.deltas.directCrossDomainTables).toBe(-1)
+		expect(afterFromScore.comparison?.regressions).toEqual([])
+
+		// Raw --json baseline is also accepted seamlessly.
+		const afterFromRaw: ScoreReport = JSON.parse(
+			fixture.run("--score", "--json", "--baseline", rawBaselinePath),
+		)
+		expect(afterFromRaw.comparison?.verdict).toBe("improved")
+		expect(fixture.run("--score", "--baseline", scoreBaselinePath)).toContain(
+			"Baseline comparison (IMPROVED)",
+		)
+
+		// Flag validation errors.
+		expect(() => fixture.run("--baseline", scoreBaselinePath)).toThrow("--baseline requires --score")
+		expect(() => fixture.run("--score", "--graph", "all")).toThrow("--score only supports")
+		expect(() => fixture.run("--score", "--limit", "0")).toThrow("must be positive")
 	} finally {
 		fixture.cleanup()
 	}

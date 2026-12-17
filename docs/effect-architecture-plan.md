@@ -11,6 +11,9 @@ After the three alerting changes, ten services meet the exploratory thresholds. 
 Run these from the repository root with dependencies installed. Each command scans the checkout directly. The dashboard and CLI use the same graph queries.
 
 ```bash
+bun run audit:effect --score
+bun run audit:effect --score --json > /tmp/maple-score-before.json
+bun run audit:effect --score --baseline /tmp/maple-score-before.json
 bun run audit:effect --graph split --json
 bun run audit:effect --graph writes --search ScrapeTargets --json
 bun run audit:effect --graph cross --from backend/auth --to backend/alerts --json
@@ -34,6 +37,26 @@ bun run audit:effect --graph all --json > /tmp/maple-graph.json
 ```
 
 Omit `--json` for text. In JSON, `totalMatches` counts matching services before `--limit`, `matches` lists the ranked IDs, and `nodes` also includes linked services. Node counts describe the whole scan. Use `--search` for a name, key or path substring. Pass a qualified `file#name` ID to `--focus` for ambiguous names. Focus includes links among neighbors, external reads in `consumers`, attributed `writes` and `sharedTables`.
+
+### Architecture score and stopping rule (`--score`)
+
+Use `--score` (with optional `--json`, `--limit <n>`, and `--baseline <path>`) to decide whether to continue refactoring, inspect advisory hotspots, or stop. The score keeps three axes separate so hard guardrail failures, soft advisory pressure, and static-scan blind spots never hide one another:
+
+- **Hard guardrails (`hard.score`, 0-100)**: Strict findings from `--graph issues` (`cycle` -25, `shared-write` -20, `repository-dependency` -15, `split` >=10 direct deps or >=1,000 lines -12, `direct-storage` -10). Any hard violation caps `scores.overall <= 49` and forces `action: "continue"`.
+- **Advisory architecture health (`advisory.score`, 0-100)**: Calibrated against Maple's real services across three capped categories: unmediated cross-domain table writes (cap 45), near-threshold service hotspots (cap 35), and broad non-infrastructure cross-domain sprawl (cap 20). To avoid penalizing legitimate collaboration or rewarding splits of cohesive coordinators, the model assigns **0 penalty** to:
+    - `same-domain-review` shared tables (for example, `ScrapeTargetsService` + `ScrapeTargetRuntimeService`),
+    - cross-domain table writes mediated by an owner-domain helper or a helper shared across at least two writers (moving a write into a private same-domain helper does not qualify),
+    - app-layer roots (`apps/*`), same-domain coordinators/registries (`CostSyncService`, `CancellationReportBuilder`, `VcsSyncService`), and compact coordinators without direct mutations (`SecurityFindingSources`, `AlertEvaluation`),
+    - `backend/platform` and `lib/*` infrastructure edges, and `Layer.provide`/`provideMerge` wiring links.
+- **Scan coverage (`coverage.confidence`: `high` | `medium` | `low`)**: Reports write attribution rate, unattributed writes (especially any targeting repository-owned tables), layer-provision-only share, and Effect keys without static implementations. Coverage never changes `hard.score` or `advisory.score`, but `low` confidence (including empty scans) blocks automatic `stop` and downgrades to `review`.
+
+**Action signal and stopping rule**:
+
+- **`continue`**: Any hard guardrail violation (`hard.violationCount > 0`) or severe advisory pressure (`advisory.score < 60`). Fix the top ranked hard/boundary items first.
+- **`review`**: Zero hard violations, moderate advisory pressure (`advisory.score` in `60..84`), at least one high-priority advisory item, or `low` scan confidence (`stoppingRule.canAutoStop` is `false`). Inspect the top ranked reasons against actual source (`--focus` / `--graph writes --search ...`) and stop without editing if the remaining items are confirmed intentional.
+- **`stop`**: Zero hard violations, `advisory.score >= 85`, zero high-priority advisory items, and `high` or `medium` scan confidence (`stoppingRule.canAutoStop` is `true`).
+
+**Comparing before and after (`--baseline <path>`)**: Save a snapshot with `bun run audit:effect --score --json > /tmp/before.json` (a full `--json` report also works), make one focused change, and run `bun run audit:effect --score --baseline /tmp/before.json`. The comparison returns `improved`, `mixed`, `unchanged`, or `regressed` by checking every axis independently. Any new hard finding fingerprint forces `regressed` even when another finding was fixed, and the diff flags new or swapped cross-domain writers, worsened sprawl, increased unattributed writes, direct dependencies shifted into `Layer.provide` on any service, and new same-domain sibling services added when a hotspot shrinks.
 
 ### Reading the evidence
 

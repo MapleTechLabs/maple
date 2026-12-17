@@ -20,6 +20,7 @@ bun dev api web                # subset
 bun --filter=@maple/web dev   # single app, raw port
 bun run test                   # Vitest via turbo
 bun typecheck
+bun run audit:effect --score --json        # architecture score, action signal and stopping rule
 bun run audit:effect --graph split --json  # ranked services near split thresholds
 bun run audit:effect --graph cross --from backend/alerts --to backend/org --json
 bun run audit:effect --focus AlertEvaluation --json  # callers, dependencies, sites and writes
