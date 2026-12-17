@@ -1519,3 +1519,241 @@ test("CLI --score, --score --json, --limit and --baseline work end-to-end and pr
 		fixture.cleanup()
 	}
 }, 30_000)
+
+test("scoring handles moved direct-storage sites, strict-split resizes, 899->900 monotonicity, helper mutation keys, consumer parity, combined low-confidence guidance, partial-shrink siblings, and 0-key CLI scans", () => {
+	// 1. Moving a direct-storage read between route files or duplicating it in the same file is caught, while shifting line numbers stays unchanged.
+	const dbFile = "packages/backend/src/platform/Database.ts"
+	const repoAFile = "packages/backend/src/services/a/StorageRepository.ts"
+	const repoBFile = "packages/backend/src/services/b/StorageRepository.ts"
+	const storageGraph = Graph.directed<Service, Access>((draft) => {
+		Graph.addNode(draft, makeServiceNode(dbFile, "Database", 20))
+		Graph.addNode(draft, makeServiceNode(repoAFile, "StorageRepository", 80))
+		Graph.addNode(draft, makeServiceNode(repoBFile, "StorageRepository", 80))
+	})
+	const routeA = scoreReport({
+		files: 4,
+		graph: storageGraph,
+		consumers: [
+			{ file: "apps/api/src/routes/a.ts", line: 10, via: "yield*", target: `${dbFile}#Database` },
+		],
+		writes: [],
+	})
+	const routeAShifted = scoreReport({
+		files: 4,
+		graph: storageGraph,
+		consumers: [
+			{ file: "apps/api/src/routes/a.ts", line: 25, via: "yield*", target: `${dbFile}#Database` },
+		],
+		writes: [],
+	})
+	const routeB = scoreReport({
+		files: 4,
+		graph: storageGraph,
+		consumers: [
+			{ file: "apps/api/src/routes/b.ts", line: 10, via: "yield*", target: `${dbFile}#Database` },
+		],
+		writes: [],
+	})
+	const routeADup = scoreReport({
+		files: 4,
+		graph: storageGraph,
+		consumers: [
+			{ file: "apps/api/src/routes/a.ts", line: 10, via: "yield*", target: `${dbFile}#Database` },
+			{ file: "apps/api/src/routes/a.ts", line: 30, via: "yield*", target: `${dbFile}#Database` },
+		],
+		writes: [],
+	})
+	expect(compareScoreReports(routeA, routeAShifted, "a.json").verdict).toBe("unchanged")
+	expect(compareScoreReports(routeA, routeB, "a.json").verdict).toBe("regressed")
+	expect(compareScoreReports(routeA, routeADup, "a.json").verdict).toBe("regressed")
+
+	// 2. Ambiguous same-named StorageRepository in raw `--json` baseline recovers exact target from `consumers`.
+	const ambigInput = {
+		files: 4,
+		graph: storageGraph,
+		consumers: [
+			{
+				file: "apps/api/src/routes/items.ts",
+				line: 15,
+				via: "yield*",
+				target: `${repoBFile}#StorageRepository`,
+			},
+		],
+		writes: [],
+	}
+	const liveAmbig = scoreReport(ambigInput)
+	const rawAmbig = parseBaselineReport(jsonReport(ambigInput, review(ambigInput)))
+	expect(rawAmbig.ok).toBe(true)
+	if (rawAmbig.ok) {
+		expect(compareScoreReports(rawAmbig.report, liveAmbig, "raw.json").verdict).toBe("unchanged")
+		expect(rawAmbig.report.hard.findings[0]?.serviceId).toBe(`${repoBFile}#StorageRepository`)
+	}
+
+	// 3. Strict-split shrinking from 1,150 -> 1,050 lines keeps the same identity (no false hard regression).
+	const makeBigGraph = (lines: number) =>
+		Graph.directed<Service, Access>((draft) => {
+			Graph.addNode(draft, makeServiceNode("packages/backend/src/services/org/Huge.ts", "Huge", lines))
+		})
+	const split1150 = scoreReport({ files: 2, graph: makeBigGraph(1150), consumers: [], writes: [] })
+	const split1050 = scoreReport({ files: 2, graph: makeBigGraph(1050), consumers: [], writes: [] })
+	expect(compareScoreReports(split1150, split1050, "1150.json").verdict).toBe("unchanged")
+
+	// 4. Hotspot growing from 899 -> 900 lines (8 deps across 6 external domains, 0 writes) never drops penalty or flips to stop.
+	const makeFanoutGraph = (lines: number) =>
+		Graph.directed<Service, Access>((draft) => {
+			const hubFile = "packages/backend/src/services/integrations/Hub.ts"
+			const hub = Graph.addNode(draft, makeServiceNode(hubFile, "Hub", lines))
+			const extDomains = ["alerts", "billing", "auth", "cost", "slos", "uptime"]
+			for (let i = 0; i < extDomains.length; i++) {
+				const f = `packages/backend/src/services/${extDomains[i]}/S${i}.ts`
+				const n = Graph.addNode(draft, makeServiceNode(f, `S${i}`, 40))
+				Graph.addEdge(draft, hub, n, {
+					file: hubFile,
+					line: 10 + i,
+					via: "yield*",
+					target: `${f}#S${i}`,
+				})
+			}
+			for (let i = 0; i < 2; i++) {
+				const f = `packages/backend/src/services/integrations/L${i}.ts`
+				const n = Graph.addNode(draft, makeServiceNode(f, `L${i}`, 40))
+				Graph.addEdge(draft, hub, n, {
+					file: hubFile,
+					line: 30 + i,
+					via: "yield*",
+					target: `${f}#L${i}`,
+				})
+			}
+		})
+	const fanout899 = scoreReport({ files: 10, graph: makeFanoutGraph(899), consumers: [], writes: [] })
+	const fanout900 = scoreReport({ files: 10, graph: makeFanoutGraph(900), consumers: [], writes: [] })
+	expect(fanout899.action).toBe("review")
+	expect(fanout900.action).toBe("review")
+	expect(fanout900.scores.advisory).toBeLessThanOrEqual(fanout899.scores.advisory)
+
+	// 5. Shared helper mediation is keyed per mutation site, not per file.
+	const helperFile = "packages/backend/src/services/integrations/helpers.ts"
+	const intSvcFile = "packages/backend/src/services/integrations/IntSvc.ts"
+	const billSvcFile = "packages/backend/src/services/billing/BillSvc.ts"
+	const helperGraph = Graph.directed<Service, Access>((draft) => {
+		Graph.addNode(draft, makeServiceNode(intSvcFile, "IntSvc", 100))
+		Graph.addNode(draft, makeServiceNode(billSvcFile, "BillSvc", 100))
+	})
+	const distinctHelperReport = scoreReport({
+		files: 3,
+		graph: helperGraph,
+		consumers: [],
+		writes: [
+			{
+				file: helperFile,
+				line: 10,
+				table: "Orders",
+				operation: "update",
+				owner: `${intSvcFile}#IntSvc`,
+				helper: "privateIntHelper",
+				source: "orm",
+			},
+			{
+				file: helperFile,
+				line: 30,
+				table: "Orders",
+				operation: "insertInto",
+				owner: `${billSvcFile}#BillSvc`,
+				helper: "otherHelperInSameFile",
+				source: "orm",
+			},
+			{
+				file: billSvcFile,
+				line: 50,
+				table: "Orders",
+				operation: "deleteFrom",
+				owner: `${billSvcFile}#BillSvc`,
+				source: "orm",
+			},
+		],
+	})
+	expect(distinctHelperReport.advisory.categories.directCrossDomainWrites.count).toBe(1)
+
+	// 6. Low confidence + high-priority advisory both failing keeps coverage guidance visible.
+	const combinedRepoFile = "packages/backend/src/services/orders/OrderRepository.ts"
+	const d1 = "packages/backend/src/services/alerts/W1.ts"
+	const d2 = "packages/backend/src/services/billing/W2.ts"
+	const d3 = "packages/backend/src/services/org/W3.ts"
+	const combinedGraph = Graph.directed<Service, Access>((draft) => {
+		Graph.addNode(draft, makeServiceNode(combinedRepoFile, "OrderRepository", 100))
+		Graph.addNode(draft, makeServiceNode(d1, "W1", 80))
+		Graph.addNode(draft, makeServiceNode(d2, "W2", 80))
+		Graph.addNode(draft, makeServiceNode(d3, "W3", 80))
+	})
+	const combinedReport = scoreReport({
+		files: 5,
+		graph: combinedGraph,
+		consumers: [],
+		writes: [
+			{
+				file: combinedRepoFile,
+				line: 20,
+				table: "Orders",
+				operation: "insertInto",
+				owner: `${combinedRepoFile}#OrderRepository`,
+				source: "orm",
+			},
+			{
+				file: "packages/backend/src/services/auth/unowned.ts",
+				line: 12,
+				table: "Orders",
+				operation: "update",
+				source: "orm",
+			},
+			{ file: d1, line: 20, table: "Shared", operation: "update", owner: `${d1}#W1`, source: "orm" },
+			{ file: d2, line: 20, table: "Shared", operation: "update", owner: `${d2}#W2`, source: "orm" },
+			{ file: d3, line: 20, table: "Shared", operation: "update", owner: `${d3}#W3`, source: "orm" },
+		],
+	})
+	expect(combinedReport.action).toBe("review")
+	expect(combinedReport.coverage.confidence).toBe("low")
+	expect(combinedReport.advisory.highPriorityCount).toBe(1)
+	expect(combinedReport.stoppingRule.summary.toLowerCase()).toContain("coverage")
+
+	// 7. Partial hotspot shrink (960 -> 920 lines, still listed) with a new same-domain sibling emits the review note.
+	const makePartialGraph = (lines: number, withSibling: boolean) =>
+		Graph.directed<Service, Access>((draft) => {
+			Graph.addNode(draft, makeServiceNode(intSvcFile, "IntSvc", lines))
+			if (withSibling) {
+				Graph.addNode(
+					draft,
+					makeServiceNode(
+						"packages/backend/src/services/integrations/IntHelperSvc.ts",
+						"IntHelperSvc",
+						80,
+					),
+				)
+			}
+		})
+	const before960 = scoreReport({
+		files: 2,
+		graph: makePartialGraph(960, false),
+		consumers: [],
+		writes: [],
+	})
+	const after920 = scoreReport({ files: 3, graph: makePartialGraph(920, true), consumers: [], writes: [] })
+	expect(
+		compareScoreReports(before960, after920, "960.json").notes.some(
+			(n) => n.axis === "anti-gaming" && n.kind === "same-domain-service-added-on-shrink",
+		),
+	).toBe(true)
+
+	// 8. CLI --score reports low confidence on a project with 0 resolved Effect keys while --graph still errors.
+	const emptyFixture = withFixture((write) => {
+		write("packages/core/src/plain.ts", "export const answer = 42\n")
+	})
+	try {
+		const emptyScore: ScoreReport = JSON.parse(emptyFixture.run("--score", "--json"))
+		expect(emptyScore.coverage.confidence).toBe("low")
+		expect(emptyScore.action).toBe("review")
+		expect(emptyScore.stoppingRule.canAutoStop).toBe(false)
+		expect(() => emptyFixture.run("--graph", "all")).toThrow("No Effect keys resolved")
+	} finally {
+		emptyFixture.cleanup()
+	}
+}, 30_000)

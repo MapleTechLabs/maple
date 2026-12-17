@@ -64,6 +64,7 @@ export interface ScoreAuditInput {
 			readonly provisions?: ReadonlyArray<Provision> | undefined
 		}
 	>
+	readonly consumers?: ReadonlyArray<Access> | undefined
 	readonly writes: ReadonlyArray<Write>
 	readonly findings: ReadonlyArray<ScoreFindingInput>
 	readonly limitations: {
@@ -435,13 +436,20 @@ function normalizeFindingMessage(message: string): string {
 	return message.replace(/:\d+\b/g, "")
 }
 
-function findingFingerprint(
+function findingBaseIdentity(
 	rawRule: string,
 	serviceId: string | null,
 	file: string,
 	message: string,
 ): string {
-	return `${rawRule}:${serviceId ?? file}:${normalizeFindingMessage(message)}`
+	// Strict-split identity is tied to the service itself so shrinking 1,150 -> 1,050 lines
+	// does not report a resolved finding plus a brand-new hard regression.
+	if (rawRule === "split") {
+		return `split:${serviceId ?? file}`
+	}
+	// Include both serviceId and access file so moving a direct-storage read between route files
+	// produces a distinct identity, while stripping line numbers avoids false diffs on line shifts.
+	return `${rawRule}:${serviceId ?? ""}:${file}:${normalizeFindingMessage(message)}`
 }
 
 function compareReasons(a: ScoreReason, b: ScoreReason): number {
@@ -488,20 +496,24 @@ function countBidirectionalDomainPairs(
 function summarizeUnmediatedCrossDomainTable(table: MultiWriterTable): DirectCrossDomainTableSummary | null {
 	if (table.classification !== "cross-domain-review") return null
 
-	const helperFileUsers = new Map<string, Set<string>>()
+	const helperMutationKey = (write: Write): string =>
+		`${write.file}:${write.line}:${write.helper ?? ""}:${write.operation}`
+
+	const helperMutationUsers = new Map<string, Set<string>>()
 	for (const writer of table.writers) {
 		for (const write of writer.writes) {
 			if (!write.helper) continue
-			const users = helperFileUsers.get(write.file) ?? new Set<string>()
+			const key = helperMutationKey(write)
+			const users = helperMutationUsers.get(key) ?? new Set<string>()
 			users.add(writer.serviceId)
-			helperFileUsers.set(write.file, users)
+			helperMutationUsers.set(key, users)
 		}
 	}
 
 	const isUnmediatedWrite = (writerDomain: string, write: Write): boolean => {
 		if (!write.helper) return true
 		const helperDomain = serviceDomain(write.file)
-		const sharedAcrossWriters = (helperFileUsers.get(write.file)?.size ?? 0) >= 2
+		const sharedAcrossWriters = (helperMutationUsers.get(helperMutationKey(write))?.size ?? 0) >= 2
 		return helperDomain === writerDomain && !sharedAcrossWriters
 	}
 
@@ -561,6 +573,7 @@ function resolveFindingServiceId(
 	finding: ScoreFindingInput,
 	index: ReturnType<typeof indexGraph>,
 	writes: ReadonlyArray<Write>,
+	consumers: ReadonlyArray<Access>,
 ): string | null {
 	if (finding.serviceId !== undefined && index.byId.has(finding.serviceId)) {
 		return finding.serviceId
@@ -600,9 +613,20 @@ function resolveFindingServiceId(
 	}
 
 	if (finding.rule === "direct-storage") {
-		const match = finding.message.match(/^Handler accesses (\S+) via /)
-		if (match?.[1] !== undefined) {
-			const matching = index.services.filter((service) => service.name === match[1])
+		const match = finding.message.match(/^Handler accesses (\S+) via (\S+)\./)
+		const targetName = match?.[1]
+		const via = match?.[2]
+		const exactConsumer = consumers.find(
+			(consumer) =>
+				consumer.file === finding.file &&
+				consumer.line === finding.line &&
+				(via === undefined || consumer.via === via) &&
+				(targetName === undefined || index.byId.get(consumer.target)?.name === targetName) &&
+				index.byId.has(consumer.target),
+		)
+		if (exactConsumer) return exactConsumer.target
+		if (targetName !== undefined) {
+			const matching = index.services.filter((service) => service.name === targetName)
 			if (matching.length === 1 && matching[0]) return matching[0].id
 		}
 	}
@@ -625,10 +649,23 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 		[...input.writes],
 	)
 
-	const resolvedFindings = input.findings.map((finding) => {
-		const serviceId = resolveFindingServiceId(finding, rawIndex, input.writes)
-		return { ...finding, serviceId }
-	})
+	const consumers = input.consumers ?? []
+	const resolvedFindings = input.findings
+		.map((finding) => {
+			const serviceId = resolveFindingServiceId(finding, rawIndex, input.writes, consumers)
+			return {
+				...finding,
+				serviceId,
+				baseId: findingBaseIdentity(finding.rule, serviceId, finding.file, finding.message),
+			}
+		})
+		.sort((a, b) =>
+			firstNonZero(
+				a.baseId.localeCompare(b.baseId),
+				a.file.localeCompare(b.file),
+				Num.subtract(a.line, b.line),
+			),
+		)
 
 	// 1. Hard guardrails: strictly derived from the audit's strict findings.
 	const byRule = {
@@ -641,6 +678,7 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 	} satisfies Record<HardRule, number>
 	const strictSplitServiceIds = new Set<string>()
 	const hardFindings: HardFindingSnapshot[] = []
+	const baseIdCounts = new Map<string, number>()
 	let hardRawPenalty = 0
 	const reasons: ScoreReason[] = []
 
@@ -654,7 +692,9 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 		}
 		const resolvedService = finding.serviceId !== null ? rawIndex.byId.get(finding.serviceId) : undefined
 		const subject = resolvedService?.name ?? finding.serviceId ?? location(finding)
-		const fingerprint = findingFingerprint(finding.rule, finding.serviceId, finding.file, finding.message)
+		const occurrence = Num.increment(baseIdCounts.get(finding.baseId) ?? 0)
+		baseIdCounts.set(finding.baseId, occurrence)
+		const fingerprint = occurrence === 1 ? finding.baseId : `${finding.baseId}#${occurrence}`
 		hardFindings.push({
 			fingerprint,
 			rule,
@@ -799,9 +839,24 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 				const domainBase =
 					!isAppRoot && crossBusinessDomains.length >= 6
 						? 3
-						: !isAppRoot && crossBusinessDomains.length >= 4
+						: !isAppRoot &&
+							  crossBusinessDomains.length >=
+									SCORE_POLICY.thresholds.broadCrossDomainMinDomains
 							? 2
-							: 0
+							: !isAppRoot && crossBusinessDomains.length >= 2
+								? 1
+								: 0
+				const qualifiesBroadFanout =
+					isHighFanout &&
+					!isAppRoot &&
+					crossBusinessDomains.length >= 2 &&
+					(directWritesCount > 0 || lines >= 500)
+				const broadFanoutFloor = qualifiesBroadFanout
+					? Num.min(
+							5,
+							Num.sumAll([domainBase, lines >= 600 ? 1 : 0, directWritesCount >= 10 ? 1 : 0]),
+						)
+					: 0
 				let penalty = lines >= SCORE_POLICY.thresholds.nearCliffLines ? 2 : 1
 				if (!isAppRoot && (crossBusinessDomains.length >= 2 || crossDomainSharedTableCount > 0)) {
 					penalty = Num.increment(penalty)
@@ -812,8 +867,8 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 				if (isHighFanout) {
 					penalty = Num.increment(penalty)
 				}
-				// Ensure transitioning from crossDomainSprawl into near-cliff size never lowers penalty.
-				penalty = Num.min(5, Num.max(penalty, domainBase))
+				// Ensure growing from crossDomainSprawl or broad-fanout into near-cliff size never lowers penalty.
+				penalty = Num.min(5, Num.max(penalty, Num.max(domainBase, broadFanoutFloor)))
 				// Only mark high priority when near-cliff size combines with high fanout or heavy multi-domain pressure.
 				const priority: ReasonPriority =
 					(isHighFanout && penalty >= 4) || penalty >= 5 ? "high" : penalty >= 2 ? "medium" : "low"
@@ -1247,15 +1302,20 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 		headline = "Hard guardrails pass and advisory pressure is low; stop refactoring."
 		stoppingSummary =
 			"Automatic stop criteria met: 0 hard violations, advisory >= 85/100, 0 high-priority advisory items, and acceptable scan coverage."
-	} else if (
-		confidence === "low" &&
-		advisoryScore >= SCORE_POLICY.thresholds.stopMinAdvisoryScore &&
-		highPriorityAdvisoryCount === 0
-	) {
+	} else if (confidence === "low") {
 		action = "review"
-		headline = "Scores look clean, but scan confidence is low; inspect coverage gaps before stopping."
-		stoppingSummary =
-			"Review coverage gaps before stopping: low static write attribution, empty scan, or unattributed writes touching repository tables."
+		if (
+			advisoryScore >= SCORE_POLICY.thresholds.stopMinAdvisoryScore &&
+			highPriorityAdvisoryCount === 0
+		) {
+			headline = "Scores look clean, but scan confidence is low; inspect coverage gaps before stopping."
+			stoppingSummary =
+				"Review coverage gaps before stopping: low static write attribution, empty scan, or unattributed writes touching repository tables."
+		} else {
+			headline =
+				"Hard guardrails pass, but scan confidence is low and advisory items remain; resolve coverage gaps and inspect top advisory items before stopping."
+			stoppingSummary = `Review gate before stopping: scan confidence is low and advisory is ${advisoryScore}/100 with ${highPriorityAdvisoryCount} high-priority advisory ${highPriorityAdvisoryCount === 1 ? "item" : "items"}. Resolve coverage concerns as well as confirming remaining advisory items are intentional.`
+		}
 	} else {
 		action = "review"
 		headline =
@@ -1474,12 +1534,26 @@ export function compareScoreReports(
 		}
 	}
 
-	// 3. Anti-gaming Layer.provide target-shift check across EVERY service in the graph.
+	// 3. Anti-gaming Layer.provide target-shift check across EVERY service in the graph
+	// (including services moved to another file within the same domain).
 	const prevServices = new Map(baseline.trackedServices.map((s) => [s.id, s]))
 	const currServices = new Map(current.trackedServices.map((s) => [s.id, s]))
+	const currByDomainName = new Map<string, TrackedServiceSnapshot[]>()
+	for (const svc of current.trackedServices) {
+		const key = `${svc.domain}#${svc.name}`
+		const list = currByDomainName.get(key) ?? []
+		list.push(svc)
+		currByDomainName.set(key, list)
+	}
 	const layerShiftedServices = new Set<string>()
 	for (const [id, prev] of prevServices) {
-		const curr = currServices.get(id)
+		let curr = currServices.get(id)
+		if (!curr) {
+			const moved = currByDomainName.get(`${prev.domain}#${prev.name}`)
+			if (moved && moved.length === 1 && moved[0] && !prevServices.has(moved[0].id)) {
+				curr = moved[0]
+			}
+		}
 		if (!curr) continue
 		const currDirect = new Set(curr.directTargets)
 		const currProvOnly = new Set(curr.provisionOnlyTargets)
@@ -1488,6 +1562,7 @@ export function compareScoreReports(
 		)
 		if (shiftedTargets.length > 0) {
 			layerShiftedServices.add(id)
+			layerShiftedServices.add(curr.id)
 			const names = shiftedTargets.slice(0, 4).map((t) => t.split("#")[1] ?? t)
 			const extra =
 				shiftedTargets.length > 4 ? ` (+${Num.subtract(shiftedTargets.length, 4)} more)` : ""
@@ -1546,6 +1621,15 @@ export function compareScoreReports(
 				subject: curr.name,
 				detail: `${curr.name} hotspot penalty decreased (${prev.penalty} -> ${curr.penalty}; ${prev.lines} -> ${curr.lines} lines, ${prev.directDeps} -> ${curr.directDeps} deps).`,
 			})
+			const newSiblings = addedServicesByDomain.get(prev.domain)
+			if (newSiblings && newSiblings.length > 0) {
+				notes.push({
+					axis: "anti-gaming",
+					kind: "same-domain-service-added-on-shrink",
+					subject: prev.name,
+					detail: `New same-domain service(s) appeared while ${prev.name} shrank (${newSiblings.join(", ")}); verify this isolated a real lifecycle rather than moving code sideways.`,
+				})
+			}
 		}
 	}
 	for (const [id, prev] of prevHotspots) {
@@ -1996,6 +2080,7 @@ const AuditReportBaselineSchema = Schema.Struct({
 			provisions: Schema.optionalKey(Schema.Array(ProvisionSchema)),
 		}),
 	),
+	consumers: Schema.optionalKey(Schema.Array(AccessSchema)),
 	writes: Schema.Array(WriteSchema),
 	findings: Schema.Array(
 		Schema.Struct({
@@ -2094,6 +2179,7 @@ export function parseBaselineReport(raw: unknown): ParseBaselineOutcome {
 					accesses: [...s.accesses],
 					...(s.provisions !== undefined ? { provisions: [...s.provisions] } : undefined),
 				})),
+				...(auditData.consumers !== undefined ? { consumers: [...auditData.consumers] } : undefined),
 				writes: auditData.writes.map((w) => ({
 					file: w.file,
 					line: w.line,

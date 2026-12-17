@@ -355,9 +355,9 @@ export function scoreReport(
 	},
 ): ScoreReport {
 	const findings = collectFindings(result)
-	const { files, services, writes, limitations } = jsonReport(result, findings)
+	const { files, services, consumers, writes, limitations } = jsonReport(result, findings)
 	const report = scoreAudit(
-		{ files, services, writes, findings, limitations },
+		{ files, services, consumers, writes, findings, limitations },
 		options?.limit !== undefined ? { limit: options.limit } : undefined,
 	)
 	if (!options?.baseline) return report
@@ -441,9 +441,11 @@ const htmlReport = Effect.fn("EffectAudit.htmlReport")(function* (
 		.replace("<!--audit-data-->", () => data.replaceAll("<", "\\u003c"))
 })
 
-const scanWorkspace = Effect.fn("EffectAudit.scanWorkspace")(function* () {
+const scanWorkspace = Effect.fn("EffectAudit.scanWorkspace")(function* (options?: {
+	readonly allowEmpty?: boolean
+}) {
 	const result = yield* audit("tsconfig.effect-audit.json")
-	if (Graph.nodeCount(result.graph) === 0)
+	if (!options?.allowEmpty && Graph.nodeCount(result.graph) === 0)
 		return yield* new AuditInputError({
 			message: "No Effect keys resolved. Check the workspace dependencies and audit config.",
 		})
@@ -615,7 +617,7 @@ const command = Command.make(
 					baselinePath !== undefined
 						? { path: baselinePath, report: yield* loadBaselineReport(baselinePath) }
 						: undefined
-				const result = yield* scanWorkspace()
+				const result = yield* scanWorkspace({ allowEmpty: true })
 				const report = scoreReport(result, { limit, baseline })
 				const output = flags.json ? yield* encodeReport(report) : formatScoreReport(report, limit)
 				return yield* Console.log(output)
