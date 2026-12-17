@@ -80,7 +80,8 @@ const ROW_FOCUS_CLASS =
 const p95Value = (h: H, row: DependencyRow) =>
 	row.p95DurationMs > 0
 		? LatencyValue(h, { ms: row.p95DurationMs, scale: "p95", className: "text-xs" })
-		: Typography(h, { size: "xs", tone: "subtle" })
+		: // Keeps its hover inside a linked row, whose bar cells let the pointer through.
+			Typography(h, { size: "xs", tone: "subtle", className: "pointer-events-auto" })
 				.attr(
 					"title",
 					`No p95 is stored for this edge. Slowest call: ${formatLatency(row.maxDurationMs)}`,
@@ -93,49 +94,61 @@ const dependencyCells = (
 	row: DependencyRow,
 	maxima: Readonly<{ calls: number; p95: number }>,
 	serviceHref: string | undefined,
-) => [
-	TableCell(h, "max-w-0 py-0 pl-4 align-middle").children(
-		HStack(h, { gap: "2.5", shrink: true }).children(
-			typeBadge(h, row.kind),
-			VStack(h, { shrink: true, className: "leading-tight" }).children(
-				serviceHref !== undefined
-					? RowLink(h, { href: serviceHref, className: "flex min-w-0" }).children(
-							ServiceLabel(h, {
-								serviceName: row.name,
-								dot: "sm",
+) => {
+	// A bar cell is positioned, so it paints over the row link's overlay and would swallow the click.
+	const through = serviceHref === undefined ? "" : "pointer-events-none"
+	return [
+		TableCell(h, "max-w-0 py-0 pl-4 align-middle").children(
+			HStack(h, { gap: "2.5", shrink: true }).children(
+				typeBadge(h, row.kind),
+				VStack(h, { shrink: true, className: "leading-tight" }).children(
+					serviceHref !== undefined
+						? RowLink(h, { href: serviceHref, className: "flex min-w-0" }).children(
+								ServiceLabel(h, {
+									serviceName: row.name,
+									dot: "sm",
+									size: "xs",
+									tone: "foreground",
+								}),
+							)
+						: Typography(h, {
 								size: "xs",
 								tone: "foreground",
-							}),
-						)
-					: Typography(h, {
-							size: "xs",
-							tone: "foreground",
-							truncate: true,
-							className: "min-w-0",
-						})
-							.attr("title", row.name)
-							.children(row.name),
-				row.subtitle === undefined
-					? []
-					: [Typography(h, { size: "3xs", tone: "subtle", truncate: true }).children(row.subtitle)],
+								truncate: true,
+								className: "min-w-0",
+							})
+								.attr("title", row.name)
+								.children(row.name),
+					row.subtitle === undefined
+						? []
+						: [
+								Typography(h, { size: "3xs", tone: "subtle", truncate: true }).children(
+									row.subtitle,
+								),
+							],
+				),
 			),
 		),
-	),
-	barCell(h, { value: row.callsPerSec, max: maxima.calls, tone: "calls" }, sampledRate(h, row)),
-	barCell(
-		h,
-		{ value: row.errorRate > 0 ? row.errorRate : 0, max: 0.05, tone: "errors" },
-		ErrorRateValue(h, { rate: row.errorRate, className: "text-xs" }),
-	),
-	TableCell(h, "hidden py-0 text-right align-middle md:table-cell").children(
-		LatencyValue(h, { ms: row.avgDurationMs, scale: "avg", className: "text-xs" }),
-	),
-	barCell(
-		h,
-		{ value: row.p95DurationMs, max: maxima.p95, tone: "latency", className: "pr-4" },
-		p95Value(h, row),
-	),
-]
+		barCell(
+			h,
+			{ value: row.callsPerSec, max: maxima.calls, tone: "calls", className: through },
+			sampledRate(h, row),
+		),
+		barCell(
+			h,
+			{ value: row.errorRate > 0 ? row.errorRate : 0, max: 0.05, tone: "errors", className: through },
+			ErrorRateValue(h, { rate: row.errorRate, className: "text-xs" }),
+		),
+		TableCell(h, "hidden py-0 text-right align-middle md:table-cell").children(
+			LatencyValue(h, { ms: row.avgDurationMs, scale: "avg", className: "text-xs" }),
+		),
+		barCell(
+			h,
+			{ value: row.p95DurationMs, max: maxima.p95, tone: "latency", className: cn("pr-4", through) },
+			p95Value(h, row),
+		),
+	]
+}
 
 /** A traced service's row opens that service; any other row opens the spans behind the edge. */
 const dependencyRow = (
