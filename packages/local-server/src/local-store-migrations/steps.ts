@@ -2649,7 +2649,13 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 				sourceRetentionDays: 30,
 				targetRetentionDays: 30,
 			},
-			TRACES_UNDER_REPLACED_VIEWS,
+			{
+				name: "traces",
+				classification: "authoritative",
+				disposition: "preserve-exact",
+				guarantee:
+					"Read-only source of both backfills, which scan every retained span; the row count is verified unchanged alongside every other raw telemetry table.",
+			},
 		],
 	},
 	// local-schema:bump appends the next step above this line.
