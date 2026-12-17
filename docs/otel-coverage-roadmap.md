@@ -407,7 +407,7 @@ ClickHouse migration 0084). No consumer lane has started.
 
 | Migration                        | PRs   | State       | Still open after these PRs                                                                                          |
 | -------------------------------- | ----- | ----------- | ------------------------------------------------------------------------------------------------------------------- |
-| a Span and log fidelity          | PRNUM | in review   | the hosted gateway does not write the six stored columns to a self-managed ClickHouse; the consumers named above    |
+| a Span and log fidelity          | #3519 | in review   | the hosted gateway does not write the six stored columns to a self-managed ClickHouse; the consumers named above    |
 | b Metric catalog and key rollups | #3478 | merged      | M12; `timestamp(target_info)` is exact to the 5-minute bucket; the consumers named above                            |
 | c Trace index                    | #3479 | merged      | a Maple Local store with a raised retention floor reads its index for 30 days only; the consumers named above       |
 | d Edges and endpoints            | #3469 | merged      | S6, S9, R3 and T3; the agent tool half of S5; the Dependencies tab and the dependencies tool                        |
