@@ -107,15 +107,19 @@ function maskSqlCommentsAndStrings(sql: string) {
 					i = Num.sum(i, 2)
 				} else i = Num.increment(i)
 			}
-		} else if (sql[i] === "'") {
+		} else if (sql[i] === "'" || sql[i] === '"') {
+			const quote = sql[i]
 			i = Num.increment(i)
 			while (i < sql.length) {
 				const ch = sql[i]
 				i = Num.increment(i)
-				if (ch !== "'") continue
-				if (sql[i] !== "'") break
+				if (ch !== quote) continue
+				if (sql[i] !== quote) break
 				i = Num.increment(i)
 			}
+			// Keep simple quoted table names visible to the DML patterns. Other
+			// identifiers may contain SQL keywords, comment markers or dollar tags.
+			if (quote === '"' && /^"[a-z_][a-z0-9_]*"$/iu.test(sql.slice(start, i))) continue
 		} else {
 			dollar.lastIndex = i
 			const delimiter =
@@ -1058,7 +1062,13 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		}
 		if (ts.isArrowFunction(stage) || ts.isFunctionExpression(stage)) {
 			const returned = resolveSingleReturnExpr(stage)
-			if (returned) return decomposeLayer(returned, nextDepth, visiting)
+			if (returned) {
+				const value = unwrapExpression(returned)
+				const input = stage.parameters[0]
+				// The type of a merged layer alone cannot recover each sibling's requirements.
+				if (input && ts.isIdentifier(value) && declaration(value) === input) return acc
+				return decomposeLayer(value, nextDepth, visiting)
+			}
 		}
 		return { provided: new Set(), components: [] }
 	}
