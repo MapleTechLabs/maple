@@ -375,10 +375,17 @@ migration.
 Lane c, built 2026-12-14: `trace_index` gained a span count and a root marker, and `span_links`
 answers the linked-from lookup. The query engine lists rootless traces and marks them (T10), sorts
 and filters the grouped trace list by span count (T15), counts traces by root state as a facet, and
-has `linkedFrom` (T1 reverse lookup). Still open for the consumer lanes: the trace list column,
-filter and rootless marker, the span panel's "linked from" section, and the tool parameters. Rows
-written before the deploy carry no count or marker; see "Span count and the root marker" in
-`docs/warehouse-rollups.md`.
+has `linkedFrom` (T1 reverse lookup). Rows written before the deploy carry no count or marker; see
+"Span count and the root marker" in `docs/warehouse-rollups.md`.
+
+Lane c consumers, built 2026-12-17: the trace list sorts and filters by span count, lists the
+traces with no stored root and marks them, and shows a notice in place of the table when such a
+search covers more than a day. The span panel lists the spans that link to a span. `search_traces`
+and `find_slow_traces` rows carry the span count from the index, `search_traces` marks rootless
+traces and searches by span count and root state, and `inspect_span` lists linking spans. Still
+open: a span count bound on `find_slow_traces` (the index page cannot sort by duration), span
+filters beside a span count search in `search_traces`, the linked-from read in Maple Local, and
+rail service counts that follow the missing-root filter.
 
 Migration b (ClickHouse migration 0084) covers M3, M8, R6 and the `target_info` rollup; M12 is the
 gateway's and has its own lane. What it leaves to the consumer lanes: the metric page badge and
