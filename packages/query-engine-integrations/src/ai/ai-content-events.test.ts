@@ -193,6 +193,15 @@ describe("withContentEvents", () => {
 		expect(holdsConversation(system)).toBe(false)
 		expect(holdsConversation(details)).toBe(true)
 		expect(holdsConversation([])).toBe(false)
+		// The older events keep their text under other keys, and are the conversation all the same.
+		expect(
+			holdsConversation([
+				event("gen_ai.content.prompt", { "gen_ai.prompt": '[{"role":"user","content":"Hi"}]' }),
+			]),
+		).toBe(true)
+		expect(
+			holdsConversation([event("gen_ai.content.completion", { "gen_ai.completion": "Hello." })]),
+		).toBe(true)
 	})
 
 	it("leaves a row whose events hold nothing exactly as it was", () => {

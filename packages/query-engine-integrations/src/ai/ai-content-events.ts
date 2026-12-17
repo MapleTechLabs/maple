@@ -173,10 +173,9 @@ export const contentAttributesOf = (events: ReadonlyArray<AiContentEvent>): Reco
  * Whether the events hold a prompt or a reply. System instructions alone are not the conversation:
  * the messages of such a call may still be in its log records.
  */
-export const holdsConversation = (events: ReadonlyArray<AiContentEvent>): boolean => {
-	const content = contentAttributesOf(events)
-	return Rec.has(content, INPUT_KEY) || Rec.has(content, OUTPUT_KEY)
-}
+export const holdsConversation = (events: ReadonlyArray<AiContentEvent>): boolean =>
+	// Any key but the instructions: the current message keys and the older prompt and completion.
+	Arr.some(Rec.keys(contentAttributesOf(events)), (key) => key !== SYSTEM_KEY)
 
 /**
  * A GenAI span whose attributes hold neither prompt nor reply, so its events are worth a read.

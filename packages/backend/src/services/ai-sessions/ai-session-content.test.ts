@@ -163,6 +163,29 @@ describe("mapAiSpansWithEventContent", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("reads no log for a call whose span events hold an older prompt event", () => {
+		const PROMPT = '[{"role":"user","content":"Hi"}]'
+		const { layer, statements } = layerWith((sql) =>
+			Effect.succeed(
+				Str.includes("FROM logs")(sql)
+					? [logRow("i1", "gen_ai.choice", '{"message":{"content":"Hello."}}')]
+					: [
+							{
+								traceId: TRACE,
+								spanId: "i1",
+								eventsName: ["gen_ai.content.prompt"],
+								eventsAttributes: [{ "gen_ai.prompt": PROMPT }],
+							},
+						],
+			),
+		)
+		return Effect.gen(function* () {
+			const spans = yield* mapAiSpansWithEventContent(tenant, [row("i1", CALL)])
+			expect(reads(statements)).toEqual(["traces"])
+			expect(spans[0]?.genAi.inputMessages).toEqual(JSON.parse(PROMPT))
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("keeps the system instructions when that log read fails", () => {
 		const { layer } = layerWith((sql) =>
 			Str.includes("FROM logs")(sql)
