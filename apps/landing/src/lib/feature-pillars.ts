@@ -12,7 +12,6 @@ export const PILLARS = [
 	{ slug: "browser-sessions", icon: "PlayRotateClockwiseIcon" },
 	{ slug: "alerts", icon: "BellIcon" },
 	{ slug: "uptime-monitoring", icon: "GlobeIcon" },
-	{ slug: "agent-sessions", icon: "SparkleIcon" },
 	{ slug: "ai-mcp-integration", icon: "SparkleIcon" },
 	{ slug: "github", icon: "PullRequestIcon" },
 ] as const satisfies ReadonlyArray<Readonly<{ slug: string; icon: IconName }>>
