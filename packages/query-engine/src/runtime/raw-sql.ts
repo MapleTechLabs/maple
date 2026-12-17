@@ -24,6 +24,7 @@ import {
 	splitTerminalClauses,
 } from "@maple-dev/effect-orm/sql"
 import type { OrgId } from "@maple/domain"
+import { pruneRollingQuantileFilter } from "./rolling-quantile-filter"
 import { MAX_EXPANDED_RAW_SQL_LENGTH, tryInlineNestedCteReads } from "./raw-sql-ctes"
 
 // User-authored ClickHouse SQL: validation, macro expansion, and execution.
@@ -204,13 +205,17 @@ export const prepareRawSql = Effect.fn("RawSql.prepare")(function* (input: Prepa
 	//    orgId containing `$__endTime`).
 	// 3. Both `$__orgFilter` and `$__timeFilter(col)` are parenthesised so each
 	//    predicates as a single operand regardless of surrounding boolean ops.
-	const masked = maskLiteralsAndComments(input.sql)
+	const source =
+		input.workload === "alert" && input.wholeRange
+			? pruneRollingQuantileFilter(input.sql, granularity)
+			: input.sql
+	const masked = maskLiteralsAndComments(source)
 	const parts: Array<string> = []
 	let last = 0
 	for (const match of Str.matchAll(RAW_SQL_MACRO_RE)(masked)) {
 		const index = match.index ?? 0
 		const token = match[0]
-		parts.push(Str.slice(last, index)(input.sql))
+		parts.push(Str.slice(last, index)(source))
 		if (Str.startsWith("$__orgFilter")(token)) {
 			const alias = match[1] === undefined ? undefined : Str.trim(match[1])
 			parts.push(alias === undefined ? `(OrgId = ${orgLiteral})` : `(${alias}.OrgId = ${orgLiteral})`)
@@ -239,7 +244,7 @@ export const prepareRawSql = Effect.fn("RawSql.prepare")(function* (input: Prepa
 		}
 		last = Num.sum(index, token.length)
 	}
-	parts.push(Str.slice(last)(input.sql))
+	parts.push(Str.slice(last)(source))
 	const sql = Arr.join(parts, "")
 
 	const inlined = tryInlineNestedCteReads(splitTerminalClauses(sql).body)

@@ -65,9 +65,16 @@ const fixVerificationStub = Layer.mock(IssueFixVerificationService)({
 
 export const createdDbs: TestDb[] = []
 
-const testConfig = () =>
+const testConfig = (readProvider?: string) =>
 	ConfigProvider.layer(
 		ConfigProvider.fromUnknown({
+			...(readProvider !== undefined && readProvider !== ""
+				? {
+						CLICKHOUSE_URL: "https://clickhouse.example.test",
+						CLICKHOUSE_PROVIDER: readProvider,
+						CLICKHOUSE_PASSWORD: "independent-test-password",
+					}
+				: undefined),
 			PORT: "3478",
 			MCP_PORT: "3479",
 			TINYBIRD_HOST: "https://api.tinybird.co",
@@ -251,9 +258,10 @@ export const makeTickLayerOver = (
 		readonly edgeBackend?: EdgeCacheBackend
 		readonly dispatcher?: (typeof NotificationDispatcher)["Service"]
 		readonly earlyPromotionsPerDay?: number
+		readonly readProvider?: string
 	} = {},
 ) => {
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provide(testConfig(extras.readProvider)))
 	const databaseLive = testDb.layer
 	const errorActorsLive = ErrorActorsService.layer.pipe(Layer.provide(databaseLive))
 	const errorIssueWorkflowLive = Layer.effect(
@@ -309,6 +317,7 @@ export const makeTickLayerOver = (
  * each query context was issued with.
  */
 export const makeGatingLayer = (opts: {
+	readProvider?: string
 	failDiscovery?: boolean
 	scanRows?: () => ReadonlyArray<Record<string, unknown>>
 	scanned?: Set<string>
@@ -362,7 +371,9 @@ export const makeGatingLayer = (opts: {
 			throw new Error("asExecutor is not supported by this test stub")
 		},
 	})
-	return makeTickLayerOver(createTestDb(createdDbs), warehouseStub)
+	return makeTickLayerOver(createTestDb(createdDbs), warehouseStub, {
+		readProvider: opts.readProvider ?? "",
+	})
 }
 
 export const asOrgId = Schema.decodeUnknownSync(OrgId)
@@ -566,6 +577,7 @@ export const runTicksUntilCaughtUp = Effect.fn("test.runTicksUntilCaughtUp")(fun
 		incidentsResolved: 0,
 		ticks: 0,
 	}
+	let lastCursor: number | undefined
 	for (let i = 0; i < maxTicks; i = Num.increment(i)) {
 		const nowMs = yield* Clock.currentTimeMillis
 		const cutoffMs = Num.subtract(
@@ -574,7 +586,9 @@ export const runTicksUntilCaughtUp = Effect.fn("test.runTicksUntilCaughtUp")(fun
 		)
 		const cursor = yield* database.execute((db) => db.run(PG.from(ErrorTickStates).select()))
 		const behind = cursor.length === 0 || Arr.some(cursor, (row) => row.processedThrough < cutoffMs)
-		if (!behind) break
+		// Discovery may intentionally leave a short quiet window pending.
+		if (!behind || (cursor.length === 1 && cursor[0]?.processedThrough === lastCursor)) break
+		lastCursor = cursor[0]?.processedThrough
 		const result = yield* errors.runTick
 		totals.issuesTouched = Num.sum(totals.issuesTouched, result.issuesTouched)
 		totals.incidentsOpened = Num.sum(totals.incidentsOpened, result.incidentsOpened)

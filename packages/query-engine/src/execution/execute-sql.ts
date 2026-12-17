@@ -1,11 +1,13 @@
 import { trackOutboundSlot } from "@maple/cache"
 import {
 	WarehouseConfigError,
+	WarehouseUpstreamError,
 	RawSqlValidationError,
 	WarehouseQueryError,
 } from "@maple/domain/http/warehouse-errors"
-import { Number as Num, Clock, Effect, Option, Result, Schema, String as Str } from "effect"
+import { Number as Num, Clock, Context, Effect, Option, Result, Schema, String as Str } from "effect"
 import { RAW_SQL_ROW_CAP_MESSAGE, type PreparedRawSqlSql } from "../runtime/raw-sql"
+import { warehouseTargetIdentity } from "./backend"
 import type { GetClient } from "./client-cache"
 import { findIngestPinnedTable } from "./datasource-routing"
 import type { WarehouseDriverError } from "./driver-error"
@@ -15,6 +17,20 @@ import { prepareStatement } from "./prepare-statement"
 import { WarehouseResponseLimitError, type WarehouseResponseLimits } from "./response-limits"
 import { retryRead } from "./retry-policy"
 import { recordTiming, routeAttributes, tenantAttributes, traceStatement } from "./telemetry"
+
+/** Optional invocation-local policy. Admission precedes DB span attributes and the
+ * retry loop, so a denied read neither looks like traffic nor retries itself. */
+export type GuardManagedRead = <A, E>(
+	endpoint: string,
+	orgId: string,
+	pipe: string,
+	run: (probe: boolean) => Effect.Effect<A, E>,
+) => Effect.Effect<A, E | WarehouseUpstreamError>
+
+export class ManagedReadGuard extends Context.Reference<GuardManagedRead | undefined>(
+	"@maple/query-engine/ManagedReadGuard",
+	{ defaultValue: () => undefined },
+) {}
 
 /** SQL that reached the executor still carrying a `__PARAM_…__` placeholder. */
 class UnresolvedQueryParamError extends Schema.TaggedError<UnresolvedQueryParamError>()(
@@ -126,49 +142,62 @@ export const makeSqlExecutor = (
 			}
 		}
 
-		yield* Effect.annotateCurrentSpan({
-			...routeAttributes(resolved, purpose),
-			clientSource: resolved.source === "org-byo" ? "org_override" : "managed",
-			...(purpose === "ingest" && { "query.routing": "ingest" }),
-		})
-		const prepared = prepareStatement(sql, resolved.config.kind, execution, options, responseLimits)
-		const trace = yield* traceStatement(tenant, pipe, options, resolved, prepared)
-		const client = yield* getClient(resolved).pipe(
-			Effect.mapError((error) =>
-				mapWarehouseError(pipe, error, execution === "raw" ? "caller" : "maple"),
-			),
-		)
-		// Backoff sleeps must not occupy an outbound slot.
-		const query = trackOutboundSlot(
-			client.sql(prepared.statement, prepared.driverOptions).pipe(Effect.mapError(readError(read))),
-		)
-		// Count actual executions, including a failed final attempt. This state belongs to this span.
-		let attempts = 0
-		const attempt = Effect.suspend(() => {
-			attempts = Num.increment(attempts)
-			return query
-		})
-		const sqlStartedMs = yield* Clock.currentTimeMillis
-		const result = yield* retryRead(attempt, pipe, prepared.attemptTimeoutMs).pipe(
-			Effect.tapError((error) =>
-				Effect.gen(function* () {
-					const retries = Num.ReducerMax.combine(0, Num.decrement(attempts))
-					const durationMs = yield* recordTiming(startedAtMs, sqlStartedMs, retries)
-					yield* trace.failure(error, durationMs, retries)
-				}),
-			),
-			// readError preserves a limit only for a caller-provided budget. End this span
-			// successfully, then restore that failure in the caller's error channel.
-			Effect.catchIf(Schema.is(WarehouseResponseLimitError), Effect.succeed),
-		)
-		if (Schema.is(WarehouseResponseLimitError)(result)) {
-			yield* Effect.annotateCurrentSpan("maple.warehouse.response_limit", result.kind)
-			return Result.fail(result)
-		}
+		const run = Effect.fnUntraced(function* (probe: boolean) {
+			yield* Effect.annotateCurrentSpan({
+				...routeAttributes(resolved, purpose),
+				clientSource: resolved.source === "org-byo" ? "org_override" : "managed",
+				...(purpose === "ingest" && { "query.routing": "ingest" }),
+			})
+			const prepared = prepareStatement(sql, resolved.config.kind, execution, options, responseLimits)
+			const trace = yield* traceStatement(tenant, pipe, options, resolved, prepared)
+			const client = yield* getClient(resolved).pipe(
+				Effect.mapError((error) =>
+					mapWarehouseError(pipe, error, execution === "raw" ? "caller" : "maple"),
+				),
+			)
+			// Backoff sleeps must not occupy an outbound slot.
+			const query = trackOutboundSlot(
+				client.sql(prepared.statement, prepared.driverOptions).pipe(Effect.mapError(readError(read))),
+			)
+			// Count actual executions, including a failed final attempt. This state belongs to this span.
+			let attempts = 0
+			const attempt = Effect.suspend(() => {
+				attempts = Num.increment(attempts)
+				return query
+			})
+			const sqlStartedMs = yield* Clock.currentTimeMillis
+			const result = yield* retryRead(attempt, pipe, prepared.attemptTimeoutMs, probe).pipe(
+				Effect.tapError((error) =>
+					Effect.gen(function* () {
+						const retries = Num.ReducerMax.combine(0, Num.decrement(attempts))
+						const durationMs = yield* recordTiming(startedAtMs, sqlStartedMs, retries)
+						yield* trace.failure(error, durationMs, retries)
+					}),
+				),
+				// readError preserves a limit only for a caller-provided budget. End this span
+				// successfully, then restore that failure in the caller's error channel.
+				Effect.catchIf(Schema.is(WarehouseResponseLimitError), Effect.succeed),
+			)
+			if (Schema.is(WarehouseResponseLimitError)(result)) {
+				yield* Effect.annotateCurrentSpan("maple.warehouse.response_limit", result.kind)
+				return Result.fail(result)
+			}
 
-		yield* trace.success(result.data.length, result.responseBytes)
-		yield* recordTiming(startedAtMs, sqlStartedMs, Num.decrement(attempts))
-		return Result.succeed(result.data)
+			yield* trace.success(result.data.length, result.responseBytes)
+			yield* recordTiming(startedAtMs, sqlStartedMs, Num.decrement(attempts))
+			return Result.succeed(result.data)
+		})
+		const guard = yield* ManagedReadGuard
+		if (
+			!guard ||
+			resolved.source === "org-byo" ||
+			purpose === "ingest" ||
+			resolved.config.kind === "chdb"
+		) {
+			return yield* run(false)
+		}
+		const { address, namespace } = warehouseTargetIdentity(resolved.config)
+		return yield* guard(`${resolved.config.kind}:${address}:${namespace}`, tenant.orgId, pipe, run)
 	})
 
 	function executeSql(read: CompiledRead): Effect.Effect<Rows, WarehouseReadExecutionError>
