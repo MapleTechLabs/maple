@@ -463,7 +463,11 @@ const FacetFilter = (
 	title: string,
 	facet: Facet,
 	options: TracesFacets[Facet],
-	extra: Readonly<{ isSearchable?: boolean; colorOf?: (name: string) => string }> = {},
+	extra: Readonly<{
+		isSearchable?: boolean
+		colorOf?: (name: string) => string
+		showCounts?: boolean
+	}> = {},
 ) =>
 	FilterSection(h, {
 		title,
@@ -474,6 +478,7 @@ const FacetFilter = (
 		excluded: search[excludedOf(facet)] ?? [],
 		isSearchable: extra.isSearchable ?? false,
 		colorOf: extra.colorOf,
+		showCounts: extra.showCounts,
 		sections: model.sections,
 		toSectionsMessage: toSections,
 		onToggle: (name) => TracesListMessage.ToggledFacetOption({ facet, name }),
@@ -545,6 +550,8 @@ const LoadedRail = (
 	const serviceFilter = FacetFilter(h, model, search, "Service", "services", facets.services, {
 		isSearchable: true,
 		colorOf: getServiceColor,
+		// The facets count traces with a stored root: beside rootless traces they would be wrong.
+		showCounts: !isRootless,
 	})
 	// A namespace pin filters on the root span, which these traces do not have.
 	const missingRootFilter =

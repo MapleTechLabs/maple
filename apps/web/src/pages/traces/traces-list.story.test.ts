@@ -538,6 +538,14 @@ describe("traces list: drawn span count and root state", () => {
 		assert.notInclude(html, "Hide single-span noise")
 	})
 
+	it("the service counts are left out beside traces with no root: they count stored roots", async () => {
+		// The fixture's facets count 8 storefront traces, every one with a stored root.
+		assert.include(await drawn({}), 'title="8"')
+		const rootless = await drawn({ root: "missing" })
+		assert.include(rootless, "storefront")
+		assert.notInclude(rootless, 'title="8"')
+	})
+
 	it("an index search over a week draws the notice in place of the table", async () => {
 		const wide = await drawn({ root: "missing" }, { window: FIXTURE_WEEK_WINDOW })
 		assert.include(wide, "Narrow the time range to one day")
