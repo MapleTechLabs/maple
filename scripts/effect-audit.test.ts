@@ -614,6 +614,9 @@ test("counts same-line statements and attributes only invoked callbacks", () => 
 					sql\`SELECT $$ UPDATE orders SET x = 1 $$, $tag$ DELETE FROM orders $tag$;
 						/* /* nested */ INSERT INTO orders DEFAULT VALUES; */
 						UPDATE orders SET x = 2; UPDATE orders SET x = 3\`
+					sql\`WITH "$tag$" AS (SELECT 1) UPDATE orders SET x = 4\`
+					sql\`WITH "a""$tag$" AS (SELECT 1) UPDATE "orders" SET x = 5\`
+					sql\`SELECT 1 AS "UPDATE orders SET x = 6"\`
 					return {}
 				}),
 			}) {}
@@ -629,12 +632,14 @@ test("counts same-line statements and attributes only invoked callbacks", () => 
 	})
 	try {
 		const report: ReturnType<typeof jsonReport> = JSON.parse(fixture.run("--json"))
-		expect(report.writeSiteCount).toBe(7)
-		expect(new Set(report.writes.map((w) => w.offset)).size).toBe(7)
+		expect(report.writeSiteCount).toBe(9)
+		expect(new Set(report.writes.map((w) => w.offset)).size).toBe(9)
 		expect(report.writes.filter((w) => !w.owner)).toHaveLength(2)
 		expect(report.writes.filter((w) => w.owner?.endsWith("#Reader"))).toEqual([])
-		expect(report.writes.filter((w) => w.owner?.endsWith("#Writer"))).toHaveLength(5)
-		expect(report.writes.filter((w) => w.source === "raw-sql").map((w) => w.line)).toEqual([15, 15])
+		expect(report.writes.filter((w) => w.owner?.endsWith("#Writer"))).toHaveLength(7)
+		expect(report.writes.filter((w) => w.source === "raw-sql").map((w) => w.line)).toEqual([
+			15, 15, 16, 17,
+		])
 	} finally {
 		fixture.cleanup()
 	}
@@ -758,6 +763,9 @@ test("detects Effect layer composition dependencies without sibling false positi
 			export const DataFirst = supply(Outer.layer, LeafEnv.layer)
 			export const OpaqueProvided = makeOpaqueMerged().pipe(Layer.provide(Base.layer))
 			export const Replaced = SiblingA.layer.pipe(() => SiblingC.layer, Layer.provide(Base.layer))
+			export const Identity = Layer.merge(SiblingA.layer, SiblingC.layer).pipe(
+				x => x, function (layer) { return (layer) }, Layer.provide(Base.layer),
+			)
 			declare const unknownStage: (input: typeof SiblingA.layer) => typeof SiblingB.layer
 			export const Unknown = SiblingA.layer.pipe(unknownStage, Layer.provide(Base.layer))
 
@@ -769,6 +777,17 @@ test("detects Effect layer composition dependencies without sibling false positi
 			const alias = Deferred.layer
 			export const TooDeep = ${"Layer.fresh(".repeat(15)}alias${")".repeat(15)}.pipe(Layer.provide(Base.layer))
 			export const Shallow = alias.pipe(Layer.provide(Base.layer))
+			const incoming = Layer.merge(SiblingA.layer, SiblingC.layer)
+			type Choice = typeof incoming | typeof Deferred.layer
+			export const Reassigned = incoming.pipe(
+				(layer: Choice) => { layer = Deferred.layer; return layer },
+				Layer.provide(Base.layer),
+			)
+			declare const replace: boolean
+			export const Conditional = incoming.pipe(
+				(layer: Choice) => { if (replace) layer = Deferred.layer; return layer },
+				Layer.provide(Base.layer),
+			)
 		`,
 		)
 	})
@@ -810,7 +829,7 @@ test("detects Effect layer composition dependencies without sibling false positi
 				target: "packages/core/src/layers.ts#Base",
 				kind: "both",
 				sites: [{ via: "yield*" }],
-				provisionSites: [{ via: "Layer.provideMerge" }],
+				provisionSites: [{ via: "Layer.provideMerge" }, { via: "Layer.provide" }],
 			},
 		])
 		const sibC = fixture.query("--focus", "SiblingC")
@@ -820,11 +839,16 @@ test("detects Effect layer composition dependencies without sibling false positi
 				target: "packages/core/src/layers.ts#Base",
 				kind: "layer-provision",
 				sites: [],
-				provisionSites: [{ via: "Layer.provideMerge" }, { via: "Layer.provide" }],
+				provisionSites: [
+					{ via: "Layer.provideMerge" },
+					{ via: "Layer.provide" },
+					{ via: "Layer.provide" },
+				],
 			},
 		])
 		const deferred = fixture.query("--focus", "Deferred")
-		expect(deferred.edges[0]?.provisionSites).toHaveLength(1)
+		// Only Shallow and Reassigned supply Deferred. A conditional replacement has no certain owner.
+		expect(deferred.edges[0]?.provisionSites).toHaveLength(2)
 		const sibB = fixture.query("--focus", "SiblingB")
 		expect(sibB.edges).toEqual([])
 

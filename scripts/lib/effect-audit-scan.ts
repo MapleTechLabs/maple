@@ -107,15 +107,19 @@ function maskSqlCommentsAndStrings(sql: string) {
 					i = Num.sum(i, 2)
 				} else i = Num.increment(i)
 			}
-		} else if (sql[i] === "'") {
+		} else if (sql[i] === "'" || sql[i] === '"') {
+			const quote = sql[i]
 			i = Num.increment(i)
 			while (i < sql.length) {
 				const ch = sql[i]
 				i = Num.increment(i)
-				if (ch !== "'") continue
-				if (sql[i] !== "'") break
+				if (ch !== quote) continue
+				if (sql[i] !== quote) break
 				i = Num.increment(i)
 			}
+			// Keep simple quoted table names visible to the DML patterns. Other
+			// identifiers may contain SQL keywords, comment markers or dollar tags.
+			if (quote === '"' && /^"[a-z_][a-z0-9_]*"$/iu.test(sql.slice(start, i))) continue
 		} else {
 			dollar.lastIndex = i
 			const delimiter =
@@ -1008,6 +1012,30 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		return { provided, components }
 	}
 
+	// A returned parameter can still refer to a replacement layer. Follow straight-line
+	// assignments only. A conditional or nested write makes the resulting layer uncertain.
+	function returnedInput(
+		body: ts.Node,
+		input: ts.ParameterDeclaration,
+		value: ts.Identifier,
+	): ts.Expression | undefined {
+		let result: ts.Expression | undefined = value
+		walk(body, (node) => {
+			if (!result || !ts.isBinaryExpression(node) || !ts.isAssignmentOperator(node.operatorToken.kind))
+				return
+			const target = unwrapExpression(node.left)
+			if (!ts.isIdentifier(target) || declaration(target) !== input) return
+			result =
+				node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+				ts.isExpressionStatement(node.parent) &&
+				node.parent.parent === body &&
+				node.end <= value.getStart()
+					? node.right
+					: undefined
+		})
+		return result
+	}
+
 	function applyPipeStage(
 		acc: LayerDecomposition,
 		stageExpr: ts.Expression,
@@ -1058,7 +1086,17 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		}
 		if (ts.isArrowFunction(stage) || ts.isFunctionExpression(stage)) {
 			const returned = resolveSingleReturnExpr(stage)
-			if (returned) return decomposeLayer(returned, nextDepth, visiting)
+			if (returned) {
+				const value = unwrapExpression(returned)
+				const input = stage.parameters[0]
+				if (input && ts.isIdentifier(value) && declaration(value) === input) {
+					const resolved = returnedInput(stage.body, input, value)
+					if (resolved === value) return acc
+					if (!resolved) return { provided: new Set(), components: [] }
+					return decomposeLayer(resolved, nextDepth, visiting)
+				}
+				return decomposeLayer(value, nextDepth, visiting)
+			}
 		}
 		return { provided: new Set(), components: [] }
 	}
