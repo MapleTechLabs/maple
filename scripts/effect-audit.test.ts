@@ -770,6 +770,17 @@ test("detects Effect layer composition dependencies without sibling false positi
 			const alias = Deferred.layer
 			export const TooDeep = ${"Layer.fresh(".repeat(15)}alias${")".repeat(15)}.pipe(Layer.provide(Base.layer))
 			export const Shallow = alias.pipe(Layer.provide(Base.layer))
+			const incoming = Layer.merge(SiblingA.layer, SiblingC.layer)
+			type Choice = typeof incoming | typeof Deferred.layer
+			export const Reassigned = incoming.pipe(
+				(layer: Choice) => { layer = Deferred.layer; return layer },
+				Layer.provide(Base.layer),
+			)
+			declare const replace: boolean
+			export const Conditional = incoming.pipe(
+				(layer: Choice) => { if (replace) layer = Deferred.layer; return layer },
+				Layer.provide(Base.layer),
+			)
 		`,
 		)
 	})
@@ -829,7 +840,8 @@ test("detects Effect layer composition dependencies without sibling false positi
 			},
 		])
 		const deferred = fixture.query("--focus", "Deferred")
-		expect(deferred.edges[0]?.provisionSites).toHaveLength(1)
+		// Only Shallow and Reassigned supply Deferred. A conditional replacement has no certain owner.
+		expect(deferred.edges[0]?.provisionSites).toHaveLength(2)
 		const sibB = fixture.query("--focus", "SiblingB")
 		expect(sibB.edges).toEqual([])
 

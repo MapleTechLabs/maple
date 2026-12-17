@@ -1012,6 +1012,30 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		return { provided, components }
 	}
 
+	// A returned parameter can still refer to a replacement layer. Follow straight-line
+	// assignments only. A conditional or nested write makes the resulting layer uncertain.
+	function returnedInput(
+		body: ts.Node,
+		input: ts.ParameterDeclaration,
+		value: ts.Identifier,
+	): ts.Expression | undefined {
+		let result: ts.Expression | undefined = value
+		walk(body, (node) => {
+			if (!result || !ts.isBinaryExpression(node) || !ts.isAssignmentOperator(node.operatorToken.kind))
+				return
+			const target = unwrapExpression(node.left)
+			if (!ts.isIdentifier(target) || declaration(target) !== input) return
+			result =
+				node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+				ts.isExpressionStatement(node.parent) &&
+				node.parent.parent === body &&
+				node.end <= value.getStart()
+					? node.right
+					: undefined
+		})
+		return result
+	}
+
 	function applyPipeStage(
 		acc: LayerDecomposition,
 		stageExpr: ts.Expression,
@@ -1065,8 +1089,12 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 			if (returned) {
 				const value = unwrapExpression(returned)
 				const input = stage.parameters[0]
-				// The type of a merged layer alone cannot recover each sibling's requirements.
-				if (input && ts.isIdentifier(value) && declaration(value) === input) return acc
+				if (input && ts.isIdentifier(value) && declaration(value) === input) {
+					const resolved = returnedInput(stage.body, input, value)
+					if (resolved === value) return acc
+					if (!resolved) return { provided: new Set(), components: [] }
+					return decomposeLayer(resolved, nextDepth, visiting)
+				}
 				return decomposeLayer(value, nextDepth, visiting)
 			}
 		}
