@@ -12,6 +12,7 @@ import {
 	MAX_SPARKLINES_POINTS,
 	MAX_TIMESERIES_POINTS,
 	MAX_TIMESERIES_RANGE_SECONDS,
+	MAX_TRACE_INDEX_RANGE_SECONDS,
 	MAX_UNFILTERED_BREAKDOWN_RANGE_SECONDS,
 	formatRangeSeconds,
 } from "@maple/query-client"
@@ -57,6 +58,26 @@ export const validateTimeRange = Effect.fn("QueryEngineService.validateTimeRange
 		rangeSeconds,
 	}
 })
+
+/**
+ * Refuses a window too long for a read that groups `trace_index`: it would visit every index row
+ * of the org in it and fail only after spending the whole list budget.
+ */
+export const validateTraceIndexRange = (
+	range: TimeRangeBounds,
+	read: string,
+): Effect.Effect<void, QueryEngineValidationError> =>
+	range.rangeSeconds > MAX_TRACE_INDEX_RANGE_SECONDS
+		? Effect.fail(
+				new QueryEngineValidationError({
+					message: "Time range too large for the trace index",
+					details: [
+						`${read} reads the trace index, which supports a maximum range of ${formatRangeSeconds(MAX_TRACE_INDEX_RANGE_SECONDS)}`,
+						"Narrow the time range",
+					],
+				}),
+			)
+		: Effect.void
 
 const validateTraceAttributeFilters = Effect.fn("QueryEngineService.validateTraceAttributeFilters")(
 	function* (query: QuerySpec): Effect.fn.Return<void, QueryEngineValidationError> {

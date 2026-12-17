@@ -76,6 +76,8 @@ import {
 	CI_SERVICE_NAME,
 	ciJobs,
 	ciRuns,
+	SPAN_LINKS_MAX_PER_SPAN,
+	spanLinks,
 	TRACE_BUCKET_EXPR,
 	traceIndex,
 	traceListMv,
@@ -1410,13 +1412,17 @@ export const errorFingerprintLineageMv = defineMaterializedView("error_fingerpri
 
 /**
  * Populates `trace_index` with each (trace, service, bucket) a batch of spans
- * lands in. Partial rows from separate inserts merge on `min`/`max`; readers
- * only test membership, so an unmerged duplicate is harmless.
+ * lands in. Partial rows from separate inserts merge on `min`/`max`/`sum`; trace-id
+ * readers only test membership, and a reader of the counts sums them, so an
+ * unmerged duplicate is harmless.
  */
 export const traceIndexMv = defineMaterializedView("trace_index_mv", {
 	description:
-		"Populates trace_index with the (service, 5-minute bucket) ranges each trace's spans occupy in traces",
+		"Populates trace_index with the (service, 5-minute bucket) ranges each trace's spans occupy in traces, each range's span count, whether it holds the root span, and the marker that its spans were counted",
 	datasource: traceIndex,
+	// A rebuild would replay every retained span to refill the locator each trace read seeks
+	// through; `alter` adds the three columns in place and fills them from the deploy on.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "trace_index_mv_node",
@@ -1428,9 +1434,48 @@ export const traceIndexMv = defineMaterializedView("trace_index_mv", {
           ${TRACE_BUCKET_EXPR} AS Bucket,
           min(Timestamp) AS MinTimestamp,
           max(Timestamp) AS MaxTimestamp,
-          RetentionDays
+          RetentionDays,
+          count() AS SpanCount,
+          max(ParentSpanId = '') AS HasRoot,
+          toUInt8(1) AS AllSpansCounted
         FROM traces
         GROUP BY OrgId, TraceId, ServiceName, Bucket, RetentionDays
+      `,
+		}),
+	],
+})
+
+/**
+ * Populates `span_links` with one row per link of every span that carries links, at most
+ * `SPAN_LINKS_MAX_PER_SPAN` a span: the cardinality bound on the fan-out. A link with no
+ * trace id names nothing and is dropped. The span ids are resized to the trace ids, so a
+ * row whose two link arrays differ in length cannot fail the insert into `traces`.
+ */
+export const spanLinksMv = defineMaterializedView("span_links_mv", {
+	description:
+		"Populates span_links with one row per span link (at most 128 a span), keyed by the linked trace and span, for the linked-from lookup.",
+	datasource: spanLinks,
+	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
+	// before changing it, or the deploy replays every retained span to rebuild the table.
+	nodes: [
+		node({
+			name: "span_links_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          tupleElement(Link, 1) AS LinkedTraceId,
+          tupleElement(Link, 2) AS LinkedSpanId,
+          Timestamp,
+          TraceId,
+          SpanId,
+          ServiceName,
+          SpanName,
+          SpanKind,
+          RetentionDays
+        FROM traces
+        ARRAY JOIN arraySlice(arrayZip(LinksTraceId, arrayResize(LinksSpanId, length(LinksTraceId))), 1, ${SPAN_LINKS_MAX_PER_SPAN}) AS Link
+        WHERE notEmpty(LinksTraceId)
+          AND tupleElement(Link, 1) != ''
       `,
 		}),
 	],

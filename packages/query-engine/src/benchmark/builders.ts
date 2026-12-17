@@ -1489,6 +1489,52 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
+		// Rootless traces: stage 1 groups `trace_index`, service filters match any span.
+		module: "traces",
+		name: "traceListQuery",
+		label: "index-missing-root",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.traceListQuery({ root: "missing", serviceName: "api", rootOnly: false, limit: 25 }),
+				window,
+			),
+	},
+	{
+		// Span count sort and bounds over stored roots: the root filters narrow the index page.
+		module: "traces",
+		name: "traceListQuery",
+		label: "index-span-count",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.traceListQuery({
+					serviceName: "api",
+					rootOnly: false,
+					limit: 25,
+					offset: 25,
+					sortBy: "spanCount",
+					minSpanCount: 20,
+					maxSpanCount: 5000,
+				}),
+				window,
+			),
+	},
+	{
+		module: "traces",
+		name: "traceRootFacetQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.traceRootFacetQuery({ serviceName: "api" }), window),
+	},
+	{
+		module: "traces",
+		name: "spanLinkedFromQuery",
+		label: "one-span",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.spanLinkedFromQuery({ traceId: TRACE_ID, spanId: "00f067aa0ba902b7", limit: 51 }),
+				window,
+			),
+	},
+	{
 		// The unbounded fallback.
 		module: "errors",
 		name: "traceTimeProbeQuery",

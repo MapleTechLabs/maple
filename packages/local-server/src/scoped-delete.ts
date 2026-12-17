@@ -188,6 +188,8 @@ export const TABLE_DELETE_PLAN = {
 	source_usage_hourly: unkeyed("Hour"),
 	session_replay_events: { strategy: "excluded", reason: SESSION_DATA },
 	session_replays: { strategy: "excluded", reason: SESSION_DATA },
+	// Keyed by the linking span's service: a link stays until the span that carries it goes.
+	span_links: derived("Timestamp", { env: null }),
 	span_metrics_calls_hourly: derived("Hour", { env: null }),
 	trace_facets_hourly: derived("Hour", { namespace: SERVICE_NAMESPACE }),
 	trace_index: derived("Bucket", { env: null }),

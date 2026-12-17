@@ -60,6 +60,12 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 	trace_index: [
 		"Where each trace's spans live in `traces`: one row per (TraceId, ServiceName, 5-minute `Bucket`), with `MinTimestamp`/`MaxTimestamp` of the spans in that bucket. No span data; use it to locate traces, then read `traces`.",
 		"A trace's time range: `SELECT min(MinTimestamp), max(MaxTimestamp) FROM trace_index WHERE OrgId = … AND TraceId = … GROUP BY TraceId`.",
+		"`SpanCount` is the row's spans and `HasRoot` is 1 when one of them is the trace's root (`ParentSpanId = ''`). Per trace: `sum(SpanCount)` spans, and `max(HasRoot) = 0` means no root span is stored. `AllSpansCounted` is 1 on a row whose spans were all counted and 0 on one written before these columns existed, also after it merged with a newer row: the trace is then unknown, so keep only traces with `min(AllSpansCounted) = 1`.",
+	],
+	span_links: [
+		"One row per span link, keyed by the span the link points AT: `LinkedTraceId` / `LinkedSpanId` are the link's target, `TraceId` / `SpanId` the span that carries the link, with its `ServiceName`, `SpanName`, `SpanKind` and start `Timestamp`. At most 128 links a span.",
+		"Which spans link to a trace: `SELECT TraceId, SpanId, ServiceName, SpanName FROM span_links WHERE OrgId = … AND LinkedTraceId = …` (add `AND LinkedSpanId = …` for one span). A span's own links, with their attributes, are the `Links*` arrays on its `traces` row.",
+		"Sorting key: `(OrgId, LinkedTraceId, LinkedSpanId, Timestamp)`. Filled forward by its view, so links recorded before the cluster's schema apply are missing.",
 	],
 	ai_evaluations: [
 		"LLM evaluation scores, one row per score: the OTel `gen_ai.evaluation.result` event from log records and span events. `TraceId`/`SpanId` are the span the score GRADES; join to `ai_trace_index` on them for the model and agent. For the session, use the score's `SessionId` when `Scope` is 'session'; otherwise resolve `max(SessionId) GROUP BY TraceId` over `ai_trace_index`, because the graded span's row can have an empty `SessionId`.",
@@ -292,7 +298,6 @@ const TABLE_NAME_ALIASES: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
 	["span", ["traces"]],
 	["trace", ["traces"]],
 	["span_events", ["traces"]],
-	["span_links", ["traces"]],
 	["exemplars", METRIC_TABLES],
 	["otel_logs", ["logs"]],
 	["log", ["logs"]],

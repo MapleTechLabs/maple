@@ -30,6 +30,7 @@ export const TRACE_PROJECTION_TIME_COLUMNS = {
 	ai_trace_index: "Timestamp",
 	ai_crawler_requests: "Timestamp",
 	scanner_requests: "Timestamp",
+	span_links: "Timestamp",
 } as const satisfies Readonly<Record<string, string>>
 
 interface ReadHorizonTable {

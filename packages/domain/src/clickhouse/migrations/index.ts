@@ -81,6 +81,7 @@ import { migration_0078_infra_metrics_hourly } from "./0078_infra_metrics_hourly
 import { migration_0079_user_active_days } from "./0079_user_active_days"
 import { migration_0080_infra_rollup_semconv_state } from "./0080_infra_rollup_semconv_state"
 import { migration_0081_infra_rollup_k8s_semconv } from "./0081_infra_rollup_k8s_semconv"
+import { migration_0082_trace_index_span_count_and_links } from "./0082_trace_index_span_count_and_links"
 import { Number as Num, Array as Arr } from "effect"
 
 /**
@@ -204,6 +205,7 @@ export const migrations: ReadonlyArray<ClickHouseMigration> = [
 	migration_0079_user_active_days,
 	migration_0080_infra_rollup_semconv_state,
 	migration_0081_infra_rollup_k8s_semconv,
+	migration_0082_trace_index_span_count_and_links,
 ] as const
 
 /** Highest migration `version` bundled — i.e. the schema level a fully-applied

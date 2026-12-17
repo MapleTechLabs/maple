@@ -360,6 +360,7 @@ describe("TinybirdOrgTokenService retention read horizon", () => {
 			ai_trace_index: traces("Timestamp"),
 			ai_crawler_requests: traces("Timestamp"),
 			scanner_requests: traces("Timestamp"),
+			span_links: traces("Timestamp"),
 			logs: since(orgId, "TimestampTime", days.logs),
 			metrics_sum: metrics,
 			metrics_gauge: metrics,
