@@ -377,7 +377,7 @@ jobs:
                   # Former instruction prose: paired deployment-env reads, Title Case span status, no weakened oracles.
                   - name: Test convention lint rules
                     if: ${{ matrix.shard == 'quality' }}
-                    run: bun test scripts/oxlint-plugins/convention-rules.test.ts scripts/toolchain-sync.test.ts scripts/workspace-layers.test.ts scripts/instruction-refs.test.ts scripts/oracle-disable.test.ts scripts/effect-audit.test.ts
+                    run: bun test scripts/oxlint-plugins/convention-rules.test.ts scripts/toolchain-sync.test.ts scripts/workspace-layers.test.ts scripts/instruction-refs.test.ts scripts/oracle-disable.test.ts
 
                   - name: Test dashboard kit lint rules
                     if: ${{ matrix.shard == 'quality' }}
@@ -412,6 +412,12 @@ jobs:
                   - name: Explore all bounded alert protocols
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun run --cwd packages/alerting-core test src/protocols
+
+            # Runs after the parallel read-only checks above because its fixtures create temporary
+            # `.effect-audit-*` directories under the repo root to resolve workspace dependencies.
+            - name: Test Effect architecture audit and scoring CLI
+              if: ${{ matrix.shard == 'quality' }}
+              run: bun test scripts/effect-audit.test.ts
 
             # Type-aware lint resolves the dist/ exports of these three; without their
             # declarations Effect channels silently degrade to `any`.
