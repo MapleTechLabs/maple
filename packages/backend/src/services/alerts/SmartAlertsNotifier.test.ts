@@ -216,6 +216,15 @@ describe("SmartAlertsNotifier", () => {
 					`Smart Alerts warning for maple-ingest > ${CHANNEL}`,
 				],
 			)
+			// A service's page goes out before its update, though the update is the newer one.
+			const pageRules = Arr.filter(
+				Arr.map(sent, (call) => call.request.ruleName),
+				Str.includes("checkout-api"),
+			)
+			assert.deepStrictEqual(pageRules, [
+				"Smart Alerts page for checkout-api",
+				"Smart Alerts update for checkout-api",
+			])
 			// A held decision never notifies, and a sent one is not sent again.
 			assert.deepStrictEqual(yield* notifiedKinds, ["page", "update", "warn"])
 			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
@@ -270,7 +279,7 @@ describe("SmartAlertsNotifier", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("stamps a decision one destination took though another refused it, and does not resend", () => {
+	it.effect("stamps a decision the first destination took, and keeps trying the one that refused", () => {
 		const { sent, state, layer } = makeHarness()
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW_MS)
@@ -284,11 +293,54 @@ describe("SmartAlertsNotifier", () => {
 			yield* reportEvents()
 			const notifier = yield* SmartAlertsNotifier
 			state.refusing = 1
-			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 2 })
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { sent: 2, failed: 2, expired: 0 })
 			assert.deepStrictEqual(yield* notifiedKinds, ["page", "update"])
+			// Still refusing a minute on: tried again, and not counted as sent a second time.
+			yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, failed: 2 })
+			state.refusing = 0
 			yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
 			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
-			assert.strictEqual(sent.length, 2)
+			assert.strictEqual(sent.length, 6)
+			// Every destination has it now, so it is left alone.
+			yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
+			assert.strictEqual(sent.length, 6)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("sends what nobody has seen ahead of another try at a destination that refused", () => {
+		const { sent, state, layer } = makeHarness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(PAGER, "Pager")
+			yield* addDestination(CHANNEL, "Channel")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, {
+				pageDestinationIds: [PAGER, CHANNEL],
+				warningDestinationIds: [],
+			})
+			const page = (service: string, minute: number): SmartAlertsShadowReportEvent => ({
+				minute,
+				decision: "page",
+				service,
+				reason: "severe_errors",
+			})
+			// Twelve part-sent pages, more than one batch holds.
+			yield* reportEvents(Arr.makeBy(12, (index) => page(`old-${index}`, NOW - 300)))
+			const notifier = yield* SmartAlertsNotifier
+			state.refusing = 1
+			yield* notifier.notifyPending(ORG)
+			yield* notifier.notifyPending(ORG)
+			assert.strictEqual(sent.length, 12)
+			yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
+			// An older minute than theirs, so only being unsent puts it first.
+			yield* reportEvents([page("fresh", NOW - 360)])
+			yield* notifier.notifyPending(ORG)
+			assert.include(
+				Arr.map(Arr.drop(sent, 12), (call) => call.request.ruleName),
+				"Smart Alerts page for fresh",
+			)
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -411,7 +463,7 @@ describe("SmartAlertsNotifier", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("keys an update to the latest page of its service, so a new page is a new incident", () => {
+	it.effect("keys an update to the page before it, so a new page is a new incident", () => {
 		const { sent, layer } = makeHarness()
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW_MS)
@@ -422,20 +474,30 @@ describe("SmartAlertsNotifier", () => {
 				{ minute: NOW - 600, decision: "page", service: "checkout-api", reason: "severe_errors" },
 				{ minute: NOW - 360, decision: "page", service: "checkout-api", reason: "severe_errors" },
 				{ minute: NOW - 300, decision: "update", service: "checkout-api", reason: "request_errors" },
+				{ minute: NOW - 480, decision: "update", service: "checkout-api", reason: "request_errors" },
+				// No page on record for this one.
+				{ minute: NOW - 300, decision: "update", service: "orphan", reason: "request_errors" },
+				{ minute: NOW - 240, decision: "update", service: "orphan", reason: "request_errors" },
 			])
 			const notifier = yield* SmartAlertsNotifier
-			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 3 })
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 6 })
 			const keyAt = (minute: number, label: string) =>
 				Arr.findFirst(
 					sent,
 					({ request }) =>
 						request.occurredAtMs === minute * 1000 && Str.includes(label)(request.ruleName),
 				).pipe(Option.map((call) => call.request.dedupeKey))
-			const older = keyAt(NOW - 600, "page")
-			const newer = keyAt(NOW - 360, "page")
+			const older = keyAt(NOW - 600, "page for")
+			const newer = keyAt(NOW - 360, "page for")
 			assert.isTrue(Option.isSome(older) && Option.isSome(newer))
 			assert.notDeepEqual(older, newer)
-			assert.deepStrictEqual(keyAt(NOW - 300, "update"), newer)
+			assert.deepStrictEqual(keyAt(NOW - 300, "update for checkout-api"), newer)
+			// An update between the two pages belongs to the first, not to the one that came after it.
+			assert.deepStrictEqual(keyAt(NOW - 480, "update"), older)
+			// Updates with no page still gather under one key, not one incident each.
+			const orphan = keyAt(NOW - 300, "update for orphan")
+			assert.isTrue(Option.isSome(orphan))
+			assert.deepStrictEqual(keyAt(NOW - 240, "update for orphan"), orphan)
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -460,6 +522,9 @@ describe("SmartAlertsNotifier", () => {
 		assert.strictEqual(update.dedupeKey, page.dedupeKey)
 		assert.notStrictEqual(warning.dedupeKey, page.dedupeKey)
 		assert.notStrictEqual(update.deliveryKey, page.deliveryKey)
+		// An issue tracker threads by rule and service: a warning must not land in the page's issue.
+		assert.strictEqual(update.ruleId, page.ruleId)
+		assert.notStrictEqual(warning.ruleId, page.ruleId)
 		assert.strictEqual(warning.severity, "warning")
 		assert.strictEqual(warning.detail, "Smart Alerts raised a warning for this service.")
 		// A reason that already ends a sentence is not given a second full stop.
@@ -568,7 +633,7 @@ describe("SmartAlertsNotifier through the real dispatcher", () => {
 		})
 
 	it.effect(
-		"delivers a decision with a hostile service name, and one refusal does not hold it back",
+		"delivers a decision with a hostile service name, and retries only the destination that refused",
 		() => {
 			const received: Array<{ readonly url: string; readonly key: string; readonly body: string }> = []
 			const receiver: typeof fetch = async (input, init) => {
@@ -609,19 +674,21 @@ describe("SmartAlertsNotifier through the real dispatcher", () => {
 					{ minute: NOW - 300, decision: "page", service, reason: "severe_errors" },
 				])
 				const notifier = yield* SmartAlertsNotifier
-				assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 1 })
-				const good = Arr.filter(received, (call) => call.url === GOOD_URL)
+				assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { sent: 1, failed: 1, expired: 0 })
+				const goodCalls = () => Arr.filter(received, (call) => call.url === GOOD_URL)
+				const good = goodCalls()
 				assert.strictEqual(good.length, 1)
 				assert.match(good[0]?.key ?? "", /^[0-9A-Za-z:_-]+$/u)
 				const body: unknown = JSON.parse(good[0]?.body ?? "{}")
 				assert.deepInclude(body, { detail: "Severe errors.", eventType: "trigger" })
 				assert.include(good[0]?.body ?? "", "Smart Alerts page for checkout")
-				// Stamped, so the destination that refused is not tried again and the other gets no repeat.
+				// Stamped once one took it. The next pass tries the other again and repeats nothing to the first.
 				assert.deepStrictEqual(yield* notifiedKinds, ["page"])
 				const attempts = received.length
 				yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
-				assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
-				assert.strictEqual(received.length, attempts)
+				assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, failed: 1 })
+				assert.isAbove(received.length, attempts)
+				assert.strictEqual(goodCalls().length, 1)
 			}).pipe(Effect.provide(layer))
 		},
 	)

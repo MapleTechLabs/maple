@@ -1,5 +1,5 @@
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { Array as Arr, Clock, Duration, Effect, Option, Redacted, Schema, Number as Num } from "effect"
+import { Array as Arr, Cause, Clock, Duration, Effect, Option, Redacted, Schema, Number as Num } from "effect"
 import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
 import { OrgId, UserId } from "@maple/domain/http"
 import {
@@ -62,6 +62,7 @@ const decode = Schema.decodeUnknownEffect(
 )
 const actor = UserId.make("system-smart-alerts")
 const empty = (status: number) => HttpServerResponse.empty({ status })
+const errorName = (error: unknown) => (error instanceof Error ? error.name : typeof error)
 const headers = { "cache-control": "private, no-store" }
 
 export const shadowHandler =
@@ -126,9 +127,10 @@ export const shadowHandler =
 				// The report itself is stored either way: a failed send must not make the worker resend it.
 				// A defect is caught too: nothing in sending may turn a stored report into a 503.
 				const notified = yield* notify(OrgId.make(org)).pipe(
-					Effect.catchCause(() =>
+					Effect.catchCause((cause) =>
+						// Only the error's name: its message may carry the org's data.
 						Effect.logWarning("Smart Alerts shadow request failed").pipe(
-							Effect.annotateLogs({ stage: "notify" }),
+							Effect.annotateLogs({ stage: "notify", error: errorName(Cause.squash(cause)) }),
 							Effect.as({ sent: 0, failed: 0, expired: 0 }),
 						),
 					),

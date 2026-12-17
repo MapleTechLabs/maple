@@ -403,13 +403,25 @@ describe("v2 smart alerts shadow", () => {
 			expect((await harness.request(path, undefined, settings)).status).toBe(401)
 			const readOnly = await harness.bootstrapKey(["traces:read"])
 			expect((await harness.request(path, readOnly.secret, settings)).status).toBe(403)
+			// One more of the org's own destinations than a list may hold.
+			const own = await Promise.all(
+				Arr.makeBy(SMART_ALERTS_MAX_DESTINATIONS + 1, (index) =>
+					harness.addDestination(ORG, `00000000-0000-4000-8000-0000000001${index + 10}`),
+				),
+			)
+			const allowed = { page_destination_ids: Arr.take(own, SMART_ALERTS_MAX_DESTINATIONS) }
+			expect(
+				(await harness.request(path, key.secret, { ...allowed, warning_destination_ids: [] })).status,
+			).toBe(200)
 			const tooMany = await harness.request(path, key.secret, {
-				page_destination_ids: Arr.makeBy(SMART_ALERTS_MAX_DESTINATIONS + 1, () => theirs),
+				page_destination_ids: own,
 				warning_destination_ids: [],
 			})
 			expect(tooMany.status).toBe(400)
-			// Nothing was saved by any of them.
-			expect((await harness.request(path, key.secret)).body.updated_at).toBeNull()
+			// None of the refused ones changed what the allowed save stored.
+			expect((await harness.request(path, key.secret)).body.page_destination_ids).toEqual(
+				allowed.page_destination_ids,
+			)
 		} finally {
 			await harness.dispose()
 		}
