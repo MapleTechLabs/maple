@@ -17,7 +17,13 @@ import { capForDisplay, prettyJson, tryParseJson } from "../../lib/display-text"
 import { describeSpanEvent, formatEventOffset } from "../../traces/span-events"
 import type { AttributeScope } from "../../traces/span-panel/message"
 import type { CopyState, CopyStatus } from "../../traces/span-panel/model"
-import type { SpanEventData, SpanLinkData, SpanScopeData } from "../../traces/trace-source"
+import type {
+	LinkingSpanData,
+	SpanEventData,
+	SpanLinkData,
+	SpanLinkedFrom,
+	SpanScopeData,
+} from "../../traces/trace-source"
 import type { IconName } from "../icon.helpers"
 import { AttributeFilterAction } from "../attributes/AttributeRow"
 import { CollapsibleTrigger, CollapsibleView } from "../Collapsible"
@@ -28,10 +34,12 @@ import { Icon } from "../Icon"
 import { KeyValue, KeyValueList } from "../KeyValue"
 import { TruncationNote } from "../logs/LogMessage"
 import { Pressable } from "../Pressable"
+import { ServiceLabel } from "../ServiceLabel"
 import { RedactedChip, RedactedText, RemovedChip } from "../RedactedValue"
 import { HStack } from "../Stack"
 import { styleText } from "../style-text"
 import { TextLinkButton } from "../TextLink"
+import { Timestamp } from "../Timestamp"
 import { Typography } from "../Typography"
 import { DividedList } from "../Rule"
 
@@ -680,6 +688,80 @@ export const SpanLinksSection = <M>(
 			Heading(h, { level: 4, variant: "label" }).children("Links (", String(links.length), ")"),
 			DividedList(h, { as: "ul" }).children(
 				Arr.map(links, (link, index) => LinkRow(h, state, events, link, index, onOpen)),
+			),
+		)
+
+const LinkingSpanRow = <M>(
+	h: Html.H<M>,
+	state: SpanPanelViewState,
+	events: SpanPanelViewEvents<M>,
+	link: LinkingSpanData,
+	index: number,
+	timeZone: string,
+	onOpen: (link: LinkingSpanData) => M,
+) =>
+	h.li.class("space-y-1 p-2").children(
+		KeyValueList(h, { className: "gap-0.5 text-2xs" }).children(
+			KeyValue(h, { label: "Span" }, [link.spanName]),
+			KeyValue(h, { label: "Service" }, [
+				ServiceLabel(h, { serviceName: link.serviceName, dot: "sm", size: "2xs" }),
+			]),
+			KeyValue(h, { label: "Trace ID", mono: true }, [
+				TextLinkButton(h, {
+					tone: "foreground",
+					isMono: true,
+					className: "underline decoration-dotted",
+				})
+					.attrs({
+						title: "Open this trace at the linking span",
+						"aria-label": `Open linking span ${link.spanId} in trace ${link.traceId}`,
+					})
+					.on("click", onOpen(link))
+					.children(link.traceId),
+			]),
+			KeyValue(
+				h,
+				{
+					label: "Span ID",
+					mono: true,
+					copy: copyOf(state, events, `linked-from:${index}:span`, link.spanId),
+				},
+				[link.spanId],
+			),
+			KeyValue(h, { label: "Started" }, [
+				Timestamp(h, { value: link.startTime, timeZone, withMilliseconds: true }),
+			]),
+		),
+	)
+
+/**
+ * The spans whose links name this span (a message's consumers, the batch a request joined),
+ * newest first; a row's trace id opens that trace at the linking span. Nothing without any, and
+ * nothing while the lookup runs or after it failed: the span's own detail does not wait on it.
+ */
+export const SpanLinkedFromSection = <M>(
+	h: Html.H<M>,
+	state: SpanPanelViewState,
+	events: SpanPanelViewEvents<M>,
+	linkedFrom: SpanLinkedFrom | undefined,
+	timeZone: string,
+	onOpen: (link: LinkingSpanData) => M,
+) =>
+	linkedFrom !== undefined &&
+	linkedFrom.spans.length > 0 &&
+	h.div
+		.class("space-y-1")
+		.children(
+			Heading(h, { level: 4, variant: "label" }).children(
+				"Linked from (",
+				String(linkedFrom.spans.length),
+				linkedFrom.truncated ? "+" : "",
+				")",
+			),
+			DividedList(h, { as: "ul" }).children(
+				Arr.map(linkedFrom.spans, (link, index) =>
+					LinkingSpanRow(h, state, events, link, index, timeZone, onOpen),
+				),
 			),
 		)
 

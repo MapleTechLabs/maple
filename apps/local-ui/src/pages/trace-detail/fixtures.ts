@@ -4,7 +4,12 @@
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { FIXTURE_TRACE_ID } from "@maple/views/fixtures/trace-fixture"
 import { logFixtureLayer } from "@maple/views/logs/fixture-layers"
-import { SpanDetailQuery, SpanLogsQuery, SpanProfileQuery } from "@maple/views/kit/traces/SpanQueries"
+import {
+	SpanDetailQuery,
+	SpanLinkedFromQuery,
+	SpanLogsQuery,
+	SpanProfileQuery,
+} from "@maple/views/kit/traces/SpanQueries"
 import type { TraceData } from "@maple/views/traces/trace-data"
 import { Effect, Layer, type Option, Stream } from "effect"
 import type { NativeContext, NativePageProps } from "../../context"
@@ -35,6 +40,7 @@ export const localTraceDetailFixtureLayer = (trace: TraceAnswer) =>
 		SpanDetailQuery.toLayer(() => Stream.never),
 		SpanLogsQuery.toLayer(() => Stream.never),
 		SpanProfileQuery.toLayer(Effect.succeed(() => Effect.never)),
+		SpanLinkedFromQuery.toLayer(Effect.succeed(() => Effect.never)),
 		RefreshTraceDetail.toLayer(() => Effect.void),
 		ReadSpanLog.toLayer(() => Effect.succeed(null)),
 		GoBack.toLayer(() => Effect.void),

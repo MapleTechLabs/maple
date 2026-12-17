@@ -10,6 +10,7 @@ import {
 	FIXTURE_CHARGE,
 	FIXTURE_DB,
 	FIXTURE_FAILURE,
+	FIXTURE_LINKED_FROM,
 	FIXTURE_OTEL_DETAIL,
 	FIXTURE_TRACE,
 	FIXTURE_TRACE_DATA,
@@ -34,6 +35,7 @@ const ITEMS = [
 	"flow",
 	"span-selected",
 	"span-otel",
+	"span-linked-from",
 	"truncated",
 	"truncated-uncounted",
 	"span-profile",
@@ -429,6 +431,22 @@ const stateOf = (item: Item, _data: LabData): State => {
 						request.spanId === FIXTURE_DB.spanId
 							? Option.some(FIXTURE_OTEL_DETAIL)
 							: Option.none(),
+				},
+			}
+		case "span-linked-from":
+			return {
+				search: { view: "waterfall", spanId: FIXTURE_DB.spanId },
+				id: FIXTURE_TRACE,
+				fixture: {
+					...LINKED,
+					spanDetail: (request) =>
+						request.spanId === FIXTURE_DB.spanId
+							? Option.some(FIXTURE_OTEL_DETAIL)
+							: Option.none(),
+					spanLinkedFrom: (request) =>
+						request.spanId === FIXTURE_DB.spanId
+							? FIXTURE_LINKED_FROM
+							: { spans: [], truncated: false },
 				},
 			}
 		case "truncated":

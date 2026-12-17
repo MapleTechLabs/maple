@@ -61,6 +61,31 @@ const isCapped = (sql: string) => Str.includes(CAPPED_TRACE_ID)(sql) || Str.incl
 // in the rendered OUTPUT). Fixtures route by the trace/span id literal baked into the compiled
 // SQL (see fake-warehouse.ts), so one rule set serves every scenario.
 
+const readsSpanLinks = (sql: string) => /\bfrom\s+span_links\b/i.test(sql)
+const LINKING_TRACE_ID = "7d3e9a1c5b2f48d6a0c4e8f1b3d5a7c9"
+const LINKING_SPAN_ID = "c4d5e6f7a8b9c0d1"
+/** `spanLinkedFromQuery` rows: a consumer in another trace and a retry in the same one. */
+const LINKING_ROWS = [
+	{
+		traceId: LINKING_TRACE_ID,
+		spanId: LINKING_SPAN_ID,
+		serviceName: "billing",
+		spanName: "invoices.settle process",
+		spanKind: "Consumer",
+		timestamp: "2026-06-02 10:00:07.250",
+		linkedSpanId: SIGNAL_SPAN_ID,
+	},
+	{
+		traceId: SIGNAL_TRACE_ID,
+		spanId: "e1f2a3b4c5d6e7f8",
+		serviceName: "worker",
+		spanName: "retry batch",
+		spanKind: "Internal",
+		timestamp: "2026-06-02 10:00:03.000",
+		linkedSpanId: SIGNAL_SPAN_ID,
+	},
+]
+
 /** How often the trace-bounds lookup ran — see the `traces` rule below. */
 let traceWindowReads = 0
 
@@ -70,6 +95,16 @@ const regressionFixtures: FixtureRule[] = [
 	{
 		match: readsTraceSignals,
 		rows: (sql: string) => (Str.includes(SIGNAL_TRACE_ID)(sql) ? makeSignalRows() : []),
+	},
+	// inspect_span's reverse link lookup: two spans link to one span, none to another, and the
+	// table is missing for a third. Ahead of the span id rules, which this SQL also matches.
+	{
+		match: (sql) => readsSpanLinks(sql) && Str.includes(AI_SPAN_SPAN_ID)(sql),
+		failure: { message: "Unknown table expression identifier 'span_links'", type: "UNKNOWN_TABLE" },
+	},
+	{
+		match: readsSpanLinks,
+		rows: (sql: string) => (Str.includes(SIGNAL_SPAN_ID)(sql) ? LINKING_ROWS : []),
 	},
 	{ match: (sql) => Str.includes(SIGNAL_SPAN_ID)(sql), rows: makeSignalSpanDetailRows() },
 	// A trace past the read cap: the count read answers for one and runs out of time on the other.
@@ -372,6 +407,59 @@ describe("inspect_span drill-down", () => {
 		expect(text).toContain(
 			`inspect_span trace_id="${SPAN_DETAIL_TRACE_ID}" span_id="${SPAN_DETAIL_SPAN_ID}"`,
 		)
+	})
+
+	it("lists the spans that link to the span, newest first, each with a way in", async () => {
+		const { text, output } = await inspectSpan({ trace_id: SIGNAL_TRACE_ID, span_id: SIGNAL_SPAN_ID })
+		expect(output.linkedFrom).toEqual([
+			{
+				traceId: LINKING_TRACE_ID,
+				spanId: LINKING_SPAN_ID,
+				serviceName: "billing",
+				spanName: "invoices.settle process",
+				spanKind: "Consumer",
+				startTime: "2026-06-02 10:00:07.250",
+			},
+			{
+				traceId: SIGNAL_TRACE_ID,
+				spanId: "e1f2a3b4c5d6e7f8",
+				serviceName: "worker",
+				spanName: "retry batch",
+				spanKind: "Internal",
+				startTime: "2026-06-02 10:00:03.000",
+			},
+		])
+		expect(output).not.toHaveProperty("linkedFromTruncated")
+		expect(text).toContain("### Linked from (2)")
+		expect(text).toContain(
+			`trace="${LINKING_TRACE_ID}" span="${LINKING_SPAN_ID}" started=2026-06-02 10:00:07.250 service="billing"`,
+		)
+		expect(text).toContain("(same trace)")
+		expect(text).toContain(
+			`inspect_span trace_id="${LINKING_TRACE_ID}" span_id="${LINKING_SPAN_ID}" timestamp="2026-06-02 10:00:07"`,
+		)
+	})
+
+	it("says a span nothing links to has none, and draws no section for it", async () => {
+		const { text, output } = await inspectSpan({
+			trace_id: SPAN_DETAIL_TRACE_ID,
+			span_id: SPAN_DETAIL_SPAN_ID,
+		})
+		expect(output.linkedFrom).toEqual([])
+		expect(text).not.toContain("Linked from")
+	})
+
+	it("still answers when the reverse lookup cannot be read, leaving the list out", async () => {
+		const { result, output } = await inspectSpan({ trace_id: AI_SPAN_TRACE_ID, span_id: AI_SPAN_SPAN_ID })
+		expect(result.isError).not.toBe(true)
+		expect(output.found).toBe(true)
+		expect(output).not.toHaveProperty("linkedFrom")
+	})
+
+	it("looks up no linking spans for a span that was not found", async () => {
+		const { output } = await inspectSpan({ trace_id: SPAN_DETAIL_TRACE_ID, span_id: MISSING_SPAN_ID })
+		expect(output.found).toBe(false)
+		expect(output).not.toHaveProperty("linkedFrom")
 	})
 
 	it("reports a friendly message for an unknown span (no crash)", async () => {

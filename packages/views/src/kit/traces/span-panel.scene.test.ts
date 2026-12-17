@@ -57,7 +57,7 @@ const FAILURE = toLoadFailure("boom")
 /** A panel whose reads stay in flight, for steps that are not about them. */
 const pending = (props: SpanPanelProps = PROPS) =>
 	Effect.map(HtmlScene.make(SpanPanel, props), (s) =>
-		s.keepPending("detail").keepPending("logs").keepPending("profile"),
+		s.keepPending("detail").keepPending("logs").keepPending("profile").keepPending("linkedFrom"),
 	)
 
 describe("span panel", () => {
@@ -332,6 +332,100 @@ describe("span panel links, scope and sampling", () => {
 						SpanPanelEvents.RequestedLinkedSpan({
 							traceId: SPAN.traceId,
 							spanId: spanIdOf("child"),
+						}),
+					)
+			}),
+		))
+
+	const LINKING = {
+		traceId: OTHER_TRACE,
+		spanId: "b7ad6b7169203331",
+		serviceName: "billing-worker",
+		spanName: "orders process",
+		spanKind: "Consumer",
+		startTime: FIXTURE_START,
+	}
+
+	it("lists the spans that link to this one; a row asks the page to open that trace at the span", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.loaded("detail", Option.some(DETAIL))
+					.expect(text("Linked from ("))
+					.toBeAbsent()
+					.loaded("linkedFrom", { spans: [LINKING], truncated: false })
+					.expect(text("Linked from (1)"))
+					.toExist()
+					.expect(text("orders process"))
+					.toExist()
+					.expect(text("billing-worker"))
+					.toExist()
+					.click(
+						role("button", {
+							name: `Open linking span b7ad6b7169203331 in trace ${OTHER_TRACE}`,
+						}),
+					)
+					.emitted(
+						SpanPanelEvents.RequestedLinkedSpan({
+							traceId: OTHER_TRACE,
+							spanId: "b7ad6b7169203331",
+						}),
+					)
+			}),
+		))
+
+	it("says when more spans link here than it lists", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.loaded("detail", Option.some(DETAIL))
+					.loaded("linkedFrom", {
+						spans: [LINKING, { ...LINKING, spanId: "b7ad6b7169203332" }],
+						truncated: true,
+					})
+					.expect(text("Linked from (2+)"))
+					.toExist()
+			}),
+		))
+
+	it("has no Linked from section when nothing links here, or when the lookup fails", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const none = yield* pending()
+				none.loaded("detail", Option.some(DETAIL))
+					.loaded("linkedFrom", { spans: [], truncated: false })
+					.expect(text("Linked from"))
+					.toBeAbsent()
+				const failed = yield* pending()
+				failed
+					.loaded("detail", Option.some(DETAIL))
+					.loadFailed("linkedFrom", FAILURE)
+					.expect(text("Linked from"))
+					.toBeAbsent()
+					.expect(text("db.statement"))
+					.toExist()
+			}),
+		))
+
+	it("keeps the Linked from section when the span's own detail fails to load", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.loadFailed("detail", FAILURE)
+					.loaded("linkedFrom", { spans: [LINKING], truncated: false })
+					.expect(text("Couldn't load all attributes. Showing the ones loaded with the trace."))
+					.toExist()
+					.expect(text("Linked from (1)"))
+					.toExist()
+					.click(
+						role("button", {
+							name: `Open linking span b7ad6b7169203331 in trace ${OTHER_TRACE}`,
+						}),
+					)
+					.emitted(
+						SpanPanelEvents.RequestedLinkedSpan({
+							traceId: OTHER_TRACE,
+							spanId: "b7ad6b7169203331",
 						}),
 					)
 			}),

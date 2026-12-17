@@ -10,20 +10,13 @@ import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
 import {
 	type SpanDetail,
 	type SpanDetailRequest,
+	type SpanLinkedFrom,
+	type SpanLinkedFromRequest,
 	type SpanProfile,
 	type SpanProfileRequest,
 	TraceSource,
 } from "@maple/views/traces/trace-source"
-import {
-	Number as Num,
-	Array as Arr,
-	Effect,
-	Layer,
-	type Option,
-	Result,
-	Schema,
-	String as Str,
-} from "effect"
+import { Number as Num, Array as Arr, Effect, Layer, Option, Result, Schema, String as Str } from "effect"
 import type { SavedView } from "../../kit/saved-views/model"
 import type { TraceSearch, TracesSearch } from "../../route/search"
 import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
@@ -47,9 +40,11 @@ import {
 	ReadSpanAttributeKeys,
 	ReadSpanHierarchy,
 	ReadTraceClock,
+	ReadTraceRootCounts,
 	ReadTracesFacets,
 	ResolveTracesWindow,
 	type TraceRow,
+	type TraceRootCounts,
 	type TracesFacets,
 	type TracesPage,
 	ReadTraceLogsCount,
@@ -245,6 +240,29 @@ export const FIXTURE_OTEL_DETAIL: SpanDetail = {
 	resourceSchemaUrl: "",
 }
 
+/** Two spans of other traces that link to the failed database call: a retry job and a webhook. */
+export const FIXTURE_LINKED_FROM: SpanLinkedFrom = {
+	spans: [
+		{
+			traceId: "9c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f",
+			spanId: "7a8b9c0d1e2f3a4b",
+			serviceName: "payments-worker",
+			spanName: "payments.retry process",
+			spanKind: "Consumer",
+			startTime: "2026-10-01T11:43:41.902Z",
+		},
+		{
+			traceId: "0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a",
+			spanId: "5c6d7e8f9a0b1c2d",
+			serviceName: "notifications",
+			spanName: "POST /webhooks/payment-failed",
+			spanKind: "Server",
+			startTime: "2026-10-01T11:44:03.118Z",
+		},
+	],
+	truncated: false,
+}
+
 /** What a read answers: a value, a failure, or never (still loading). */
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ fail: LoadFailure }> | "never"
 
@@ -260,11 +278,19 @@ export type TraceFixture = Readonly<{
 	spanDetail?: ((request: SpanDetailRequest) => Option.Option<SpanDetail>) | undefined
 	/** Answers the span panel's profile read; left out, the read stays pending and hides the Profile tab. */
 	spanProfile?: ((request: SpanProfileRequest) => Option.Option<SpanProfile>) | undefined
+	/** Answers the span panel's linked-from read; left out, the source has none, as Maple Local. */
+	spanLinkedFrom?: ((request: SpanLinkedFromRequest) => SpanLinkedFrom) | undefined
 }>
 
 /** A trace source answering whatever the fixture supplies; the rest stays pending. */
-const fixtureTraceSource = ({ spanDetail, spanProfile }: TraceFixture) =>
+const fixtureTraceSource = ({ spanDetail, spanProfile, spanLinkedFrom }: TraceFixture) =>
 	Layer.succeed(TraceSource, {
+		...Option.match(Option.fromUndefinedOr(spanLinkedFrom), {
+			onNone: () => undefined,
+			onSome: (linkedFrom) => ({
+				spanLinkedFrom: (request: SpanLinkedFromRequest) => Effect.succeed(linkedFrom(request)),
+			}),
+		}),
 		spanDetail:
 			spanDetail === undefined ? () => Effect.never : (request) => Effect.succeed(spanDetail(request)),
 		spanLogs: () => Effect.never,
@@ -319,6 +345,9 @@ export const traceFixtureProps = (
 // --- `/traces` -----------------------------------------------------------------------------------
 
 export const FIXTURE_WINDOW = { startTime: "2026-10-01 00:00:00", endTime: "2026-10-01 12:00:00" }
+/** Seven days: longer than the day the trace index reads at a time. */
+export const FIXTURE_WEEK_WINDOW = { startTime: "2026-09-24 12:00:00", endTime: "2026-10-01 12:00:00" }
+type TimeWindowFixture = typeof FIXTURE_WINDOW
 
 /** A list row: alternating services and root spans, the second one a failed request. */
 export const fixtureRow = (index: number, overrides: Partial<TraceRow> = {}): TraceRow => ({
@@ -335,6 +364,7 @@ export const fixtureRow = (index: number, overrides: Partial<TraceRow> = {}): Tr
 	rootAttributes: { "http.method": Num.remainder(index, 3) === 0 ? "POST" : "GET" },
 	httpStatusCode: index === 2 ? 500 : 200,
 	hasError: index === 2,
+	rootless: false,
 	...overrides,
 })
 
@@ -368,10 +398,28 @@ export const FIXTURE_FACETS: TracesFacets = {
 	durationStats: { minDurationMs: 77, maxDurationMs: 336, p50DurationMs: 180, p95DurationMs: 320 },
 }
 
+/** A window with no stored root: every facet reads stored roots, so each comes back empty. */
+export const EMPTY_FACETS: TracesFacets = {
+	services: [],
+	spanNames: [],
+	httpMethods: [],
+	httpStatusCodes: [],
+	deploymentEnvs: [],
+	namespaces: [],
+	errorCount: 0,
+	durationStats: { minDurationMs: 0, maxDurationMs: 0, p50DurationMs: 0, p95DurationMs: 0 },
+}
+
+export const FIXTURE_ROOT_COUNTS: TraceRootCounts = { stored: 8, missing: 2, unknown: 0 }
+
 /** What the list's reads answer (loaded by default) and the saved views. */
 export type TracesListFixture = Readonly<{
 	list?: Answer<TracesPage> | undefined
 	facets?: Answer<TracesFacets> | undefined
+	/** The window the page resolves; default the twelve hours up to the fixture's now. */
+	window?: TimeWindowFixture | undefined
+	/** The window's traces by root state; default 2 of 8 with no stored root. */
+	rootCounts?: Answer<TraceRootCounts> | undefined
 	/** `absent`: the org never sent traces. Default present, last seen an hour before now. */
 	presence?: "present" | "absent" | "never" | undefined
 	views?: ReadonlyArray<SavedView> | undefined
@@ -399,8 +447,11 @@ const SAVED_VIEW_WRITES = [
 
 const tracesListData = (fixture: TracesListFixture) =>
 	Layer.mergeAll(
-		ResolveTracesWindow.toLayer(() => Effect.succeed({ window: FIXTURE_WINDOW, nowMs: FIXTURE_NOW })),
+		ResolveTracesWindow.toLayer(() =>
+			Effect.succeed({ window: fixture.window ?? FIXTURE_WINDOW, nowMs: FIXTURE_NOW }),
+		),
 		ReadTracesFacets.toLayer(() => answer(fixture.facets ?? { ok: FIXTURE_FACETS })),
+		ReadTraceRootCounts.toLayer(() => answer(fixture.rootCounts ?? { ok: FIXTURE_ROOT_COUNTS })),
 		ListTraces.toLayer(() => answer(fixture.list ?? { ok: FIXTURE_PAGE })),
 		ReadSignalPresence.toLayer(() => presenceOf(fixture.presence ?? "present")),
 		ReadSpanAttributeKeys.toLayer(() => Effect.succeed({ keys: ["http.route", "db.system"] })),

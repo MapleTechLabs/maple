@@ -80,8 +80,10 @@ describe("datasources a namespace-limited role may read", () => {
 				? [`${entry.source}:${entry.name}`]
 				: []
 		})
-		// The trace list paged over the index (rootless traces, span counts) and the root facet.
+		// The trace list paged over the index (rootless traces, span counts), the root facet, and
+		// the measures read: a page's span counts and root state, which the tools then go without.
 		expect(Arr.sort(Arr.dedupe(answering), Order.String)).toEqual([
+			"builder:traceIndexMeasuresQuery",
 			"builder:traceListQuery",
 			"builder:traceRootFacetQuery",
 			"query-spec:traces.facets",

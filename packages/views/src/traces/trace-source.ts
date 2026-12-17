@@ -52,6 +52,25 @@ export const SpanDetail = Schema.Struct({
 })
 export type SpanDetail = typeof SpanDetail.Type
 
+/** A span, in this trace or another, whose link names the span the panel shows. */
+export const LinkingSpanData = Schema.Struct({
+	traceId: Schema.String,
+	spanId: Schema.String,
+	serviceName: Schema.String,
+	spanName: Schema.String,
+	spanKind: Schema.String,
+	/** When the linking span started. */
+	startTime: Schema.String,
+})
+export type LinkingSpanData = typeof LinkingSpanData.Type
+
+/** The spans that link to one span, newest first, and whether the source holds more. */
+export const SpanLinkedFrom = Schema.Struct({
+	spans: Schema.Array(LinkingSpanData),
+	truncated: Schema.Boolean,
+})
+export type SpanLinkedFrom = typeof SpanLinkedFrom.Type
+
 /** One log carrying a span's context; `key` names the row when the reader opens it. */
 export const LogEntry = Schema.Struct({
 	key: Schema.String,
@@ -68,6 +87,14 @@ export const SpanDetailRequest = Schema.Struct({
 	timestamp: Schema.String,
 })
 export type SpanDetailRequest = typeof SpanDetailRequest.Type
+
+export const SpanLinkedFromRequest = Schema.Struct({
+	traceId: TraceId,
+	spanId: SpanId,
+	/** The linked span's start: the spans that link to it start around or after it. */
+	timestamp: Schema.String,
+})
+export type SpanLinkedFromRequest = typeof SpanLinkedFromRequest.Type
 
 export const SpanLogsRequest = Schema.Struct({
 	traceId: TraceId,
@@ -133,6 +160,13 @@ export class TraceSource extends Context.Service<
 		readonly spanProfile?: (
 			request: SpanProfileRequest,
 		) => Effect.Effect<Option.Option<SpanProfile>, LoadFailure>
+		/**
+		 * The spans whose links name this span (a producer's consumers, a batch's members). A
+		 * source that cannot look links up backwards leaves this out, and the panel shows none.
+		 */
+		readonly spanLinkedFrom?: (
+			request: SpanLinkedFromRequest,
+		) => Effect.Effect<SpanLinkedFrom, LoadFailure>
 		readonly cachedSpanLogs?: (
 			request: SpanLogsRequest,
 		) => Effect.Effect<Option.Option<Cached<ReadonlyArray<LogEntry>>>>

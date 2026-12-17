@@ -12,8 +12,17 @@ export const TraceSummaryRow = Schema.Struct({
 	spanId: Schema.optionalKey(Schema.String),
 	rootSpanName: Schema.String,
 	durationMs: Schema.Number,
-	/** Spans in the whole trace; absent where the source row does not count them. */
+	/**
+	 * Spans the trace index holds for the trace within an hour of the searched window: short for
+	 * a trace that reaches further out. Absent when the index holds no count for it, except on the
+	 * rows of a span count or root search, which are counted from the spans read in that reach.
+	 */
 	spanCount: Schema.optionalKey(Schema.Number),
+	/**
+	 * True when no root span is among those spans: never received, or further out than that. The row
+	 * is then the earliest of them (a span count or root search), else the matching entry span.
+	 */
+	rootless: Schema.optionalKey(Schema.Boolean),
 	services: Schema.Array(Schema.String),
 	hasError: Schema.Boolean,
 	startTime: Schema.optionalKey(Schema.String),
@@ -56,6 +65,13 @@ export const SearchTracesFilters = Schema.Struct({
 	anySpanFilters: Schema.optionalKey(Schema.Array(TraceAttributeFilterOutput)),
 	environment: Schema.optionalKey(Schema.String),
 	environments: Schema.optionalKey(Schema.Array(Schema.String)),
+	/** Bounds on the trace's span count, read from the trace index. */
+	minSpanCount: Schema.optionalKey(Schema.Number),
+	maxSpanCount: Schema.optionalKey(Schema.Number),
+	/** `missing`: only traces with no root span stored within an hour of the window. `any`: those and the rest. */
+	root: Schema.optionalKey(Schema.Literals(["missing", "any"])),
+	/** `span_count`: largest traces first, in place of newest first. */
+	sort: Schema.optionalKey(Schema.Literals(["start_time", "span_count"])),
 	rootOnly: Schema.Boolean,
 })
 
@@ -250,6 +266,17 @@ export const SpanLinkOutput = Schema.Struct({
 	omittedAttributes: Schema.optionalKey(Schema.Number),
 })
 
+/** A span, in another trace or the same one, whose link names the inspected span. */
+export const SpanLinkedFromOutput = Schema.Struct({
+	traceId: Schema.String,
+	spanId: Schema.String,
+	serviceName: Schema.String,
+	spanName: Schema.String,
+	spanKind: Schema.String,
+	/** When the linking span started; pass it as `timestamp` to inspect it. */
+	startTime: Schema.String,
+})
+
 /** An infrastructure entity the span's resource names, as `inspect_infra` arguments. */
 export const SpanInfraTarget = Schema.Struct({
 	kind: Schema.Literals(["pod", "container", "node", "host"]),
@@ -284,6 +311,13 @@ export const InspectSpanOutput = Schema.Struct({
 	links: Schema.optionalKey(Schema.Array(SpanLinkOutput)),
 	/** Every link the span stores. */
 	linkCount: Schema.optionalKey(Schema.Number),
+	/**
+	 * The spans that link to this one, newest first: the reverse of `links`. Empty when none do;
+	 * absent when the span was not found or the reverse lookup could not be read.
+	 */
+	linkedFrom: Schema.optionalKey(Schema.Array(SpanLinkedFromOutput)),
+	/** True when more spans link here than `linkedFrom` lists. */
+	linkedFromTruncated: Schema.optionalKey(Schema.Boolean),
 	/** The instrumentation scope (library) that produced the span, when it named one. */
 	scope: Schema.optionalKey(Schema.Struct({ name: Schema.String, version: Schema.String })),
 	/** Spans this stored span stands for, when it was sampled (above 1). */
