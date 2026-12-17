@@ -38,6 +38,7 @@ Omit `--json` for text. In JSON, `totalMatches` counts matching services before 
 ### Reading the evidence
 
 - **Service reads** appear in `sites`. **Layer wiring** appears in `provisionSites`. The edge `kind` is `direct`, `layer-provision` or `both`. Dashed arrows show dependencies found only through layer wiring. Only direct reads count toward the split thresholds. Merging two layers side by side does not supply one to the other.
+- **Write sites** count each operation at a distinct source offset once, even when two statements share a line. The full JSON report exposes this total as `writeSiteCount`. Its `writes` array keeps each service attribution so a shared helper can appear more than once. Compare `siteCount` and `writerCount` on shared tables. Each finding includes its qualified `serviceId` for joining to the graph.
 - **Shared table writes** connects service circles to table squares in the [node graph](http://127.0.0.1:4545/#nodes). Select a table to isolate its writers. Select a service to inspect its dependencies and write locations. For example, `ScrapeTargets` combines management writes, runtime health updates in raw SQL and managed-target updates through integration helpers.
 - **Classification** distinguishes `repository-violation` from `cross-domain-review` and `same-domain-review`. Only the first triggers the shared-write audit rule. Check which fields each service updates, whether the transaction crosses service boundaries and who owns the operation.
 - **Limits** are in `limitations`. The scanner follows up to six helper calls and sixteen levels of layer composition. A helper factory can expose several methods and a caller may use only one. Computed table names, dynamic callbacks and opaque layers can hide relationships. Check the unfiltered `--json` report for writes without a known owner.
@@ -140,6 +141,7 @@ bun run --cwd apps/pollers test src/scheduled.test.ts
 bun run --cwd packages/domain test src/onboarding-checklist.test.ts
 bun run --cwd packages/backend typecheck
 bun run --cwd packages/backend typecheck:test
+bun run playwright install chromium
 bun test scripts/effect-audit.test.ts scripts/effect-audit.browser.test.ts
 ```
 

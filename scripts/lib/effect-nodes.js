@@ -167,6 +167,37 @@
 		]
 		body.append(element("p", parts.join(" · ") + ".", "limitation-note"))
 	}
+	function renderTable(t, currentService) {
+		const [label, cls] = classificationMeta[t.classification] || [t.classification, "review"]
+		const head =
+			pinned || currentService
+				? element("div", "", "shared-head")
+				: button("", () => select(t), "shared-head")
+		if (!currentService) {
+			head.onpointerenter = head.onfocus = () => highlight(t)
+			head.onpointerleave = head.onblur = () => highlight(pinned)
+		}
+		const heading = element("strong", t.table)
+		heading.append(element("span", label, "badge " + cls))
+		head.append(
+			heading,
+			element(
+				"small",
+				`${t.writerCount} writers · ${t.siteCount} ${t.siteCount === 1 ? "site" : "sites"} · ${t.domains.join(", ")}`,
+			),
+		)
+		body.append(head)
+		for (const writer of t.writers) {
+			const target = byId.get(writer.serviceId)
+			if (!target || target === currentService) continue
+			const b = row(target, () => select(target))
+			const first = writer.writes.find((w) => !w.helper) ?? writer.writes[0]
+			if (first) {
+				const more = writer.writes.length > 1 ? ` (+${writer.writes.length - 1} more)` : ""
+				b.append(element("code", formatWriteLocation(first) + more))
+			}
+		}
+	}
 	function list() {
 		const [title, help] = modes[lens.value]
 		$("review-title").textContent =
@@ -175,28 +206,7 @@
 		$("unpin").hidden = !pinned
 		body.replaceChildren(element("p", help, "muted"))
 		if (lens.value === "writes" && activeSharedTables.length) {
-			for (const t of activeSharedTables) {
-				const [label, cls] = classificationMeta[t.classification] || [t.classification, "review"]
-				const head = pinned
-					? element("div", "", "shared-head")
-					: button("", () => select(t), "shared-head")
-				head.onpointerenter = head.onfocus = () => highlight(t)
-				head.onpointerleave = head.onblur = () => highlight(pinned)
-				const heading = element("strong", t.table)
-				heading.append(element("span", label, "badge " + cls))
-				head.append(heading, element("small", `${t.writerCount} writers · ${t.domains.join(", ")}`))
-				body.append(head)
-				for (const writer of t.writers) {
-					const target = byId.get(writer.serviceId)
-					if (!target) continue
-					const b = row(target, () => select(target))
-					const first = writer.writes[0]
-					if (first) {
-						const more = writer.writes.length > 1 ? ` (+${writer.writes.length - 1} more)` : ""
-						b.append(element("code", formatWriteLocation(first) + more))
-					}
-				}
-			}
+			for (const t of activeSharedTables) renderTable(t)
 			appendLimitationsNote()
 			body.scrollTop = 0
 			return
@@ -297,25 +307,7 @@
 		}
 		if (s.sharedTables.length) {
 			body.append(element("h3", "Shared tables · " + s.sharedTables.length))
-			for (const t of s.sharedTables) {
-				const [label, cls] = classificationMeta[t.classification] || [t.classification, "review"]
-				const head = element("div", "", "shared-head")
-				const heading = element("strong", t.table)
-				heading.append(element("span", label, "badge " + cls))
-				head.append(heading, element("small", `${t.writerCount} writers · ${t.domains.join(", ")}`))
-				body.append(head)
-				for (const writer of t.writers) {
-					if (writer.serviceId === s.id) continue
-					const other = byId.get(writer.serviceId)
-					if (!other) continue
-					const b = row(other, () => select(other))
-					const first = writer.writes[0]
-					if (first) {
-						const more = writer.writes.length > 1 ? ` (+${writer.writes.length - 1} more)` : ""
-						b.append(element("code", formatWriteLocation(first) + more))
-					}
-				}
-			}
+			for (const t of s.sharedTables) renderTable(t, s)
 		}
 		if (s.writes.length) {
 			body.append(element("h3", "Table writes · " + s.writes.length))
@@ -455,6 +447,9 @@
 	}
 	function render() {
 		$("node-tip").hidden = true
+		const focusKey = graph.contains(document.activeElement)
+			? document.activeElement.dataset.node
+			: undefined
 		graph.replaceChildren()
 		const defs = svg("defs", {}, graph)
 		for (const color of ["cross", "violet", "layer"]) {
@@ -524,6 +519,7 @@
 						? s.table + " table, " + s.writerCount + " writers"
 						: s.name + " in " + s.file,
 					tabindex: 0,
+					"data-node": s.table || s.id,
 					class: pinned === s ? "pinned" : "",
 				},
 				graph,
@@ -584,6 +580,8 @@
 			a.group.onclick = () => select(s)
 		}
 		highlight(pinned)
+		if (focusKey)
+			points.find((a) => a.group.dataset.node === focusKey)?.group.focus({ preventScroll: true })
 	}
 	function zoom(factor, x = graph.clientWidth / 2, y = graph.clientHeight / 2) {
 		const next = Math.min(8, Math.max(0.5, scale * factor))

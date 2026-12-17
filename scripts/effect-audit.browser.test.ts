@@ -3,7 +3,7 @@ import { execFileSync, spawn } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { createInterface } from "node:readline"
-import { type Browser, chromium } from "playwright"
+import { type Browser, type Page, chromium } from "playwright"
 
 let browser: Browser
 let html: string
@@ -92,9 +92,10 @@ test("overview includes the full graph and preserves filters across drill-downs"
 })
 
 test("loopback dashboard rescans on request and keeps the last successful scan", async () => {
-	const server = spawn(node, [...cli, "--serve", "--port", "0"], { cwd })
-	const page = await browser.newPage()
+	const server = spawn(node, [...cli, "--serve", "--port", "0", "--tree", "Orders"], { cwd })
+	let page: Page | undefined
 	try {
+		page = await browser.newPage()
 		let url = ""
 		for await (const line of createInterface({ input: server.stdout })) {
 			const address = line.match(/http:\/\/127\.0\.0\.1:\d+/)
@@ -113,23 +114,33 @@ test("loopback dashboard rescans on request and keeps the last successful scan",
 			'import { Context } from "effect"\nexport const Added = Context.Service<{}>("added")',
 		)
 		await page.getByRole("button", { name: "Rescan" }).click()
-		await page.locator("#index").getByText("Added").waitFor()
+		await page.locator("#index").getByText("Added").waitFor({ state: "attached" })
 		expect(await page.locator("#count").innerText()).toBe("3")
+		rmSync(join(cwd, "packages/core/src/orders.ts"))
+		const client = page.request
+		const rescan = () => client.post(url + "/rescan", { headers: { Origin: url } })
+		const responses = await Promise.all([rescan(), rescan()])
+		expect(responses.map((response) => response.status())).toEqual([204, 204])
+		await page.reload()
+		expect(await page.locator("#count").innerText()).toBe("1")
+		expect(await page.locator("#overview").isVisible()).toBe(true)
 		rmSync(join(cwd, "packages"), { recursive: true })
 		await page.getByRole("button", { name: "Rescan" }).click()
 		await page.locator("#scan-error").waitFor()
 		await page.reload()
-		expect(await page.locator("#count").innerText()).toBe("3")
+		expect(await page.locator("#count").innerText()).toBe("1")
 	} finally {
 		server.kill()
-		await page.close()
+		await page?.close()
 	}
 }, 30_000)
 
 test("node review retains dependencies below the thresholds and follows the direction of a read", async () => {
 	const page = await browser.newPage({ offline: true })
 	await page.setContent(html)
-	await page.getByRole("button", { name: "Node graph" }).click()
+	await page.locator("#expand").click()
+	await page.locator("#show-nodes").press("Enter")
+	expect(await page.locator("body").evaluate((body) => getComputedStyle(body).overflow)).not.toBe("hidden")
 	const mode = page.getByLabel("Review mode")
 	await mode.selectOption("split")
 	expect(await page.locator("#node-empty").innerText()).toContain("No matches")
@@ -137,10 +148,9 @@ test("node review retains dependencies below the thresholds and follows the dire
 	expect(await page.locator("#review-title").innerText()).toContain("Split review · 1")
 	expect(await page.locator("#connections circle").count()).toBe(2)
 	expect(await page.locator("#connections path[marker-end]").count()).toBe(1)
-	await page
-		.locator("#connections")
-		.getByRole("button", { name: /Orders in/ })
-		.click()
+	const orders = page.locator("#connections").getByRole("button", { name: /Orders in/ })
+	await orders.press("Enter")
+	expect(await orders.evaluate((node) => document.activeElement === node)).toBe(true)
 	expect(await page.locator("#review-body").innerText()).toContain("Depends on · 1")
 	expect(await page.locator("#review-body").innerText()).toContain("yield* · packages/core/src/orders.ts:5")
 	await page
@@ -217,6 +227,7 @@ export class ScrapeTargetsService extends Context.Service<ScrapeTargetsService>(
 export class ScrapeTargetRuntimeService extends Context.Service<ScrapeTargetRuntimeService>()("scrape-runtime", {
 	make: Effect.gen(function* () {
 		yield* readAuth
+		writeViaHelper()
 		Orm.sql\`UPDATE scrape_targets AS t SET updated_at = now()\`
 		return {}
 	}),
@@ -228,6 +239,25 @@ export class ScrapeTargetRuntimeService extends Context.Service<ScrapeTargetRunt
 		const richHtml = execFileSync(node, [...cli, "--html"], { cwd: dir, encoding: "utf8" })
 		const page = await browser.newPage({ offline: true })
 		await page.setContent(richHtml)
+		const embedded = JSON.parse(await page.locator("#report").innerText())
+		expect(embedded).not.toHaveProperty("sharedTables")
+		expect(embedded).not.toHaveProperty("provisions")
+		// The same insert helper has two owners. The update is the only other site.
+		expect(
+			await page
+				.locator("#totals")
+				.getByText("Write sites")
+				.locator("..")
+				.locator("strong")
+				.innerText(),
+		).toBe("2")
+		expect(await page.locator("#tables code").innerText()).toBe("2")
+		await page.locator("#tables button").click()
+		expect(await page.locator("#breakdown .row").count()).toBe(2)
+		const helperRow = page.locator("#breakdown .row").filter({ hasText: "via writeViaHelper" })
+		expect(await helperRow.getByRole("button").count()).toBe(2)
+		await helperRow.getByRole("button", { name: /ScrapeTargetRuntimeService/ }).click()
+		expect(await page.locator('#rows [aria-current="true"]').innerText()).toContain("via writeViaHelper")
 		await page.getByRole("button", { name: "Node graph" }).click()
 
 		// Shared table writes mode shows multi-writer review evidence without a Repository/Store.
@@ -240,6 +270,7 @@ export class ScrapeTargetRuntimeService extends Context.Service<ScrapeTargetRunt
 		expect(await page.locator("#connections circle").count()).toBe(2)
 		const listText = await page.locator("#review-body").innerText()
 		expect(listText).toContain("ScrapeTargets")
+		expect(listText).toContain("2 writers · 2 sites")
 		expect(listText).toContain("Same-domain review")
 		expect(listText).toContain("raw SQL update")
 		expect(listText).toContain("via writeViaHelper")

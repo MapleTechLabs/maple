@@ -21,6 +21,7 @@ export interface MultiWriterTable {
 	severity: "violation" | "review"
 	domains: string[]
 	writerCount: number
+	siteCount: number
 	writers: TableWriterEvidence[]
 	unattributedWrites: Write[]
 }
@@ -54,6 +55,7 @@ interface Link {
 }
 
 interface Index {
+	writeSites: Array<Write & { attributions: Write[] }>
 	services: Node[]
 	byId: Map<string, Node>
 	links: Link[]
@@ -77,10 +79,6 @@ export interface GraphQuery {
 
 export function serviceDomain(file: string): string
 export function isRepositoryName(name: string): boolean
-export function summarizeSharedTables(
-	byId: Map<string, { id: string; name: string; file: string; domain: string }>,
-	writes?: Write[],
-): MultiWriterTable[]
 export function indexGraph(raw: Key[], findings: Finding[], writes?: Write[]): Index
 export function queryGraph(
 	index: Index,

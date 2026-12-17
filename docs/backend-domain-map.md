@@ -70,7 +70,7 @@ The updated [runtime](../packages/query-engine/src/runtime/query-engine.ts) disp
 
 ## Shared database writes
 
-The original scan found **22 table symbols with direct mutations from multiple service directories**. The table below records that baseline. For the current writers and source locations, run `bun run audit:effect --focus AlertDestinationsService --json` or select another service in the [local dashboard](http://127.0.0.1:4545/#nodes). A shared write is a prompt to inspect ownership. Cleanup and the primary writer often belong together in a transaction.
+The original scan found **22 table symbols with direct mutations from multiple service directories**. The table below records that baseline. For the current writers and source locations, filter the `writes` array from `bun run audit:effect --json` by table name or select another service in the [local dashboard](http://127.0.0.1:4545/#nodes). A shared write is a prompt to inspect ownership. Cleanup and the primary writer often belong together in a transaction.
 
 | Tables | Service directories | Interpretation |
 | --- | --- | --- |

@@ -1,18 +1,11 @@
 import { createServer } from "node:http"
 import { join } from "node:path"
 import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node"
-import { Clock, Console, Effect, FileSystem, Graph, Number as Num, Option, Schema } from "effect"
+import { Clock, Console, Effect, FileSystem, Graph, Number as Num, Option, Schema, Semaphore } from "effect"
 import { CliError, Command, Flag } from "effect/cli"
 import { HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import {
-	type GraphQuery,
-	indexGraph,
-	isRepositoryName,
-	queryGraph,
-	serviceDomain,
-	summarizeSharedTables,
-} from "./lib/effect-graph.mjs"
+import { type GraphQuery, indexGraph, isRepositoryName, queryGraph } from "./lib/effect-graph.mjs"
 import {
 	audit,
 	type Audit,
@@ -33,6 +26,7 @@ const edgeAt = (graph: Audit["graph"], index: Graph.EdgeIndex) =>
 type AuditInput = Omit<Audit, "provisions"> & { provisions?: Provision[] }
 
 interface Finding extends Site {
+	serviceId: string
 	rule: string
 	message: string
 }
@@ -60,8 +54,8 @@ function formatWriteDetail(write: Write) {
 }
 
 // Keep the service identity alongside each finding for navigation, including same-named keys.
-function collectFindings({ graph, consumers, writes }: AuditInput) {
-	const findings: (Finding & { serviceId: string })[] = []
+export function review({ graph, consumers, writes }: AuditInput) {
+	const findings: Finding[] = []
 	const byId = new Map(Array.from(graph, ([, service]) => [service.id, service]))
 	function report(rule: string, serviceId: string, { file, line }: Site, message: string) {
 		findings.push({ rule, serviceId, file, line, message })
@@ -158,10 +152,6 @@ function collectFindings({ graph, consumers, writes }: AuditInput) {
 	return findings
 }
 
-export function review(result: AuditInput): Finding[] {
-	return collectFindings(result).map(({ rule, file, line, message }) => ({ rule, file, line, message }))
-}
-
 class AuditInputError extends Schema.TaggedError<AuditInputError>()("AuditInputError", {
 	message: Schema.String,
 }) {}
@@ -199,10 +189,10 @@ export const tree = Effect.fn("EffectAudit.tree")(function* (graph: Audit["graph
 	return lines.join("\n")
 })
 
-export function jsonReport(
-	{ files, graph, consumers, writes, provisions = [] }: AuditInput,
-	findings: Finding[],
-) {
+// The browser builds its own index from these records. Keep derived tables and the
+// flat copy of layer provisions out of the embedded report.
+function reportData(result: AuditInput) {
+	const { files, graph, consumers, writes, provisions = [] } = result
 	const provisionsBySource = new Map<string, Provision[]>()
 	for (const provision of provisions) {
 		const list = provisionsBySource.get(provision.source) ?? []
@@ -214,20 +204,37 @@ export function jsonReport(
 		accesses: Graph.outgoingEdges(graph, index).map((edge) => edgeAt(graph, edge).data),
 		provisions: provisionsBySource.get(service.id) ?? [],
 	}))
-	const byId = new Map(
-		services.map((s) => [s.id, { id: s.id, name: s.name, file: s.file, domain: serviceDomain(s.file) }]),
+	return {
+		files,
+		services,
+		consumers,
+		writes,
+		findings: review(result),
+		limitations: auditLimitations(writes),
+	}
+}
+
+export function jsonReport(result: AuditInput) {
+	const data = reportData(result)
+	const { sharedTables, writeSites, provisionOnlyLinkCount } = indexGraph(
+		data.services,
+		data.findings,
+		data.writes,
 	)
-	const sharedTables = summarizeSharedTables(byId, writes)
-	const limitations = auditLimitations(writes)
-	return { files, services, consumers, writes, provisions, sharedTables, findings, limitations }
+	return {
+		...data,
+		provisions: result.provisions ?? [],
+		sharedTables,
+		writeSiteCount: writeSites.length,
+		provisionOnlyLinkCount,
+	}
 }
 
 export const graphReport = Effect.fn("EffectAudit.graphReport")(function* (
 	result: AuditInput,
 	query: GraphQuery,
 ) {
-	const findings = collectFindings(result)
-	const { services, files, consumers, writes, limitations } = jsonReport(result, findings)
+	const { services, files, consumers, writes, limitations, findings } = reportData(result)
 	const index = indexGraph(services, findings, writes)
 	const focus =
 		query.focus === undefined
@@ -267,6 +274,7 @@ export const graphReport = Effect.fn("EffectAudit.graphReport")(function* (
 				classification: t.classification,
 				severity: t.severity,
 				writerCount: t.writerCount,
+				siteCount: t.siteCount,
 			})),
 			largest: s.largest ?? null,
 			findings: s.issues,
@@ -313,6 +321,10 @@ function formatGraph(report: Effect.Success<ReturnType<typeof graphReport>>) {
 			summary.push(`  ${names.get(source)} → ${names.get(target)}${tag}  ${parts.join(" ; ")}`)
 		}
 	}
+	if (report.mode === "focus" && report.consumers && report.consumers.length > 0) {
+		summary.push("External consumers (" + report.consumers.length + "):")
+		for (const consumer of report.consumers) summary.push(`  ${consumer.via} ${location(consumer)}`)
+	}
 	if (report.mode === "focus" && report.writes && report.writes.length > 0) {
 		summary.push(`Writes (${report.writes.length}):`)
 		for (const write of report.writes) summary.push(`  ${formatWriteDetail(write)}`)
@@ -325,7 +337,7 @@ function formatGraph(report: Effect.Success<ReturnType<typeof graphReport>>) {
 		summary.push(`Shared tables (${report.sharedTables.length}):`)
 		for (const table of report.sharedTables) {
 			summary.push(
-				`  [${table.classification}] ${table.table} (${table.writerCount} writers across ${table.domains.join(", ")})`,
+				`  [${table.classification}] ${table.table} (${table.siteCount} ${table.siteCount === 1 ? "site" : "sites"}, ${table.writerCount} writers across ${table.domains.join(", ")})`,
 			)
 			for (const writer of table.writers) {
 				const sites = writer.writes.map((w) => {
@@ -370,7 +382,7 @@ const htmlReport = Effect.fn("EffectAudit.htmlReport")(function* (
 		(file) => file.length > 0 && !scanned.has(file),
 	)
 	const data = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
-		...jsonReport(result, collectFindings(result)),
+		...reportData(result),
 		scanned: result.sourceFiles,
 		otherFiles,
 		root,
@@ -402,9 +414,19 @@ const serveDashboard = Effect.fn("EffectAudit.serveDashboard")(function* (
 ) {
 	if (port < 0 || port > 65535)
 		return yield* new AuditInputError({ message: "Choose a port between 0 and 65535" })
-	const scan = scanWorkspace().pipe(Effect.flatMap((result) => htmlReport(result, name, true)))
 	yield* Console.log("Scanning workspace…")
-	let snapshot = yield* scan
+	const initial = yield* scanWorkspace()
+	let snapshot = yield* htmlReport(initial, name, true)
+	const rescans = yield* Semaphore.make(1)
+	const refresh = Effect.gen(function* () {
+		const result = yield* scanWorkspace()
+		// A rename or a second service with the same name can invalidate the startup selection.
+		const focus = Option.filter(
+			name,
+			(key) => Graph.findNodes(result.graph, (s) => s.name === key || s.id === key).length === 1,
+		)
+		snapshot = yield* htmlReport(result, focus, true)
+	}).pipe(rescans.withPermits(1))
 	const server = yield* NodeHttpServer.make(createServer, { host: "127.0.0.1", port })
 	const url = HttpServer.formatAddress(server.address)
 	const host = new URL(url).host
@@ -415,13 +437,10 @@ const serveDashboard = Effect.fn("EffectAudit.serveDashboard")(function* (
 			if (request.method === "POST" && request.url === "/rescan") {
 				if (request.headers.origin !== url) return HttpServerResponse.empty({ status: 403 })
 				// Keep the last working snapshot available if a local edit breaks the scan.
-				return yield* scan.pipe(
+				return yield* refresh.pipe(
 					Effect.match({
 						onFailure: (error) => HttpServerResponse.text(error.message, { status: 500 }),
-						onSuccess: (html) => {
-							snapshot = html
-							return HttpServerResponse.empty()
-						},
+						onSuccess: () => HttpServerResponse.empty(),
 					}),
 				)
 			}
@@ -555,10 +574,9 @@ const command = Command.make(
 			if (flags.html) return yield* htmlReport(result, flags.tree).pipe(Effect.flatMap(Console.log))
 			if (Option.isSome(flags.tree))
 				return yield* tree(graph, flags.tree.value).pipe(Effect.flatMap(Console.log))
-			const findings = review(result)
-			const report = jsonReport(result, findings)
+			const report = jsonReport(result)
+			const { findings } = report
 			if (flags.json) return yield* encodeReport(report).pipe(Effect.flatMap(Console.log))
-			const index = indexGraph(report.services, collectFindings(result), report.writes)
 			let edges = 0
 			for (const [nodeIdx] of graph) edges = Num.sum(edges, Graph.successors(graph, nodeIdx).length)
 			const reviewTables = report.sharedTables.filter((t) => t.severity === "review")
@@ -566,14 +584,14 @@ const command = Command.make(
 			const lines = [
 				`${files} source files, ${Graph.nodeCount(graph)} Effect keys, ${edges} service dependencies. ${findings.length} review candidates.`,
 			]
-			if (index.provisionOnlyLinkCount > 0 || report.sharedTables.length > 0) {
+			if (report.provisionOnlyLinkCount > 0 || report.sharedTables.length > 0) {
 				const crossCount = reviewTables.filter(
 					(t) => t.classification === "cross-domain-review",
 				).length
 				const sameCount = reviewTables.filter((t) => t.classification === "same-domain-review").length
 				const unattributed = report.limitations.unattributedWrites
 				lines.push(
-					`Additional evidence: ${index.provisionOnlyLinkCount} layer-provision-only links, ${report.sharedTables.length} multi-writer tables (${violationTables.length} repository violations, ${crossCount} cross-domain review, ${sameCount} same-domain collaborators), ${unattributed} unattributed writes.`,
+					`Additional evidence: ${report.provisionOnlyLinkCount} layer-provision-only links, ${report.sharedTables.length} multi-writer tables (${violationTables.length} repository violations, ${crossCount} cross-domain review, ${sameCount} same-domain collaborators), ${unattributed} unattributed writes.`,
 				)
 			}
 			if (findings.length > 0) {
