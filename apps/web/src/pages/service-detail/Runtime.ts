@@ -8,7 +8,7 @@ import { Array as Arr, Option } from "effect"
 import type { Html } from "effect/ui/html"
 import { StatRail, StatRailItem, type StatRailColumns } from "../../kit/StatRail"
 import { AppRoute, hrefOf } from "../../route"
-import { runtimeCardOf } from "./derive-runtime"
+import { type RuntimeCard, runtimeCardOf } from "./derive-runtime"
 import type { ServiceDetailMessage as Message } from "./messages"
 import type { Detail } from "./state"
 
@@ -17,13 +17,24 @@ import type { Detail } from "./state"
 
 type H = Html.H<Message>
 
+const lineOf = (card: Exclude<RuntimeCard, { kind: "series" }>, serviceName: string): string => {
+	switch (card.kind) {
+		case "on-ramp":
+			return `No runtime metrics from ${serviceName} in this window. ${card.onRamp}`
+		case "quiet":
+			return `${serviceName} sends runtime metrics, but none has a point in this window.`
+		case "uncharted":
+			return `${serviceName} sends runtime metrics, but none of the series this card charts.`
+	}
+}
+
 // One or two tiles share the two-column grid; three get a column each.
 const columnsFor = (tiles: number): StatRailColumns => (tiles >= 3 ? 3 : 2)
 
 /**
  * Nothing until the read answers and nothing for a service whose runtime is unknown. A known
  * runtime that sends no runtime metrics gets one line saying what would send them; one that sends
- * them with no point in the window gets a line saying so.
+ * them with no point in the window, or sends none the card charts, gets a line saying so.
  */
 export const runtimePanel = (h: H, model: Detail) => {
 	const card = runtimeCardOf(Option.getOrUndefined(AsyncData.getData(model.runtimeMetrics)))
@@ -41,9 +52,7 @@ export const runtimePanel = (h: H, model: Detail) => {
 			header,
 			PanelBody(h, "px-4 py-3").children(
 				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-					card.kind === "on-ramp"
-						? `No runtime metrics from ${model.serviceName} in this window. ${card.onRamp}`
-						: `${model.serviceName} sends runtime metrics, but none has a point in this window.`,
+					lineOf(card, model.serviceName),
 				),
 			),
 		)

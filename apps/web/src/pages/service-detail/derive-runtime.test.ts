@@ -21,7 +21,7 @@ const read = (
 ): RuntimeMetrics => ({
 	runtime,
 	version,
-	reports: entries.length > 0,
+	reports: entries.length > 0 ? "charted" : "none",
 	series: entries,
 })
 
@@ -56,6 +56,12 @@ describe("runtimeCardOf", () => {
 				read("python", "", series({ id: "memory", unit: "bytes", aggregation: "avg" }, [])),
 			),
 		).toEqual({ kind: "quiet", scope: "Python", templateId: "python-runtime" })
+	})
+
+	it("says so when the service sends runtime metrics the card charts none of", () => {
+		expect(
+			runtimeCardOf({ runtime: "nodejs", version: "22.11.0", reports: "uncharted", series: [] }),
+		).toEqual({ kind: "uncharted", scope: "Node.js 22.11.0", templateId: "nodejs-runtime" })
 	})
 
 	it("leads a level with where it stands now, and notes its peak", () => {

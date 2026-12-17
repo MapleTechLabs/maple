@@ -9,6 +9,7 @@ import {
 	type RuntimeId,
 	type RuntimePanelSeries,
 	type RuntimeSeriesUnit,
+	reportsRuntimeMetric,
 	runtimePanelSeries,
 	serviceRuntimeIdentity,
 } from "@maple/domain/runtime-metrics"
@@ -52,13 +53,19 @@ export interface ServiceRuntimePanel {
 	readonly runtime: RuntimeId
 	/** "" when the spans name no version, or more than one. */
 	readonly version: string
-	/** The catalog lists a runtime metric for the service, with or without points in the window. */
-	readonly reports: boolean
-	/** Empty when the service sends no runtime metrics, or none has a point in the window. */
+	/**
+	 * What the metric catalog lists for the service: `none` of the runtime's names, some but none
+	 * the card reads a series from (`uncharted`), or one a series reads (`charted`), with or
+	 * without points in the window.
+	 */
+	readonly reports: RuntimeReports
+	/** Empty unless a charted name has a point in the window. */
 	readonly series: ReadonlyArray<ServiceRuntimeSeries>
 }
 
-// A service past this many metric names may hide a runtime metric from the card.
+export type RuntimeReports = "none" | "uncharted" | "charted"
+
+// The list has no filter for a set of names, so a service past this many may hide a runtime metric.
 const METRIC_NAMES_LIMIT = 1000
 
 const readSeries = Effect.fn("QueryEngine.getServiceRuntimeSeries")(function* (
@@ -97,7 +104,10 @@ const readSeries = Effect.fn("QueryEngine.getServiceRuntimeSeries")(function* (
 	} satisfies ServiceRuntimeSeries
 })
 
-/** Null for a service whose runtime is unknown or has no metrics to chart: the page shows no card. */
+/**
+ * Null for a service whose runtime is unknown or has no metrics to chart, and for one whose metric
+ * list came back full without a name the card reads: the page shows no card.
+ */
 export const getServiceRuntimePanel = Effect.fn("QueryEngine.getServiceRuntimePanel")(function* ({
 	data,
 }: {
@@ -123,20 +133,26 @@ export const getServiceRuntimePanel = Effect.fn("QueryEngine.getServiceRuntimePa
 		{ concurrency: 2 },
 	)
 
-	const identity = serviceRuntimeIdentity(
-		reported.data,
-		Arr.map(metrics.data, (metric) => metric.metricName),
-	)
+	const names = Arr.map(metrics.data, (metric) => metric.metricName)
+	const identity = serviceRuntimeIdentity(reported.data, names)
 	if (identity === null) return null
 
 	// One request each, sent in the same tick: the executor batches them into one round trip.
 	const candidates = runtimePanelSeries(identity.runtime, metrics.data)
+	// A full list may have cut the names the card reads: it cannot say the service sends none.
+	if (candidates.length === 0 && metrics.data.length >= METRIC_NAMES_LIMIT) return null
+	const reports: RuntimeReports =
+		candidates.length > 0
+			? "charted"
+			: reportsRuntimeMetric(identity.runtime, names)
+				? "uncharted"
+				: "none"
 	const series = yield* Effect.forEach(candidates, (candidate) => readSeries(candidate, input), {
 		concurrency: "unbounded",
 	})
 	const panel: ServiceRuntimePanel = {
 		...identity,
-		reports: candidates.length > 0,
+		reports,
 		// A name the catalog lists but whose points fall outside the window draws nothing.
 		series: Arr.filter(series, (entry) => entry.points.length > 0),
 	}

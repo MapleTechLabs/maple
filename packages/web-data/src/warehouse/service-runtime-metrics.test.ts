@@ -126,8 +126,43 @@ describe("getServiceRuntimePanel", () => {
 			runtimes: [spans("go", "go1.25.4", "go")],
 			metrics: [metric("http.server.request.duration", "histogram")],
 		})
-		expect(await panel()).toEqual({ runtime: "go", version: "1.25.4", reports: false, series: [] })
+		expect(await panel()).toEqual({ runtime: "go", version: "1.25.4", reports: "none", series: [] })
 		expect(executeQueryEngineMock).not.toHaveBeenCalled()
+	})
+
+	it("says the service reports when its only runtime metric is one no series reads", async () => {
+		given({
+			runtimes: [spans("nodejs", "v22.11.0", "nodejs")],
+			metrics: [metric("nodejs.eventloop.delay.p99", "gauge")],
+		})
+		expect(await panel()).toEqual({
+			runtime: "nodejs",
+			version: "22.11.0",
+			reports: "uncharted",
+			series: [],
+		})
+		expect(executeQueryEngineMock).not.toHaveBeenCalled()
+	})
+
+	it("answers null when the metric list came back full without a name the card reads", async () => {
+		const full = Arr.makeBy(1000, (index) => metric(`app.custom.metric_${index}`, "gauge"))
+		given({ runtimes: [spans("go", "go1.25.4", "go")], metrics: full })
+		expect(await panel()).toBeNull()
+		// One short of the limit is the whole list: the service sends none.
+		given({ runtimes: [spans("go", "go1.25.4", "go")], metrics: Arr.drop(full, 1) })
+		expect(await panel()).toMatchObject({ runtime: "go", reports: "none" })
+	})
+
+	it("still reads the series when a full metric list holds a name the card reads", async () => {
+		given({
+			runtimes: [spans("go", "go1.25.4", "go")],
+			metrics: [
+				metric("go.goroutine.count", "sum"),
+				...Arr.makeBy(999, (index) => metric(`app.custom.metric_${index}`, "gauge")),
+			],
+			values: { "go.goroutine.count": 240 },
+		})
+		expect(await panel()).toMatchObject({ reports: "charted", series: [{ id: "goroutines" }] })
 	})
 
 	it("says the service reports when the catalog lists a runtime metric with no point in the window", async () => {
@@ -135,7 +170,7 @@ describe("getServiceRuntimePanel", () => {
 			runtimes: [spans("go", "go1.25.4", "go")],
 			metrics: [metric("go.memory.used", "sum")],
 		})
-		expect(await panel()).toEqual({ runtime: "go", version: "1.25.4", reports: true, series: [] })
+		expect(await panel()).toEqual({ runtime: "go", version: "1.25.4", reports: "charted", series: [] })
 	})
 
 	it("drops a series whose metric has no points in the window", async () => {

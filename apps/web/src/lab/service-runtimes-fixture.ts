@@ -374,7 +374,7 @@ const runtimePoints = (value: (index: number) => number) =>
 export const RUNTIMES_RUNTIME_METRICS: RuntimeMetrics = {
 	runtime: "go",
 	version: "1.25.4",
-	reports: true,
+	reports: "charted",
 	series: [
 		{
 			id: "memory",
@@ -431,6 +431,6 @@ export const RUNTIMES_RUNTIME_METRICS: RuntimeMetrics = {
 export const RUNTIMES_RUNTIME_ONRAMP: RuntimeMetrics = {
 	runtime: "go",
 	version: "1.25.4",
-	reports: false,
+	reports: "none",
 	series: [],
 }

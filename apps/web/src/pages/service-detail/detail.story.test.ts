@@ -1072,7 +1072,7 @@ describe("service detail, Runtime card", () => {
 	const GO: RuntimeMetrics = {
 		runtime: "go",
 		version: "1.25.4",
-		reports: true,
+		reports: "charted",
 		series: [
 			{
 				id: "memory",
@@ -1129,7 +1129,7 @@ describe("service detail, Runtime card", () => {
 	it("a service that reports runtime metrics with no point in the window is not told to install them", () =>
 		ok(
 			Effect.gen(function* () {
-				const s = yield* ON({ runtime: "nodejs", version: "22.11.0", reports: true, series: [] })
+				const s = yield* ON({ runtime: "nodejs", version: "22.11.0", reports: "charted", series: [] })
 				s.expect(
 					Locator.text("checkout-api sends runtime metrics, but none has a point in this window."),
 				).toExist()
@@ -1140,10 +1140,31 @@ describe("service detail, Runtime card", () => {
 			}),
 		))
 
+	it("a service whose runtime metrics are none the card charts is told so, not to install them", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* ON({
+					runtime: "nodejs",
+					version: "22.11.0",
+					reports: "uncharted",
+					series: [],
+				})
+				s.expect(
+					Locator.text(
+						"checkout-api sends runtime metrics, but none of the series this card charts.",
+					),
+				).toExist()
+				s.expect(Locator.text("none has a point in this window", { exact: false })).toBeAbsent()
+				s.expect(
+					Locator.text("@opentelemetry/instrumentation-runtime-node", { exact: false }),
+				).toBeAbsent()
+			}),
+		))
+
 	it("a known runtime that sends no runtime metrics says what would send them, with no empty tiles", () =>
 		ok(
 			Effect.gen(function* () {
-				const s = yield* ON({ runtime: "nodejs", version: "22.11.0", reports: false, series: [] })
+				const s = yield* ON({ runtime: "nodejs", version: "22.11.0", reports: "none", series: [] })
 				s.expect(Locator.text("Node.js 22.11.0")).toExist()
 				s.expect(
 					Locator.text(

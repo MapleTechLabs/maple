@@ -138,6 +138,10 @@ export const runtimeMetric = (runtime: RuntimeId, name: string): RuntimeMetric |
 		),
 	)
 
+/** Whether one of these names is a metric the runtime's catalog lists, charted or not. */
+export const reportsRuntimeMetric = (runtime: RuntimeId, names: ReadonlyArray<string>): boolean =>
+	Arr.some(names, (name) => runtimeMetric(runtime, name) !== undefined)
+
 export interface RuntimeInfo {
 	readonly label: string
 	/** The dashboard template that charts the runtime in full. */
