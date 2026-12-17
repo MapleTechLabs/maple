@@ -1031,7 +1031,7 @@
 								"message": "Destinations do not query the warehouse."
 							},
 							{
-								"regex": "/(QueryEngineService|WarehouseQueryService|OrgClickHouseSettingsService|AnomalyDetectionService|ErrorsService)$",
+								"regex": "/(QueryEngineService|WarehouseQueryService|OrgClickHouseSettingsService|OrgClickHouseRuntimeConfig|AnomalyDetectionService|ErrorsService)$",
 								"message": "Destinations stay independent of alert evaluation and warehouse services."
 							},
 							{
@@ -1052,7 +1052,7 @@
 					{
 						"patterns": [
 							{
-								"regex": "/(AlertDestinationsService|AlertRuntime|EmailService|Env|OrgClickHouseSettingsService|QueryEngineService)$",
+								"regex": "/(AlertDestinationsService|AlertRuntime|EmailService|Env|OrgClickHouseSettingsService|OrgClickHouseRuntimeConfig|QueryEngineService)$",
 								"message": "Read models must not depend on scheduler or delivery capabilities."
 							},
 							{

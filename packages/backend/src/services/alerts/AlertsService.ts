@@ -31,7 +31,7 @@ import { EmailService } from "@maple/backend/platform/EmailService"
 import { AuditTrailService } from "@maple/backend/services/audit-trail/AuditTrailService"
 import { CostBudgetSource } from "@maple/backend/services/cost/CostBudgetSource"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
 import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { MobilePushService } from "@maple/backend/services/push/MobilePushService"
@@ -296,7 +296,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				ChatAlertPoster.layer,
 				LinearIssueTracker.layer,
 				MobilePushService.layer,
-				OrgClickHouseSettingsService.layer,
+				OrgClickHouseRuntimeConfig.layer,
 				WarehouseQueryService.layer,
 				EmailService.layer,
 				QueryEngineService.layer,

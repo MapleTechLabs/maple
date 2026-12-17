@@ -17,7 +17,7 @@ import {
 	ScrapeTargets,
 	VcsRepositories,
 } from "@maple/db/tables"
-import { loadClickHouseSchema } from "./OrgClickHouseSettingsService"
+import { loadClickHouseSchema } from "./OrgClickHouseRuntimeConfig"
 import type { OrgId } from "@maple/primitives"
 import {
 	classifyLogCorrelation,

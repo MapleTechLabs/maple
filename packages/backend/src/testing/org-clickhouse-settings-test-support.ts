@@ -1,22 +1,15 @@
 import { Effect } from "effect"
-import type { OrgClickHouseSettingsServiceApi } from "../services/org/OrgClickHouseSettingsService"
+import type { OrgClickHouseRuntimeConfigApi } from "../services/org/OrgClickHouseRuntimeConfig"
 
-const die = () => Effect.die("This settings method is not available in this test harness")
+const die = () => Effect.die("This runtime-config method is not available in this test harness")
 
-/** OrgClickHouseSettingsService for harnesses that only reach a few of its methods; the rest die. */
-export const makeOrgClickHouseSettingsStub = (
-	overrides: Partial<OrgClickHouseSettingsServiceApi> = {},
-): OrgClickHouseSettingsServiceApi => ({
-	get: die,
-	upsert: die,
-	delete: die,
-	schemaDiff: die,
-	applySchema: die,
-	applySchemaStatus: die,
+/** OrgClickHouseRuntimeConfig for harnesses that only reach a few of its methods; the rest die. */
+export const makeOrgClickHouseRuntimeConfigStub = (
+	overrides: Partial<OrgClickHouseRuntimeConfigApi> = {},
+): OrgClickHouseRuntimeConfigApi => ({
 	resolveRuntimeConfig: die,
 	primeRuntimeConfigs: die,
 	invalidateRuntimeConfig: () => Effect.succeed(false),
 	isWarehouseWriteReady: die,
-	collectorConfig: die,
 	...overrides,
 })

@@ -5,7 +5,7 @@ import * as CH from "@maple/query-engine/ch"
 import { Number as Num, Clock, Cause, Context, Effect, Layer, Schema, Array as Arr } from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
@@ -75,7 +75,7 @@ export class ServiceMapRollupService extends Context.Service<
 	make: Effect.gen(function* () {
 		const database = yield* Database
 		const warehouse = yield* WarehouseQueryService
-		const orgChSettings = yield* OrgClickHouseSettingsService
+		const orgChSettings = yield* OrgClickHouseRuntimeConfig
 
 		const processOrg = Effect.fn("ServiceMapRollupService.processOrg")(function* (orgId: OrgId) {
 			yield* Effect.annotateCurrentSpan("orgId", orgId)
@@ -316,6 +316,6 @@ export class ServiceMapRollupService extends Context.Service<
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(
-		Layer.provide(Layer.mergeAll(WarehouseQueryService.layer, OrgClickHouseSettingsService.layer)),
+		Layer.provide(Layer.mergeAll(WarehouseQueryService.layer, OrgClickHouseRuntimeConfig.layer)),
 	)
 }

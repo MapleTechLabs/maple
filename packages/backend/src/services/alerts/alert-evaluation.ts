@@ -2,7 +2,7 @@ import { Context, Effect } from "effect"
 import { AuditTrailService } from "@maple/backend/services/audit-trail/AuditTrailService"
 import { CostBudgetSource } from "@maple/backend/services/cost/CostBudgetSource"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { SloAlertSource } from "@maple/backend/services/slos/SloAlertSource"
 import { UptimeAlertSource } from "@maple/backend/services/uptime/UptimeAlertSource"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
@@ -27,7 +27,7 @@ const make = Effect.gen(function* () {
 	const auditTrail = yield* AuditTrailService
 	const costBudgets = yield* CostBudgetSource
 	const anomalyAlerts = yield* AnomalyAlertSource
-	const orgChSettings = yield* OrgClickHouseSettingsService
+	const orgChSettings = yield* OrgClickHouseRuntimeConfig
 	// Starts the investigation for issues created from freshly opened incidents.
 	const starter = yield* InvestigationStarter
 

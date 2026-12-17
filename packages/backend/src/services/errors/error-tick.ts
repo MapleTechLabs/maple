@@ -19,7 +19,7 @@ import {
 import { STALE_MS, sweepAbandonedInvestigations } from "@maple/backend/services/errors/investigation-stale"
 import { selectDistinctOrgIds } from "@maple/backend/platform/distinct-org-ids"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { EdgeCacheService } from "@maple/cache"
 import { runWarehouseOrgTurn } from "@maple/backend/services/warehouse/warehouse-org-quarantine"
 import { makeErrorDatabaseExecute } from "./error-persistence"
@@ -62,7 +62,7 @@ const make = Effect.gen(function* () {
 	const sharedRollup =
 		managedReadsAreTinybird(env) &&
 		(Option.isNone(env.CLICKHOUSE_URL) || Option.isNone(env.CLICKHOUSE_PASSWORD))
-	const orgChSettings = yield* OrgClickHouseSettingsService
+	const orgChSettings = yield* OrgClickHouseRuntimeConfig
 	const edgeCache = yield* EdgeCacheService
 	const processOrg = yield* makeErrorOrgEvaluation
 

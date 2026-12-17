@@ -180,6 +180,7 @@ import { WarehouseQueryService } from "@maple/backend/services/warehouse/Warehou
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
 import { TelemetryReadService } from "@maple/backend/services/warehouse/TelemetryReadService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { VcsSourceService } from "@maple/backend/services/integrations/vcs/VcsSourceService"
 import { CiAnalyticsService } from "@maple/backend/services/pr-review/CiAnalyticsService"
@@ -239,6 +240,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	OrgIngestKeysService.layer,
 	SourcesService.layer,
 	SourceUsageService.layer,
+	OrgClickHouseRuntimeConfig.layer,
 	OrgClickHouseSettingsService.layer,
 	OrganizationService.layer,
 	OrganizationDeletionService.layer,

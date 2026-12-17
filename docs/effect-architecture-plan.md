@@ -1,8 +1,8 @@
 # Effect service architecture review
 
-The three changes below are implemented. The graph now covers 6,900 source files, 455 Effect keys and 830 directed dependencies. Fourteen services meet the exploratory split thresholds, down from sixteen. The stricter audit still has zero findings.
+After the first three changes the graph covered 6,900 source files, 455 Effect keys and 830 directed dependencies. Fourteen services met the exploratory split thresholds, down from sixteen. The stricter audit had zero findings.
 
-The only changed edges are in onboarding. `OnboardingStepReads` now reads `AlertSetupReads`, which reads `Database`. This replaces its two direct dependencies on the full alert services. The other changes separate responsibilities inside existing services and keep their storage ownership intact.
+The first three changes only changed dependencies in onboarding. `OnboardingStepReads` now reads `AlertSetupReads`, which reads `Database`. This replaces its two direct dependencies on the full alert services. The other changes separate responsibilities inside existing services and keep their storage ownership intact.
 
 ## Reproduce the review
 
@@ -15,6 +15,7 @@ bun run audit:effect --focus OnboardingStepReads --json
 bun run audit:effect --focus AlertDestinationsService --json
 bun run audit:effect --focus EnterpriseSsoService --json
 bun run audit:effect --focus OrgClickHouseSettingsService --json
+bun run audit:effect --focus OrgClickHouseRuntimeConfig --json
 bun run audit:effect --focus ScrapeTargetsService --json
 bun run audit:effect --graph issues --json
 bun run audit:effect --graph all --json > /tmp/maple-graph.json
@@ -50,21 +51,17 @@ Keep the validated reads for now. A raw existence check would allow malformed ro
 
 [SSO tests](../packages/backend/src/services/org/enterprise-sso/EnterpriseSsoService.test.ts) cover concurrent setup, cleanup after lost or failed claims, connection replacement, rotation after plan expiry and a failed timestamp write after rotation. The public service and error types are unchanged.
 
-## Next changes in priority order
+### 4. Separate ClickHouse routing from settings administration
 
-The review at `85cb14cdf6` found two services whose callers need different capabilities. Start with ClickHouse because the six backend callers can all use one narrower interface. The scraper change needs an additional decision about who starts the first probe. Neither change requires a migration or a public API change.
+[OrgClickHouseRuntimeConfig](../packages/backend/src/services/org/OrgClickHouseRuntimeConfig.ts#L434) owns routing, cache priming, invalidation and write readiness. [Warehouse queries](../packages/backend/src/services/warehouse/WarehouseQueryService.ts#L46), alert evaluation, anomaly detection, error processing, service map rollups, [Cloudflare analytics](../packages/backend/src/services/integrations/cloudflare-analytics/status-and-settings.ts#L222) and the [retention route](../apps/api/src/routes/v2/retention.http.ts#L95) now use the reader. It needs the database, environment and edge cache.
 
-### 1. Separate ClickHouse routing from settings administration
+[Settings administration](../packages/backend/src/services/org/OrgClickHouseSettingsService.ts#L608) retains billing, schema administration and all three settings writes. Its factory went from 923 to 415 lines. It calls the same reader to invalidate local and shared state after saves, deletions and schema repairs. The [schema workflow](../apps/api/src/workflows/ClickHouseSchemaApplyWorkflow.run.ts#L98) uses the same cache bucket and memo. Existing span names are preserved for schema-drift alerts.
 
-[Warehouse queries](../packages/backend/src/services/warehouse/WarehouseQueryService.ts#L46) resolve and invalidate routing. Alert evaluation, anomaly detection, error processing and service map rollups prime the cache. [Cloudflare analytics](../packages/backend/src/services/integrations/cloudflare-analytics/status-and-settings.ts#L222) checks where the gateway writes. These callers construct [OrgClickHouseSettingsService](../packages/backend/src/services/org/OrgClickHouseSettingsService.ts#L960), including billing and HTTP dependencies used by the [settings routes](../apps/api/src/routes/internal/org-clickhouse-settings.http.ts#L12).
+[Runtime tests](../packages/backend/src/services/org/OrgClickHouseRuntimeConfig.test.ts) exercise construction without billing, HTTP or the workflow. They verify that [write readiness](../packages/backend/src/services/org/OrgClickHouseRuntimeConfig.ts#L919) changes immediately while a route is still cached, and that [invalidation](../packages/backend/src/services/org/OrgClickHouseRuntimeConfig.ts#L501) only signals a retry for an existing override.
 
-1. Add an org-owned `OrgClickHouseRuntimeConfig` reader with `resolveRuntimeConfig`, `primeRuntimeConfigs`, `invalidateRuntimeConfig` and `isWarehouseWriteReady`. Keep one owner for the per-isolate memo, in-flight refreshes, secret recovery and shared cache bucket. Leave all three settings writes, billing and schema administration in the existing service.
-2. Keep [write readiness](../packages/backend/src/services/org/OrgClickHouseSettingsService.ts#L1818) fresh. It checks connection state and the current schema version directly. A cached routing answer can send a read to the wrong warehouse immediately after setup. Preserve the [invalidation result](../packages/backend/src/services/org/OrgClickHouseSettingsService.ts#L1085) used to decide whether to retry a query.
-3. Switch the six services and [retention route](../apps/api/src/routes/v2/retention.http.ts#L95) together. Verify that a routing-only test layer works without billing, HTTP or the schema workflow. Keep one revertible commit with the same cache keys and shared invalidation on save, deletion, schema repair and workflow completion.
+## Next change
 
-**Acceptance** — Run the [cache tests](../packages/backend/src/services/org/OrgClickHouseSettingsService.test.ts#L613), warehouse routing, alerting, rollup, retention and schema workflow suites. Test a readiness change while a cached route is still fresh. Compare both focused graphs and verify that the six callers no longer construct the admin service.
-
-### 2. Separate scrape target management from executing scrapes
+### Separate scrape target management from executing scrapes
 
 [ScrapeTargetsService](../packages/backend/src/services/integrations/ScrapeTargetsService.ts#L630) combines target editing and deletion with OAuth token resolution, HTTP probing and health reporting. The [internal scraper](../apps/api/src/routes/scraper-internal.http.ts#L151) needs enabled targets, authentication and result recording. Source removal only needs deletion.
 

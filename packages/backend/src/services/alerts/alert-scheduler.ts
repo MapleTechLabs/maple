@@ -46,7 +46,7 @@ import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { forkRequestScoped } from "@maple/backend/platform/fork-request-scoped"
 import { closeLastPeriod } from "@maple/backend/services/cost/cost-budget-rule"
 import type { MaybeEnqueueTriageInput } from "@maple/backend/services/errors/ai-triage-enqueue"
-import type { OrgClickHouseSettingsServiceApi } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import type { OrgClickHouseRuntimeConfigApi } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import type { MobilePushServiceApi } from "@maple/backend/services/push/MobilePushService"
 import { UPTIME_CERTIFICATE_GROUP_KEY } from "@maple/backend/services/uptime/UptimeAlertSource"
 import {
@@ -171,7 +171,7 @@ export const makeAlertScheduler = (options: {
 	readonly database: DatabaseApi
 	readonly runtime: AlertRuntimeApi
 	readonly workerId: string
-	readonly orgChSettings: OrgClickHouseSettingsServiceApi
+	readonly orgChSettings: Pick<OrgClickHouseRuntimeConfigApi, "primeRuntimeConfigs">
 	readonly mobilePush: MobilePushServiceApi
 	readonly rulePersistence: AlertRulePersistenceApi
 	readonly ruleClaims: AlertRuleClaimsApi

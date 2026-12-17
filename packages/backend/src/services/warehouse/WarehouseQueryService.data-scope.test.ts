@@ -21,7 +21,7 @@ import { buildSelectorQueries } from "@maple/query-engine/promql"
 import { unsafePreparedRawSqlForTests } from "@maple/query-engine/testing/raw-sql"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import { WarehouseQueryService, WarehouseSqlClientFactory } from "./WarehouseQueryService"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { TinybirdOrgTokenService } from "@maple/backend/services/integrations/TinybirdOrgTokenService"
 import { Env } from "@maple/backend/platform/Env"
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
@@ -33,7 +33,7 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import { CurrentDataScope } from "./data-scope"
-import { makeOrgClickHouseSettingsStub } from "../../testing/org-clickhouse-settings-test-support"
+import { makeOrgClickHouseRuntimeConfigStub } from "../../testing/org-clickhouse-settings-test-support"
 
 // A caller limited to namespaces reads through an org token whose row filters keep every
 // datasource to them, or not at all. These drive the service with a recording driver and read the
@@ -100,7 +100,7 @@ const buildLayer = (extra: Record<string, string> = GATEWAY, signing = true) => 
 	const envLive = envLayer(extra, signing)
 	const testDb = createTestDb(trackedDbs)
 	const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(MemoryCacheBackendLive))
-	const orgSettingsLive = OrgClickHouseSettingsService.layer.pipe(
+	const orgSettingsLive = OrgClickHouseRuntimeConfig.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, testDb.layer, edgeCacheLive)),
 	)
 	return warehouseServiceLayer.pipe(
@@ -113,8 +113,8 @@ const buildLayer = (extra: Record<string, string> = GATEWAY, signing = true) => 
 const byoLayer = () => {
 	const envLive = envLayer({}, true)
 	const orgSettingsLive = Layer.succeed(
-		OrgClickHouseSettingsService,
-		makeOrgClickHouseSettingsStub({
+		OrgClickHouseRuntimeConfig,
+		makeOrgClickHouseRuntimeConfigStub({
 			resolveRuntimeConfig: () =>
 				Effect.succeedSome({
 					backend: "clickhouse" as const,

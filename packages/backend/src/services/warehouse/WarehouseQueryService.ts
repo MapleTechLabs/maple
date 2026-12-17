@@ -11,7 +11,7 @@ import {
 } from "@maple/query-engine/execution"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import { Env } from "@maple/backend/platform/Env"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { TinybirdOrgTokenService } from "@maple/backend/services/integrations/TinybirdOrgTokenService"
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
 import { createClickHouseSqlClient } from "./clickhouse-client"
@@ -43,7 +43,7 @@ export class WarehouseQueryService extends Context.Service<WarehouseQueryService
 			const baseHttp = yield* HttpClient.HttpClient
 			const http = warehouseHttpClient(baseHttp)
 			const env = yield* Env
-			const orgClickHouseSettings = yield* OrgClickHouseSettingsService
+			const orgClickHouseSettings = yield* OrgClickHouseRuntimeConfig
 			const orgTokens = yield* TinybirdOrgTokenService
 			const retention = yield* RetentionService
 			const sqlClientFactory = yield* WarehouseSqlClientFactory
@@ -62,7 +62,7 @@ export class WarehouseQueryService extends Context.Service<WarehouseQueryService
 		Layer.provide(FetchHttpClient.layer),
 		Layer.provide(
 			Layer.mergeAll(
-				OrgClickHouseSettingsService.layer,
+				OrgClickHouseRuntimeConfig.layer,
 				TinybirdOrgTokenService.layerWithoutDependencies,
 			),
 		),

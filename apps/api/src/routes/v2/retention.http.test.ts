@@ -19,7 +19,7 @@ import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/aud
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer, Phase1ResourceStubsLayer } from "./v2-test-support"
 import { HttpV2RetentionLive } from "./retention.http"
@@ -55,7 +55,7 @@ const USER = Schema.decodeSync(UserId)("user_retention_e2e")
 
 /** Where the org stores telemetry, as the warehouse settings would answer. */
 const warehouseOf = (ownWarehouse: boolean) =>
-	Layer.mock(OrgClickHouseSettingsService)({
+	Layer.mock(OrgClickHouseRuntimeConfig)({
 		resolveRuntimeConfig: () =>
 			Effect.succeed(
 				ownWarehouse
