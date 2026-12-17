@@ -409,9 +409,8 @@ alone still lists org-wide label keys.
 Migration a (ClickHouse migration 0085, local schema v77) covers T4, L8, L9 and the L6 column.
 `traces` stores the span's `Flags` and its three dropped counts, `logs` stores `ObservedTimestamp`,
 `DroppedAttributesCount` and a computed `EventName`. The span detail read and the log detail read
-return them, and `LogsFilters.eventNames` filters on the name. Still open for the consumer lanes: the
-span panel chip for a truncated span, the logs event name facet and events view, the list request
-and the tool parameters (`inspect_span` and `search_logs` do not show them yet). Nothing is
+return them, and `LogsFilters.eventNames` filters on the name. The span panel, the logs page and the
+tools are the consumer lane's, in the next paragraph. Nothing is
 backfilled: a row from before the deploy reads NULL for the numbers and the observed time, which
 means unknown, and computes its event name from the attribute it already holds. The hosted gateway
 does not write the new columns to a self-managed ClickHouse yet; see "Fidelity columns on `traces`
@@ -451,25 +450,35 @@ gRPC call with a traced callee is still listed twice, as a service and as an RPC
 
 #### Wave 2 status (2026-12-17)
 
-Three of the six migrations are merged and live in both production regions (local schema v76,
-ClickHouse migration 0084). The first consumer lane (d: Dependencies tab and tool) is in review.
+Four of the six migrations are merged and live in both production regions (local schema v77,
+ClickHouse migration 0085), and each has its consumer lane merged. The runtime half of lane f
+needed no migration and is merged too. Not started: migration e, the rest of migration d (S6, S9,
+R3, T3), the GenAI half of lane f (S14) and M12. The next migration takes local schema v78 and
+ClickHouse migration 0086.
 
-| Migration                        | PRs   | State       | Still open after these PRs                                                                                          |
-| -------------------------------- | ----- | ----------- | ------------------------------------------------------------------------------------------------------------------- |
-| a Span and log fidelity          | #3519 | in review   | the hosted gateway does not write the six stored columns to a self-managed ClickHouse; the consumers named above    |
-| b Metric catalog and key rollups | #3478 | merged      | M12; `timestamp(target_info)` is exact to the 5-minute bucket; the consumers named above                            |
-| c Trace index                    | #3479 | merged      | a Maple Local store with a raised retention floor reads its index for 30 days only; the consumers named above       |
-| d Edges and endpoints            | #3469 | merged      | S6, S9, R3 and T3; the Dependencies tab and the `service_dependencies` tool are in the lane d consumer PR           |
-| e Infra rollup                   |       | not started | #3492 and #3493 fixed host CPU and memory state and the Kubernetes semconv names; cut the lane's scope against them |
-| f Runtime and GenAI              |       | not started |                                                                                                                     |
+| Migration                        | Migration PR | Consumer PR | State       | Still open                                                                                                                                         |
+| -------------------------------- | ------------ | ----------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a Span and log fidelity          | #3519        | #3524       | merged      | the hosted gateway does not write the six stored columns to a self-managed ClickHouse; event name search in the rail beyond the 50 most used names |
+| b Metric catalog and key rollups | #3478        | #3521       | merged      | M12; `timestamp(target_info)` is exact to the 5-minute bucket; a metric whose window predates the temporality column shows no badge                |
+| c Trace index                    | #3479        | #3520       | merged      | a span count bound on `find_slow_traces`; the linked-from read in Maple Local; rail service counts under the missing-root filter                   |
+| d Edges and endpoints            | #3469        | #3517       | merged      | S6, S9, R3 and T3 (a second migration); callers on the Dependencies tab; a p95 for service edges                                                   |
+| e Infra rollup                   |              |             | not started | #3492 and #3493 fixed host CPU and memory state and the Kubernetes semconv names; cut the lane's scope against them                                |
+| f Runtime and GenAI              | none for R16 | #3522       | R16 merged  | S14 (GenAI model and cost columns on the trace list) is not started and needs a migration                                                          |
+
+What each lane left open in full is in its paragraph above and in its pull request under "Found,
+not fixed".
 
 Lane f, runtime half (R16), built 2026-12-17 with no migration: the metric names every runtime
 template and the service page read are one sourced list (`packages/domain/src/runtime-metrics.ts`,
 current semconv names and the older ones still emitted). Go, .NET and Python templates exist, the
 Node and JVM ones read current and older names, and the service page has a Runtime card. Still
 open: an older name in another unit (Node event loop lag in ms or ns, .NET GC time in ns) is read
-on the card but not charted in a template; the card ignores the environment filter and is not shown
-to a namespace-limited role; no real runtime's metrics were ingested end to end. S14 is untouched.
+on the card but not charted in a template; the card covers every environment (its header says so
+under an environment filter) and is not shown to a namespace-limited role; a runtime that reports
+running totals shows its longest GC pause since the process started, not per window; no real
+runtime's metrics were ingested end to end. A template parameter that no filter can spell (a value
+holding both quote kinds) is refused by the dashboard API and the dashboard tool, for every
+template. S14 is untouched.
 
 The `last_reported_at` column that wave 1 left for the train merged as #3467: a split rule forgets
 a group after 24 hours without data and resolves its incident.
