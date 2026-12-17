@@ -91,7 +91,14 @@ const p95Value = (h: H, row: DependencyRow, serviceHref: string | undefined) => 
 		? dash.attr("title", title).children(EMPTY_VALUE)
 		: // Out of the tab order: the row's name is the link a keyboard reaches.
 			h.a
-				.attrs({ href: serviceHref, title, tabindex: "-1", class: "pointer-events-auto" })
+				.attrs({
+					href: serviceHref,
+					title,
+					// A dash names nothing: say where the link goes.
+					"aria-label": `Open ${row.name}`,
+					tabindex: "-1",
+					class: "pointer-events-auto",
+				})
 				.children(dash.children(EMPTY_VALUE))
 }
 

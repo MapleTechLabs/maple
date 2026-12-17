@@ -820,6 +820,9 @@ describe("service detail tabs", () => {
 				s.expect(
 					Locator.attr("title", "No p95 is stored for this edge. Slowest call: 4.0ms"),
 				).toHaveAttribute("href", "/services/ledger-svc")
+				s.expect(
+					Locator.attr("title", "No p95 is stored for this edge. Slowest call: 4.0ms"),
+				).toHaveAttribute("aria-label", "Open ledger-svc")
 				// The database edge holds one, and shows it.
 				s.expect(Locator.text("0µs")).toBeAbsent()
 			}),
