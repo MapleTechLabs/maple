@@ -164,6 +164,22 @@ a span count bound, or the `spanCount` sort. The default list still pages root s
   it ends, after its children, so any window that reaches the present shows a nonzero `missing`
   count that drops as roots land. `missing` means "no root stored yet", not "the root was lost".
 
+### GenAI on the trace list
+
+The trace list shows a trace's model, tokens and cost without a column on `trace_index` or
+`trace_list_mv`. After a grouped page is read, `traceGenAiMeasuresQuery` reads `ai_trace_index`
+for that page's trace ids, bounded by the page's own extent padded an hour each side. The index
+holds GenAI spans only and is sorted `(OrgId, Timestamp, TraceId)`, so an org with no GenAI spans
+reads no granule and one with them reads the page's window of a narrow table. Usage is netted the
+way the session list nets it (`ai-span-columns.ts`), so a trace costs the same in both lists. The
+read is best effort: a role that may not read the index, or a failed read, lists the traces as
+before.
+
+`ai_trace_index` also carries `Provider` and `Operation` since migration 0086, added in place:
+`ai_trace_index_mv` deploys with `deploymentMethod: "alter"`, so the managed warehouse adds the
+columns at promotion and does not replay `traces` (as 0026, 0031 and 0032 did). Rows from before
+read `''` and match no provider or operation filter.
+
 ### The linked-from locator
 
 `span_links` holds one row per span link, sorted `(OrgId, LinkedTraceId, LinkedSpanId, Timestamp)`.

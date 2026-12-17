@@ -461,7 +461,7 @@ ClickHouse migration 0084). The first consumer lane (d: Dependencies tab and too
 | c Trace index                    | #3479 | merged      | a Maple Local store with a raised retention floor reads its index for 30 days only; the consumers named above       |
 | d Edges and endpoints            | #3469 | merged      | S6, S9, R3 and T3; the Dependencies tab and the `service_dependencies` tool are in the lane d consumer PR           |
 | e Infra rollup                   |       | not started | #3492 and #3493 fixed host CPU and memory state and the Kubernetes semconv names; cut the lane's scope against them |
-| f Runtime and GenAI              |       | not started |                                                                                                                     |
+| f Runtime and GenAI              | #3522 | in review   | runtime half merged; the GenAI half (migration 0086) is in review: see both lane f paragraphs below                 |
 
 Lane f, runtime half (R16), built 2026-12-17 with no migration: the metric names every runtime
 template and the service page read are one sourced list (`packages/domain/src/runtime-metrics.ts`,
@@ -469,7 +469,27 @@ current semconv names and the older ones still emitted). Go, .NET and Python tem
 Node and JVM ones read current and older names, and the service page has a Runtime card. Still
 open: an older name in another unit (Node event loop lag in ms or ns, .NET GC time in ns) is read
 on the card but not charted in a template; the card ignores the environment filter and is not shown
-to a namespace-limited role; no real runtime's metrics were ingested end to end. S14 is untouched.
+to a namespace-limited role; no real runtime's metrics were ingested end to end.
+
+Lane f, GenAI half (S14), built 2026-12-17 on local schema v78 and ClickHouse migration 0086. A
+trace that holds GenAI spans shows its model (or "n models") with its input and output tokens, and
+its cost, in the trace list, and `search_traces` returns the same as `genAi` on the row. No column
+went onto `trace_index`: the list reads `ai_trace_index` for the page's trace ids after the page is
+read, inside the page's own time extent, so a page with no GenAI trace reads no granule, and usage
+is netted as Agent Sessions nets it, so the two lists agree. Cost is what the instrumentation
+reported (`maple_ai.usage.cost`); Maple holds no price table and a call nobody priced shows no
+cost. The migration adds `Provider` (`gen_ai.provider.name`, else `gen_ai.system` under its current
+name) and `Operation` (`gen_ai.operation.name`) to `ai_trace_index` in place, with no backfill:
+both are facets and filters on the Agent Sessions list and parameters of `list_agent_sessions`, and
+a store below 0086 reads its facets without them. A model call whose span attributes hold no
+prompt or reply now gets them from its span events, then from the log records correlated to it
+(GenAI conventions v0.1.0: `gen_ai.client.inference.operation.details`; and the older one event
+per message and `gen_ai.content.*` forms still in use), each read bounded by the page's trace
+ids, span ids and time window. Still open: rows from before the migration have no provider or
+operation; the dialect provider keys (`ai.model.provider`, `llm.provider`) are not read because
+the gateway does not stamp a provider; Model and Cost are not sortable or filterable on the trace
+list; tool call arguments and results captured only as events are not read; and no real SDK that
+captures content as events was ingested end to end.
 
 The `last_reported_at` column that wave 1 left for the train merged as #3467: a split rule forgets
 a group after 24 hours without data and resolves its incident.
