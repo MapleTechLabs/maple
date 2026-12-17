@@ -15,6 +15,13 @@
 
 import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
+/**
+ * Row ceiling for one page of a session's spans. The handler asks the query for
+ * one row past it, so an exactly-full page is distinguishable from one with a
+ * page after it.
+ */
+export const AI_SESSION_SPANS_MAX_SPANS = 2_000
+
 /** Vendor slug the ingest gateway stamped on the span. */
 export const MAPLE_AI_VENDOR_ID_ATTR = "maple_ai.vendor.id"
 /** Version of the vendor detection that produced the stamp, currently `"0"`. */

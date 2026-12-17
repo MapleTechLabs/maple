@@ -1,6 +1,6 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { Number as Num, Schema, String as Str } from "effect"
-import { AiAgentSpanSchema, AiGenAiValuesSchema } from "../gen-ai"
+import { AI_SESSION_SPANS_MAX_SPANS, AiAgentSpanSchema, AiGenAiValuesSchema } from "../gen-ai"
 import { BucketSeconds, TinybirdDateTime } from "../query-engine"
 import { SessionAuthorization } from "./current-tenant"
 import { HttpTaggedError } from "./error-policy"
@@ -370,12 +370,8 @@ export const TraceIdHex = Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/u
 /** Traces one span read may be pinned to — a turn's worth, not a session's. */
 export const AI_SESSION_SPANS_MAX_TRACE_IDS = 100
 
-/**
- * Row ceiling for one page of a session's spans. The handler asks the query for
- * one row past it, so an exactly-full page is distinguishable from one with a
- * page after it.
- */
-export const AI_SESSION_SPANS_MAX_SPANS = 2_000
+// Defined beside the span shape, so a query module can read it without the HTTP layer.
+export { AI_SESSION_SPANS_MAX_SPANS }
 
 export class GetAiSessionSpansRequest extends Schema.Class<GetAiSessionSpansRequest>(
 	"GetAiSessionSpansRequest",
