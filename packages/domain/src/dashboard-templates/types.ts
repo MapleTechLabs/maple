@@ -72,6 +72,13 @@ export interface TemplateDefinition {
 	 * means the template is never gated (trace/log templates).
 	 */
 	requiredMetricPrefixes?: readonly string[]
+	/**
+	 * Metric-name prefixes of which one is enough: a metric family instrumentation renamed counts
+	 * under any of its names. The picker greys the template out when the org has none of them.
+	 * The runtime templates list the names their widgets read (`metricNamesRead`), so a metric the
+	 * family has but no widget charts does not make the template ready.
+	 */
+	anyOfMetricPrefixes?: readonly string[]
 	parameters: readonly TemplateParameter[]
 	build: (params: TemplateParameterValues) => PortableDashboardDocument
 }
@@ -95,6 +102,7 @@ export interface TemplateMetadata {
 	requirements: readonly string[]
 	requirement: TemplateRequirement | null
 	requiredMetricPrefixes: readonly string[]
+	anyOfMetricPrefixes: readonly string[]
 	parameters: readonly TemplateParameter[]
 	preview: readonly TemplatePreviewWidget[]
 }

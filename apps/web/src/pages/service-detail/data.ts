@@ -1,6 +1,7 @@
 // Row schemas of the service page's reads (mirroring the web-data types): the Overview, the tabs and
 // the deploy and endpoint drawers.
 import { Schema } from "effect"
+import { RUNTIME_IDS } from "@maple/domain/runtime-metrics"
 import { DetailPoint, Release } from "../../kit/service-metrics/points"
 
 /** `ServiceDetailOverviewResult`: the charts, the release timeline and the switcher's options. */
@@ -237,6 +238,30 @@ export const ExternalEdge = Schema.Struct({
 	...EdgeStats,
 })
 export type ExternalEdge = typeof ExternalEdge.Type
+
+/** One runtime series of the Overview's Runtime card (`getServiceRuntimePanel`). */
+export const RuntimeSeries = Schema.Struct({
+	id: Schema.String,
+	label: Schema.String,
+	hint: Schema.String,
+	unit: Schema.Literals(["bytes", "seconds", "count", "ratio", "bytes_per_second", "per_second"]),
+	aggregation: Schema.Literals(["avg", "max", "rate", "p99"]),
+	metricName: Schema.String,
+	points: Schema.Array(Schema.Struct({ bucket: Schema.String, value: Schema.Number })),
+})
+export type RuntimeSeries = typeof RuntimeSeries.Type
+
+/** The service's language runtime and its series; null when the runtime is unknown. */
+export const RuntimeMetrics = Schema.NullOr(
+	Schema.Struct({
+		runtime: Schema.Literals(RUNTIME_IDS),
+		version: Schema.String,
+		/** The catalog lists none of the runtime's names, none a series reads, or one a series reads. */
+		reports: Schema.Literals(["none", "uncharted", "charted"]),
+		series: Schema.Array(RuntimeSeries),
+	}),
+)
+export type RuntimeMetrics = typeof RuntimeMetrics.Type
 
 /** `getServiceDependenciesBundle`'s answer. */
 export const DependencyBundle = Schema.Struct({

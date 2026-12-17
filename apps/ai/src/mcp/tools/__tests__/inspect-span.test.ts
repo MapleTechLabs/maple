@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { Schema, String as Str } from "effect"
+import { Array as Arr, Schema, String as Str } from "effect"
 import { McpToolOutputs, type InspectSpanOutput } from "@maple/domain/mcp-outputs"
 import type { SpanDetailResult } from "@maple/query-engine/observability"
+import { MAX_NAME_CHARS, boundLinkedFrom } from "../../lib/span-detail-fields"
 import { renderToolDoc } from "../../lib/tool-doc"
 import { registerInspectSpanTool, spanDetailOutput } from "../inspect-span"
 import type { McpToolRegistrar } from "../types"
@@ -325,6 +326,78 @@ describe("inspect_span", () => {
 		})
 	})
 
+	describe("flags and what the SDK dropped", () => {
+		it("returns the flags decoded and each dropped count, and says the span is incomplete", () => {
+			const { output, text } = inspect(
+				found({
+					flags: 0x301,
+					droppedAttributesCount: 12,
+					droppedEventsCount: 0,
+					droppedLinksCount: 1,
+				}),
+			)
+			expect(output).toMatchObject({
+				flags: 0x301,
+				sampledFlag: true,
+				parentIsRemote: true,
+				droppedAttributesCount: 12,
+				droppedEventsCount: 0,
+				droppedLinksCount: 1,
+			})
+			expect(text).toContain("Flags: 0x301: W3C sampled flag set, parent span ran in another process")
+			expect(text).toContain("Dropped by SDK: 12 attributes, 1 link (the SDK cut them")
+		})
+
+		it("keeps a known zero as 0 and draws no dropped line for it", () => {
+			const { output, text } = inspect(
+				found({
+					flags: 0x100,
+					droppedAttributesCount: 0,
+					droppedEventsCount: 0,
+					droppedLinksCount: 0,
+				}),
+			)
+			expect(output).toMatchObject({
+				flags: 0x100,
+				sampledFlag: false,
+				parentIsRemote: false,
+				droppedAttributesCount: 0,
+				droppedEventsCount: 0,
+				droppedLinksCount: 0,
+			})
+			expect(text).toContain("Flags: 0x100: W3C sampled flag clear")
+			expect(text).not.toContain("another process")
+			expect(text).not.toContain("Dropped by SDK")
+		})
+
+		it("leaves every field out for a span stored before they were recorded", () => {
+			const { output, text } = inspect(
+				found({
+					flags: null,
+					droppedAttributesCount: null,
+					droppedEventsCount: null,
+					droppedLinksCount: null,
+				}),
+			)
+			expect(output).not.toHaveProperty("flags")
+			expect(output).not.toHaveProperty("sampledFlag")
+			expect(output).not.toHaveProperty("parentIsRemote")
+			expect(output).not.toHaveProperty("droppedAttributesCount")
+			expect(output).not.toHaveProperty("droppedEventsCount")
+			expect(output).not.toHaveProperty("droppedLinksCount")
+			expect(text).not.toContain("Flags")
+			expect(text).not.toContain("Dropped by SDK")
+		})
+
+		it("reads flags of 0 as an SDK that reports none: the value stays, no bit is claimed", () => {
+			const { output, text } = inspect(found({ flags: 0 }))
+			expect(output).toMatchObject({ flags: 0 })
+			expect(output).not.toHaveProperty("sampledFlag")
+			expect(output).not.toHaveProperty("parentIsRemote")
+			expect(text).not.toContain("Flags")
+		})
+	})
+
 	describe("where the span ran", () => {
 		it.each([
 			[
@@ -377,5 +450,65 @@ describe("inspect_span", () => {
 			expect(output).not.toHaveProperty("infra")
 			expect(text).not.toContain("inspect_infra")
 		})
+	})
+})
+
+describe("inspect_span linked from", () => {
+	const linking = (count: number) => ({
+		traceId: "7d3e9a1c5b2f48d6a0c4e8f1b3d5a7c9",
+		spanId: null,
+		links: Arr.makeBy(count, (index) => ({
+			traceId: index === 0 ? TRACE_ID : "7d3e9a1c5b2f48d6a0c4e8f1b3d5a7c9",
+			spanId: `c4d5e6f7a8b9c0d${index % 10}`,
+			serviceName: "billing",
+			spanName: "invoices.settle process",
+			spanKind: "Consumer",
+			timestamp: "2026-10-27 07:49:01.500",
+			linkedSpanId: SPAN_ID,
+		})),
+		truncated: false,
+	})
+	const render = (result: Parameters<typeof boundLinkedFrom>[0]) => {
+		const output = { ...spanDetailOutput(found({})), ...boundLinkedFrom(result) }
+		return { output, text: renderOutput(output) }
+	}
+
+	it("lists each linking span and offers the first two as next steps", () => {
+		const { output, text } = render(linking(3))
+		expect(output.linkedFrom).toHaveLength(3)
+		expect(text).toContain("### Linked from (3)")
+		expect(text).toContain('service="billing" kind="Consumer" name="invoices.settle process"')
+		expect(text).toContain("(same trace)")
+		expect(text.split("recorded a link to this one").length - 1).toBe(2)
+	})
+
+	it("presents a link as its producer's reference, not as work the inspected span caused", () => {
+		const { text } = render(linking(1))
+		expect(text).toContain("a reference the linking span's producer recorded")
+		expect(text).toContain("does not by itself show that this span caused them")
+		expect(text).toContain("a span whose producer recorded a link to this one, in the same trace")
+		expect(text).not.toContain("work it caused")
+		expect(text).not.toContain("a message it produced")
+	})
+
+	it("says the list is the first part when more spans link here", () => {
+		const { output, text } = render({ ...linking(2), truncated: true })
+		expect(output.linkedFromTruncated).toBe(true)
+		expect(text).toContain("### Linked from (first 2)")
+	})
+
+	it("draws no section when nothing links to the span", () => {
+		const { output, text } = render({ ...linking(1), links: [] })
+		expect(output.linkedFrom).toEqual([])
+		expect(text).not.toContain("Linked from")
+	})
+
+	it("clips a linking span's name so one span cannot flood the result", () => {
+		const long = linking(1)
+		const { output } = render({
+			...long,
+			links: Arr.map(long.links, (link) => ({ ...link, spanName: "x".repeat(5_000) })),
+		})
+		expect(output.linkedFrom?.[0]?.spanName.length).toBeLessThan(MAX_NAME_CHARS + 50)
 	})
 })

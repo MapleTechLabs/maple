@@ -18,6 +18,8 @@ import {
 	RUNTIMES_OPERATIONS,
 	RUNTIMES_POINTS,
 	RUNTIMES_RELEASES,
+	RUNTIMES_RUNTIME_METRICS,
+	RUNTIMES_RUNTIME_ONRAMP,
 	RUNTIMES_RUNTIMES,
 	RUNTIMES_SERVICE,
 	RUNTIMES_SHIPPED,
@@ -27,9 +29,10 @@ import {
 	SHA_DEPLOY,
 } from "../service-runtimes-fixture"
 
-// `/lab/service-runtimes?item=overview|operations|dependencies|deploy`: the service page (Effect UI)
+// `/lab/service-runtimes?item=<one of ITEMS>`: the service page (Effect UI)
 // for `fleet-api` (Google Cloud Run, no Kubernetes) over one hour, in the real shell; `deploy` opens
-// the drawer of the deploy that raised errors. Every read is answered from the fixture.
+// the drawer of the deploy that raised errors, and `runtime-setup` is the Overview before the Go
+// runtime instrumentation sends anything. Every read is answered from the fixture.
 // `dependencies-kinds` holds one row of every dependency kind, `dependencies-empty` none.
 
 const ITEMS = [
@@ -40,6 +43,7 @@ const ITEMS = [
 	"dependencies-empty",
 	"deploy",
 	"rollout",
+	"runtime-setup",
 ] as const
 
 const DEPENDENCY_ITEMS = {
@@ -116,6 +120,8 @@ export const lab = deploymentLinks(
 					sourceMaps: { maps: RUNTIMES_SOURCE_MAPS, hasMore: false },
 					workloads: RUNTIMES_WORKLOADS,
 					runtimes: RUNTIMES_RUNTIMES,
+					runtimeMetrics:
+						item === "runtime-setup" ? RUNTIMES_RUNTIME_ONRAMP : RUNTIMES_RUNTIME_METRICS,
 					dependencies:
 						item === "dependencies-kinds" || item === "dependencies-empty"
 							? DEPENDENCY_ITEMS[item]

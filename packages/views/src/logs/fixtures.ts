@@ -68,6 +68,52 @@ export const FIXTURE_ERROR_LOG: LogRecord = {
 	},
 }
 
+/**
+ * An OTel event as its detail read returns it: named, first seen 4.2 s after it happened, and cut
+ * at its SDK's attribute limit.
+ */
+export const FIXTURE_EVENT_LOG: LogRecord = {
+	timestamp: "2026-10-01T11:57:12.250Z",
+	exactTimestamp: "2026-10-01 11:57:12.250000000",
+	severityText: "INFO",
+	severityNumber: 9,
+	serviceName: "checkout",
+	body: "Order ord_1042 placed",
+	traceId: undefined,
+	spanId: undefined,
+	scopeName: "checkout.orders",
+	scopeVersion: "1.4.0",
+	logAttributes: {
+		"event.name": "checkout.order.placed",
+		"order.id": "ord_1042",
+		"order.total": "129.90",
+	},
+	resourceAttributes: {
+		"host.name": "web-1",
+		"deployment.environment.name": "production",
+		"service.namespace": "shop",
+	},
+	eventName: "checkout.order.placed",
+	observedTimestamp: "2026-10-01 11:57:16.450000000",
+	droppedAttributesCount: 3,
+}
+
+const EVENT_NAMES = ["checkout.order.placed", "cart.item.added", "feature_flag.evaluation"] as const
+
+/** `count` OTel events as the list read returns them: the name rides in the attributes. */
+export const fixtureEventLogs = (count: number): ReadonlyArray<LogRecord> =>
+	Arr.map(Arr.range(0, Num.decrement(count)), (index) => {
+		const name = Arr.getUnsafe(EVENT_NAMES, Num.remainder(index, EVENT_NAMES.length))
+		return {
+			...fixtureLog(index),
+			severityText: "INFO",
+			severityNumber: 9,
+			serviceName: "checkout",
+			body: name === "feature_flag.evaluation" ? "" : `${name} ord_${Num.sum(1000, index)}`,
+			logAttributes: { "event.name": name, "order.id": `ord_${Num.sum(1000, index)}` },
+		}
+	})
+
 /** `count` rows newest first, the error log third when `withError`. */
 export const fixtureLogs = (count: number, withError = true): ReadonlyArray<LogRecord> => {
 	const rows = Arr.map(Arr.range(0, Num.decrement(count)), fixtureLog)
@@ -87,6 +133,11 @@ export const FIXTURE_FACETS: LogFacets = {
 	],
 	deploymentEnvs: [{ name: "production", count: 1_215 }],
 	namespaces: [{ name: "shop", count: 1_215 }],
+	eventNames: [
+		{ name: "checkout.order.placed", count: 96 },
+		{ name: "cart.item.added", count: 58 },
+		{ name: "feature_flag.evaluation", count: 12 },
+	],
 }
 
 export const FIXTURE_ATTRIBUTE_KEYS: ReadonlyArray<LogAttributeKey> = [

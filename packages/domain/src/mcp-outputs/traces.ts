@@ -12,8 +12,17 @@ export const TraceSummaryRow = Schema.Struct({
 	spanId: Schema.optionalKey(Schema.String),
 	rootSpanName: Schema.String,
 	durationMs: Schema.Number,
-	/** Spans in the whole trace; absent where the source row does not count them. */
+	/**
+	 * Spans the trace index holds for the trace within an hour of the searched window: short for
+	 * a trace that reaches further out. Absent when the index holds no count for it, except on the
+	 * rows of a span count or root search, which are counted from the spans read in that reach.
+	 */
 	spanCount: Schema.optionalKey(Schema.Number),
+	/**
+	 * True when no root span is among those spans: never received, or further out than that. The row
+	 * is then the earliest of them (a span count or root search), else the matching entry span.
+	 */
+	rootless: Schema.optionalKey(Schema.Boolean),
 	services: Schema.Array(Schema.String),
 	hasError: Schema.Boolean,
 	startTime: Schema.optionalKey(Schema.String),
@@ -55,6 +64,14 @@ export const SearchTracesFilters = Schema.Struct({
 	/** Predicates any span of the trace may satisfy, each on its own. */
 	anySpanFilters: Schema.optionalKey(Schema.Array(TraceAttributeFilterOutput)),
 	environment: Schema.optionalKey(Schema.String),
+	environments: Schema.optionalKey(Schema.Array(Schema.String)),
+	/** Bounds on the trace's span count, read from the trace index. */
+	minSpanCount: Schema.optionalKey(Schema.Number),
+	maxSpanCount: Schema.optionalKey(Schema.Number),
+	/** `missing`: only traces with no root span stored within an hour of the window. `any`: those and the rest. */
+	root: Schema.optionalKey(Schema.Literals(["missing", "any"])),
+	/** `span_count`: largest traces first, in place of newest first. */
+	sort: Schema.optionalKey(Schema.Literals(["start_time", "span_count"])),
 	rootOnly: Schema.Boolean,
 })
 
@@ -65,7 +82,7 @@ export const SearchTracesOutput = Schema.Struct({
 	pagination: Schema.optionalKey(OutputPagination),
 	traces: Schema.Array(TraceSummaryRow),
 	filters: SearchTracesFilters,
-	/** True when rows are matching spans (span_name without root_only), not traces. */
+	/** True when rows are matching spans (span_name or span_level without root_only), not traces. */
 	spanLevel: Schema.Boolean,
 	/** On an empty result: filter values that do not exist in the window, with close matches. */
 	emptyHints: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -249,6 +266,17 @@ export const SpanLinkOutput = Schema.Struct({
 	omittedAttributes: Schema.optionalKey(Schema.Number),
 })
 
+/** A span, in another trace or the same one, whose link names the inspected span. */
+export const SpanLinkedFromOutput = Schema.Struct({
+	traceId: Schema.String,
+	spanId: Schema.String,
+	serviceName: Schema.String,
+	spanName: Schema.String,
+	spanKind: Schema.String,
+	/** When the linking span started; pass it as `timestamp` to inspect it. */
+	startTime: Schema.String,
+})
+
 /** An infrastructure entity the span's resource names, as `inspect_infra` arguments. */
 export const SpanInfraTarget = Schema.Struct({
 	kind: Schema.Literals(["pod", "container", "node", "host"]),
@@ -283,10 +311,33 @@ export const InspectSpanOutput = Schema.Struct({
 	links: Schema.optionalKey(Schema.Array(SpanLinkOutput)),
 	/** Every link the span stores. */
 	linkCount: Schema.optionalKey(Schema.Number),
+	/**
+	 * The spans that link to this one, newest first: the reverse of `links`. Empty when none do;
+	 * absent when the span was not found or the reverse lookup could not be read.
+	 */
+	linkedFrom: Schema.optionalKey(Schema.Array(SpanLinkedFromOutput)),
+	/** True when more spans link here than `linkedFrom` lists. */
+	linkedFromTruncated: Schema.optionalKey(Schema.Boolean),
 	/** The instrumentation scope (library) that produced the span, when it named one. */
 	scope: Schema.optionalKey(Schema.Struct({ name: Schema.String, version: Schema.String })),
 	/** Spans this stored span stands for, when it was sampled (above 1). */
 	sampleRate: Schema.optionalKey(Schema.Number),
+	/**
+	 * The span's OTLP flags as stored: W3C trace flags in the low byte, the parent's remoteness
+	 * in bits 8 and 9. Absent on a span stored before flags were recorded: unknown, not 0.
+	 */
+	flags: Schema.optionalKey(Schema.Number),
+	/** The W3C sampled flag. Absent when `flags` is absent or 0 (an SDK that reports no flags). */
+	sampledFlag: Schema.optionalKey(Schema.Boolean),
+	/** Whether the parent span ran in another process. Absent unless the SDK recorded it. */
+	parentIsRemote: Schema.optionalKey(Schema.Boolean),
+	/**
+	 * Attributes, events and links the SDK dropped at its limits. 0 is none dropped; each is
+	 * absent on a span stored before the counts were recorded, which is unknown.
+	 */
+	droppedAttributesCount: Schema.optionalKey(Schema.Number),
+	droppedEventsCount: Schema.optionalKey(Schema.Number),
+	droppedLinksCount: Schema.optionalKey(Schema.Number),
 	/** Where the span ran, when its resource names a pod, container, node or host. */
 	infra: Schema.optionalKey(Schema.Array(SpanInfraTarget)),
 	/** Present for AI agent spans. */
@@ -304,6 +355,8 @@ export const LogEntryRow = Schema.Struct({
 	body: Schema.String,
 	traceId: Schema.optionalKey(Schema.String),
 	spanId: Schema.optionalKey(Schema.String),
+	/** The record's OTel event name, when it is an event; absent on an ordinary log. */
+	eventName: Schema.optionalKey(Schema.String),
 	/** Cause-bearing log attributes (`log.error`, `error.*`, `exception.*`), when present. */
 	keyAttributes: Schema.optionalKey(StringMap),
 	/** With `include_attributes`: every non-empty attribute of the log record, and of its resource. */

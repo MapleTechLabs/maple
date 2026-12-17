@@ -7,6 +7,7 @@
 import { Component, Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { SpanId, TraceId } from "@maple/domain"
+import { warehouseDateTimeToIso } from "@maple/query-client"
 import { formatDuration } from "@maple/domain/format"
 import { parseErrorBody } from "@maple/ui/lib/error-body"
 import { formatErrorPrompt } from "@maple/ui/lib/error-prompt"
@@ -53,6 +54,7 @@ import {
 	timestampMs,
 	TRACE_LOG_LIMIT,
 } from "../log-sheet/panels"
+import { droppedAttributesLabel, logEventName, observedDelay } from "../log-fidelity"
 import type { TraceSpans } from "../log-source"
 import { COPYABLE_CLASS } from "../classes"
 
@@ -252,6 +254,7 @@ export const MetaStrip = <M>(
 	showOpenFullPage = true,
 ) => {
 	const { log, timeZone, hourCycle } = state
+	const eventName = logEventName(log)
 	return HStack(h, {
 		gap: "2",
 		align: "center",
@@ -309,6 +312,36 @@ export const MetaStrip = <M>(
 					log.scopeVersion === undefined || log.scopeVersion === "" ? "" : ` ${log.scopeVersion}`,
 				]),
 			),
+		// An OTel event says what it is in its name; its body is often empty.
+		eventName !== "" &&
+			Typography(h, { size: "2xs", tone: "muted", mono: true, className: "shrink-0" }).children(
+				Copyable(h, state, "meta-event", eventName, ["event:", eventName]),
+			),
+		// Only where the pipeline saw the record at another instant than its own time.
+		Option.match(observedDelay(log), {
+			onNone: () => false,
+			onSome: (delay) =>
+				Typography(h, {
+					size: "2xs",
+					tone: delay.delayMs < 0 ? "warning" : "muted",
+					className: "shrink-0",
+				})
+					.attr(
+						"title",
+						`First seen by the collection pipeline at ${formatTimestampInTimezone(
+							warehouseDateTimeToIso(delay.observedTimestamp),
+							{ timeZone, withMilliseconds: true },
+						)}${delay.delayMs < 0 ? ", before the record's own time: the clocks disagree" : ""}`,
+					)
+					.children(delay.label),
+		}),
+		Option.match(droppedAttributesLabel(log), {
+			onNone: () => false,
+			onSome: (label) =>
+				Typography(h, { size: "2xs", tone: "warning", className: "shrink-0" })
+					.attr("title", "The SDK left these off the record at its attribute limit")
+					.children(label),
+		}),
 		HStack(h, { gap: "0.5", align: "center", className: "ml-auto shrink-0" }).children(
 			state.logPagePath === null
 				? []

@@ -3,7 +3,7 @@
 import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { encodeLogKey } from "@maple/views/lib/log-key"
-import { FIXTURE_ERROR_LOG } from "@maple/views/logs/fixtures"
+import { FIXTURE_ERROR_LOG, FIXTURE_EVENT_LOG } from "@maple/views/logs/fixtures"
 import { Effect, String as Str } from "effect"
 import { defineNativePage } from "../../island"
 import { logPageSpec } from "../../pages/logs/log"
@@ -15,7 +15,7 @@ import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/log?item=<state>&data=worst`: one log's page (Effect UI) inside the real shell, over fixtures.
 
-const ITEMS = ["loaded", "loading", "failed", "not-found", "invalid-link"] as const
+const ITEMS = ["loaded", "event", "loading", "failed", "not-found", "invalid-link"] as const
 type Item = (typeof ITEMS)[number]
 
 /** The longest single line a body can carry, for the worst case. */
@@ -28,6 +28,9 @@ const logOf = (item: Item, data: LabData): FixtureLog => {
 			return Effect.succeed(
 				data === "worst" ? { ...FIXTURE_ERROR_LOG, body: WORST_BODY } : FIXTURE_ERROR_LOG,
 			)
+		case "event":
+			// An OTel event: its name, a delayed observed time and attributes its SDK dropped.
+			return Effect.succeed(FIXTURE_EVENT_LOG)
 		case "loading":
 			return null
 		case "failed":
@@ -37,7 +40,10 @@ const logOf = (item: Item, data: LabData): FixtureLog => {
 	}
 }
 
-const logId = (item: Item) => (item === "invalid-link" ? "not-a-log-key" : encodeLogKey(FIXTURE_ERROR_LOG))
+const logId = (item: Item) =>
+	item === "invalid-link"
+		? "not-a-log-key"
+		: encodeLogKey(item === "event" ? FIXTURE_EVENT_LOG : FIXTURE_ERROR_LOG)
 
 export const lab = nativeShellLab("Log", {
 	path: "/lab/log",

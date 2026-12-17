@@ -49,6 +49,7 @@ import type {
 	Operation,
 	OverviewData,
 	RefinementPoint,
+	RuntimeMetrics,
 	ServiceDeploys,
 	ServiceProfile,
 	StatusRow,
@@ -280,6 +281,7 @@ export type Detail = Readonly<{
 	sourceMaps: Data<ServiceSourceMaps>
 	workloads: Data<ReadonlyArray<Workload>>
 	runtimes: Data<ReadonlyArray<ServiceRuntime>>
+	runtimeMetrics: Data<RuntimeMetrics>
 	dependencies: Data<DependencyBundle>
 	profile: Data<ServiceProfile>
 	/** The deploy drawer's operations either side of the deploy, and the commit's other deploys. */
@@ -338,6 +340,7 @@ export type DetailQueries = Readonly<{
 	sourceMaps: Result<ServiceSourceMaps>
 	workloads: Result<ReadonlyArray<Workload>>
 	runtimes: Result<ReadonlyArray<ServiceRuntime>>
+	runtimeMetrics: Result<RuntimeMetrics>
 	dependencies: Result<DependencyBundle>
 	profile: Result<ServiceProfile>
 	deployBefore: Result<ReadonlyArray<Operation>>
@@ -423,6 +426,7 @@ export const detailOf = (
 		sourceMaps: asData(queries.sourceMaps),
 		workloads: asData(queries.workloads),
 		runtimes: asData(queries.runtimes),
+		runtimeMetrics: asData(queries.runtimeMetrics),
 		dependencies: asData(queries.dependencies),
 		profile: asData(queries.profile),
 		deployBefore: asData(queries.deployBefore),

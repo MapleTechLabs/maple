@@ -414,14 +414,14 @@ function generateRuntimeMetrics(
 			)
 			metricGaugeRows.push({
 				...base,
-				metric_name: "process.runtime.nodejs.memory.heap.used",
+				metric_name: "v8js.memory.heap.used",
 				metric_unit: "By",
 				value: Num.ReducerMax.combine(40e6, Num.round(heapUsed, 0)),
 			})
 			metricGaugeRows.push({
 				...base,
-				metric_name: "process.runtime.nodejs.handles",
-				metric_unit: "{handles}",
+				metric_name: "v8js.resource.active",
+				metric_unit: "{resource}",
 				value: Num.ReducerMax.combine(
 					8,
 					Num.round(
@@ -436,39 +436,43 @@ function generateRuntimeMetrics(
 					),
 				),
 			})
-			// Event loop lag gauge in ms — calm ~8ms baseline with occasional
-			// spikes so the Node.js Runtime template's "Event Loop Lag (Max)"
-			// panel shows visible structure against demo orgs.
+			// Event loop delay, in seconds as the runtime instrumentation reports it: a calm 8 ms
+			// baseline with occasional spikes, so the Node.js Runtime template's delay chart has
+			// structure against demo orgs.
 			const lagSpikeMs = rand() < 0.06 ? Num.sum(20, Num.multiply(rand(), 60)) : 0
 			metricGaugeRows.push({
 				...base,
-				metric_name: "process.runtime.nodejs.eventloop.lag",
-				metric_unit: "ms",
-				value: Num.ReducerMax.combine(
-					1,
-					Num.round(
-						Num.sum(
+				metric_name: "nodejs.eventloop.delay.max",
+				metric_unit: "s",
+				value: Num.divideUnsafe(
+					Num.ReducerMax.combine(
+						1,
+						Num.round(
 							Num.sum(
 								Num.sum(
-									8,
-									Num.multiply(
-										3,
-										Math.sin(
-											Num.sum(
-												Num.divideUnsafe(point, 15),
-												Num.multiply(serviceIdx, 2.3),
+									Num.sum(
+										8,
+										Num.multiply(
+											3,
+											Math.sin(
+												Num.sum(
+													Num.divideUnsafe(point, 15),
+													Num.multiply(serviceIdx, 2.3),
+												),
 											),
 										),
 									),
+									Num.multiply(Num.subtract(rand(), 0.5), 4),
 								),
-								Num.multiply(Num.subtract(rand(), 0.5), 4),
+								lagSpikeMs,
 							),
-							lagSpikeMs,
+							0,
 						),
-						0,
 					),
+					1000,
 				),
 			})
+			// The demo sends no histograms, so collections stay on a counter the template still reads.
 			gcCount = Num.sum(gcCount, Num.ReducerMax.combine(0, Num.round(gaussian(rand, 4, 2), 0)))
 			metricSumRows.push({
 				...base,

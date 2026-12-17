@@ -3,13 +3,14 @@
 import { Component } from "effect/ui"
 import { SpanId, TraceId } from "@maple/domain"
 import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
-import type { SpanEventData } from "@maple/views/traces/trace-source"
+import type { SpanDetail, SpanEventData } from "@maple/views/traces/trace-source"
 import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { defineNativePage } from "../../island"
 import {
 	FIXTURE_CHARGE,
 	FIXTURE_DB,
 	FIXTURE_FAILURE,
+	FIXTURE_LINKED_FROM,
 	FIXTURE_OTEL_DETAIL,
 	FIXTURE_TRACE,
 	FIXTURE_TRACE_DATA,
@@ -34,6 +35,9 @@ const ITEMS = [
 	"flow",
 	"span-selected",
 	"span-otel",
+	"span-linked-from",
+	"span-truncated",
+	"span-flags",
 	"truncated",
 	"truncated-uncounted",
 	"span-profile",
@@ -399,6 +403,24 @@ const UI_FIXTURE: TraceFixture = {
 			}),
 		),
 }
+/** The failed database call with the flags and dropped counts its detail read returns. */
+const fidelityState = (
+	fidelity: Pick<
+		SpanDetail,
+		"flags" | "droppedAttributesCount" | "droppedEventsCount" | "droppedLinksCount"
+	>,
+): State => ({
+	search: { view: "waterfall", spanId: FIXTURE_DB.spanId },
+	id: FIXTURE_TRACE,
+	fixture: {
+		...LINKED,
+		spanDetail: (request) =>
+			request.spanId === FIXTURE_DB.spanId
+				? Option.some({ ...FIXTURE_OTEL_DETAIL, ...fidelity })
+				: Option.none(),
+	},
+})
+
 const uiState = (id: string): State => ({
 	search: { view: "waterfall", spanId: uiId(id) },
 	id: UI_TRACE,
@@ -431,6 +453,38 @@ const stateOf = (item: Item, _data: LabData): State => {
 							: Option.none(),
 				},
 			}
+		case "span-linked-from":
+			return {
+				search: { view: "waterfall", spanId: FIXTURE_DB.spanId },
+				id: FIXTURE_TRACE,
+				fixture: {
+					...LINKED,
+					spanDetail: (request) =>
+						request.spanId === FIXTURE_DB.spanId
+							? Option.some(FIXTURE_OTEL_DETAIL)
+							: Option.none(),
+					spanLinkedFrom: (request) =>
+						request.spanId === FIXTURE_DB.spanId
+							? FIXTURE_LINKED_FROM
+							: { spans: [], truncated: false },
+				},
+			}
+		case "span-truncated":
+			// Past the SDK's limits: sampled, entered from another process, and cut short.
+			return fidelityState({
+				flags: 0x301,
+				droppedAttributesCount: 12,
+				droppedEventsCount: 3,
+				droppedLinksCount: 1,
+			})
+		case "span-flags":
+			// Recorded with the sampled flag clear, nothing dropped.
+			return fidelityState({
+				flags: 0x300,
+				droppedAttributesCount: 0,
+				droppedEventsCount: 0,
+				droppedLinksCount: 0,
+			})
 		case "truncated":
 			return {
 				search: { view: "waterfall" },

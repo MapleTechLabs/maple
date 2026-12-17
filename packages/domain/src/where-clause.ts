@@ -181,6 +181,10 @@ export function splitWhereClause(expression: string): string[] {
 	return splitOnKeyword(expression, "AND")
 }
 
+/** A value holding both quote kinds: no quoted literal reads back as it. */
+export const hasNoWhereSpelling = (value: string): boolean =>
+	Str.includes('"')(value) && Str.includes("'")(value)
+
 /**
  * A value as the quoted literal the grammar above reads back verbatim. The
  * grammar has no escape character, so the quote is the one the value does not

@@ -22,6 +22,7 @@ import { footprintPanel } from "./Footprint"
 import { deployCallout, healthStrip } from "./Health"
 import { ServiceDetailMessage as Message } from "./messages"
 import { SPARKLINE_TOKEN, topOperationsPanel } from "./panels"
+import { runtimePanel } from "./Runtime"
 import { SourceMapsPanel } from "./SourceMaps"
 import { type Detail, mergedPoints } from "./state"
 import { uptimePanel } from "./Uptime"
@@ -172,6 +173,8 @@ export const overviewTab = (h: H, model: Detail) => {
 			deploysPanel(h, model, clock),
 		),
 		topOperationsPanel(h, model, model.themeColors),
+		// A row of its own: at half width a tile is too narrow for the rail to draw its trend.
+		runtimePanel(h, model, envFilterActive),
 		sideCards.length <= 1 ? (sideCards[0] ?? null) : Grid(h, { lg: 2, gap: "3" }).children(sideCards),
 		DeployPeek(h, model, deploys),
 	)

@@ -1,9 +1,15 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DashboardTemplatePreviewKind, type PortableDashboardDocument } from "@maple/domain/http"
-import { DASHBOARD_TEMPLATES, buildTemplatePreview, listTemplateMetadata } from "./index"
-import { serviceWhereClause } from "./helpers"
+import {
+	DASHBOARD_TEMPLATES,
+	buildTemplatePreview,
+	listTemplateMetadata,
+	unspellableTemplateParameters,
+} from "./index"
+import { parseWhereClause } from "@maple/domain/where-clause"
+import { paramKey, serviceWhereClause } from "./helpers"
 import type { WidgetDef } from "./types"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import { at } from "../testing/indexed"
 
 const PREVIEW_KINDS = new Set<string>(DashboardTemplatePreviewKind.literals)
@@ -184,7 +190,11 @@ describe("dashboard template requirements", () => {
 		for (const template of DASHBOARD_TEMPLATES) {
 			const requirement = template.requirement
 			if (!requirement) continue
-			const prefixes = template.requiredMetricPrefixes ?? []
+			// Either gate makes the template reachable: every prefix, or one of a renamed family's.
+			const prefixes = [
+				...(template.requiredMetricPrefixes ?? []),
+				...(template.anyOfMetricPrefixes ?? []),
+			]
 
 			if (requirement.kind === "telemetry") {
 				// Never gated, so it needs no short label and no call to action.
@@ -221,7 +231,98 @@ describe("dashboard template requirements", () => {
 })
 
 describe("serviceWhereClause", () => {
-	it("escapes every quote and backslash in the service name", () => {
-		expect(serviceWhereClause('a"b\\c"\\')).toBe('service.name = "a\\"b\\\\c\\"\\\\"')
+	// The grammar has no escape character: the parser must read back the name as it was given.
+	it.each([
+		["a backslash", "a\\b"],
+		["a trailing backslash", "billing\\"],
+		["a double quote", 'a"b'],
+		["a single quote", "o'brien-api"],
+		["a space", "checkout api"],
+	])("round-trips a service name with %s through the where-clause parser", (_, name) => {
+		const parsed = parseWhereClause(serviceWhereClause(name))
+		expect(parsed.warnings).toEqual([])
+		expect(Arr.map(parsed.clauses, (clause) => [clause.key, clause.operator, clause.value])).toEqual([
+			["service.name", "=", name],
+		])
+	})
+
+	it("writes no clause for no service", () => {
+		expect(serviceWhereClause()).toBe("")
+		expect(serviceWhereClause("")).toBe("")
+	})
+})
+
+describe("unspellableTemplateParameters", () => {
+	const BOTH = `it's "x"`
+
+	it("the name it refuses is one whose filter the parser drops", () => {
+		// The reason for the refusal: without it the widget would read every service.
+		const parsed = parseWhereClause(serviceWhereClause(BOTH))
+		expect(
+			Arr.filter(parsed.clauses, (clause) => clause.key === "service.name" && clause.value === BOTH),
+		).toEqual([])
+	})
+
+	const template = (id: string) =>
+		Option.getOrThrow(Arr.findFirst(DASHBOARD_TEMPLATES, (candidate) => candidate.id === id))
+
+	it("names a filter parameter holding both quote kinds, and no other", () => {
+		const go = template("go-runtime")
+		expect(unspellableTemplateParameters(go, { [paramKey("service_name")]: BOTH })).toEqual([
+			"service_name",
+		])
+		expect(unspellableTemplateParameters(go, { [paramKey("service_name")]: "o'brien-api" })).toEqual([])
+		expect(unspellableTemplateParameters(go, {})).toEqual([])
+	})
+
+	it("leaves a metric selector alone: it never enters filter text", () => {
+		const overview = template("metric-overview")
+		expect(
+			unspellableTemplateParameters(overview, {
+				[paramKey("metric_name")]: BOTH,
+				[paramKey("metric_type")]: "gauge",
+			}),
+		).toEqual([])
+		expect(
+			unspellableTemplateParameters(overview, {
+				[paramKey("metric_name")]: BOTH,
+				[paramKey("service_name")]: BOTH,
+			}),
+		).toEqual(["service_name"])
+	})
+
+	// Every `whereClause` string anywhere in a built dashboard: the replacer sees each key once.
+	const whereClausesOf = (document: unknown): ReadonlyArray<string> => {
+		const found: Array<string> = []
+		JSON.stringify(document, (key, inner: unknown) => {
+			if (key === "whereClause" && typeof inner === "string") found.push(inner)
+			return inner
+		})
+		return found
+	}
+
+	it.each(
+		Arr.flatMap(DASHBOARD_TEMPLATES, (candidate) =>
+			Arr.map(
+				Arr.filter(candidate.parameters, (parameter) => !Str.startsWith("metric_")(parameter.key)),
+				(parameter) => [candidate.id, parameter.key] as const,
+			),
+		),
+	)("%s writes %s into filters that parse, for a value holding one quote kind", (id, key) => {
+		const warnings = Arr.flatMap(['a"b', "o'brien"], (value) =>
+			Arr.flatMap(whereClausesOf(template(id).build({ [key]: value })), (clause) =>
+				Arr.map(parseWhereClause(clause, { orGroups: true }).warnings, (warning) => [
+					clause,
+					warning,
+				]),
+			),
+		)
+		expect(warnings).toEqual([])
+	})
+
+	it("ignores a parameter the template does not take", () => {
+		expect(
+			unspellableTemplateParameters(template("go-runtime"), { [paramKey("database")]: BOTH }),
+		).toEqual([])
 	})
 })

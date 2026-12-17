@@ -5,7 +5,7 @@ import { HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { FIXTURE_ERROR_LOG } from "../fixtures"
+import { FIXTURE_ERROR_LOG, FIXTURE_EVENT_LOG } from "../fixtures"
 import { LogSheet, type LogSheetProps } from "./LogSheet"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -64,6 +64,62 @@ describe("log sheet instrumentation scope", () => {
 						propsOf({ ...FIXTURE_ERROR_LOG, scopeName: "", scopeVersion: "" }),
 					)
 					expect(scopeLines(unnamed)).toEqual([])
+				}),
+			),
+		).resolves.toBeUndefined())
+})
+
+const text = Locator.text
+
+describe("log sheet event name, observed time and dropped attributes", () => {
+	it("names the event, the delay before the pipeline saw it and what the SDK dropped", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(LogSheet, propsOf(FIXTURE_EVENT_LOG))
+					s.expect(text("event:checkout.order.placed"))
+						.toExist()
+						.expect(text("observed 4.20s later"))
+						.toExist()
+						.expect(text("3 attributes dropped"))
+						.toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("reads the event name from the attribute on a row the list read built", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const { eventName: _, ...listRow } = FIXTURE_EVENT_LOG
+					const s = yield* HtmlScene.make(LogSheet, propsOf(listRow))
+					s.expect(text("event:checkout.order.placed")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("draws nothing for an ordinary log, an equal observed time, 0 dropped or unknown values", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const same = yield* HtmlScene.make(
+						LogSheet,
+						propsOf({
+							...FIXTURE_ERROR_LOG,
+							eventName: "",
+							observedTimestamp: FIXTURE_ERROR_LOG.exactTimestamp,
+							droppedAttributesCount: 0,
+						}),
+					)
+					same.expect(text("event:"))
+						.toBeAbsent()
+						.expect(text("observed"))
+						.toBeAbsent()
+						.expect(text("dropped"))
+						.toBeAbsent()
+					// A row from before the columns: the fields are absent, which is unknown.
+					const unknown = yield* HtmlScene.make(LogSheet, propsOf(FIXTURE_ERROR_LOG))
+					unknown.expect(text("observed")).toBeAbsent().expect(text("dropped")).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined())

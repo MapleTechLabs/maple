@@ -9,6 +9,7 @@
 import { Command, Query } from "effect/ui"
 import { TraceId } from "@maple/domain"
 import { MAX_TRACES_LIST_OFFSET } from "@maple/domain/query-engine"
+import { MAX_TRACE_INDEX_RANGE_SECONDS, parseWarehouseDateTime } from "@maple/query-client"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { SpanEvents, TraceData } from "@maple/views/traces/trace-data"
 import { getLogsCount } from "@maple/web-data/warehouse/logs"
@@ -17,6 +18,7 @@ import { getReplaysForTrace } from "@maple/web-data/warehouse/replays"
 import {
 	getSpanHierarchy,
 	getTracesFacets,
+	getTracesFacetValues,
 	getTraceSpanEvents,
 	listTraces,
 	type ListTracesInput,
@@ -86,6 +88,8 @@ export const TraceRow = Schema.Struct({
 	rootAttributes: Schema.Record(Schema.String, Schema.String),
 	httpStatusCode: Schema.NullOr(Schema.Number),
 	hasError: Schema.Boolean,
+	/** No root span is stored: the row's name and kind are its earliest span's. */
+	rootless: Schema.Boolean,
 })
 export type TraceRow = typeof TraceRow.Type
 
@@ -137,6 +141,8 @@ export const listInput = (
 		excludedHttpStatusCodes: search.excludedHttpStatusCodes,
 		hideNoise: search.hideNoise,
 		minSpanCount: search.minSpanCount,
+		maxSpanCount: search.maxSpanCount,
+		root: search.root,
 		sortBy: search.sortBy,
 		sortDir: search.sortDir,
 		limit: PAGE_SIZE,
@@ -158,7 +164,24 @@ const toRow = (trace: Trace): TraceRow => ({
 	rootAttributes: trace.rootSpan.attributes,
 	httpStatusCode: trace.rootSpan.http?.statusCode ?? null,
 	hasError: trace.hasError,
+	rootless: trace.rootless,
 })
+
+/**
+ * The reads that page or count over the trace index (a span count bound or sort, the traces with
+ * no stored root, the root counts) take a window of a day at most: the warehouse refuses a longer one.
+ */
+export const fitsTraceIndex = (window: TimeWindow): boolean =>
+	Num.subtract(parseWarehouseDateTime(window.endTime), parseWarehouseDateTime(window.startTime)) <=
+	Num.multiply(MAX_TRACE_INDEX_RANGE_SECONDS, 1000)
+
+/** The grouped list reads the trace index for this search, so its window must fit one. */
+export const readsTraceIndex = (search: Search): boolean =>
+	(search.rootOnly ?? true) &&
+	(search.root !== undefined ||
+		search.minSpanCount !== undefined ||
+		search.maxSpanCount !== undefined ||
+		search.sortBy === "spanCount")
 
 export const TracesFacetsArgs = Schema.Struct({ orgId: Schema.String, window: TimeWindow })
 export type TracesFacetsArgs = typeof TracesFacetsArgs.Type
@@ -179,6 +202,40 @@ export class ReadTracesFacets extends Query.Service<ReadTracesFacets>()("maple/R
 	staleTime: "30 seconds",
 }) {
 	static readonly layer = this.toLayer(tracesFacetsRead)
+}
+
+/** The window's traces by whether their root span is stored; `unknown` predates the marker. */
+export const TraceRootCounts = Schema.Struct({
+	stored: Schema.Number,
+	missing: Schema.Number,
+	unknown: Schema.Number,
+})
+export type TraceRootCounts = typeof TraceRootCounts.Type
+
+export const traceRootCountsRead = ({ window }: TracesFacetsArgs) =>
+	warehouseRead(
+		Effect.map(
+			getTracesFacetValues({
+				data: { startTime: window.startTime, endTime: window.endTime, facet: "root" },
+			}),
+			(response): TraceRootCounts => {
+				const countOf = (name: string) =>
+					Arr.reduce(response.data, 0, (sum, item) =>
+						item.name === name ? Num.sum(sum, item.count) : sum,
+					)
+				return { stored: countOf("stored"), missing: countOf("missing"), unknown: countOf("unknown") }
+			},
+		),
+	)
+
+/** The rail's count of traces with no stored root, over the window alone like the other facets. */
+export class ReadTraceRootCounts extends Query.Service<ReadTraceRootCounts>()("maple/ReadTraceRootCounts", {
+	args: TracesFacetsArgs,
+	success: TraceRootCounts,
+	error: LoadFailure,
+	staleTime: "1 minute",
+}) {
+	static readonly layer = this.toLayer(traceRootCountsRead)
 }
 
 export const ListTracesArgs = Schema.Struct({

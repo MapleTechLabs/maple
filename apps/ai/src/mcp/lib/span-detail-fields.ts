@@ -5,7 +5,7 @@
  */
 import type { InspectSpanOutput } from "@maple/domain/mcp-outputs"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
-import type { SpanDetailResult } from "@maple/query-engine/observability"
+import { spanFlagsHex, type LinkedFromResult, type SpanDetailResult } from "@maple/query-engine/observability"
 import { Array as Arr, Number as Num, Option, Order, Record as Rec, String as Str } from "effect"
 import { formatDurationFromMs, untrustedText } from "./format"
 import { doc, type DocBlock, type NextCall } from "./tool-doc"
@@ -107,6 +107,33 @@ export const boundSpanLinks = (
 	})),
 })
 
+/** "0x301: W3C sampled flag set, parent span ran in another process". Nothing for flags that say nothing. */
+export const flagsText = (output: Output): string | undefined => {
+	if (output.flags === undefined || output.sampledFlag === undefined) return undefined
+	const parts = [
+		output.sampledFlag
+			? "W3C sampled flag set"
+			: "W3C sampled flag clear (services that follow the flag may have left their part of the trace out)",
+		...(output.parentIsRemote === true ? ["parent span ran in another process"] : []),
+	]
+	return `${spanFlagsHex(output.flags)}: ${Arr.join(parts, ", ")}`
+}
+
+const dropped = (count: number | undefined, singular: string): ReadonlyArray<string> =>
+	count === undefined || count <= 0 ? [] : [`${count} ${count === 1 ? singular : `${singular}s`}`]
+
+/** "12 attributes, 3 events, 1 link" for a span its SDK truncated; nothing when none or unknown. */
+export const droppedText = (output: Output): string | undefined => {
+	const parts = [
+		...dropped(output.droppedAttributesCount, "attribute"),
+		...dropped(output.droppedEventsCount, "event"),
+		...dropped(output.droppedLinksCount, "link"),
+	]
+	return parts.length === 0
+		? undefined
+		: `${Arr.join(parts, ", ")} (the SDK cut them at its limits, so what is listed here is incomplete)`
+}
+
 const named = (resource: Attributes, key: string): Option.Option<string> =>
 	Option.filter(Rec.get(resource, key), (name) => name !== "" && name.length <= MAX_ENTITY_NAME_CHARS)
 
@@ -206,6 +233,45 @@ export const eventBlocks = (output: Output): Array<DocBlock> => {
 }
 
 /** The links as one telemetry block: the linked span context, then the link's attributes. */
+/** How many linking spans `inspect_span` lists; the lookup says whether more exist. */
+export const MAX_LINKED_FROM = 20
+
+/** The linking spans as the output carries them: names clipped, newest first as read. */
+export const boundLinkedFrom = (result: LinkedFromResult) => ({
+	linkedFrom: Arr.map(result.links, (link) => ({
+		traceId: clipText(link.traceId, MAX_NAME_CHARS),
+		spanId: clipText(link.spanId, MAX_NAME_CHARS),
+		serviceName: clipText(link.serviceName, MAX_NAME_CHARS),
+		spanName: clipText(link.spanName, MAX_NAME_CHARS),
+		spanKind: clipText(link.spanKind, MAX_NAME_CHARS),
+		startTime: link.timestamp,
+	})),
+	...(result.truncated ? { linkedFromTruncated: true } : undefined),
+})
+
+/** Nothing for a span no span links to: an empty section would read as a finding. */
+export const linkedFromBlocks = (output: Output): Array<DocBlock> => {
+	const linking = output.linkedFrom ?? []
+	if (linking.length === 0) return []
+	const count = output.linkedFromTruncated === true ? `first ${linking.length}` : `${linking.length}`
+	return [
+		doc.heading(`Linked from (${count})`),
+		doc.untrusted(
+			Arr.join(
+				Arr.map(
+					linking,
+					(link) =>
+						`trace=${untrustedText(link.traceId, 64)} span=${untrustedText(link.spanId, 32)}${link.traceId === output.traceId ? " (same trace)" : ""} started=${link.startTime} service=${untrustedText(link.serviceName, 100)} kind=${untrustedText(link.spanKind, 20)} name=${untrustedText(link.spanName, 120)}`,
+				),
+				"\n",
+			),
+		),
+		doc.text(
+			"These spans carry a link to this one. A link is a reference the linking span's producer recorded (a consumer naming the span that produced its message, a batch naming its members): nothing verifies it, and it does not by itself show that this span caused them. Only links stored in the span links table are found, and a span contributes at most its first 128.",
+		),
+	]
+}
+
 export const linkBlocks = (output: Output): Array<DocBlock> => {
 	const links = output.links ?? []
 	if (links.length === 0) return []

@@ -654,6 +654,16 @@ describe("v2 dashboards over HTTP", () => {
 		expect(postgres.object).toBe("dashboard_template")
 		expect(postgres.id).toMatch(/^dtpl_/)
 		expect(postgres.required_metric_prefixes).toEqual(["postgresql."])
+		expect(postgres.any_of_metric_prefixes).toEqual([])
+		// A runtime's metrics were renamed: the template is gated on any one name its widgets read.
+		const node = listed.body.data.find((t: { name: string }) => t.name === "Node.js Runtime")
+		expect(node.required_metric_prefixes).toEqual([])
+		expect(node.any_of_metric_prefixes).toEqual(
+			expect.arrayContaining(["nodejs.eventloop.delay.max", "process.runtime.nodejs.memory.heap.used"]),
+		)
+		expect(node.any_of_metric_prefixes).not.toContain("process.runtime.nodejs.")
+		const names = listed.body.data.map((t: { name: string }) => t.name)
+		expect(names).toEqual(expect.arrayContaining(["Go Runtime", ".NET Runtime", "Python Runtime"]))
 		expect(postgres.requirement).toMatchObject({
 			kind: "metrics",
 			collector: "the OpenTelemetry postgresreceiver",
@@ -749,6 +759,47 @@ describe("v2 dashboards over HTTP", () => {
 			"workload",
 		])
 		expect(read.body.variables[0].default_value).toBe("acme-prod")
+
+		await harness.dispose()
+	})
+
+	it("refuses a template parameter no filter can spell, in the preview and on create", async () => {
+		const harness = makeHarness()
+		const key = await harness.bootstrapKey(["dashboards:read", "dashboards:write"])
+
+		const listed = await harness.request("GET", "/v2/dashboards/templates?limit=100", key.secret)
+		const go = listed.body.data.find((t: { name: string }) => t.name === "Go Runtime")
+		// Both quote kinds: the widgets' service filter would be dropped and read every service.
+		const parameters = { service_name: `it's "x"` }
+		for (const action of ["preview", "instantiate"]) {
+			const refused = await harness.request(
+				"POST",
+				`/v2/dashboards/templates/${go.id}/${action}`,
+				key.secret,
+				{ parameters },
+			)
+			expect(refused.status).toBe(400)
+			expect(refused.body.error.code).toBe("parameter_invalid")
+			expect(refused.body.error.message).toContain("service_name")
+		}
+		const after = await harness.request("GET", "/v2/dashboards?limit=100", key.secret)
+		expect(after.body.data).toEqual([])
+
+		// A metric name is a structured selector, never filter text: both quote kinds are fine there.
+		const overview = listed.body.data.find((t: { name: string }) => t.name === "Metric Overview")
+		const selected = await harness.request(
+			"POST",
+			`/v2/dashboards/templates/${overview.id}/preview`,
+			key.secret,
+			{ parameters: { metric_name: `it's "x"`, metric_type: "gauge" } },
+		)
+		expect(selected.status).toBe(200)
+
+		// One quote kind still builds.
+		const built = await harness.request("POST", `/v2/dashboards/templates/${go.id}/preview`, key.secret, {
+			parameters: { service_name: "o'brien-api" },
+		})
+		expect(built.status).toBe(200)
 
 		await harness.dispose()
 	})

@@ -25,6 +25,12 @@ export const LogRecord = Schema.Struct({
 	scopeVersion: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 	logAttributes: Schema.Record(Schema.String, Schema.String),
 	resourceAttributes: Schema.Record(Schema.String, Schema.String),
+	/** The OTel event name; the list read leaves it in `logAttributes["event.name"]`. */
+	eventName: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+	/** When the pipeline first saw the record (`DateTime64(9)` text); absent is unknown. */
+	observedTimestamp: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+	/** Attributes the SDK left off the record; absent is unknown, 0 is none. */
+	droppedAttributesCount: Schema.optionalKey(Schema.UndefinedOr(Schema.Number)),
 })
 export type LogRecord = typeof LogRecord.Type
 
@@ -100,6 +106,7 @@ const shortKey = (key: string): string => {
 	if (key === "http.method" || key === "http.request.method") return "method"
 	if (key === "http.url" || key === "url.full") return "url"
 	if (key === "http.route" || key === "url.path") return "path"
+	if (key === "event.name") return "event"
 	return key
 }
 const truncateValue = (value: string): string =>

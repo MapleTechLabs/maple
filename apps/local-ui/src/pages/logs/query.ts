@@ -21,6 +21,7 @@ const LIST_KEYS: ReadonlyArray<ListKey> = [
 	"excludedSeverities",
 	"excludedDeploymentEnvs",
 	"excludedNamespaces",
+	"eventNames",
 	"attrs",
 	"columns",
 ]
@@ -64,6 +65,7 @@ export const logsQueryOf = (query: URLSearchParams): LogsQuery => ({
 	resourceAttributeFilters: Option.getOrUndefined(
 		decodeAttributeFilters(query.get("resourceAttributeFilters")),
 	),
+	eventsOnly: query.get("eventsOnly") === "true" ? true : undefined,
 	mode: query.get("mode") === "patterns" ? "patterns" : undefined,
 })
 
@@ -82,5 +84,6 @@ export const paramsOf = (query: LogsQuery): ParamUpdates => ({
 	namespaceMatchMode: query.namespaceMatchMode ?? null,
 	attributeFilters: jsonParam(query.attributeFilters),
 	resourceAttributeFilters: jsonParam(query.resourceAttributeFilters),
+	eventsOnly: query.eventsOnly === true ? "true" : null,
 	mode: query.mode === "patterns" ? "patterns" : null,
 })

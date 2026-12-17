@@ -55,6 +55,8 @@ function scoreKey(key: string): number {
 	if (key === "http.status_code" || key === "http.response.status_code") return 95
 	if (key === "rpc.grpc.status_code" || key === "rpc.response.status_code") return 90
 	if (key === "http.method" || key === "http.request.method") return 80
+	// An OTel event's name says what the record is; its body is often empty.
+	if (key === "event.name") return 75
 	if (
 		key === "db.system" ||
 		key === "db.system.name" ||

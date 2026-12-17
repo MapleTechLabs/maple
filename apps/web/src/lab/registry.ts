@@ -927,7 +927,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/service-runtimes",
 		title: "Service runtimes",
 		description:
-			"The service page (Effect UI) for fleet-api, a Google Cloud Run service with no Kubernetes workloads, over one hour, with a deploy that raised errors; one state at a time (`?item=overview|operations|dependencies|dependencies-kinds|dependencies-empty|deploy`): `deploy` opens that deploy's drawer, `dependencies-kinds` lists one dependency of every kind, `dependencies-empty` none.",
+			"The service page (Effect UI) for fleet-api, a Google Cloud Run service with no Kubernetes workloads, over one hour, with a deploy that raised errors; one state at a time (`?item=overview|operations|dependencies|dependencies-kinds|dependencies-empty|deploy|runtime-setup`): `deploy` opens that deploy's drawer, `dependencies-kinds` lists one dependency of every kind, `dependencies-empty` none, `runtime-setup` is the Runtime card before the Go runtime instrumentation sends anything.",
 		kind: "lab",
 		session: "none",
 	},

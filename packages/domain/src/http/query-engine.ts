@@ -208,6 +208,36 @@ export class SpanDetailResponse extends Schema.Class<SpanDetailResponse>("SpanDe
 	),
 }) {}
 
+/** The most linking spans one linked-from read returns; the answer says when more exist. */
+export const SPAN_LINKED_FROM_LIMIT = 50
+
+/** Which spans link to one span: the reverse of the links a span detail read returns. */
+export class SpanLinkedFromRequest extends Schema.Class<SpanLinkedFromRequest>("SpanLinkedFromRequest")({
+	traceId: TraceId,
+	spanId: SpanId,
+	/** Bounds the linking spans' start, not the linked span's. */
+	startTime: TinybirdDateTime,
+	endTime: TinybirdDateTime,
+}) {}
+
+/** A span, in this trace or another, whose link names the asked span. Ids stay plain strings. */
+export const LinkingSpanSchema = Schema.Struct({
+	traceId: Schema.String,
+	spanId: Schema.String,
+	serviceName: Schema.String,
+	spanName: Schema.String,
+	spanKind: Schema.String,
+	/** ISO-8601 UTC: when the linking span started. */
+	startTime: Schema.String,
+})
+
+export class SpanLinkedFromResponse extends Schema.Class<SpanLinkedFromResponse>("SpanLinkedFromResponse")({
+	/** Newest first, at most `SPAN_LINKED_FROM_LIMIT`. */
+	data: Schema.Array(LinkingSpanSchema),
+	/** More spans link here than `data` holds. */
+	truncated: Schema.Boolean,
+}) {}
+
 const OptionalServiceNames = Schema.optional(Schema.Array(ServiceName))
 const OptionalDeploymentEnvs = Schema.optional(Schema.Array(DeploymentEnvironment))
 const OptionalServiceNamespaces = Schema.optional(Schema.Array(ServiceNamespace))
@@ -1962,6 +1992,31 @@ export class ServiceRuntimesResponse extends Schema.Class<ServiceRuntimesRespons
 	},
 ) {}
 
+export class ServiceProcessRuntimesRequest extends Schema.Class<ServiceProcessRuntimesRequest>(
+	"ServiceProcessRuntimesRequest",
+)({
+	startTime: TinybirdDateTime,
+	endTime: TinybirdDateTime,
+	serviceName: ServiceName,
+}) {}
+
+/** A language runtime the service's spans reported (`process.runtime.*` and the SDK language). */
+export const ServiceProcessRuntimeRow = Schema.Struct({
+	runtimeName: Schema.String,
+	runtimeVersion: Schema.String,
+	executableName: Schema.String,
+	sdkLanguage: Schema.String,
+	spans: Schema.Number,
+})
+export type ServiceProcessRuntimeRow = typeof ServiceProcessRuntimeRow.Type
+
+export class ServiceProcessRuntimesResponse extends Schema.Class<ServiceProcessRuntimesResponse>(
+	"ServiceProcessRuntimesResponse",
+)({
+	/** Busiest first. */
+	data: Schema.Array(ServiceProcessRuntimeRow),
+}) {}
+
 import { PROFILE_SPAN_IDS_MAX } from "../profiles"
 export { PROFILE_SPAN_IDS_MAX }
 
@@ -2364,6 +2419,8 @@ export class ListLogsRequest extends Schema.Class<ListLogsRequest>("ListLogsRequ
 	 */
 	cursor: Schema.optional(TinybirdDateTime),
 	search: Schema.optional(Schema.String),
+	/** Exact OTel event names: only records whose event name is one of these. */
+	eventNames: Schema.optional(Schema.Array(Schema.String)),
 	deploymentEnv: Schema.optional(DeploymentEnvironment),
 	deploymentEnvMatchMode: Schema.optional(Schema.Literal("contains")),
 	deploymentEnvs: Schema.optional(Schema.Array(DeploymentEnvironment)),
@@ -4471,6 +4528,14 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
+		// Not `ScopedTelemetry`: `span_links` rows carry no namespace, so a limited role is refused.
+		HttpApiEndpoint.post("spanLinkedFrom", "/span-linked-from", {
+			payload: SpanLinkedFromRequest,
+			success: SpanLinkedFromResponse,
+			error: queryEngineEndpointErrors,
+		}),
+	)
+	.add(
 		HttpApiEndpoint.post("traceSpanEvents", "/trace-span-events", {
 			payload: TraceSpanEventsRequest,
 			success: TraceSpanEventsResponse,
@@ -4918,6 +4983,14 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 			success: ServiceRuntimesResponse,
 			error: queryEngineEndpointErrors,
 		}).annotate(ScopedTelemetry, true),
+	)
+	// Not scoped telemetry: `service_runtimes_hourly` carries no namespace to keep a limited role to.
+	.add(
+		HttpApiEndpoint.post("serviceProcessRuntimes", "/service-process-runtimes", {
+			payload: ServiceProcessRuntimesRequest,
+			success: ServiceProcessRuntimesResponse,
+			error: queryEngineEndpointErrors,
+		}),
 	)
 	.add(
 		HttpApiEndpoint.post("profileSampleTypes", "/profile-sample-types", {

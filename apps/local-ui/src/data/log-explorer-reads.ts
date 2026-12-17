@@ -1,9 +1,4 @@
-import {
-	decodeLogsCursor,
-	decodeLogsQueryOptions,
-	logFacetsOf,
-	nextLogsCursor,
-} from "@maple/query-engine"
+import { decodeLogsCursor, decodeLogsQueryOptions, logFacetsOf, nextLogsCursor } from "@maple/query-engine"
 import * as CH from "@maple/query-engine/ch"
 import { parseWarehouseDateTime } from "@maple/query-client"
 import { clusterLogPatterns } from "@maple/query-client/log-patterns"
@@ -19,6 +14,7 @@ import type {
 	LogVolumeRequest,
 	LogWindowRequest,
 } from "@maple/views/logs/log-source"
+import { EVENT_NAME_ATTRIBUTE } from "@maple/views/logs/log-fidelity"
 import { toVolumeBuckets, volumePointsOf } from "@maple/views/logs/log-volume"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { DateTime, Effect, Array as Arr } from "effect"
@@ -68,7 +64,19 @@ export const logFacets = (request: LogFiltersRequest, apiBase: string): Read<Log
 			CH.compileUnion(CH.logsFacetsQuery(options), localParams(request)),
 			apiBase,
 		)
-		return logFacetsOf(rows)
+		// The names the hourly attribute rollup holds; a store from before it offers none.
+		// A failed lookup costs the Event section only, never the facets that did load.
+		const eventNames = yield* queryRowsIfTableExists(
+			CH.compile(
+				CH.logAttributeValuesQuery({ attributeKey: EVENT_NAME_ATTRIBUTE }),
+				localParams(request),
+			),
+			apiBase,
+		).pipe(Effect.orElseSucceed(() => []))
+		return {
+			...logFacetsOf(rows),
+			eventNames: Arr.map(eventNames, (row) => ({ name: row.attributeValue, count: row.usageCount })),
+		}
 	})
 
 export const logVolume = (request: LogVolumeRequest, apiBase: string): Read<ReadonlyArray<LogVolumeBucket>> =>

@@ -14,6 +14,8 @@ import {
 	ProfileSampleTypesResponse,
 	ProfileStacksResponse,
 	SpanDetailResponse,
+	SpanLinkedFromResponse,
+	SPAN_LINKED_FROM_LIMIT,
 	TraceSpanEventsResponse,
 	ErrorsByTypeResponse,
 	ErrorsSparkResponse,
@@ -116,6 +118,7 @@ import {
 	WebAnalyticsAiCrawlersResponse,
 	SecurityExposureResponse,
 	SecurityRuntimesResponse,
+	ServiceProcessRuntimesResponse,
 	ProductEventsFunnelResponse,
 	ProductEventsFunnelBreakdownResponse,
 	ProductEventsFunnelTimingResponse,
@@ -165,6 +168,7 @@ import {
 	isMissingServiceIdentityColumns,
 	isMissingServiceMapDbEdgesMinutely,
 	isMissingSpanFidelityColumns,
+	isMissingSpanLinks,
 } from "@maple/backend/services/warehouse/missing-table"
 import type { QueryEngineDirectError } from "@maple/query-engine/runtime"
 import { makeRunAuditedRawSql } from "@maple/backend/services/warehouse/audited-raw-sql"
@@ -511,6 +515,26 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								// Events, links, scope and sampling ride the same row as the maps.
 								...parseSpanDetailFields(row),
 							},
+						})
+					}),
+				)
+				.handle("spanLinkedFrom", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						// A store without `span_links` yet has no links to show, not an error.
+						const rows = yield* runQuery(Queries.spanLinkedFrom, tenant, payload).pipe(
+							Effect.catchIf(isMissingSpanLinks, () => Effect.succeed([])),
+						)
+						return new SpanLinkedFromResponse({
+							data: Arr.map(Arr.take(rows, SPAN_LINKED_FROM_LIMIT), (row) => ({
+								traceId: row.traceId,
+								spanId: row.spanId,
+								serviceName: row.serviceName,
+								spanName: row.spanName,
+								spanKind: row.spanKind,
+								startTime: DateTime.formatIso(row.timestamp),
+							})),
+							truncated: rows.length > SPAN_LINKED_FROM_LIMIT,
 						})
 					}),
 				)
@@ -1399,6 +1423,13 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 						return new ServiceRuntimesResponse({
 							data: toServiceRuntimeRows(rows, payload.services),
 						})
+					}),
+				)
+				.handle("serviceProcessRuntimes", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						const rows = yield* runQuery(Queries.serviceProcessRuntimes, tenant, payload)
+						return new ServiceProcessRuntimesResponse({ data: rows })
 					}),
 				)
 				.handle("profileSampleTypes", serveData(profiles.sampleTypes, ProfileSampleTypesResponse))

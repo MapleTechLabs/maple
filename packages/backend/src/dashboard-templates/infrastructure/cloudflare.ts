@@ -1,3 +1,4 @@
+import { quoteWhereValue } from "@maple/domain/where-clause"
 import {
 	CHART_DISPLAY_AREA,
 	CHART_DISPLAY_BAR,
@@ -18,7 +19,7 @@ import type { TemplateDefinition, WidgetDef } from "@maple/backend/dashboard-tem
 // delta sums (one increment per 5-min bucket), so `sum` — not rate/increase — is the right
 // aggregation; percentiles are gauges keyed by the `quantile` attribute.
 function zoneWhere(zoneName?: string): string {
-	return zoneName ? `service.name = "cloudflare/${zoneName}"` : ""
+	return zoneName ? `service.name = ${quoteWhereValue(`cloudflare/${zoneName}`)}` : ""
 }
 
 /**

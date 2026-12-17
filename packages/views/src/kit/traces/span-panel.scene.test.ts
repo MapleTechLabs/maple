@@ -57,7 +57,7 @@ const FAILURE = toLoadFailure("boom")
 /** A panel whose reads stay in flight, for steps that are not about them. */
 const pending = (props: SpanPanelProps = PROPS) =>
 	Effect.map(HtmlScene.make(SpanPanel, props), (s) =>
-		s.keepPending("detail").keepPending("logs").keepPending("profile"),
+		s.keepPending("detail").keepPending("logs").keepPending("profile").keepPending("linkedFrom"),
 	)
 
 describe("span panel", () => {
@@ -337,6 +337,100 @@ describe("span panel links, scope and sampling", () => {
 			}),
 		))
 
+	const LINKING = {
+		traceId: OTHER_TRACE,
+		spanId: "b7ad6b7169203331",
+		serviceName: "billing-worker",
+		spanName: "orders process",
+		spanKind: "Consumer",
+		startTime: FIXTURE_START,
+	}
+
+	it("lists the spans that link to this one; a row asks the page to open that trace at the span", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.loaded("detail", Option.some(DETAIL))
+					.expect(text("Linked from ("))
+					.toBeAbsent()
+					.loaded("linkedFrom", { spans: [LINKING], truncated: false })
+					.expect(text("Linked from (1)"))
+					.toExist()
+					.expect(text("orders process"))
+					.toExist()
+					.expect(text("billing-worker"))
+					.toExist()
+					.click(
+						role("button", {
+							name: `Open linking span b7ad6b7169203331 in trace ${OTHER_TRACE}`,
+						}),
+					)
+					.emitted(
+						SpanPanelEvents.RequestedLinkedSpan({
+							traceId: OTHER_TRACE,
+							spanId: "b7ad6b7169203331",
+						}),
+					)
+			}),
+		))
+
+	it("says when more spans link here than it lists", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.loaded("detail", Option.some(DETAIL))
+					.loaded("linkedFrom", {
+						spans: [LINKING, { ...LINKING, spanId: "b7ad6b7169203332" }],
+						truncated: true,
+					})
+					.expect(text("Linked from (2+)"))
+					.toExist()
+			}),
+		))
+
+	it("has no Linked from section when nothing links here, or when the lookup fails", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const none = yield* pending()
+				none.loaded("detail", Option.some(DETAIL))
+					.loaded("linkedFrom", { spans: [], truncated: false })
+					.expect(text("Linked from"))
+					.toBeAbsent()
+				const failed = yield* pending()
+				failed
+					.loaded("detail", Option.some(DETAIL))
+					.loadFailed("linkedFrom", FAILURE)
+					.expect(text("Linked from"))
+					.toBeAbsent()
+					.expect(text("db.statement"))
+					.toExist()
+			}),
+		))
+
+	it("keeps the Linked from section when the span's own detail fails to load", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.loadFailed("detail", FAILURE)
+					.loaded("linkedFrom", { spans: [LINKING], truncated: false })
+					.expect(text("Couldn't load all attributes. Showing the ones loaded with the trace."))
+					.toExist()
+					.expect(text("Linked from (1)"))
+					.toExist()
+					.click(
+						role("button", {
+							name: `Open linking span b7ad6b7169203331 in trace ${OTHER_TRACE}`,
+						}),
+					)
+					.emitted(
+						SpanPanelEvents.RequestedLinkedSpan({
+							traceId: OTHER_TRACE,
+							spanId: "b7ad6b7169203331",
+						}),
+					)
+			}),
+		))
+
 	it("shows the instrumentation scope, the raw trace state and the sampling the span stands for", () =>
 		expectSteps(
 			Effect.gen(function* () {
@@ -383,6 +477,89 @@ describe("span panel links, scope and sampling", () => {
 					.expect(text("Trace state"))
 					.toBeAbsent()
 					.expect(text("sampled 1 in"))
+					.toBeAbsent()
+			}),
+		))
+})
+
+describe("span panel truncation and flags", () => {
+	it("says what the SDK dropped from a truncated span, and what its flags say", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.loaded(
+					"detail",
+					Option.some({
+						...DETAIL,
+						flags: 0x301,
+						droppedAttributesCount: 3,
+						droppedEventsCount: 2,
+						droppedLinksCount: 1,
+					}),
+				)
+					.expect(text("truncated"))
+					.toExist()
+					.expect(text("Dropped by SDK"))
+					.toExist()
+					.expect(text("3 attributes, 2 events and 1 link"))
+					.toExist()
+					.expect(text("Flags"))
+					.toExist()
+					.expect(text("sampled"))
+					.toExist()
+					.expect(text("remote parent"))
+					.toExist()
+			}),
+		))
+
+	it("a span that dropped nothing shows its flags and no truncation", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.loaded(
+					"detail",
+					Option.some({
+						...DETAIL,
+						flags: 0x100,
+						droppedAttributesCount: 0,
+						droppedEventsCount: 0,
+						droppedLinksCount: 0,
+					}),
+				)
+					.expect(text("not sampled"))
+					.toExist()
+					.expect(text("truncated"))
+					.toBeAbsent()
+					.expect(text("Dropped by SDK"))
+					.toBeAbsent()
+					.expect(text("0 attributes"))
+					.toBeAbsent()
+			}),
+		))
+
+	it("a row from before the columns draws neither: unknown is not 0 dropped", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.loaded(
+					"detail",
+					Option.some({
+						...DETAIL,
+						flags: null,
+						droppedAttributesCount: null,
+						droppedEventsCount: null,
+						droppedLinksCount: null,
+					}),
+				)
+					.expect(text("db.statement"))
+					.toExist()
+					.expect(text("truncated"))
+					.toBeAbsent()
+					.expect(text("Dropped by SDK"))
+					.toBeAbsent()
+					.expect(text("Flags"))
+					.toBeAbsent()
+					.expect(text("sampled"))
 					.toBeAbsent()
 			}),
 		))

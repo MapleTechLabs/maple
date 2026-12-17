@@ -1,5 +1,5 @@
 import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { CreateDashboardOutput } from "@maple/domain/mcp-outputs"
 import { quoteWhereValue } from "@maple/domain/where-clause"
 import { CurrentMcpTenant } from "../tenant"
@@ -11,7 +11,12 @@ import {
 	defaultWidgetLayout,
 	findNextPosition,
 } from "@maple/domain/http"
-import { DASHBOARD_TEMPLATES, getTemplate } from "@maple/backend/dashboard-templates"
+import {
+	DASHBOARD_TEMPLATES,
+	getTemplate,
+	unspellableTemplateParameters,
+	unspellableTemplateParametersMessage,
+} from "@maple/backend/dashboard-templates"
 import {
 	convertGrafanaDashboardToPortable,
 	isGrafanaDashboardJson,
@@ -33,7 +38,7 @@ import {
 import type { TemplateParameterValues, WidgetDef } from "@maple/backend/dashboard-templates"
 import { validateDashboardTimeRange } from "../lib/resolve-dashboard-time-range"
 import { MAX_LIST_RANGE_SECONDS, MAX_QUERY_RANGE_SECONDS, formatRangeSeconds } from "@maple/query-engine"
-import { makeRouteDataSource } from "@maple/widgets/dashboard"
+import { makeRouteDataSource, sanitizeDashboardSections } from "@maple/widgets/dashboard"
 import { collectDocumentRenderWarnings } from "../lib/validate-widget-renderability"
 import {
 	optionalJsonText,
@@ -367,6 +372,253 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 			"|",
 		)
 
+	const draftParameters = Schema.Struct({
+		name: P.text("Dashboard name"),
+		template: P.optionalOneOf(
+			TEMPLATE_IDS,
+			'Default service-health when neither widgets nor dashboard_json is given; dashboard_json alone selects custom. What each charts: describe_dashboard_schema section "templates".',
+		),
+		service: P.service("Scope template widgets to a specific service"),
+		time_range: P.optionalText(
+			`Dashboard window as relative shorthand: 15m, 6h, 24h, 7d, 2w, 3mo or "today". Up to ${formatRangeSeconds(MAX_QUERY_RANGE_SECONDS)} (default ${DEFAULT_TIME_RANGE}). List widgets (recent traces/logs) only render up to ${formatRangeSeconds(MAX_LIST_RANGE_SECONDS)} and ask the viewer to narrow a wider range.`,
+		),
+		description: P.optionalText("Dashboard description"),
+		metric_name: P.optionalText(
+			"Metric name for the metric-overview template (use list_metrics to discover). Example: http.server.duration",
+		),
+		metric_type: P.optionalOneOf(
+			QUERY_BUILDER_METRIC_TYPES,
+			"Metric type for the metric-overview template",
+		),
+		widgets: P.optionalJson(
+			Schema.Array(SimpleWidgetSpec),
+			`Simplified widget specs, one per widget: { title, visualization?: ${Arr.join(SIMPLE_SPEC_VISUALIZATIONS, "|")}, source: ${Arr.join(QUERY_BUILDER_DATA_SOURCES, "|")}, metric?, metric_name?, metric_type?, service?, group_by?, where?, unit?: ${Arr.join(WIDGET_UNIT_TOKENS, "|")} }. ` +
+				`group_by is ${groupByDoc("traces")} for traces, ${groupByDoc("logs")} for logs, ${groupByDoc("metrics")} for metrics, ${groupByDoc("product_events")} for product_events (query_data spellings like service, span_name also work). ` +
+				"table needs a group_by; list shows recent traces or logs. Charts default to group_by service.name. " +
+				'where is a whereClause (describe_dashboard_schema "queries"), e.g. attr.state = "idle" to read one state of a per-state metric like system.cpu.utilization (unscoped it averages to about 1/states). ' +
+				"unit percent expects a 0-1 fraction, percent_100 a 0-100 value.",
+		),
+		import_json: optionalJsonText(
+			Schema.Record(Schema.String, Schema.Unknown),
+			"A Grafana dashboard (bare, the { dashboard, meta } API envelope, or an export for sharing) or a Perses Dashboard resource, as JSON text. Grafana rows become sections, Prometheus targets PromQL widgets, and panels Maple cannot run notes; the result lists every warning. name, description and time_range override the imported ones when given.",
+		),
+		dashboard_json: optionalJsonText(
+			PortableDashboardDocument,
+			"The whole dashboard as JSON text, in the shape get_dashboard returns. Read describe_dashboard_schema first for the data-source kinds, units, aggregations and group-by tokens.",
+		),
+	})
+	const prepare = Effect.fn("McpTool.prepareDashboard")(function* (params: typeof draftParameters.Type) {
+		if (params.time_range) {
+			const timeRangeError = validateDashboardTimeRange(params.time_range)
+			if (timeRangeError) return yield* invalid(timeRangeError, "time_range")
+		}
+
+		const templateName =
+			params.import_json === undefined
+				? (params.template ??
+					(params.widgets ? undefined : params.dashboard_json ? "custom" : "service-health"))
+				: undefined
+
+		let portable: PortableDashboardDocument
+		let source: typeof CreateDashboardOutput.Type.source
+		let imported:
+			| { warnings: ReadonlyArray<string>; stats: typeof CreateDashboardOutput.Type.importStats }
+			| undefined
+
+		if (params.import_json !== undefined) {
+			const converted = yield* convertImport(params.import_json)
+			const name = Str.trim(params.name)
+			portable = new PortableDashboardDocument({
+				...converted.dashboard,
+				...(name === "" ? undefined : { name }),
+				...(params.description ? { description: params.description } : undefined),
+				...(params.time_range
+					? { timeRange: { type: "relative" as const, value: params.time_range } }
+					: undefined),
+			})
+			source = converted.source
+			imported = { warnings: converted.warnings, stats: converted.stats }
+		} else if (templateName === "custom") {
+			if (!params.dashboard_json) {
+				return yield* invalid(
+					"Provide dashboard_json for custom template, or use a different approach:\n\n" +
+						"Simplified widgets example:\n" +
+						`  ${SIMPLE_WIDGETS_EXAMPLE}\n\n` +
+						`Templates: ${Arr.join(
+							Arr.map(DASHBOARD_TEMPLATES, (t) => t.id),
+							", ",
+						)}\n\n` +
+						"For full custom JSON, use get_dashboard on an existing dashboard to see the expected schema.",
+					"dashboard_json",
+				)
+			}
+			portable = params.dashboard_json
+			source = "dashboard_json"
+		} else if (!templateName && params.widgets) {
+			if (params.widgets.length === 0) {
+				return yield* invalid(
+					"widgets must be a non-empty JSON array.",
+					"widgets",
+					SIMPLE_WIDGETS_EXAMPLE,
+				)
+			}
+			const result = buildSimpleWidgets(params.widgets)
+			if (typeof result === "string") return yield* invalid(result, "widgets")
+
+			// The same pre-persist gate the widget mutation tools run. A simplified spec
+			// that silently dropped a clause (an unsupported group-by, an over-cap filter
+			// set) was otherwise persisted and surfaced only as a confidently wrong chart.
+			const blocking = yield* Effect.forEach(result, (widget) =>
+				collectBlockingBuilderWarnings(widget.dataSource).pipe(
+					Effect.map((warnings) =>
+						Arr.map(warnings, (w) => `${widget.display.title ?? widget.id}: ${w}`),
+					),
+				),
+			).pipe(Effect.map((all) => all.flat()))
+
+			if (blocking.length > 0) {
+				return yield* invalid(
+					`These widgets would not query what they describe:\n${Arr.join(
+						Arr.map(blocking, (w) => `  - ${w}`),
+						"\n",
+					)}`,
+					"widgets",
+				)
+			}
+
+			portable = yield* decodePortableDashboard({
+				name: params.name,
+				...(params.description ? { description: params.description } : undefined),
+				timeRange: { type: "relative", value: params.time_range ?? DEFAULT_TIME_RANGE },
+				widgets: result,
+			}).pipe(
+				Effect.mapError(
+					(error) =>
+						new McpQueryError({
+							message: `Widget generation error: ${String(error)}`,
+							pipeName: TOOL,
+							cause: error,
+						}),
+				),
+			)
+			source = "widgets"
+		} else if (templateName) {
+			const template = getTemplate(templateName)
+			if (!template) {
+				return yield* invalid(
+					`Unknown template "${templateName}". Available: ${Arr.join(
+						Arr.map(DASHBOARD_TEMPLATES, (t) => t.id),
+						", ",
+					)}, custom`,
+					"template",
+				)
+			}
+
+			const templateParams: TemplateParameterValues = {}
+			if (params.service) templateParams[decodeParamKey("service_name")] = params.service
+			if (params.metric_name) templateParams[decodeParamKey("metric_name")] = params.metric_name
+			if (params.metric_type) templateParams[decodeParamKey("metric_type")] = params.metric_type
+
+			const missingRequired = Arr.map(
+				Arr.filter(template.parameters, (p) => p.required && !templateParams[p.key]),
+				(p) => (p.key === "service_name" ? "service" : p.key),
+			)
+			if (missingRequired.length > 0) {
+				return yield* invalid(
+					`Template "${template.id}" requires parameters: ${Arr.join(missingRequired, ", ")}. Pass them as tool args (e.g. metric_name, metric_type).`,
+					missingRequired[0],
+				)
+			}
+
+			// Refused, not built: the widgets would lose the filter and read every service.
+			const unspellable = unspellableTemplateParameters(template, templateParams)
+			if (unspellable.length > 0) {
+				return yield* invalid(
+					unspellableTemplateParametersMessage(unspellable),
+					unspellable[0] === "service_name" ? "service" : unspellable[0],
+				)
+			}
+
+			portable = yield* Effect.try({
+				try: () => {
+					const built = template.build(templateParams)
+					const description = params.description ?? built.description
+					// The whole build, so a template's sections and variables come along.
+					return new PortableDashboardDocument({
+						...built,
+						name: params.name || built.name,
+						...(description ? { description } : undefined),
+						// An explicit time_range wins over the template's default.
+						timeRange: params.time_range
+							? { type: "relative" as const, value: params.time_range }
+							: built.timeRange,
+					})
+				},
+				catch: (error) =>
+					new McpQueryError({
+						message: `Template generation error: ${String(error)}`,
+						pipeName: TOOL,
+						cause: error,
+					}),
+			})
+			source = "template"
+		} else {
+			return yield* invalid(
+				"Provide a template, widgets, or dashboard_json.\n\n" +
+					`Templates: ${Arr.join(
+						Arr.map(DASHBOARD_TEMPLATES, (t) => t.id),
+						", ",
+					)}\n` +
+					'Simplified widgets: widgets=\'[{"title":"...","source":"metrics","metric_name":"...","metric_type":"..."}]\'\n' +
+					"Custom JSON: dashboard_json with full widget definitions",
+			)
+		}
+
+		return { portable, source, templateName, imported }
+	})
+
+	server.define({
+		name: "preview_dashboard",
+		title: "Preview Dashboard",
+		description:
+			"Preview a proposed dashboard layout before saving. Accepts the same template, widgets, dashboard_json or import_json as create_dashboard. Returns widget definitions and warnings without running queries or writing anything.",
+		parameters: draftParameters,
+		aliases: P.SERVICE_ALIASES,
+		hints: { readOnly: true },
+		permission: "telemetry:read",
+		untrustedOutput: true,
+		phrases: ["Previewing a dashboard"],
+		handler: Effect.fn("McpTool.previewDashboard")(function* (params) {
+			const { portable: input, imported } = yield* prepare(params)
+			const portable = sanitizeDashboardSections(input)
+			return {
+				draft: {
+					name: portable.name,
+					timeRange: portable.timeRange,
+					...(portable.sections ? { sections: portable.sections } : undefined),
+					widgets: portable.widgets,
+				},
+				warnings: [...(imported?.warnings ?? []), ...collectDocumentRenderWarnings(portable.widgets)],
+			}
+		}),
+		render: ({ draft, warnings }) => ({
+			title: `Dashboard preview: ${draft.name}`,
+			blocks: [
+				doc.text("Layout only. No queries ran and nothing was saved."),
+				doc.table(
+					["Widget", "Visualization", "Position", "Size"],
+					Arr.map(draft.widgets, (w) => [
+						w.display.title ?? w.id,
+						w.visualization,
+						`${w.layout.x}, ${w.layout.y}`,
+						`${w.layout.w} × ${w.layout.h}`,
+					]),
+				),
+				...(warnings.length > 0 ? [doc.list(warnings)] : []),
+			],
+		}),
+	})
+
 	server.define({
 		name: TOOL,
 		title: "Create Dashboard",
@@ -381,39 +633,7 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 			"\n\nCreated widgets are inspected (up to 12) and returned with a verdict " +
 			"(looks_healthy / suspicious / broken). Use inspect_chart_data beyond the cap, or validate=false to skip.",
 		parameters: Schema.Struct({
-			name: P.text("Dashboard name"),
-			template: P.optionalOneOf(
-				TEMPLATE_IDS,
-				'Default service-health when neither widgets nor dashboard_json is given; dashboard_json alone selects custom. What each charts: describe_dashboard_schema section "templates".',
-			),
-			service: P.service("Scope template widgets to a specific service"),
-			time_range: P.optionalText(
-				`Dashboard window as relative shorthand: 15m, 6h, 24h, 7d, 2w, 3mo or "today". Up to ${formatRangeSeconds(MAX_QUERY_RANGE_SECONDS)} (default ${DEFAULT_TIME_RANGE}). List widgets (recent traces/logs) only render up to ${formatRangeSeconds(MAX_LIST_RANGE_SECONDS)} and ask the viewer to narrow a wider range.`,
-			),
-			description: P.optionalText("Dashboard description"),
-			metric_name: P.optionalText(
-				"Metric name for the metric-overview template (use list_metrics to discover). Example: http.server.duration",
-			),
-			metric_type: P.optionalOneOf(
-				QUERY_BUILDER_METRIC_TYPES,
-				"Metric type for the metric-overview template",
-			),
-			widgets: P.optionalJson(
-				Schema.Array(SimpleWidgetSpec),
-				`Simplified widget specs, one per widget: { title, visualization?: ${Arr.join(SIMPLE_SPEC_VISUALIZATIONS, "|")}, source: ${Arr.join(QUERY_BUILDER_DATA_SOURCES, "|")}, metric?, metric_name?, metric_type?, service?, group_by?, where?, unit?: ${Arr.join(WIDGET_UNIT_TOKENS, "|")} }. ` +
-					`group_by is ${groupByDoc("traces")} for traces, ${groupByDoc("logs")} for logs, ${groupByDoc("metrics")} for metrics, ${groupByDoc("product_events")} for product_events (query_data spellings like service, span_name also work). ` +
-					"table needs a group_by; list shows recent traces or logs. Charts default to group_by service.name. " +
-					'where is a whereClause (describe_dashboard_schema "queries"), e.g. attr.state = "idle" to read one state of a per-state metric like system.cpu.utilization (unscoped it averages to about 1/states). ' +
-					"unit percent expects a 0-1 fraction, percent_100 a 0-100 value.",
-			),
-			import_json: optionalJsonText(
-				Schema.Record(Schema.String, Schema.Unknown),
-				"A Grafana dashboard (bare, the { dashboard, meta } API envelope, or an export for sharing) or a Perses Dashboard resource, as JSON text. Grafana rows become sections, Prometheus targets PromQL widgets, and panels Maple cannot run notes; the result lists every warning. name, description and time_range override the imported ones when given.",
-			),
-			dashboard_json: optionalJsonText(
-				PortableDashboardDocument,
-				"The whole dashboard as JSON text, in the shape get_dashboard returns. Read describe_dashboard_schema first for the data-source kinds, units, aggregations and group-by tokens.",
-			),
+			...draftParameters.fields,
 			validate: P.optionalFlag("Pass false to skip the post-create inspection"),
 		}),
 		aliases: P.SERVICE_ALIASES,
@@ -421,163 +641,7 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 		permission: "dashboards:edit",
 		phrases: ["Creating a dashboard"],
 		handler: Effect.fn("McpTool.createDashboard")(function* (params) {
-			if (params.time_range) {
-				const timeRangeError = validateDashboardTimeRange(params.time_range)
-				if (timeRangeError) return yield* invalid(timeRangeError, "time_range")
-			}
-
-			const templateName =
-				params.import_json === undefined
-					? (params.template ??
-						(params.widgets ? undefined : params.dashboard_json ? "custom" : "service-health"))
-					: undefined
-
-			let portable: PortableDashboardDocument
-			let source: typeof CreateDashboardOutput.Type.source
-			let imported:
-				| { warnings: ReadonlyArray<string>; stats: typeof CreateDashboardOutput.Type.importStats }
-				| undefined
-
-			if (params.import_json !== undefined) {
-				const converted = yield* convertImport(params.import_json)
-				const name = Str.trim(params.name)
-				portable = new PortableDashboardDocument({
-					...converted.dashboard,
-					...(name === "" ? undefined : { name }),
-					...(params.description ? { description: params.description } : undefined),
-					...(params.time_range
-						? { timeRange: { type: "relative" as const, value: params.time_range } }
-						: undefined),
-				})
-				source = converted.source
-				imported = { warnings: converted.warnings, stats: converted.stats }
-			} else if (templateName === "custom") {
-				if (!params.dashboard_json) {
-					return yield* invalid(
-						"Provide dashboard_json for custom template, or use a different approach:\n\n" +
-							"Simplified widgets example:\n" +
-							`  ${SIMPLE_WIDGETS_EXAMPLE}\n\n` +
-							`Templates: ${Arr.join(
-								Arr.map(DASHBOARD_TEMPLATES, (t) => t.id),
-								", ",
-							)}\n\n` +
-							"For full custom JSON, use get_dashboard on an existing dashboard to see the expected schema.",
-						"dashboard_json",
-					)
-				}
-				portable = params.dashboard_json
-				source = "dashboard_json"
-			} else if (!templateName && params.widgets) {
-				if (params.widgets.length === 0) {
-					return yield* invalid(
-						"widgets must be a non-empty JSON array.",
-						"widgets",
-						SIMPLE_WIDGETS_EXAMPLE,
-					)
-				}
-				const result = buildSimpleWidgets(params.widgets)
-				if (typeof result === "string") return yield* invalid(result, "widgets")
-
-				// The same pre-persist gate the widget mutation tools run. A simplified spec
-				// that silently dropped a clause (an unsupported group-by, an over-cap filter
-				// set) was otherwise persisted and surfaced only as a confidently wrong chart.
-				const blocking = yield* Effect.forEach(result, (widget) =>
-					collectBlockingBuilderWarnings(widget.dataSource).pipe(
-						Effect.map((warnings) =>
-							Arr.map(warnings, (w) => `${widget.display.title ?? widget.id}: ${w}`),
-						),
-					),
-				).pipe(Effect.map((all) => all.flat()))
-
-				if (blocking.length > 0) {
-					return yield* invalid(
-						`These widgets would not query what they describe:\n${Arr.join(
-							Arr.map(blocking, (w) => `  - ${w}`),
-							"\n",
-						)}`,
-						"widgets",
-					)
-				}
-
-				portable = yield* decodePortableDashboard({
-					name: params.name,
-					...(params.description ? { description: params.description } : undefined),
-					timeRange: { type: "relative", value: params.time_range ?? DEFAULT_TIME_RANGE },
-					widgets: result,
-				}).pipe(
-					Effect.mapError(
-						(error) =>
-							new McpQueryError({
-								message: `Widget generation error: ${String(error)}`,
-								pipeName: TOOL,
-								cause: error,
-							}),
-					),
-				)
-				source = "widgets"
-			} else if (templateName) {
-				const template = getTemplate(templateName)
-				if (!template) {
-					return yield* invalid(
-						`Unknown template "${templateName}". Available: ${Arr.join(
-							Arr.map(DASHBOARD_TEMPLATES, (t) => t.id),
-							", ",
-						)}, custom`,
-						"template",
-					)
-				}
-
-				const templateParams: TemplateParameterValues = {}
-				if (params.service) templateParams[decodeParamKey("service_name")] = params.service
-				if (params.metric_name) templateParams[decodeParamKey("metric_name")] = params.metric_name
-				if (params.metric_type) templateParams[decodeParamKey("metric_type")] = params.metric_type
-
-				const missingRequired = Arr.map(
-					Arr.filter(template.parameters, (p) => p.required && !templateParams[p.key]),
-					(p) => (p.key === "service_name" ? "service" : p.key),
-				)
-				if (missingRequired.length > 0) {
-					return yield* invalid(
-						`Template "${template.id}" requires parameters: ${Arr.join(missingRequired, ", ")}. Pass them as tool args (e.g. metric_name, metric_type).`,
-						missingRequired[0],
-					)
-				}
-
-				portable = yield* Effect.try({
-					try: () => {
-						const built = template.build(templateParams)
-						const description = params.description ?? built.description
-						// The whole build, so a template's sections and variables come along.
-						return new PortableDashboardDocument({
-							...built,
-							name: params.name || built.name,
-							...(description ? { description } : undefined),
-							// An explicit time_range wins over the template's default.
-							timeRange: params.time_range
-								? { type: "relative" as const, value: params.time_range }
-								: built.timeRange,
-						})
-					},
-					catch: (error) =>
-						new McpQueryError({
-							message: `Template generation error: ${String(error)}`,
-							pipeName: TOOL,
-							cause: error,
-						}),
-				})
-				source = "template"
-			} else {
-				return yield* invalid(
-					"Provide a template, widgets, or dashboard_json.\n\n" +
-						`Templates: ${Arr.join(
-							Arr.map(DASHBOARD_TEMPLATES, (t) => t.id),
-							", ",
-						)}\n` +
-						'Simplified widgets: widgets=\'[{"title":"...","source":"metrics","metric_name":"...","metric_type":"..."}]\'\n' +
-						"Custom JSON: dashboard_json with full widget definitions",
-				)
-			}
-
+			const { portable, source, templateName, imported } = yield* prepare(params)
 			const tenant = yield* CurrentMcpTenant
 			const persistence = yield* DashboardPersistenceService
 			yield* requireRawSqlPermission(tenant.permissions, [], portable.widgets)
@@ -602,7 +666,10 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 					? undefined
 					: {
 							importWarnings: [...imported.warnings],
-							...(imported.stats === undefined ? undefined : { importStats: imported.stats }),
+							...Option.match(Option.fromUndefinedOr(imported.stats), {
+								onNone: () => undefined,
+								onSome: (importStats) => ({ importStats }),
+							}),
 						}),
 				// Advisory across every creation path, including `dashboard_json`.
 				renderWarnings: collectDocumentRenderWarnings(dashboard.widgets),

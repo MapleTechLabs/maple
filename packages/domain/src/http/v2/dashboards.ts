@@ -315,10 +315,22 @@ export const V2DashboardTemplate = Schema.Struct({
 	requirements: Schema.Array(Schema.String),
 	requirement: Schema.NullOr(V2DashboardTemplateRequirement),
 	requiredMetricPrefixes: Schema.Array(Schema.String),
+	// Absent from an API older than the field, which a newer web bundle may still be talking to.
+	anyOfMetricPrefixes: Schema.optionalKey(
+		Schema.Array(Schema.String).annotate({
+			description:
+				"Metric-name prefixes of which one is enough: a metric family that instrumentation renamed counts under any of its names. The template has data to draw once the org reports a metric under one of them.",
+		}),
+	),
 	parameters: Schema.Array(V2DashboardTemplateParameter),
 	preview: Schema.Array(V2DashboardTemplatePreviewWidget),
 })
-	.pipe(Schema.encodeKeys({ requiredMetricPrefixes: "required_metric_prefixes" }))
+	.pipe(
+		Schema.encodeKeys({
+			requiredMetricPrefixes: "required_metric_prefixes",
+			anyOfMetricPrefixes: "any_of_metric_prefixes",
+		}),
+	)
 	.annotate({
 		identifier: "DashboardTemplate",
 		title: "Dashboard template",

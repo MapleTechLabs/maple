@@ -306,6 +306,12 @@ const securityTelemetryFixtures: ReadonlyArray<BuilderFixture> = [
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.runtimeVersionsQuery(), window),
 	},
+	{
+		module: "security-telemetry",
+		name: "serviceProcessRuntimesQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.serviceProcessRuntimesQuery(), { ...window, serviceName: "api" }),
+	},
 ]
 
 // Security hub's Cloud tab: services carrying a finding's resource id (apps/api cloud-security.http.ts).
@@ -1542,6 +1548,13 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 		name: "traceRootFacetQuery",
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.traceRootFacetQuery({ serviceName: "api" }), window),
+	},
+	{
+		module: "traces",
+		name: "traceIndexMeasuresQuery",
+		label: "page-enrichment",
+		compile: () =>
+			CH.compileUnsafe(CH.traceIndexMeasuresQuery({ traceIds: [TRACE_ID, "trace-b"] }), window),
 	},
 	{
 		module: "traces",

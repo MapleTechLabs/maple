@@ -148,6 +148,62 @@ const call = (name: string, params: Record<string, unknown>) =>
 // One hour, so span-level search runs as a single statement rather than newest-hour-first.
 const window = { start_time: chTime(TRACE_MS - 1_800_000), end_time: chTime(TRACE_MS + 1_800_000) }
 
+describe("search_traces bucket scope", () => {
+	it("keeps the chart environments in the suggested trace search", async () => {
+		const result = await call("query_data", {
+			...window,
+			source: "traces",
+			kind: "timeseries",
+			metric: "count",
+			environments: ["prod", "staging"],
+		})
+		expect(markdown(result)).toMatch(/search_traces .*environments=\["prod","staging"\]/)
+	})
+
+	it.each([true, false])(
+		"preserves the environment list in SQL and paging with span_level=%s",
+		async (span_level) => {
+			exactRows = [spanRow("db.query")]
+			const environments = ["prod", "staging,west"]
+			const result = await call("search_traces", { ...window, environments, span_level, limit: 1 })
+			const output = Schema.decodeUnknownSync(SearchTracesOutput)(result.structuredContent)
+			expect(output.filters.environments).toEqual(environments)
+			const sql = Arr.filter(seen, span_level ? isSpanSearch : Str.includes("AS rootSpanId"))[0]
+			expect(sql).toContain("IN ('prod', 'staging,west')")
+			expect(markdown(result)).toContain('environments=["prod","staging,west"]')
+		},
+	)
+
+	it("rejects ambiguous deployment environment filters before querying", async () => {
+		const result = await call("search_traces", {
+			...window,
+			environment: "prod",
+			environments: ["staging"],
+		})
+		expect(result.isError).toBe(true)
+		expect(markdown(result)).toContain("Pass either environment or environments")
+		expect(seen).toHaveLength(0)
+	})
+
+	it("searches child spans without a span name and preserves the scope on the next page", async () => {
+		exactRows = [spanRow("db.query")]
+		const result = await call("search_traces", { ...window, service: "api", span_level: true, limit: 1 })
+		const output = Schema.decodeUnknownSync(SearchTracesOutput)(result.structuredContent)
+		expect(output.spanLevel).toBe(true)
+		expect(output.traces[0]?.rootSpanName).toBe("db.query")
+		expect(Arr.filter(seen, isSpanSearch)[0]).toContain("ServiceName = 'api'")
+		expect(markdown(result)).toContain("span_level=true")
+	})
+
+	it("keeps ordinary service searches on entry spans", async () => {
+		const result = await call("search_traces", { ...window, service: "api" })
+		const output = Schema.decodeUnknownSync(SearchTracesOutput)(result.structuredContent)
+		expect(output.spanLevel).toBe(false)
+		expect(output.traces[0]?.rootSpanName).toBe("GET /orders")
+		expect(Arr.some(seen, Str.includes("AS rootSpanId"))).toBe(true)
+	})
+})
+
 describe("search_traces span_name", () => {
 	it("matches the exact name through the span-name index and never reads substrings on a hit", async () => {
 		exactRows = [spanRow("checkout")]

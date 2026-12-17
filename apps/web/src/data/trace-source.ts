@@ -9,7 +9,7 @@ import {
 } from "@maple/views/traces/trace-source"
 import { listLogs } from "@maple/web-data/warehouse/logs"
 import { getProfile } from "@maple/web-data/warehouse/profiles"
-import { getSpanDetail } from "@maple/web-data/warehouse/traces"
+import { getSpanDetail, getSpanLinkedFrom } from "@maple/web-data/warehouse/traces"
 import {
 	MapleApiV2Http,
 	MapleInternalHttp,
@@ -17,8 +17,8 @@ import {
 } from "@maple/web-data/warehouse/warehouse-services"
 import { Number as Num, Context, Effect, Layer, Option, Array as Arr } from "effect"
 
-// The trace views' reads over the API: `getSpanDetail`, `listLogs` and the span's profile, on the
-// warehouse services.
+// The trace views' reads over the API: `getSpanDetail`, `listLogs`, the span's profile and the
+// spans that link to it, on the warehouse services.
 
 /** The profile's rows carry a slice's first sample time; a slow export can stamp it a little off. */
 const PROFILE_PAD_MS = 60_000
@@ -100,6 +100,10 @@ export const TraceSourceLive = Layer.effect(
 								traceState: detail.traceState,
 								sampleRate: detail.sampleRate,
 								resourceSchemaUrl: detail.resourceSchemaUrl,
+								flags: detail.flags,
+								droppedAttributesCount: detail.droppedAttributesCount,
+								droppedEventsCount: detail.droppedEventsCount,
+								droppedLinksCount: detail.droppedLinksCount,
 							}),
 						onFailure: toLoadFailure,
 					}),
@@ -109,6 +113,11 @@ export const TraceSourceLive = Layer.effect(
 				fetchSpanLogs(request).pipe(Effect.mapError(toLoadFailure), Effect.provideContext(services)),
 			spanProfile: (request) =>
 				fetchSpanProfile(request).pipe(
+					Effect.mapError(toLoadFailure),
+					Effect.provideContext(services),
+				),
+			spanLinkedFrom: (request) =>
+				getSpanLinkedFrom({ data: request }).pipe(
 					Effect.mapError(toLoadFailure),
 					Effect.provideContext(services),
 				),

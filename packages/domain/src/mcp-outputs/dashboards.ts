@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { DashboardWidgetSchema, TimeRangeSchema } from "../http/dashboards"
+import { DashboardSectionSchema, DashboardWidgetSchema, TimeRangeSchema } from "../http/dashboards"
 
 /** A dashboard's identity and counts, as every dashboard tool reports it. */
 export const DashboardRow = Schema.Struct({
@@ -99,10 +99,21 @@ export const GetDashboardOutput = Schema.Struct({
 		description: Schema.optionalKey(Schema.String),
 		tags: Schema.Array(Schema.String),
 		timeRange: TimeRangeSchema,
+		sections: Schema.optionalKey(Schema.Array(DashboardSectionSchema)),
 		widgets: Schema.Array(DashboardWidgetSchema),
 		createdAt: Schema.String,
 		updatedAt: Schema.String,
 	}),
+})
+
+export const PreviewDashboardOutput = Schema.Struct({
+	draft: Schema.Struct({
+		name: Schema.String,
+		timeRange: TimeRangeSchema,
+		sections: Schema.optionalKey(Schema.Array(DashboardSectionSchema)),
+		widgets: Schema.Array(DashboardWidgetSchema),
+	}),
+	warnings: Schema.Array(Schema.String),
 })
 
 export const CreateDashboardOutput = Schema.Struct({

@@ -14,6 +14,18 @@ const TOOL = "describe_dashboard_schema"
 /** Sections this tool serves: the widget-schema reference plus create_dashboard's template catalogue. */
 const SECTIONS = [...DASHBOARD_SCHEMA_SECTIONS, "templates"] as const
 
+// What list_metrics must show before a metric template has data: every required prefix, and one
+// of a family that instrumentation renamed (a runtime's current and older names).
+const metricPrefixesOf = (t: (typeof DASHBOARD_TEMPLATES)[number]): string => {
+	const prefixes = (list: ReadonlyArray<string> | undefined) =>
+		Arr.map(
+			Arr.filter(list ?? [], (prefix) => prefix !== ""),
+			(prefix) => `\`${prefix}*\``,
+		)
+	const parts = [...prefixes(t.requiredMetricPrefixes), Arr.join(prefixes(t.anyOfMetricPrefixes), " or ")]
+	return Arr.join(Arr.filter(parts, Str.isNonEmpty), " and ") || "-"
+}
+
 /** create_dashboard's templates, from the same definitions the web template gallery lists. */
 export const renderTemplatesSection = (): string =>
 	Arr.join(
@@ -21,15 +33,16 @@ export const renderTemplatesSection = (): string =>
 			"# Dashboard templates",
 			"",
 			"Pass the id as create_dashboard `template`. `service`, `metric_name` and `metric_type` fill the parameters.",
+			"A template with metric prefixes draws only what the org sends under them: check list_metrics for the service first.",
 			"",
-			"| template | Charts | Required |",
-			"|---|---|---|",
+			"| template | Charts | Required | Metric prefixes |",
+			"|---|---|---|---|",
 			...Arr.map(DASHBOARD_TEMPLATES, (t) => {
 				const required = Arr.map(
 					Arr.filter(t.parameters, (p) => p.required),
 					(p) => (p.key === "service_name" ? "service" : p.key),
 				)
-				return `| \`${t.id}\` | ${t.description} | ${Arr.join(required, ", ") || "-"} |`
+				return `| \`${t.id}\` | ${t.description} | ${Arr.join(required, ", ") || "-"} | ${metricPrefixesOf(t)} |`
 			}),
 			"",
 			"`custom` takes `dashboard_json` instead.",

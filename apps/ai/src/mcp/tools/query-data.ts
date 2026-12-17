@@ -1,5 +1,6 @@
 import { McpInvalidInputError, McpQueryBudgetError, McpQueryError, type McpToolRegistrar } from "./types"
 import { describeInvalidQuerySpec, resolveTokenAliases, tokensFor } from "../lib/query-spec-tokens"
+import { traceEnvironmentArgs } from "./trace-search-args"
 import {
 	Number as Num,
 	Clock,
@@ -561,7 +562,7 @@ const nextCallsFor = (output: Output): ReadonlyArray<NextCall> => {
 			return [
 				doc.next(
 					"search_traces",
-					{ ...window, service, span_name: spanName },
+					{ ...window, service, span_name: spanName, ...traceEnvironmentArgs(ctx.environments) },
 					output.result.kind === "breakdown"
 						? "find specific traces behind a breakdown entry"
 						: "find traces to drill into",

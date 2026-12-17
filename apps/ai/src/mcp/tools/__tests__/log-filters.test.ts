@@ -175,6 +175,18 @@ describe("search_logs filters", () => {
 		expect(logSql).toHaveLength(0)
 	})
 
+	it("returns an event's name on its entry and none on an ordinary log", async () => {
+		logRows = [logRow, { ...logRow, body: "GET /cart 200", logAttributes: "{}" }]
+		logTotal = 2
+		const result = await call("search_logs", {})
+		const output = decode(result)
+		expect(output.logs[0]?.eventName).toBe("payment.failed")
+		expect(output.logs[1]).not.toHaveProperty("eventName")
+		const text = markdown(result)
+		expect(text).toContain('checkout: event="payment.failed" "payment failed for order 7"')
+		expect(text).toContain('checkout: "GET /cart 200"')
+	})
+
 	// A full list of filters plus event_name must page: the name goes back as itself, not as a ninth filter.
 	it("suggests a next page that keeps every filter it ran under", async () => {
 		logTotal = 2

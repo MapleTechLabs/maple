@@ -65,6 +65,8 @@
 		"apps/ai": {
 			"entry": [
 				"src/worker.ts",
+				"mcp-app/host.ts",
+				"mcp-app/demo.ts",
 				"vitest.playground.config.ts",
 				"src/evals/playground/*.playground.ts",
 				"scripts/cold-path/*.{ts,mjs}",

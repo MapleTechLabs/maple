@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import type { ListLogsRow } from "../ch/pipe-rows"
 import { LOGS_BODY_SEARCH_SETTINGS } from "../profiles"
 import { WarehouseExecutor } from "./WarehouseExecutor"
@@ -17,6 +17,16 @@ export const isKeyLogAttribute = (key: string): boolean =>
 /** A log row's cause-bearing attributes (see `isKeyLogAttribute`); `{}` when it has none. */
 export const keyLogAttributes = (row: Pick<ListLogsRow, "logAttributes">): Record<string, string> =>
 	Rec.filter(parseProjectedAttributes(row.logAttributes), (_, key) => isKeyLogAttribute(key))
+
+/**
+ * `{ eventName }` for a record that is an event, else nothing. Read from the `event.name`
+ * attribute, which the gateway writes the OTLP EventName to: every warehouse and every row has it.
+ */
+export const logEventName = (attributes: Readonly<Record<string, string>>): { readonly eventName?: string } =>
+	Option.match(Rec.get(attributes, "event.name"), {
+		onNone: () => ({}),
+		onSome: (eventName) => ({ eventName }),
+	})
 
 /** `{ keyAttributes }` when the row has any, else nothing: spread into a log entry. */
 export const withKeyLogAttributes = (
@@ -91,14 +101,18 @@ export const searchLogs = Effect.fn("Observability.searchLogs")(function* (input
 		)
 	const [logsResult, countResult] = yield* Effect.all([logsQuery, countQuery], { concurrency: "unbounded" })
 
-	const logs = Arr.map(logsResult.data, (row) => ({
-		...toLogEntry(row),
-		keyAttributes: keyLogAttributes(row),
-		...(input.includeAttributes === true && {
-			attributes: parseProjectedAttributes(row.logAttributes),
-			resourceAttributes: parseProjectedAttributes(row.resourceAttributes),
-		}),
-	}))
+	const logs = Arr.map(logsResult.data, (row) => {
+		const attributes = parseProjectedAttributes(row.logAttributes)
+		return {
+			...toLogEntry(row),
+			...logEventName(attributes),
+			keyAttributes: Rec.filter(attributes, (_, key) => isKeyLogAttribute(key)),
+			...(input.includeAttributes === true && {
+				attributes,
+				resourceAttributes: parseProjectedAttributes(row.resourceAttributes),
+			}),
+		}
+	})
 	// Without the count, what this page proves exists.
 	const total = countResult ?? (logs.length === 0 ? 0 : Num.sum(offset, logs.length))
 

@@ -4,9 +4,11 @@ import { Component } from "effect/ui"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import { defineNativePage } from "../../island"
 import {
+	EMPTY_FACETS,
 	EMPTY_PAGE,
 	FIXTURE_FAILURE,
 	FIXTURE_TRUNCATED_TRACE,
+	FIXTURE_WEEK_WINDOW,
 	fixtureRow,
 	type TracesListFixture,
 	tracesListIslandLayers,
@@ -33,13 +35,32 @@ const ITEMS = [
 	"failed",
 	"rollout",
 	"filtered",
+	"missing-root",
+	"only-rootless",
+	"pin-conflict",
+	"span-count",
+	"too-wide",
 	"peek",
 	"peek-truncated",
 	"advanced",
 ] as const
 type Item = (typeof ITEMS)[number]
 
-const ROWS = Arr.map(Arr.range(1, 60), (i) => fixtureRow(i))
+/** A queue consumer's trace whose producer never reported: the row is its earliest stored span. */
+const rootlessRow = (index: number) =>
+	fixtureRow(index, {
+		rootless: true,
+		services: ["payments-worker"],
+		rootSpanName: "payments.retry process",
+		rootName: "payments.retry process",
+		rootKind: "Consumer",
+		rootAttributes: {},
+		httpStatusCode: null,
+	})
+
+// Two of the first rows have no stored root, so the list shows the marker beside ordinary rows.
+const ROWS = Arr.map(Arr.range(1, 60), (i) => (i === 3 || i === 6 ? rootlessRow(i) : fixtureRow(i)))
+const ROOTLESS_ROWS = Arr.map(Arr.range(1, 12), rootlessRow)
 
 /** A root span name as long as a route can get, and a trace through every service. */
 const WORST_ROWS = Arr.map(ROWS, (row, index) =>
@@ -52,7 +73,13 @@ const WORST_ROWS = Arr.map(ROWS, (row, index) =>
 		: row,
 )
 
-type State = Readonly<{ search: Search; fixture: TracesListFixture; model?: Partial<TracesListModel> }>
+type State = Readonly<{
+	search: Search
+	fixture: TracesListFixture
+	model?: Partial<TracesListModel>
+	/** The org's namespace pin; none unless the state is about it. */
+	pinnedNamespace?: string
+}>
 
 const stateOf = (item: Item, data: LabData): State => {
 	const rows = data === "worst" ? WORST_ROWS : ROWS
@@ -104,6 +131,34 @@ const stateOf = (item: Item, data: LabData): State => {
 				},
 				fixture: loaded,
 			}
+		case "missing-root":
+			return {
+				search: { root: "missing", services: ["payments-worker"] },
+				fixture: {
+					list: { ok: { rows: ROOTLESS_ROWS, scannedCount: ROOTLESS_ROWS.length, hiddenCount: 0 } },
+					rootCounts: { ok: { stored: 48, missing: 12, unknown: 0 } },
+				},
+			}
+		// The window holds no stored root: the facets are empty and the rail keeps its one filter.
+		case "only-rootless":
+			return {
+				search: {},
+				fixture: {
+					list: { ok: EMPTY_PAGE },
+					facets: { ok: EMPTY_FACETS },
+					rootCounts: { ok: { stored: 0, missing: 12, unknown: 0 } },
+				},
+			}
+		// A saved or pasted `root=missing` while the org is pinned to a namespace.
+		case "pin-conflict":
+			return { search: { root: "missing" }, fixture: loaded, pinnedNamespace: "shop" }
+		case "span-count":
+			return { search: { minSpanCount: 10, sortBy: "spanCount", sortDir: "desc" }, fixture: loaded }
+		case "too-wide":
+			return {
+				search: { root: "missing", timePreset: "7d" },
+				fixture: { ...loaded, window: FIXTURE_WEEK_WINDOW },
+			}
 		case "peek":
 			return { search: { peek: rows[0]?.traceId ?? "" }, fixture: loaded }
 		case "peek-truncated":
@@ -134,7 +189,17 @@ export const lab = nativeShellLab("Traces", {
 		return defineNativePage(
 			"TracesList",
 			component.pipe(Component.provide([...tracesListIslandLayers(state.fixture)])),
-			{ ...tracesListPageSpec, props: (_route, envelope) => ({ search: state.search, ...envelope }) },
+			{
+				...tracesListPageSpec,
+				props: (_route, envelope) => ({
+					search: state.search,
+					...envelope,
+					context: {
+						...envelope.context,
+						pinnedNamespace: state.pinnedNamespace ?? envelope.context.pinnedNamespace,
+					},
+				}),
+			},
 		)
 	},
 })

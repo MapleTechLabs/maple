@@ -5,6 +5,7 @@ import {
 	computeBreakdownStats,
 	computeFlags,
 	computeTimeseriesStats,
+	widgetSeriesStats,
 	percentScaleAdvice,
 	verdictFromFlags,
 } from "./chart-statistics"
@@ -12,6 +13,14 @@ import {
 const point = (bucket: string, series: Record<string, number>): TimeseriesPoint => ({ bucket, series })
 
 describe("computeTimeseriesStats", () => {
+	it("shares the preview budget across queries without cutting a series mid-chart", () => {
+		const stats = widgetSeriesStats(true)
+		const points = Arr.makeBy(1000, (i) => point(String(i), { a: i, b: i }))
+		expect(stats(points).seriesStats[0]?.samples).toHaveLength(1000)
+		expect(stats(points).seriesStats[0]?.samples).toHaveLength(6)
+		expect(widgetSeriesStats(false)(points).seriesStats[0]?.samples).toHaveLength(6)
+	})
+
 	it("returns empty stats for empty input", () => {
 		const stats = computeTimeseriesStats([])
 		expect(stats.rowCount).toBe(0)

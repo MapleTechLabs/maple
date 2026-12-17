@@ -168,6 +168,7 @@ export class McpToolRegistration extends Context.Service<
 				services: gate,
 				tool: new McpSchema.Tool({
 					name: descriptor.name,
+					_meta: descriptor._meta,
 					title: descriptor.title,
 					description: descriptor.description,
 					inputSchema: descriptor.inputSchema,

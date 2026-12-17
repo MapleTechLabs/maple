@@ -321,6 +321,11 @@ export class DashboardTemplateMetadata extends Schema.Class<DashboardTemplateMet
 	 * never gated. An empty-string prefix means "any metric".
 	 */
 	requiredMetricPrefixes: Schema.Array(Schema.String),
+	/**
+	 * Prefixes of which one is enough: a metric family instrumentation renamed counts under any
+	 * of its names. Empty array = no such gate.
+	 */
+	anyOfMetricPrefixes: Schema.Array(Schema.String),
 	parameters: Schema.Array(DashboardTemplateParameter),
 	preview: Schema.Array(DashboardTemplatePreviewWidget),
 }) {}

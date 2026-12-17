@@ -3,10 +3,10 @@ import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
-import { formatDurationFromMs, toSecondTimestamp, truncate } from "../lib/format"
+import { formatDurationFromMs, formatNumber, toSecondTimestamp, truncate } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr } from "effect"
 import {
 	MAX_ANY_SPAN_FILTERS,
 	MAX_ANY_SPAN_WINDOW_HOURS,
@@ -21,7 +21,21 @@ import {
 	MAX_ATTRIBUTE_FILTERS,
 	type EngineAttributeFilter,
 } from "../lib/attribute-filters"
-import { stringifyJson } from "../lib/json"
+import { MAX_TRACE_SEARCH_OFFSET, TRACE_PAGE_LIMIT_NOTICE, traceSearchArgs } from "./trace-search-args"
+import {
+	isSizeSearch,
+	SIZE_PAGE_END_NOTICE,
+	sizeSearchRefusal,
+	skipsUnmeasured,
+	TRACE_ROOTS,
+	TRACE_SIZE_MAX_HOURS,
+	TRACE_SIZE_REACH,
+	TRACE_SORTS,
+	UNMEASURED_EMPTY,
+	traceSizes,
+	traceSizeSearch,
+	withTraceSize,
+} from "../lib/trace-size"
 import {
 	anySpanFilterRefusal,
 	describeFilter,
@@ -39,6 +53,39 @@ const hintOf = (startTime: string | undefined) =>
 	startTime === undefined ? undefined : toSecondTimestamp(startTime)
 const startCell = (startTime: string | undefined) => hintOf(startTime) ?? ""
 
+export const ROOTLESS_MARK = "(no root)"
+const ROOTLESS_ROWS = {
+	index: "the earliest span stored there",
+	entry: "the entry span that matched (a Server or Consumer span), which may start after an earlier span of the trace",
+} as const
+/**
+ * Under a table with a marked row. The index is read only so far around the search, and which
+ * span a marked row shows depends on the search: the index's earliest, or the matching entry span.
+ */
+export const rootlessNotice = (rows: keyof typeof ROOTLESS_ROWS) =>
+	`Rows marked ${ROOTLESS_MARK} are traces the trace index holds no root span for ${TRACE_SIZE_REACH}: the root was never received, or the trace reaches further out, where its root and the rest of its span count are not read. Such a row shows ${ROOTLESS_ROWS[rows]}. inspect_trace shows the trace's spans and marks each one whose parent is not stored as an orphan.`
+
+const SPAN_FILTER_PARAMS = [
+	"environment",
+	"environments",
+	"has_error",
+	"min_duration_ms",
+	"max_duration_ms",
+	"span_kind",
+	"status_code",
+	"status_message",
+	"http_method",
+	"span_name",
+	"span_name_match",
+	"trace_id",
+	"attribute_key",
+	"attribute_value",
+	"attribute_filters",
+	"any_span_filters",
+	"span_level",
+	"root_only",
+] as const
+
 const SPAN_NAME_MATCHES = ["exact", "contains"] as const
 type SpanNameMatch = (typeof SPAN_NAME_MATCHES)[number]
 
@@ -49,6 +96,8 @@ const ANY_SPAN_BUDGET_GUIDANCE =
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_SEARCH_MAX_HOURS })
 // An any-span condition reads every span in the window, so those searches get a shorter one.
 const ANY_SPAN_WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MAX_ANY_SPAN_WINDOW_HOURS })
+// A span count or root search pages over the trace index, which is read a day at a time.
+const SIZE_WINDOW = P.timeWindow({ defaultHours: 6, maxHours: TRACE_SIZE_MAX_HOURS })
 const PAD_HOURS = `${TRACE_WINDOW_PAD_HOURS} hour${TRACE_WINDOW_PAD_HOURS === 1 ? "" : "s"}`
 /** The spans an any-span condition can see, as the parameter and each result say it. */
 const ANY_SPAN_REACH = `Only spans that start within ${PAD_HOURS} of the window are read: a span of the trace further out neither matches a condition nor fails a negated one.`
@@ -56,29 +105,71 @@ const ANY_SPAN_REACH = `Only spans that start within ${PAD_HOURS} of the window 
 const FILTER_ENTRY =
 	"{key, value}; `mode` is equals (the default), contains, has (the attribute holds a JSON array and `value` is one of its elements), exists (no value), gt, gte, lt, lte (a numeric value), or in (with `values`, an array of strings); `negated: true` inverts it; `scope` is span or resource, resolved from the known keys when omitted"
 
-/** A filter list as the next page's argument. */
-const filterListArg = (filters: ReadonlyArray<unknown> | undefined) =>
-	filters === undefined || filters.length === 0 ? undefined : stringifyJson(filters)
+/** A trace's root span name, marked when the span named is not its root. */
+const rootSpanCell = (trace: { readonly rootSpanName: string; readonly rootless?: boolean | undefined }) =>
+	trace.rootless === true
+		? `${truncate(trace.rootSpanName, 30)} ${ROOTLESS_MARK}`
+		: truncate(trace.rootSpanName, 30)
+
+/** Blank, not 0, for a trace the index holds no count for. */
+const spanCountCell = (spanCount: number | undefined) =>
+	Option.match(Option.fromUndefinedOr(spanCount), { onNone: () => "", onSome: formatNumber })
+
+/** "at least 100, at most 9,000"; nothing when neither bound is set. */
+const spanCountScope = (min: number | undefined, max: number | undefined) => {
+	const bounds = Arr.getSomes([
+		Option.map(Option.fromUndefinedOr(min), (count) => `at least ${formatNumber(count)}`),
+		Option.map(Option.fromUndefinedOr(max), (count) => `at most ${formatNumber(count)}`),
+	])
+	return bounds.length === 0 ? undefined : Arr.join(bounds, ", ")
+}
+
+const ROOT_SCOPES = {
+	missing: `none stored ${TRACE_SIZE_REACH}`,
+	any: `stored or not, ${TRACE_SIZE_REACH}`,
+} as const
+
+/** The echoed filters as the size parameters they came from: which kind of search answered. */
+const sizeParamsOf = (filters: {
+	readonly minSpanCount?: number | undefined
+	readonly maxSpanCount?: number | undefined
+	readonly root?: (typeof TRACE_ROOTS)[number] | undefined
+	readonly sort?: (typeof TRACE_SORTS)[number] | undefined
+}) => ({
+	min_span_count: filters.minSpanCount,
+	max_span_count: filters.maxSpanCount,
+	root: filters.root,
+	sort: filters.sort,
+})
+
+/** The filters a caller set that describe one span, by parameter name: a size search has none to apply them to. */
+const spanFiltersSet = (params: { readonly [name: string]: unknown }): ReadonlyArray<string> =>
+	Arr.filter(SPAN_FILTER_PARAMS, (name) => {
+		const value = params[name]
+		return value !== undefined && value !== "" && !(Array.isArray(value) && value.length === 0)
+	})
 
 export function registerSearchTracesTool(server: McpToolRegistrar) {
 	server.define({
 		name: "search_traces",
 		title: "Search Traces",
-		description:
-			"Find traces, newest first, by service, duration, error status, span kind, status, HTTP method, span name, or attributes. Without `span_name` one row per trace comes back and every filter but `any_span_filters` applies to the trace's entry span (its root, or a Server or Consumer span): service, environment, duration, has_error, span_kind, status_code, status_message, http_method, attribute_key and attribute_filters. `any_span_filters` matches on any span of the trace, each condition on its own, so two conditions may hold on different spans. With `span_name` every span is searched, each row is a matching span, and those filters apply to that span; `any_span_filters` is not available there. Each row has the full trace id, span id and start time; pass the start as inspect_trace `timestamp`. There is no free-text search: log text is search_logs. For the slowest traces ranked by duration with percentiles, use find_slow_traces. explore_attributes lists attribute keys and values.",
+		description: `Find traces, newest first, by service, duration, error status, span kind, status, HTTP method, span name, or attributes. By default one row per trace comes back and every filter but \`any_span_filters\` applies to the trace's entry span (its root, or a Server or Consumer span): service, environment, duration, has_error, span_kind, status_code, status_message, http_method, attribute_key and attribute_filters. \`any_span_filters\` matches on any span of the trace, each condition on its own, so two conditions may hold on different spans. With \`span_name\` or \`span_level=true\`, unless \`root_only=true\`, every span is searched, each row is a matching span, and those filters apply to that span; \`any_span_filters\` is not available there. Each row has the full trace id and start time, and its span id except in a search by a size parameter, whose rows name no span (inspect_trace lists the trace's spans); pass the start as inspect_trace \`timestamp\`. There is no free-text search: log text is search_logs. Each trace row has \`spanCount\`, and \`rootless: true\` when no root span is among them: what the trace index holds for the trace ${TRACE_SIZE_REACH}, not the whole trace, so a trace that reaches further out can read short or without its root, and a trace the index holds no count for has neither, except in a search by a size parameter, whose rows are counted from the spans read in that reach. \`min_span_count\`, \`max_span_count\`, \`root\` and \`sort=span_count\` search by those: they cover at most ${TRACE_SIZE_MAX_HOURS} hours and combine with \`service\` only. A span count bound, \`root=missing\` and \`sort=span_count\` judge only the traces the index holds measures for: a trace indexed before the measures existed cannot be assessed and is left out, and widening the window does not add measures to it, so an empty result means none found among the measured traces. A rootless row of such a search describes the earliest span stored in that reach; in any other search it is the matching entry span, which may start after an earlier span of the trace. For the slowest traces ranked by duration with percentiles, use find_slow_traces. explore_attributes lists attribute keys and values.`,
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(
-				"Only this service (exact `service.name`), matched on the entry span, or on every span when `span_name` is set",
+				"Only this service (exact `service.name`), matched on the entry span, or on every span in span-level searches",
 			),
 			environment: P.environment(),
+			environments: P.optionalList(
+				"Match any of these deployment environments. Use instead of environment.",
+			),
 			has_error: P.optionalFlag(
 				"true: only spans with status Error. false: only spans without it. Omit for both",
 			),
 			min_duration_ms: P.optionalNumber("Minimum duration in milliseconds"),
 			max_duration_ms: P.optionalNumber("Maximum duration in milliseconds"),
 			span_kind: spanKindParam(
-				`Only spans of this kind: ${Arr.join(SPAN_KINDS, ", ")}. On the entry span, or the matched span with \`span_name\``,
+				`Only spans of this kind: ${Arr.join(SPAN_KINDS, ", ")}. On the entry span, or the matched span in span-level searches`,
 			),
 			status_code: statusCodeParam(
 				`Only spans with this status code: ${Arr.join(STATUS_CODES, ", ")}. has_error=true is status_code=error`,
@@ -101,16 +192,35 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			attribute_value: P.optionalText("Exact value for `attribute_key`"),
 			attribute_filters: P.optionalJson(
 				Schema.Array(AttributeFilterParam),
-				`More attribute conditions on the same span as the other filters (the entry span, or the matched span with \`span_name\`), AND-ed: a JSON array of up to ${MAX_ATTRIBUTE_FILTERS} ${FILTER_ENTRY}. ` +
+				`More attribute conditions on the same span as the other filters (the entry span, or the matched span in span-level searches), AND-ed: a JSON array of up to ${MAX_ATTRIBUTE_FILTERS} ${FILTER_ENTRY}. ` +
 					'Example: [{"key":"feature.flags","mode":"has","value":"new-checkout"},{"key":"http.response.status_code","mode":"gte","value":"500"}]',
 			),
 			any_span_filters: P.optionalJson(
 				Schema.Array(AttributeFilterParam),
-				`Conditions any span of the trace may satisfy, AND-ed, each on its own span: a JSON array of up to ${MAX_ANY_SPAN_FILTERS} entries shaped like those of attribute_filters. A negated one keeps the traces where no span matches. Keys may also be span.kind, status.code and status.message. Not with \`span_name\` (unless root_only). Kind, status and negated conditions are cheapest next to an exact-value attribute condition, which narrows them. Each condition reads every span in the window, so these searches cover at most ${MAX_ANY_SPAN_WINDOW_HOURS} hours: a wider window is narrowed to the ${MAX_ANY_SPAN_WINDOW_HOURS} hours before end_time. ${ANY_SPAN_REACH} ` +
+				`Conditions any span of the trace may satisfy, AND-ed, each on its own span: a JSON array of up to ${MAX_ANY_SPAN_FILTERS} entries shaped like those of attribute_filters. A negated one keeps the traces where no span matches. Keys may also be span.kind, status.code and status.message. Only for entry-span searches. Kind, status and negated conditions are cheapest next to an exact-value attribute condition, which narrows them. Each condition reads every span in the window, so these searches cover at most ${MAX_ANY_SPAN_WINDOW_HOURS} hours: a wider window is narrowed to the ${MAX_ANY_SPAN_WINDOW_HOURS} hours before end_time. ${ANY_SPAN_REACH} ` +
 					'Example: [{"key":"db.system","value":"postgresql"},{"key":"status.code","value":"error"}]',
 			),
-			root_only: P.optionalFlag("With `span_name`, still match entry spans only instead of every span"),
-			offset: P.offset({ max: 10_000 }),
+			span_level: P.optionalFlag(
+				"Return matching spans, including children, even without a span_name. Incompatible with any_span_filters.",
+			),
+			root_only: P.optionalFlag(
+				"Match entry spans only, overriding span_name’s default scope and span_level",
+			),
+			min_span_count: P.optionalNumber(
+				`Only traces with at least this many spans stored ${TRACE_SIZE_REACH}. Read from the trace index: at most ${TRACE_SIZE_MAX_HOURS} hours, and only \`service\` combines with it`,
+			),
+			max_span_count: P.optionalNumber(
+				`Only traces with at most this many spans stored ${TRACE_SIZE_REACH}. Same limits as \`min_span_count\``,
+			),
+			root: P.optionalOneOf(
+				TRACE_ROOTS,
+				`\`missing\`: only traces with no root span stored ${TRACE_SIZE_REACH} (never received, or further out than that), each shown as its earliest span stored there. \`any\`: those and the traces with a root. Default: traces with a stored root. Same limits as \`min_span_count\`; \`service\` then matches any span of the trace`,
+			),
+			sort: P.optionalOneOf(
+				TRACE_SORTS,
+				"`start_time` (the default): newest first. `span_count`: the traces with the most spans first. Same limits as `min_span_count`",
+			),
+			offset: P.offset({ max: MAX_TRACE_SEARCH_OFFSET }),
 			limit: P.limit({ default: 20, max: 200, noun: "traces" }),
 		}),
 		aliases: P.SERVICE_ALIASES,
@@ -120,10 +230,10 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 		phrases: ["Searching traces", "Looking through traces"],
 		handler: Effect.fn("McpTool.searchTraces")(function* (params) {
 			const anySpanSearch = (params.any_span_filters ?? []).length > 0
-			const { st, et } = yield* (anySpanSearch ? ANY_SPAN_WINDOW : WINDOW).resolve(
-				params,
-				"search_traces",
-			)
+			const sized = isSizeSearch(params)
+			const { st, et } = yield* (
+				anySpanSearch ? ANY_SPAN_WINDOW : sized ? SIZE_WINDOW : WINDOW
+			).resolve(params, "search_traces")
 
 			const tenant = yield* CurrentMcpTenant
 			yield* Effect.annotateCurrentSpan({
@@ -143,9 +253,96 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				})
 			}
 
+			const environments = (params.environments?.length ?? 0) > 0 ? params.environments : undefined
+			if (environments !== undefined && params.environment !== undefined)
+				return yield* new McpInvalidInputError({
+					message: "Pass either environment or environments, not both.",
+					parameter: "environments",
+				})
+			const environment = environments ?? params.environment
 			const rootOnly = params.root_only ?? false
-			const spanLevel = params.span_name !== undefined && !rootOnly
+			const spanLevel = (params.span_name !== undefined || params.span_level === true) && !rootOnly
 			const window = { startTime: st, endTime: et }
+
+			if (sized) {
+				const refusal = sizeSearchRefusal(params, spanFiltersSet(params))
+				if (Option.isSome(refusal)) {
+					return yield* new McpInvalidInputError({
+						message: refusal.value.message,
+						parameter: refusal.value.parameter,
+						example: 'min_span_count=500 sort="span_count" service="checkout"',
+					})
+				}
+				yield* Effect.annotateCurrentSpan({
+					"maple.ai.search_mode": "trace_size",
+					"maple.ai.root": params.root ?? "stored",
+				})
+				const page = yield* traceSizeSearch({
+					window,
+					service: params.service,
+					min_span_count: params.min_span_count,
+					max_span_count: params.max_span_count,
+					root: params.root,
+					sort: params.sort,
+					limit: params.limit,
+					offset: params.offset,
+				})
+				yield* Effect.annotateCurrentSpan("result.rowCount", page.rows.length)
+				const sizedHints =
+					page.rows.length === 0 && params.offset === 0
+						? yield* emptyResultHints(
+								{ service: params.service, environments: undefined, attributeKey: undefined },
+								window,
+							)
+						: []
+				return {
+					timeRange: { start: st, end: et },
+					pagination: {
+						offset: params.offset,
+						limit: params.limit,
+						hasMore: page.hasMore,
+						...Option.match(Option.fromUndefinedOr(page.nextOffset), {
+							onNone: () => undefined,
+							onSome: (nextOffset) => ({ nextOffset }),
+						}),
+					},
+					traces: Arr.map(page.rows, (row) => ({
+						traceId: row.traceId,
+						rootSpanName: row.rootSpanName,
+						durationMs: row.durationMs,
+						spanCount: row.spanCount,
+						...(row.rootless ? { rootless: true } : undefined),
+						services: row.services,
+						hasError: row.hasError,
+						startTime: row.startTime,
+					})),
+					filters: {
+						...Option.match(Option.fromUndefinedOr(params.service), {
+							onNone: () => undefined,
+							onSome: (service) => ({ service }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.min_span_count), {
+							onNone: () => undefined,
+							onSome: (minSpanCount) => ({ minSpanCount }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.max_span_count), {
+							onNone: () => undefined,
+							onSome: (maxSpanCount) => ({ maxSpanCount }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.root), {
+							onNone: () => undefined,
+							onSome: (root) => ({ root }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.sort), {
+							onNone: () => undefined,
+							onSome: (sort) => ({ sort }),
+						}),
+						rootOnly: false,
+					},
+					spanLevel: false,
+					...(sizedHints.length > 0 ? { emptyHints: sizedHints } : undefined),
+				}
+			}
 			const contradiction =
 				params.has_error === undefined || params.status_code === undefined
 					? false
@@ -192,7 +389,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			if (spanLevel && anySpanFilters.length > 0) {
 				return yield* new McpInvalidInputError({
 					message:
-						"any_span_filters finds traces, and `span_name` makes each row a matching span. Drop span_name (or set root_only=true), or move the conditions to attribute_filters to match them on the named span.",
+						"any_span_filters requires trace rows. Set root_only=true, or move the conditions to attribute_filters to apply them to the matched span.",
 					parameter: "any_span_filters",
 				})
 			}
@@ -232,9 +429,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 						...(params.service === undefined ? undefined : { service: params.service }),
 						...(params.span_name === undefined ? undefined : { spanName: params.span_name }),
 						...(spanNameMatch === undefined ? undefined : { spanNameMatchMode: spanNameMatch }),
-						...(params.environment === undefined
-							? undefined
-							: { environment: params.environment }),
+						...(environment === undefined ? undefined : { environment }),
 						...(params.has_error === undefined ? undefined : { hasError: params.has_error }),
 						...(params.min_duration_ms === undefined
 							? undefined
@@ -254,6 +449,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 							? { anySpanFilters: Arr.map(anySpanFilters, echoedFilter) }
 							: undefined),
 						rootOnly,
+						spanLevel,
 						limit: params.limit,
 						offset: params.offset,
 					}),
@@ -294,14 +490,21 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 
 			const spans = result.spans
 			yield* Effect.annotateCurrentSpan("result.rowCount", spans.length)
+			// One key seek of the trace index for the page; a span-level row is a span, not a trace.
+			const sizes = spanLevel
+				? {}
+				: yield* traceSizes(
+						Arr.map(spans, (s) => s.traceId),
+						window,
+					)
 			const hasMore = result.pagination.hasMore
+			const nextOffset = result.pagination.nextOffset ?? Num.sum(params.offset, spans.length)
 			const emptyHints =
 				spans.length === 0 && !hasMore && params.offset === 0
 					? yield* emptyResultHints(
 							{
 								service: params.service,
-								environments:
-									params.environment === undefined ? undefined : [params.environment],
+								environments: typeof environment === "string" ? [environment] : environment,
 								attributeKey: params.attribute_key,
 							},
 							window,
@@ -315,21 +518,25 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 					offset: params.offset,
 					limit: params.limit,
 					hasMore,
-					...(hasMore
-						? { nextOffset: result.pagination.nextOffset ?? Num.sum(params.offset, spans.length) }
-						: undefined),
+					// Keep hasMore truthful, but never offer an offset the decoder would clamp.
+					...(hasMore && nextOffset <= MAX_TRACE_SEARCH_OFFSET ? { nextOffset } : undefined),
 				},
-				// No spanCount: these rows read one span per trace and cannot count the rest.
-				traces: Arr.map(spans, (s) => ({
-					traceId: s.traceId,
-					...(s.spanId ? { spanId: s.spanId } : undefined),
-					rootSpanName: s.spanName,
-					durationMs: s.durationMs,
-					services: [s.serviceName],
-					hasError: s.statusCode === "Error",
-					...(s.timestamp ? { startTime: s.timestamp } : undefined),
-					resourceAttributes: s.resourceAttributes,
-				})),
+				// The row reads one span of its trace; the span count and root state come from the index.
+				traces: Arr.map(spans, (s) =>
+					withTraceSize(
+						{
+							traceId: s.traceId,
+							...(s.spanId ? { spanId: s.spanId } : undefined),
+							rootSpanName: s.spanName,
+							durationMs: s.durationMs,
+							services: [s.serviceName],
+							hasError: s.statusCode === "Error",
+							...(s.timestamp ? { startTime: s.timestamp } : undefined),
+							resourceAttributes: s.resourceAttributes,
+						},
+						sizes,
+					),
+				),
 				filters: {
 					...(params.service === undefined ? undefined : { service: params.service }),
 					...(params.has_error === undefined ? undefined : { hasError: params.has_error }),
@@ -361,6 +568,11 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 						? { anySpanFilters: Arr.map(anySpanFilters, echoedFilter) }
 						: undefined),
 					...(params.environment === undefined ? undefined : { environment: params.environment }),
+					...Option.match(Option.fromUndefinedOr(params.sort), {
+						onNone: () => undefined,
+						onSome: (sort) => ({ sort }),
+					}),
+					...(environments === undefined ? undefined : { environments }),
 					rootOnly,
 				},
 				spanLevel,
@@ -373,7 +585,10 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			const scope: ReadonlyArray<readonly [string, string | undefined]> = [
 				["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 				["Service", filters.service],
-				["Environment", filters.environment],
+				[
+					"Environment",
+					filters.environments ? Arr.join(filters.environments, ", ") : filters.environment,
+				],
 				[
 					"Status",
 					filters.hasError === undefined
@@ -408,6 +623,14 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 						? undefined
 						: `${Arr.join(Arr.map(filters.anySpanFilters, describeFilter), "; ")} (spans starting within ${PAD_HOURS} of the window)`,
 				],
+				["Span count", spanCountScope(filters.minSpanCount, filters.maxSpanCount)],
+				[
+					"Root span",
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(filters.root), (root) => ROOT_SCOPES[root]),
+					),
+				],
+				["Sort", filters.sort === "span_count" ? "most spans first" : undefined],
 				[
 					"Offset",
 					pagination === undefined || pagination.offset === 0
@@ -416,75 +639,48 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				],
 			]
 			const title = output.spanLevel ? "Matching Spans" : "Traces"
-			const partial =
-				output.coveredFrom === undefined
-					? undefined
-					: {
-							notices: [
-								`Only ${output.coveredFrom} to ${output.timeRange.end} was searched: the earlier part did not finish within the query limits. Set \`service\` or query the earlier part with its own end_time.`,
-							],
-						}
 			const nextOffset = pagination?.nextOffset
+			const notices: string[] = []
+			if (output.coveredFrom !== undefined)
+				notices.push(
+					`Only ${output.coveredFrom} to ${output.timeRange.end} was searched: the earlier part did not finish within the query limits. Set \`service\` or query the earlier part with its own end_time.`,
+				)
+			const sizeSearch = isSizeSearch(sizeParamsOf(filters))
+			if (Arr.some(output.traces, (t) => t.rootless === true))
+				notices.push(rootlessNotice(sizeSearch ? "index" : "entry"))
+			// A full page at the deepest offset: there is no next page to name.
+			if (pagination?.hasMore && nextOffset === undefined)
+				notices.push(sizeSearch ? SIZE_PAGE_END_NOTICE : TRACE_PAGE_LIMIT_NOTICE)
 			const nextPage =
 				nextOffset === undefined
 					? undefined
-					: doc.next(
-							"search_traces",
-							{
-								start_time: output.timeRange.start,
-								end_time: output.timeRange.end,
-								service: filters.service,
-								environment: filters.environment,
-								has_error: filters.hasError,
-								min_duration_ms: filters.minDurationMs,
-								max_duration_ms: filters.maxDurationMs,
-								http_method: filters.httpMethod,
-								span_name: filters.spanName,
-								span_name_match: filters.spanNameMatch,
-								trace_id: filters.traceId,
-								attribute_key: filters.attributeKey,
-								attribute_value: filters.attributeValue,
-								span_kind:
-									filters.spanKind === undefined
-										? undefined
-										: Str.toLowerCase(filters.spanKind),
-								status_code:
-									filters.statusCode === undefined
-										? undefined
-										: Str.toLowerCase(filters.statusCode),
-								status_message: filters.statusMessage,
-								attribute_filters: filterListArg(filters.attributeFilters),
-								any_span_filters: filterListArg(filters.anySpanFilters),
-								root_only: filters.rootOnly ? true : undefined,
-								limit: pagination?.limit,
-								offset: nextOffset,
-							},
-							"the next page",
-						)
+					: doc.next("search_traces", traceSearchArgs(output, nextOffset), "the next page")
 			if (output.traces.length === 0) {
-				if (pagination?.hasMore && nextPage !== undefined) {
+				if (pagination?.hasMore) {
 					return {
 						title,
 						scope,
 						blocks: [],
-						...partial,
-						truncation: {
-							shown: 0,
-							noun,
-							next: nextPage,
-						},
-						next: [nextPage],
+						notices,
+						...(nextPage === undefined
+							? undefined
+							: { truncation: { shown: 0, noun, next: nextPage }, next: [nextPage] }),
 					}
 				}
+				// A span count or root search judges only the traces the index holds measures for.
+				const unmeasuredSkipped = skipsUnmeasured(sizeParamsOf(filters))
 				return {
 					title,
 					scope,
 					blocks: [],
-					...partial,
+					notices,
 					empty: {
-						message: `No ${noun} found matching the filters in this window.`,
+						message: unmeasuredSkipped
+							? UNMEASURED_EMPTY.message
+							: `No ${noun} found matching the filters in this window.`,
 						hints: [
 							...(output.emptyHints ?? []),
+							...(unmeasuredSkipped ? [UNMEASURED_EMPTY.hint] : []),
 							"Widen start_time/end_time, or drop filters.",
 							"span_name matches exactly, then as a case-insensitive substring; explore_attributes lists attribute keys and values.",
 						],
@@ -494,7 +690,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			return {
 				title,
 				scope,
-				...partial,
+				notices,
 				blocks: [
 					output.spanLevel
 						? doc.table(
@@ -518,12 +714,13 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 								]),
 							)
 						: doc.table(
-								["Start", "Trace ID", "Root Span", "Duration", "Service", "Error"],
+								["Start", "Trace ID", "Root Span", "Duration", "Spans", "Service", "Error"],
 								Arr.map(output.traces, (t) => [
 									startCell(t.startTime),
 									t.traceId,
-									truncate(t.rootSpanName, 30),
+									rootSpanCell(t),
 									formatDurationFromMs(t.durationMs),
+									spanCountCell(t.spanCount),
 									Arr.join(t.services, ", "),
 									t.hasError ? "Yes" : "",
 								]),

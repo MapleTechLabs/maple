@@ -40,6 +40,7 @@ import {
 	GetServiceEndpointSeries,
 	GetServiceOperations,
 	GetServiceProfile,
+	GetServiceRuntimeMetrics,
 	GetServiceRuntimes,
 	GetServiceStatusBreakdown,
 	GetServiceUsage,
@@ -142,6 +143,7 @@ const partialDetail = ({ props, model, queries }: ArgsState, reads: ReadonlyArra
 		sourceMaps: read("sourceMaps"),
 		workloads: INITIAL,
 		runtimes: INITIAL,
+		runtimeMetrics: INITIAL,
 		dependencies: INITIAL,
 		profile: INITIAL,
 		deployBefore: INITIAL,
@@ -233,6 +235,15 @@ const ServiceDetailDef = Html.component({
 				onTab(state, HEADER_TABS, (window) => ({
 					orgId: state.props.context.orgId,
 					input: workloadsInput(state.props.serviceName, window),
+				})),
+		},
+		// Not narrowed by the environment filter: runtime metrics carry no environment column to match.
+		runtimeMetrics: {
+			query: GetServiceRuntimeMetrics,
+			args: (state) =>
+				onTab(state, OVERVIEW, (window) => ({
+					orgId: state.props.context.orgId,
+					input: { serviceName: state.props.serviceName, ...window },
 				})),
 		},
 		issues: {
@@ -842,6 +853,7 @@ export const serviceDetailLayers = [
 	GetServiceUsage.layer,
 	GetServiceWorkloads.layer,
 	GetServiceRuntimes.layer,
+	GetServiceRuntimeMetrics.layer,
 	GetServiceDependencies.layer,
 	GetServiceProfile.layer,
 	ListServiceOpenIssues.layer,
