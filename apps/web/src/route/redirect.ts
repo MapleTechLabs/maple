@@ -306,6 +306,15 @@ const isSecurityRoute = AppRoute.isAnyOf([
 export const securityRouteRedirect = (route: AppRoute, canReadSecurity: boolean): Option.Option<Redirect> =>
 	!canReadSecurity && isSecurityRoute(route) ? redirect(AppRoute.Home({ search: {} }), true) : Option.none()
 
+/** Smart Alerts reads telemetry: a role without `telemetry:read` opening it goes home. */
+export const smartAlertsRouteRedirect = (
+	route: AppRoute,
+	canReadTelemetry: boolean,
+): Option.Option<Redirect> =>
+	!canReadTelemetry && route._tag === "SmartAlerts"
+		? redirect(AppRoute.Home({ search: {} }), true)
+		: Option.none()
+
 // What a role limited to namespaces can open: the telemetry pages whose reads the API keeps to
 // its namespaces, the account, sign-in and plan pages every member has, and the status pages a
 // role may post to. The API refuses the rest.

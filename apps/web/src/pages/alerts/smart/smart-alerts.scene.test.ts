@@ -186,6 +186,31 @@ describe("smart alerts", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("a later page that failed stops the list there, even when the page after it was read", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const after = "off_50"
+					const s = yield* HtmlScene.make(
+						seededSmartAlertsPage({
+							nowMs: SMART_ALERTS_NOW,
+							more: { decision: null, cursors: [SMART_ALERTS_NEXT_CURSOR, after] },
+						}),
+						smartAlertsFixtureProps(ORG),
+					)
+					given(s, shadowScoring(ALL), ROWS, SMART_ALERTS_NEXT_CURSOR)
+					s.loadFailed("pages", pageArgs(null, SMART_ALERTS_NEXT_CURSOR), DOWN)
+					s.loaded("pages", pageArgs(null, after), decisionPage(SMART_ALERTS_OLDER_ROWS, "off_75"))
+					// Page three's rows would sit under page one's with page two's missing between them.
+					s.expect(HtmlLocator.role("row")).toHaveCount(ROWS.length + 1)
+					s.expect(Locator.text("Couldn't load more decisions")).toExist()
+					s.expect(button("Load more")).toHaveCount(0)
+					s.click(button("Try again")).expectExact(RefreshSmartAlerts.make({}))
+					s.resolve(RefreshSmartAlerts, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("a failed read says so and reads again on Try again", () =>
 		expect(
 			run(

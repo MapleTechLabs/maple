@@ -113,28 +113,37 @@ const firstPageOf = (pages: PagesRead): FirstPage => {
 	return AsyncResult.isSuccess(first.result) ? { _tag: "Ready" } : { _tag: "Loading" }
 }
 
+/** The pages read in a row from the first: rows past one that failed or is loading would hide a gap. */
+const readOf = (pages: PagesRead): ReadonlyArray<PagesRead[number]> =>
+	Arr.takeWhile(pages, (entry) => AsyncResult.isSuccess(entry.result))
+
 const rowsOf = (pages: PagesRead): ReadonlyArray<V2SmartAlertsShadowDecision> =>
 	uniqueDecisions(
-		Arr.flatMap(pages, (entry) => (AsyncResult.isSuccess(entry.result) ? entry.result.value.data : [])),
+		Arr.flatMap(readOf(pages), (entry) =>
+			AsyncResult.isSuccess(entry.result) ? entry.result.value.data : [],
+		),
 	)
 
-/** The last page's cursor while it says there is more, and whether a later page is still loading. */
+/** The first later page that is not read yet, whichever page that is: it failed or is loading. */
+const stoppedAtOf = (pages: PagesRead): PagesRead[number] | undefined => {
+	const index = readOf(pages).length
+	return index > 0 ? pages[index] : undefined
+}
+
+/** The last page's cursor while every page is read and it says there is more. */
 const pagingOf = (pages: PagesRead): Paging => {
+	const stopped = stoppedAtOf(pages)
+	if (stopped !== undefined) return { cursor: null, isLoadingMore: !AsyncResult.isFailure(stopped.result) }
 	const last = pages[Num.decrement(pages.length)]
-	if (last === undefined) return { cursor: null, isLoadingMore: false }
-	if (pages.length > 1 && !AsyncResult.isSuccess(last.result) && !AsyncResult.isFailure(last.result))
-		return { cursor: null, isLoadingMore: true }
-	return AsyncResult.isSuccess(last.result) && last.result.value.hasMore
+	return last !== undefined && AsyncResult.isSuccess(last.result) && last.result.value.hasMore
 		? { cursor: last.result.value.nextCursor, isLoadingMore: false }
 		: { cursor: null, isLoadingMore: false }
 }
 
 /** A later page that failed, so the rows above it stay and the read can be tried again. */
 const failedMoreOf = (pages: PagesRead): LoadFailure | null => {
-	const last = pages[Num.decrement(pages.length)]
-	return pages.length > 1 && last !== undefined && AsyncResult.isFailure(last.result)
-		? failureOf(last.result)
-		: null
+	const stopped = stoppedAtOf(pages)
+	return stopped !== undefined && AsyncResult.isFailure(stopped.result) ? failureOf(stopped.result) : null
 }
 
 const HEADER = {

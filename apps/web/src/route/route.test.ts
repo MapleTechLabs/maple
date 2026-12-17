@@ -10,6 +10,7 @@ import {
 	routeRedirect,
 	scopedRoleRedirect,
 	securityRouteRedirect,
+	smartAlertsRouteRedirect,
 	urlToAppRoute,
 } from "./index"
 
@@ -339,6 +340,16 @@ describe("routes", () => {
 				Option.none(),
 			)
 		}
+	})
+
+	test("a role that cannot read telemetry is sent home from /alerts/smart", () => {
+		for (const path of ["/alerts/smart", "/alerts/smart?decision=warn"]) {
+			expect(smartAlertsRouteRedirect(parse(path), false)).toEqual(
+				Option.some({ url: "/", isReplace: true }),
+			)
+			expect(smartAlertsRouteRedirect(parse(path), true)).toEqual(Option.none())
+		}
+		expect(smartAlertsRouteRedirect(parse("/alerts"), false)).toEqual(Option.none())
 	})
 
 	test("/alerts/smart is its own route and keeps its decision filter", () => {

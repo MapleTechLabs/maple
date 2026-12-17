@@ -75,8 +75,15 @@ export const decisionKey = (decision: V2SmartAlertsShadowDecision): string =>
 /** The rows of every page read so far, in order, each once. */
 export const uniqueDecisions = (
 	rows: ReadonlyArray<V2SmartAlertsShadowDecision>,
-): ReadonlyArray<V2SmartAlertsShadowDecision> =>
-	Arr.dedupeWith(rows, (a, b) => decisionKey(a) === decisionKey(b))
+): ReadonlyArray<V2SmartAlertsShadowDecision> => {
+	const seen = new Set<string>()
+	return Arr.filter(rows, (row) => {
+		const key = decisionKey(row)
+		const isFirst = !seen.has(key)
+		seen.add(key)
+		return isFirst
+	})
+}
 
 /**
  * The worker's reason as text. It sends short codes (`scope_cooldown`, `severe_errors, http_5xx`),
