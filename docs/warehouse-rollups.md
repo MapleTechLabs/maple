@@ -150,7 +150,7 @@ a span count bound, or the `spanCount` sort. The default list still pages root s
   never `SpanCount > 0`: such a trace is skipped whenever the page depends on its count or its
   root, and the `root` facet (`traceRootFacetQuery`) counts it as `unknown`. Managed and BYO stores
   do not backfill (it would mean truncating the locator every trace-id read seeks through), so the
-  gap closes as old spans age out. Local stores rebuild the index at schema v72.
+  gap closes as old spans age out. Local stores rebuild the index at schema v74.
 - **A namespace-limited role cannot run it.** The index carries no namespace and is read
   unfiltered, so a read that answers from it is refused for such a role (`docs/custom-roles.md`).
   The default list is not affected.

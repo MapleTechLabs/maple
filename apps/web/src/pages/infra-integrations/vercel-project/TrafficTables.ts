@@ -252,9 +252,8 @@ const patternLogsHref = (projectId: string, time: TimeSearch, search: string | n
 type ErrorPattern = VercelInfraProjectDetailResponse["errors"][number]
 
 const ErrorRow = <M>(h: H<M>, error: ErrorPattern, projectId: string, time: TimeSearch, clock: Clock) =>
-	h.div
+	HStack(h, { align: "start", gap: "4", className: ROW_CLASS })
 		.key(`${error.source}:${error.pattern}`)
-		.class(cn(ROW_CLASS, "items-start"))
 		.children(
 			VStack(h, { gap: "1", className: LEAD_COLUMN }).children(
 				HStack(h, { gap: "2", align: "baseline", className: "min-w-0" }).children(

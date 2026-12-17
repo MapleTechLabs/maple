@@ -121,14 +121,6 @@ export function supabaseApiTrafficTotalsSQL() {
 		.format("JSON")
 }
 
-export interface SupabaseApiTopPathsOutput {
-	readonly method: string
-	readonly path: string
-	readonly requests: number
-	readonly errors5xx: number
-	readonly p95OriginMs: number
-}
-
 /** The ten busiest (method, path) pairs of one project's edge requests. */
 export function supabaseApiTopPathsSQL() {
 	return from(Datasources.logs)
@@ -149,15 +141,6 @@ export function supabaseApiTopPathsSQL() {
 export interface SupabaseLogIssuesOpts {
 	/** Scope to the `projectRef` param; otherwise every project of the org. */
 	readonly byProject: boolean
-}
-
-export interface SupabaseLogIssuesOutput {
-	readonly projectRef: string
-	readonly source: string
-	readonly message: string
-	readonly count: number
-	readonly lastSeen: DateTime.Utc
-	readonly maxSeverity: number
 }
 
 /**

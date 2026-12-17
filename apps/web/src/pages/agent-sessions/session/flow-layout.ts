@@ -136,7 +136,9 @@ const assignColumns = (groups: ReadonlyArray<FlowGroup>): ReadonlyArray<Readonly
 	Arr.forEach(groups, (group) => {
 		const parent = group.parentSpanId === undefined ? -1 : (indexById.get(group.parentSpanId) ?? -1)
 		const sibling = open.get(parent)
-		const column = sibling === undefined ? undefined : columns[sibling.column]
+		const column = Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(sibling), (sibling) => columns[sibling.column]),
+		)
 		if (sibling !== undefined && column !== undefined && groupStartMs(group) < sibling.endMs) {
 			column.push(group)
 			sibling.endMs = Num.ReducerMax.combine(sibling.endMs, groupEndMs(group))

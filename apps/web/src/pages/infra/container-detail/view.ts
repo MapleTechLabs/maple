@@ -10,6 +10,7 @@ import type { ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { HStack, VStack } from "@maple/views/kit/Stack"
+import { Typography } from "@maple/views/kit/Typography"
 import { formatSeconds } from "@maple/views/lib/infra-chart-units"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -26,10 +27,12 @@ import {
 	createAlertHref,
 	LinkedMetaRow,
 	logsHrefForResource,
+	metricExplorerHref,
 	RailLinksGroup,
 	tracesHrefForResource,
 } from "../kit/DetailPivots"
 import { failureOf, valueOf } from "../kit/results"
+import { InfraNoDataGuide } from "../kit/InfraNoDataGuide"
 import { StackedMetricsPanel } from "../kit/StackedMetricsPanel"
 import { ContainerDetailMessage as Msg, type H } from "./ContainerDetailPage"
 
@@ -39,32 +42,54 @@ type SummaryRead = AsyncResult.AsyncResult<ContainerSummary, LoadFailure>
 const DEFAULT_PRESET = "1h"
 
 export const CONTAINER_METRIC_STRIPS: ReadonlyArray<
-	Readonly<{ metric: ContainerMetric; label: string; caption: string; seriesLabel: string }>
+	Readonly<{
+		metric: ContainerMetric
+		label: string
+		caption: string
+		seriesLabel: string
+		emptyHint: string
+		metricName: string
+	}>
 > = [
-	{ metric: "cpu", label: "CPU", caption: "Container CPU utilization", seriesLabel: "CPU" },
+	{
+		metric: "cpu",
+		label: "CPU",
+		caption: "Container CPU utilization",
+		seriesLabel: "CPU",
+		emptyHint: "Requires docker_stats receiver emitting container.cpu.utilization",
+		metricName: "container.cpu.utilization",
+	},
 	{
 		metric: "memory_percent",
 		label: "Memory / limit",
 		caption: "Share of configured memory limit",
 		seriesLabel: "Memory / limit",
+		emptyHint: "Requires docker_stats container.memory.percent and a container memory limit",
+		metricName: "container.memory.percent",
 	},
 	{
 		metric: "memory_bytes",
 		label: "Memory",
 		caption: "Working memory footprint",
 		seriesLabel: "Memory usage",
+		emptyHint: "Requires docker_stats receiver emitting container.memory.usage.total",
+		metricName: "container.memory.usage.total",
 	},
 	{
 		metric: "network",
 		label: "Network I/O",
 		caption: "Container RX / TX throughput",
 		seriesLabel: "Network I/O",
+		emptyHint: "Requires docker_stats receiver emitting container.network.io.*",
+		metricName: "container.network.io.usage.rx_bytes",
 	},
 	{
 		metric: "disk_io",
 		label: "Block I/O",
 		caption: "Disk read / write activity",
 		seriesLabel: "Block I/O",
+		emptyHint: "Requires docker_stats receiver emitting container.blockio.*",
+		metricName: "container.blockio.io_service_bytes_recursive",
 	},
 ]
 
@@ -168,11 +193,14 @@ const Stats = (h: H, summary: Summary) =>
 type Search = Parameters<typeof canWidenTimeRange>[0]
 
 const NoData = (h: H, search: Search) =>
-	EmptyMessage(h, { dashed: true, className: "flex flex-col items-center gap-3 py-12" }).children(
-		h.p.children(
-			"This container sent no metrics in this window. It may have stopped earlier: try a wider range, or go back to the containers list.",
+	EmptyMessage(h, {
+		dashed: true,
+		className: "flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-left",
+	}).children(
+		Typography(h, { size: "sm", tone: "muted", className: "min-w-0 flex-1" }).children(
+			"This container sent no metrics in this window. It may have stopped earlier — try a wider range or follow the checks below.",
 		),
-		HStack(h, { gap: "2", justify: "center", wrap: true }).children(
+		HStack(h, { gap: "2", wrap: true, className: "shrink-0" }).children(
 			canWidenTimeRange(search, DEFAULT_PRESET) &&
 				Button(h, { variant: "outline", size: "sm" }, ["Show last 7 days"]).on(
 					"click",
@@ -204,6 +232,9 @@ export const SummaryArea = (h: H, summary: SummaryRead, search: Search) => {
 }
 
 export type MetricsAreaInputs = Readonly<{
+	containerName: string
+	hostName: string | undefined
+	timeSearch: TimeSearch
 	/** The container's summary, for the memory limit its percent chart divides by. */
 	summary: Summary | null
 	series: Readonly<Record<ContainerMetric, SeriesRead>>
@@ -218,6 +249,16 @@ export type MetricsAreaInputs = Readonly<{
 export const MetricsArea = (h: H, inputs: MetricsAreaInputs) =>
 	StackedMetricsPanel(h, {
 		idPrefix: "container",
+		emptyGuide: InfraNoDataGuide(h, {
+			target: {
+				kind: "container",
+				containerName: inputs.containerName,
+				containerId: inputs.summary?.containerId,
+				hostName: inputs.hostName,
+			},
+			timeSearch: inputs.timeSearch,
+			onOpenInstall: Msg.ClickedOpenInstall(),
+		}),
 		strips: Arr.map(CONTAINER_METRIC_STRIPS, (strip) => ({
 			...strip,
 			series: inputs.series[strip.metric],
@@ -227,6 +268,15 @@ export const MetricsArea = (h: H, inputs: MetricsAreaInputs) =>
 					? absoluteOf("bytes", inputs.summary?.memoryLimitBytes)
 					: undefined,
 			showThreshold: strip.metric === "cpu" || strip.metric === "memory_percent",
+			exploreHref: metricExplorerHref({
+				metricName: strip.metricName,
+				attributes: [
+					["container.name", inputs.containerName],
+					["host.name", inputs.hostName],
+				],
+				timeSearch: inputs.timeSearch,
+			}),
+			exploreLabel: `Open ${strip.metricName} in Metrics Explorer`,
 		})),
 		charts: inputs.charts,
 		initChart: inputs.initChart,

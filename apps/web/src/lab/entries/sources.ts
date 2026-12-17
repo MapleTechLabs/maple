@@ -38,8 +38,14 @@ export const lab = nativeShellLab("Sources", {
 			// The lab's URL is its own: the page opens on the item's step whatever it says.
 			props: (_route, envelope) => ({
 				search: {
-					...(c.platform !== undefined && { platform: c.platform }),
-					...(c.integration !== undefined && { integration: c.integration }),
+					...Option.match(Option.fromUndefinedOr(c.platform), {
+						onNone: () => undefined,
+						onSome: (platform) => ({ platform }),
+					}),
+					...Option.match(Option.fromUndefinedOr(c.integration), {
+						onNone: () => undefined,
+						onSome: (integration) => ({ integration }),
+					}),
 				},
 				...envelope,
 				// The grants come from the session, as with Clerk.

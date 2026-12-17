@@ -2,7 +2,7 @@ import { cn } from "@maple/ui/lib/utils"
 
 /**
  * `SplitButton`'s two halves: the classes that join an action button and its chevron menu trigger
- * into one control. Pass the result as `className` to `button` / `linkButton` / `refreshButton`.
+ * into one control. Pages set the `split` option on `Button` or `LinkButton`.
  */
 export const splitButtonClass = (part: "lead" | "tail", variant: "default" | "outline" = "default"): string =>
 	part === "lead"

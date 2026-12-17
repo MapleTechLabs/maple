@@ -11,6 +11,7 @@ import { BackdropBar } from "@maple/views/kit/Meter"
 import { PanelHeader } from "@maple/views/kit/Panel"
 import { SortButton, TableCell, TableHead, ariaSort } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
+import { Option } from "effect"
 
 // The shared cells of the tab tables.
 
@@ -90,12 +91,11 @@ export const tableTitle = (
 ) =>
 	PanelHeader(h, {
 		title: options.title,
-		scope:
-			options.count === undefined
-				? undefined
-				: Typography(h, { size: "2xs", tone: "subtle", numeric: true }).children(
-						String(options.count),
-					),
+		scope: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(options.count), (count) =>
+				Typography(h, { size: "2xs", tone: "subtle", numeric: true }).children(String(count)),
+			),
+		),
 		action: options.action,
 	})
 

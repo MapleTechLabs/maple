@@ -3,7 +3,7 @@ import type {
 	AnomalySignalType,
 	AnomalyTriageStatus,
 } from "@maple/domain/http/anomalies"
-import { TONE_FILL, TONE_SOFT, TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
+import { TONE_FILL, TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
 import type { IconName } from "../kit/icon.helpers"
 
 // How an anomaly draws: its signal glyph, severity tone, triage chip and meta pill size.
@@ -18,8 +18,6 @@ export const SIGNAL_ICON_NAME = {
 } as const satisfies Record<AnomalySignalType, IconName>
 
 export interface SeverityTone {
-	/** Badge/chip classes, e.g. TONE_SOFT.crit. */
-	readonly badge: string
 	/** Solid accent (left bar, dots). */
 	readonly accent: string
 	/** Plain text tone. */
@@ -29,7 +27,6 @@ export interface SeverityTone {
 }
 
 const severityToneOf = (tone: Tone): SeverityTone => ({
-	badge: TONE_SOFT[tone],
 	accent: TONE_FILL[tone],
 	text: TONE_TEXT[tone],
 	tone,

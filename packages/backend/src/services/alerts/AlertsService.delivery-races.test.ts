@@ -106,6 +106,40 @@ const seedQueuedPage = (
 		return alerts
 	})
 
+/** Six more open incidents of the seeded page's rule, each with a queued trigger: one digest of seven. */
+const seedDigestRows = (testDb: TestDb) =>
+	Effect.forEach(
+		Arr.range(1, 6),
+		(index) =>
+			Effect.promise(() =>
+				executeSql(
+					testDb,
+					`with page as (select * from alert_delivery_events where id = $1)
+					 , incident as (
+					   insert into alert_incidents (
+					     id, org_id, rule_id, incident_key, rule_name, group_key, signal_type,
+					     severity, status, comparator, threshold, first_triggered_at,
+					     last_triggered_at, dedupe_key, created_at, updated_at
+					   ) select $2, org_id, rule_id, $2, 'Rule', $3, 'error_rate', 'critical', 'open',
+					     'gt', 5, now(), now(), $2, now(), now() from page
+					   returning id
+					 )
+					 insert into alert_delivery_events (
+					   id, org_id, incident_id, rule_id, destination_id, delivery_key, event_type,
+					   attempt_number, status, scheduled_at, payload_json, created_at, updated_at
+					 ) select $4, org_id, $2, rule_id, destination_id, $3, 'trigger', 1, 'queued',
+					   scheduled_at, payload_json, created_at, updated_at from page`,
+					[
+						"00000000-0000-4000-8000-000000000502",
+						`00000000-0000-4000-8000-00000000060${index}`,
+						`digest-${index}`,
+						`00000000-0000-4000-8000-00000000070${index}`,
+					],
+				),
+			),
+		{ discard: true },
+	)
+
 const emailDestination = (
 	alerts: Alerts,
 	orgId: ReturnType<typeof asOrgId>,
@@ -172,38 +206,7 @@ describe("AlertsService delivery races", () => {
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(fixedTime)
 			const alerts = yield* seedQueuedPage(testDb, "digest_lease", emailDestination)
-			// Six more open incidents of the same rule, each with a queued trigger: one digest of seven.
-			yield* Effect.forEach(
-				Arr.range(1, 6),
-				(index) =>
-					Effect.promise(() =>
-						executeSql(
-							testDb,
-							`with page as (select * from alert_delivery_events where id = $1)
-							 , incident as (
-							   insert into alert_incidents (
-							     id, org_id, rule_id, incident_key, rule_name, group_key, signal_type,
-							     severity, status, comparator, threshold, first_triggered_at,
-							     last_triggered_at, dedupe_key, created_at, updated_at
-							   ) select $2, org_id, rule_id, $2, 'Rule', $3, 'error_rate', 'critical', 'open',
-							     'gt', 5, now(), now(), $2, now(), now() from page
-							   returning id
-							 )
-							 insert into alert_delivery_events (
-							   id, org_id, incident_id, rule_id, destination_id, delivery_key, event_type,
-							   attempt_number, status, scheduled_at, payload_json, created_at, updated_at
-							 ) select $4, org_id, $2, rule_id, destination_id, $3, 'trigger', 1, 'queued',
-							   scheduled_at, payload_json, created_at, updated_at from page`,
-							[
-								"00000000-0000-4000-8000-000000000502",
-								`00000000-0000-4000-8000-00000000060${index}`,
-								`digest-${index}`,
-								`00000000-0000-4000-8000-00000000070${index}`,
-							],
-						),
-					),
-				{ discard: true },
-			)
+			yield* seedDigestRows(testDb)
 			const first = yield* Effect.forkChild(alerts.runSchedulerTick())
 			// The digest goes to three members at 14s each, past the lease, while a second worker drains.
 			yield* Effect.forEach(Arr.range(1, 40), () => TestClock.adjust(Duration.seconds(1)))
@@ -290,6 +293,84 @@ describe("AlertsService delivery races", () => {
 			}).pipe(Effect.provide(makeLayer(testDb, warehouse(), {}, slowEmail)))
 		},
 	)
+
+	// A digest the guard stops before anyone receives it spends no attempt: its rows stay claimed and
+	// the next claim after the lease sends the digest, still on attempt 1.
+	it.effect("a digest stopped for its lease keeps its attempt and is sent by the next claim", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<string> = []
+		const pace = { slow: true }
+		// The first send outlasts the stop point while every renewal is refused.
+		const email = {
+			...stubEmailService(),
+			send: (to: string) =>
+				Effect.sleep(Duration.seconds(pace.slow ? 30 : 1)).pipe(
+					Effect.andThen(Effect.sync(() => sent.push(to))),
+				),
+		}
+		const rows = () =>
+			Effect.promise(() =>
+				testDb.pglite.query<{ status: string; attempt_number: number }>(
+					"select status, attempt_number from alert_delivery_events order by delivery_key",
+				),
+			).pipe(Effect.map((result) => result.rows))
+
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(fixedTime)
+			const alerts = yield* seedQueuedPage(testDb, "digest_stop", emailDestination)
+			yield* seedDigestRows(testDb)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`CREATE FUNCTION refuse_renewals() RETURNS trigger AS $$
+					 BEGIN
+					   IF OLD.status = 'processing' AND NEW.status = 'processing'
+					      AND NEW.claimed_by = OLD.claimed_by
+					      AND NEW.claim_expires_at IS DISTINCT FROM OLD.claim_expires_at THEN
+					     RAISE EXCEPTION 'renewal refused';
+					   END IF;
+					   RETURN NEW;
+					 END $$ LANGUAGE plpgsql`,
+					[],
+				),
+			)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`CREATE TRIGGER refuse_renewals BEFORE UPDATE ON alert_delivery_events
+					 FOR EACH ROW EXECUTE FUNCTION refuse_renewals()`,
+					[],
+				),
+			)
+			const first = yield* Effect.forkChild(alerts.runSchedulerTick())
+			yield* Effect.forEach(Arr.range(1, 60), () => TestClock.adjust(Duration.seconds(1)))
+			yield* Fiber.join(first)
+
+			assert.deepStrictEqual(sent, [])
+			const stopped = yield* rows()
+			assert.lengthOf(stopped, 7)
+			assert.isTrue(
+				Arr.every(stopped, (row) => row.status === "processing" && row.attempt_number === 1),
+			)
+
+			yield* Effect.promise(() =>
+				executeSql(testDb, "DROP TRIGGER refuse_renewals ON alert_delivery_events", []),
+			)
+			pace.slow = false
+			const second = yield* Effect.forkChild(alerts.runSchedulerTick())
+			yield* Effect.forEach(Arr.range(1, 30), () => TestClock.adjust(Duration.seconds(1)))
+			yield* Fiber.join(second)
+
+			assert.deepStrictEqual(Arr.sort(sent, Order.String), [
+				"lead@acme.test",
+				"oncall@acme.test",
+				"ops@acme.test",
+			])
+			const landed = yield* rows()
+			assert.lengthOf(landed, 7)
+			assert.isTrue(Arr.every(landed, (row) => row.status === "success" && row.attempt_number === 1))
+		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), {}, email)))
+	})
 
 	it.effect("a page whose success write fails once is not sent again", () => {
 		const testDb = createTestDb(trackedDbs)

@@ -112,13 +112,14 @@ export const DashboardRow = (h: H, context: RowContext, dashboard: ListDashboard
 	const isFocused = context.focusedId === dashboard.id
 	const widgets = `${dashboard.widgetCount} ${pluralize(dashboard.widgetCount, "widget")}`
 	const name = displayName(dashboard.name)
-	const row = h.div.key(dashboard.id).attrs({
-		class: cn(
+	const row = HStack(h, {
+		className: cn(
 			ROW_FOCUSED_CLASS,
-			"group relative flex items-center border-b border-border last:border-b-0 hover:bg-surface-sunken active:bg-surface-sunken focus-within:bg-surface-sunken",
+			"group relative border-b border-border last:border-b-0 hover:bg-surface-sunken active:bg-surface-sunken focus-within:bg-surface-sunken",
 		),
-		...rowFocusAttributes(isFocused),
 	})
+		.key(dashboard.id)
+		.attrs({ ...rowFocusAttributes(isFocused) })
 	return (isFocused ? row.ref(DashboardsFocusedRow) : row).children(
 		h.span.attrs({
 			"aria-hidden": "true",

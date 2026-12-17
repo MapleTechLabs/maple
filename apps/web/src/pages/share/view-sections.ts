@@ -12,7 +12,6 @@ import { IconButton } from "@maple/views/kit/IconButton"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { Array as Arr } from "effect"
 import { ShareMessage } from "./def"
 
@@ -24,16 +23,16 @@ const TabBar = (h: H, section: DashboardSection, activeTabId: string) =>
 		.children(
 			Arr.map(section.tabs, (tab) => {
 				const isActive = tab.id === activeTabId
-				return h.div
+				return HStack(h, {
+					gap: "1",
+					className: cn(
+						"group/tab shrink-0 border-b-2 px-2 py-1 text-xs",
+						isActive
+							? "border-primary text-foreground"
+							: "border-transparent text-muted-foreground hover:text-foreground active:text-foreground",
+					),
+				})
 					.key(tab.id)
-					.class(
-						cn(
-							"group/tab flex shrink-0 items-center gap-1 border-b-2 px-2 py-1 text-xs",
-							isActive
-								? "border-primary text-foreground"
-								: "border-transparent text-muted-foreground hover:text-foreground active:text-foreground",
-						),
-					)
 					.children(
 						Pressable(h, { className: "min-w-0 max-w-48 font-medium outline-none" })
 							.attrs({ role: "tab", "aria-selected": isActive ? "true" : "false" })
@@ -105,7 +104,7 @@ export const SharedSection = <R>(
 				hasTabs &&
 					!isCollapsed &&
 					h.div.class("ml-2 min-w-0 flex-1").children(TabBar(h, section, activeTabId)),
-				h.div.class(cn(hstackClass({ gap: "1" }), !hasTabs && "ml-auto")),
+				HStack(h, { gap: "1", className: cn(!hasTabs && "ml-auto") }),
 			),
 			!isCollapsed &&
 				(grid === null

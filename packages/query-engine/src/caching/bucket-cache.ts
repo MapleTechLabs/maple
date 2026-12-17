@@ -29,7 +29,6 @@ export type {
 	BucketCacheOutcome,
 	BucketCacheRequest,
 	BucketCacheSegmentData,
-	BucketedCacheData,
 	CachedBucket,
 	CoalesceMissingRangesOptions,
 	MissingRange,

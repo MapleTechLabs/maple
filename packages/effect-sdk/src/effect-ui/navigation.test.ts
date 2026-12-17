@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from "@effect/vitest"
-import { Array as Arr, Context, Effect, Exit, Option } from "effect"
+import { Array as Arr, Context, Effect, Exit, Option, String as Str } from "effect"
 import { makeSpanBuffer } from "../shared/flushable-tracer.js"
 import { nowNanos } from "../shared/time.js"
-import { releaseSpan, makeNavigations } from "./navigation.js"
+import { markCommandSpan, markSpanWorking, releaseSpan, makeNavigations } from "./navigation.js"
 
-const setup = () => {
+const setup = (
+	isHidden: () => boolean = () => false,
+	isNameExportable: (name: string) => boolean = () => true,
+) => {
 	const buffer = makeSpanBuffer()
-	const navigations = makeNavigations()
+	const navigations = makeNavigations({ isHidden, isNameExportable })
 	const tracer = Effect.runSync(
 		Effect.map(Effect.provide(Effect.tracer, buffer.tracerLayer), navigations.wrap),
 	)
@@ -69,6 +72,95 @@ describe("Effect UI navigation spans", () => {
 		const { buffer, navigations } = setup()
 		navigations.start(pageload)
 		vi.advanceTimersByTime(2_000)
+		expect(buffer.drain()).toEqual([])
+		vi.useRealTimers()
+	})
+	it("a capped navigation names the children it still waited on", () => {
+		vi.useFakeTimers()
+		const { buffer, navigations, start } = setup()
+		navigations.start(pageload)
+		start("maple/ReadAlertDestinations")
+		start("LoadToasts")
+		start("LoadToasts")
+		markCommandSpan(start("ToastWork"))
+		vi.advanceTimersByTime(30_000)
+		const attributes = Option.map(
+			Arr.findFirst(buffer.drain(), (span) => span.name === "pageload Services"),
+			(span) => Arr.map(span.attributes, (kv) => [kv.key, kv.value] as const),
+		)
+		expect(Option.getOrElse(attributes, () => [])).toEqual(
+			expect.arrayContaining([
+				["maple.navigation.interrupted", { boolValue: true }],
+				["maple.navigation.pending", { stringValue: "LoadToasts,maple/ReadAlertDestinations" }],
+				["maple.navigation.pending_commands", { intValue: 1 }],
+			]),
+		)
+		vi.useRealTimers()
+	})
+
+	it("a capped navigation names only the children that held it and the app would export", () => {
+		vi.useFakeTimers()
+		const { buffer, navigations, start } = setup(
+			() => true,
+			(name) => !Str.startsWith("internal/")(name),
+		)
+		navigations.start({ ...pageload, startTime: nowNanos() })
+		start("maple/ReadServices")
+		start("internal/Poll")
+		markCommandSpan(start("ToastWork"))
+		vi.advanceTimersByTime(30_000)
+		const pending = Option.flatMap(
+			Arr.findFirst(buffer.drain(), (span) => span.name === "pageload Services"),
+			(span) => Arr.findFirst(span.attributes, (kv) => kv.key === "maple.navigation.pending"),
+		)
+		expect(Option.map(pending, (kv) => kv.value)).toEqual(
+			Option.some({ stringValue: "maple/ReadServices" }),
+		)
+		vi.useRealTimers()
+	})
+
+	it("while the page is hidden only a child with traced work holds the navigation", () => {
+		vi.useFakeTimers()
+		const { buffer, navigations, start } = setup(() => true)
+		navigations.start({ ...pageload, startTime: nowNanos() })
+		const fetch = start("LoadServices")
+		markCommandSpan(fetch)
+		markSpanWorking(fetch)
+		markCommandSpan(start("ToastWork"))
+		// A query or any other child holds the navigation while hidden, traced work or not.
+		const query = start("ReadServices")
+		vi.advanceTimersByTime(1_000)
+		// The fetch and the query are still in flight, so the page load waits for them.
+		expect(buffer.drain()).toEqual([])
+		fetch.end(nowNanos(), Exit.void)
+		vi.advanceTimersByTime(200)
+		expect(Arr.map(buffer.drain(), (span) => span.name)).toEqual(["LoadServices"])
+		query.end(nowNanos(), Exit.void)
+		vi.advanceTimersByTime(200)
+		const parent = Arr.findFirst(buffer.drain(), (span) => span.name === "pageload Services")
+		expect(Option.map(parent, (span) => Arr.map(span.attributes, (kv) => kv.key))).toEqual(
+			Option.some(expect.arrayContaining(["maple.navigation.hidden"])),
+		)
+		expect(
+			Option.map(parent, (span) =>
+				Arr.map(span.attributes, (kv) => kv.key).includes("maple.navigation.interrupted"),
+			),
+		).toEqual(Option.some(false))
+		vi.useRealTimers()
+	})
+
+	it("a page shown again before the quiet period ends waits for its Command again", () => {
+		vi.useFakeTimers()
+		let hidden = false
+		const { buffer, navigations, start } = setup(() => hidden)
+		navigations.start({ ...pageload, startTime: nowNanos() })
+		markCommandSpan(start("ToastWork"))
+		hidden = true
+		navigations.visibilityChanged()
+		vi.advanceTimersByTime(100)
+		hidden = false
+		navigations.visibilityChanged()
+		vi.advanceTimersByTime(1_000)
 		expect(buffer.drain()).toEqual([])
 		vi.useRealTimers()
 	})

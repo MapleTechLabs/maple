@@ -327,7 +327,9 @@ export const previewGatesOf = (
 		window,
 	)
 	const panel = toPanelType(widget.visualization, widget.display.chartId)
-	const range = widget.timeRange === undefined ? undefined : { widgetTimeRange: widget.timeRange }
+	const range = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(widget.timeRange), (timeRange) => ({ widgetTimeRange: timeRange })),
+	)
 	const gate = planWidget({
 		orgId: props.context.orgId,
 		dataSource: widget.dataSource,

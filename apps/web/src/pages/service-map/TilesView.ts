@@ -7,7 +7,7 @@ import { styleText } from "@maple/views/kit/style-text"
 import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 import { Mount } from "effect/ui"
 import { MountTilesScene, WatchSceneTheme, WatchTilesClock } from "./SceneMounts"
-import { connectedIds, formatRate, health, HEALTH_COLOR, HEALTH_LABEL } from "./model/three/spatial-layout"
+import { connectedIds, formatRate, health, HEALTH_LABEL } from "./model/three/spatial-layout"
 import type { Node3D, Topology3D } from "./model/three/types"
 import { type Biome, biomeOf, biomesFor } from "./model/tiles/biome"
 import {
@@ -98,7 +98,7 @@ const CARD_CLASS = `absolute bottom-3 left-1/2 w-96 max-w-[calc(100%-6.5rem)] -t
 export const healthDot = <M>(h: Html.H<M>, errorRate: number) =>
 	StatusDot(h, { tone: "custom" }).attr(
 		"style",
-		styleText({ backgroundColor: HEALTH_COLOR[health(errorRate)] }),
+		styleText({ backgroundColor: `var(--map-${health(errorRate)})` }),
 	)
 
 const TIME_OF_DAY = { dawn: "Dawn", day: "Day", dusk: "Dusk", night: "Night" } as const
@@ -470,7 +470,7 @@ const footer = <M>(h: Html.H<M>, model: Model) =>
 				HStack(h, { gap: "1", as: "span" }).children(
 					StatusDot(h, { tone: "custom" }).attr(
 						"style",
-						styleText({ backgroundColor: HEALTH_COLOR[status] }),
+						styleText({ backgroundColor: `var(--map-${status})` }),
 					),
 					HEALTH_LABEL[status],
 				),

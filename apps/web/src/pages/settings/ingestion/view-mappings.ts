@@ -4,7 +4,6 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { V2AttributeMapping, V2Recommendation } from "@maple/domain/http/v2"
 import { formatNumber } from "@maple/ui/lib/format"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Button, type ButtonOptions, LinkButton } from "@maple/views/kit/Button"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
@@ -32,7 +31,6 @@ import { SwitchControl } from "@maple/views/kit/Switch"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { docsUrl } from "../../../kit/docs"
@@ -45,9 +43,9 @@ import { canManageMappings, failureOf, type IngestionCtx, IngestionTabMessage as
 type H = Html.H<Msg>
 
 const KIND_TAG = {
-	rename: { label: RECOMMENDATION_KIND_LABEL.rename, className: TONE_TEXT.info },
-	"double-emission": { label: RECOMMENDATION_KIND_LABEL["double-emission"], className: TONE_TEXT.warn },
-	naming: { label: RECOMMENDATION_KIND_LABEL.naming, className: TONE_TEXT.warn },
+	rename: { label: RECOMMENDATION_KIND_LABEL.rename, tone: "info" },
+	"double-emission": { label: RECOMMENDATION_KIND_LABEL["double-emission"], tone: "warn" },
+	naming: { label: RECOMMENDATION_KIND_LABEL.naming, tone: "warn" },
 } as const
 const STATUS_BADGE = {
 	open: { label: RECOMMENDATION_STATUS_LABEL.open, variant: "secondary" },
@@ -129,9 +127,8 @@ const recommendationActions = (h: H, ctx: IngestionCtx, issue: V2Recommendation)
 			ctx,
 			"recommendations:triage",
 			{
-				variant: "ghost",
+				variant: "ghost-muted",
 				size: "sm",
-				className: typographyClass({ tone: "muted", hoverTone: "foreground" }),
 				isLoading: isPending,
 			},
 			["Dismiss"],
@@ -149,9 +146,7 @@ const recommendationRow = (h: H, ctx: IngestionCtx, issue: V2Recommendation) => 
 	})
 		.key(issue.id)
 		.children(
-			Eyebrow(h, { variant: "mono", className: cn("w-20 shrink-0 pt-0.5", kind.className) }, [
-				kind.label,
-			]),
+			Eyebrow(h, { variant: "mono", className: "w-20 shrink-0 pt-0.5", tone: kind.tone }, [kind.label]),
 			Spaced(h, { space: "1", fill: true }).children(
 				TextLink(h, {
 					href: `/recommendations/${encodeURIComponent(issue.id)}`,
@@ -253,14 +248,14 @@ const mappingRow = (h: H, ctx: IngestionCtx, mapping: V2AttributeMapping) => {
 	const lockedItem = canManageMappings(ctx.props)
 		? {}
 		: { isDisabled: true, tooltip: { content: [denialReason("attribute_mappings:manage")] } }
-	return h.div
+	return HStack(h, {
+		gap: "3",
+		className: cn(
+			"hover:bg-surface-sunken active:bg-surface-sunken border-t px-4 py-2.5",
+			!mapping.enabled && "text-muted-foreground",
+		),
+	})
 		.key(mapping.id)
-		.class(
-			cn(
-				"hover:bg-surface-sunken active:bg-surface-sunken flex items-center gap-3 border-t px-4 py-2.5",
-				!mapping.enabled && "text-muted-foreground",
-			),
-		)
 		.children(
 			TruncatedText(h, { text: mapping.name, className: "w-28 shrink-0 text-sm md:w-40" }),
 			HStack(h, {

@@ -127,30 +127,11 @@ const measures = ($: CloudflareMetricsAccessor, spec: BreakdownSpec) => ({
 	bytes: spec.bytesMetric ? CH.sumIf($.Value, $.MetricName.eq(spec.bytesMetric)) : CH.lit(0),
 })
 
-export interface CloudflareZoneBreakdownTotalsOutput {
-	/** The dimension value (poller-capped: top N per window, tail folded into "other"). */
-	readonly key: string
-	readonly requests: number
-	readonly errors5xx: number
-	readonly bytes: number
-}
-
 export interface CloudflareZoneBreakdownTimeseriesOutput {
 	/** Bucket start, ISO-8601 UTC. */
 	readonly bucket: string
 	readonly key: string
 	readonly requests: number
-}
-
-export interface CloudflareZoneBreakdownCoverageOutput {
-	/**
-	 * Earliest datapoint for this breakdown inside the window, ISO-8601 UTC, or "" when the metric
-	 * has no rows at all. Distinguishes "no traffic" from "not collected yet" — these metrics only
-	 * exist from the poller's first tick forward, so a historical window is legitimately empty.
-	 */
-	readonly coverageStart: string
-	/** Requests attributed to a returned key — compare against the zone total for coverage. */
-	readonly attributedRequests: number
 }
 
 const breakdownConditions = (

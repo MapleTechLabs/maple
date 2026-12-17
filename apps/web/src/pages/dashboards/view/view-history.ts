@@ -59,8 +59,7 @@ const VersionItem = (h: H, version: VersionRow, isPreviewing: boolean, isCurrent
 								h,
 								{
 									variant: "label",
-									tone: isPreviewing ? "primary" : "subtle",
-									...(!isPreviewing && { className: "group-hover:text-foreground-soft" }),
+									tone: isPreviewing ? "primary" : "interactive",
 								},
 								[KIND_LABEL[version.changeKind]],
 							),

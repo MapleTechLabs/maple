@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
+import { hiddenNamesIn } from "@maple/views/charts/chart"
 import { ChartError, ChartLoading } from "@maple/views/kit/ChartState"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import type { ChartRuntime, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
@@ -10,42 +11,74 @@ import { MiddleTruncate } from "@maple/views/kit/MiddleTruncate"
 import { Panel } from "@maple/views/kit/Panel"
 import { type ChartAbsolute, formatSeriesValue } from "@maple/views/lib/infra-chart-units"
 import { AsyncResult } from "effect/reactivity"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SeriesData } from "./series"
-import { SeriesLegend } from "./SeriesLegend"
+import { SeriesLegend, type SeriesLegendItem } from "./SeriesLegend"
 
 // The infra chart cards (Effect UI): `page/kit/k8s-chart`'s Kubernetes metric card and
-// `page/kit/series-legend`' host series legend.
+// `page/kit/series-legend`' host series legend. Multi-series legends are interactive: hover dims
+// siblings to isolate one series, click toggles a series off/on.
 
 const K8S_CHART_HEIGHT = 280
+
+export const interactiveSeriesLegendItem = <M>(
+	info: InfraSeriesInfo,
+	name: string,
+	hidden: ReadonlyArray<string>,
+	onMessage: ((message: Chart.Message) => M) | undefined,
+): Partial<SeriesLegendItem<M>> => {
+	const canInteract = onMessage !== undefined && info.series.length > 1
+	if (!canInteract) return {}
+	const isHidden = hidden.includes(name)
+	const isActive = info.focusedKey === name
+	const isMuted = isHidden || (info.focusedKey !== null && !isActive)
+	const keys = [...info.series]
+	return {
+		isHidden,
+		isActive,
+		isMuted,
+		onClick: onMessage(Chart.Message.ToggledLegendSeries({ key: name, keys })),
+		onHoverStart: onMessage(Chart.Message.ChangedActiveGroup({ maybeGroup: Option.some(name) })),
+		onHoverEnd: onMessage(Chart.Message.ChangedActiveGroup({ maybeGroup: Option.none() })),
+		onFocus: onMessage(Chart.Message.ChangedLegendFocus({ maybeKey: Option.some(name) })),
+		onBlur: onMessage(Chart.Message.ChangedLegendFocus({ maybeKey: Option.none() })),
+	}
+}
 
 /** The series legend above a Kubernetes plot. */
 export const K8sSeriesSummary =
 	<M>(h: Html.H<M>, className = "mb-3") =>
-	(info: InfraSeriesInfo) =>
-		SeriesLegend(h, {
+	(info: InfraSeriesInfo, onMessage?: (message: Chart.Message) => M) => {
+		const hidden = hiddenNamesIn(info.hiddenKeys, info.series)
+		return SeriesLegend(h, {
 			className: cn("justify-start", className),
 			items: Arr.map(info.series, (name) => {
 				const value = info.lastValues[name]
+				const label = info.labelFor(name)
 				return {
 					key: name,
-					label: info.labelFor(name),
+					label,
+					title: label,
 					color: info.colors.get(name),
-					value:
-						value === undefined
-							? undefined
-							: formatSeriesValue(value, info.unit, name, info.absolute),
+					value: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(value), (value) =>
+							formatSeriesValue(value, info.unit, name, info.absolute),
+						),
+					),
+					...interactiveSeriesLegendItem(info, name, hidden, onMessage),
 				}
 			}),
 		})
+	}
 
-/** The host chart's legend: up to eight series, long names cut in the middle. */
+/** The host chart's legend: up to eight series, long names cut in the middle, hover to isolate & click to toggle. */
 export const HostSeriesSummary =
 	<M>(h: Html.H<M>) =>
-	(info: InfraSeriesInfo) =>
-		SeriesLegend(h, {
-			className: "px-3 py-2",
+	(info: InfraSeriesInfo, onMessage?: (message: Chart.Message) => M) => {
+		const hidden = hiddenNamesIn(info.hiddenKeys, info.series)
+		return SeriesLegend(h, {
+			className: "justify-start px-2 pb-1.5 lg:justify-end",
 			maxItems: 8,
 			items: Arr.map(info.series, (name) => {
 				const value = info.lastValues[name]
@@ -55,13 +88,16 @@ export const HostSeriesSummary =
 					label: MiddleTruncate(h, { text: label, tail: 10 }),
 					title: label,
 					color: info.colors.get(name),
-					value:
-						value === undefined
-							? undefined
-							: formatSeriesValue(value, info.unit, name, info.absolute),
+					value: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(value), (value) =>
+							formatSeriesValue(value, info.unit, name, info.absolute),
+						),
+					),
+					...interactiveSeriesLegendItem(info, name, hidden, onMessage),
 				}
 			}),
 		})
+	}
 
 /** A series read as the card shows it: none yet, failed, or rows (and whether it is refreshing). */
 export type SeriesRead = AsyncResult.AsyncResult<SeriesData, LoadFailure>

@@ -547,7 +547,7 @@ const ClientRow = <M>(
 				className: typographyClass({ mono: true, size: "xs" }),
 			}).children(
 				ClientIcon(h, row.name),
-				h.span.class(cn("truncate", isQuiet && "text-muted-foreground")).children(row.name),
+				Typography(h, { truncate: true, tone: isQuiet ? "muted" : undefined }).children(row.name),
 				KindTag(h, row.kind),
 			),
 			!isQuiet &&

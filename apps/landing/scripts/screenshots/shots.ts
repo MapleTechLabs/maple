@@ -289,6 +289,14 @@ export const SHOTS: ReadonlyArray<Shot> = [
 		search: { review: "139b07be-c8f1-4871-a7dc-a7ffbe9a2be5" },
 	},
 	{ id: "surface-ci", route: "/code-review/ci" },
+
+	// Agent Sessions docs captures reused by the Generative AI feature page.
+	// The source captures live under the docs page rather than the demo seed's app routes.
+	{ id: "docs/agent-sessions-01-list", route: "/docs/agent-sessions/overview" },
+	{ id: "docs/agent-sessions-02-overview", route: "/docs/agent-sessions/overview" },
+	{ id: "docs/agent-sessions-03-transcript", route: "/docs/agent-sessions/overview" },
+	{ id: "docs/agent-sessions-04-tools", route: "/docs/agent-sessions/overview" },
+	{ id: "docs/agent-sessions-05-trace", route: "/docs/agent-sessions/overview" },
 	{
 		id: "gallery-ci-trace",
 		route: "/code-review/ci",

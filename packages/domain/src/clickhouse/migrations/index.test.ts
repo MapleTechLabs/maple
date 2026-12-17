@@ -19,7 +19,7 @@ import { migration_0038_external_edges_legacy_db_system } from "./0038_external_
 import { migration_0045_ttl_only_drop_parts } from "./0045_ttl_only_drop_parts"
 import { migration_0068_service_usage_profiles } from "./0068_service_usage_profiles"
 import { migration_0077_retention_storage } from "./0077_retention_storage"
-import { migration_0080_trace_index_span_count_and_links } from "./0080_trace_index_span_count_and_links"
+import { migration_0082_trace_index_span_count_and_links } from "./0082_trace_index_span_count_and_links"
 import { latestSnapshotStatements } from "../../generated/clickhouse-schema"
 import { migrationFailureIsSkippable, migrations } from "./index"
 
@@ -405,7 +405,7 @@ describe("migration 0077: span projections and product events carry their retent
 			)
 			expect(between, name).toContain(`SYSTEM START MERGES ${table}`)
 		}
-		// Migration 0080 rebuilt trace_index_mv with two more columns, so the schema ships that one.
+		// Migration 0082 rebuilt trace_index_mv with two more columns, so the schema ships that one.
 		for (const create of Arr.filter(creates, (stmt) => viewName(stmt) !== "trace_index_mv")) {
 			expect(latestSnapshotStatements, viewName(create)).toContain(create)
 		}
@@ -473,8 +473,8 @@ describe("migration 0077: span projections and product events carry their retent
 	})
 })
 
-describe("migration 0080: trace_index counts spans and marks a root, span_links locates links", () => {
-	const statements = migration_0080_trace_index_span_count_and_links.statements
+describe("migration 0082: trace_index counts spans and marks a root, span_links locates links", () => {
+	const statements = migration_0082_trace_index_span_count_and_links.statements
 	const snapshot = (needle: string) =>
 		Option.getOrUndefined(Arr.findFirst(latestSnapshotStatements, (stmt) => Str.includes(needle)(stmt)))
 
@@ -506,7 +506,7 @@ describe("migration 0080: trace_index counts spans and marks a root, span_links 
 		expect(statements[8]).toContain(
 			"arraySlice(arrayZip(LinksTraceId, arrayResize(LinksSpanId, length(LinksTraceId))), 1, 128)",
 		)
-		expect(migration_0080_trace_index_span_count_and_links.requiredForIngest).toBe(false)
+		expect(migration_0082_trace_index_span_count_and_links.requiredForIngest).toBe(false)
 	})
 })
 
@@ -532,7 +532,7 @@ describe("a migration that drops a view feeding an older table", () => {
 	it("fails the apply on a failed statement, so the view is never left missing", () => {
 		const enforced = Arr.filter(migrations, (migration) => migration.version >= FIRST_ENFORCED_VERSION)
 		const dropping = Arr.filter(enforced, (migration) => droppedFeeders(migration).length > 0)
-		// 0077 and 0080 both rebuild trace_index_mv; with none found the patterns stopped matching.
+		// 0077 and 0082 both rebuild trace_index_mv; with none found the patterns stopped matching.
 		expect(Arr.map(dropping, (migration) => migration.version)).toEqual(expect.arrayContaining([77, 80]))
 		const skippable = Arr.filter(dropping, migrationFailureIsSkippable)
 		expect(
@@ -545,7 +545,7 @@ describe("a migration that drops a view feeding an older table", () => {
 	})
 
 	it("leaves a migration that only creates a table and its views skippable", () => {
-		expect(droppedFeeders(migration_0080_trace_index_span_count_and_links)).toEqual(["trace_index_mv"])
+		expect(droppedFeeders(migration_0082_trace_index_span_count_and_links)).toEqual(["trace_index_mv"])
 		expect(migrationFailureIsSkippable(migration_0068_service_usage_profiles)).toBe(true)
 	})
 })

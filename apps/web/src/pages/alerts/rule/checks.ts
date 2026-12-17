@@ -72,14 +72,11 @@ const ValueCell = (h: H, rule: AlertRuleDocument, check: AlertCheckDocument) =>
 		: check.observedValue == null
 			? Typography(h, { tone: "muted" }).children(EMPTY_VALUE)
 			: HStack(h, { gap: "2", align: "baseline" }).children(
-					h.span
-						.class(
-							cn(
-								"font-medium tabular-nums",
-								check.status === "breached" && "text-severity-error",
-							),
-						)
-						.children(formatSignalValue(rule.signalType, check.observedValue)),
+					Typography(h, {
+						weight: "medium",
+						numeric: true,
+						tone: check.status === "breached" ? "error" : undefined,
+					}).children(formatSignalValue(rule.signalType, check.observedValue)),
 					Typography(h, { size: "xs", tone: "subtle", numeric: true }).children(
 						"/",
 						" ",
@@ -104,12 +101,10 @@ const CheckRow = (
 				: "pending"
 	const transitionTone =
 		check.incidentTransition === "opened"
-			? "text-severity-error"
+			? "crit"
 			: check.incidentTransition === "resolved"
-				? "text-severity-info"
-				: check.incidentTransition === "continued"
-					? "text-muted-foreground"
-					: ""
+				? "info"
+				: "neutral"
 	return TableRow(
 		h,
 		cn(
@@ -134,7 +129,7 @@ const CheckRow = (
 		TableCell(h).children(
 			check.incidentTransition === "none"
 				? Typography(h, { tone: "muted" }).children(EMPTY_VALUE)
-				: Badge(h, { variant: "outline", className: transitionTone }).children(
+				: Badge(h, { variant: "outline", textTone: transitionTone }).children(
 						Str.capitalize(check.incidentTransition),
 					),
 		),
@@ -276,10 +271,7 @@ export const ChecksPanel = (h: H, model: RuleModel, inputs: ChecksPanelInputs) =
 										size: "icon-2xs",
 										label: "Clear bucket filter",
 										hasTooltip: false,
-										className: typographyClass({
-											tone: "muted",
-											hoverTone: "foreground",
-										}),
+										tone: "muted",
 									},
 									[Icon(h, "XmarkIcon")],
 								).on("click", Msg.ClickedClearBucket()),

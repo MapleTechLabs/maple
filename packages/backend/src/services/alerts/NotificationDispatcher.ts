@@ -23,10 +23,15 @@ import { emailDeliverySender } from "./AlertDestinationDelivery"
 import { AlertRuntime } from "./AlertRuntime"
 import { rebaseAppUrl } from "@maple/backend/platform/app-origins"
 import { emailBrandOf, OrgProductService } from "@maple/backend/services/org/OrgProductService"
+import { makeDbExecute } from "@maple/backend/platform/db-execute"
+import { makePersistenceError } from "./alert-persistence"
+import { ledgerResult, makeDeliverySendLedger } from "./delivery/send-ledger"
 
 /*
  * Shared notification dispatch for alert-adjacent features (error issues /
  * incidents). Best-effort side channel: failures are logged and swallowed.
+ * Sends go on the alert send ledger under (destination, deliveryKey), so a caller that
+ * retries after a landed send whose own success write was lost records it instead of resending.
  */
 
 const NOTIFICATION_DELIVERY_CONCURRENCY = 5
@@ -130,6 +135,9 @@ const make: Effect.Effect<
 	const orgProduct = yield* OrgProductService
 
 	const keyring = yield* secretKeyringFromEnv(env, (message) => new NotificationDispatchError({ message }))
+	const sendLedger = makeDeliverySendLedger(
+		makeDbExecute(database, "NotificationDispatcher", makePersistenceError),
+	)
 
 	const dispatchOne = Effect.fn("NotificationDispatcher.dispatchOne")(function* (
 		row: AlertDestinationRow,
@@ -139,6 +147,20 @@ const make: Effect.Effect<
 			"maple.destination.id": row.id,
 			"maple.destination.type": row.type,
 		})
+		const ledgerTarget = {
+			orgId: row.orgId,
+			destinationId: row.id,
+			deliveryKeys: [request.deliveryKey],
+		} as const
+		const recorded = (yield* sendLedger.sentFor(ledgerTarget)).get(request.deliveryKey)
+		if (recorded !== undefined) {
+			yield* Effect.annotateCurrentSpan({
+				"maple.delivery.ledger_hit": true,
+				"maple.delivery.outcome": "delivered",
+			})
+			return ledgerResult(recorded)
+		}
+		const attemptedAt = yield* runtime.now
 		const hydrated = yield* hydrateDestinationRow(row, keyring, {
 			onPublicConfigInvalid: () =>
 				new NotificationDispatchError({ message: "Stored destination config is invalid" }),
@@ -223,6 +245,9 @@ const make: Effect.Effect<
 			Effect.provideService(HttpClient.HttpClient, httpClient),
 			Effect.tapError(() => Effect.annotateCurrentSpan({ "maple.delivery.outcome": "failed" })),
 		)
+		// No all-clear follows these notices, so a late send needs none.
+		const sentAt = yield* runtime.now
+		yield* sendLedger.recordSent(ledgerTarget, { attemptedAt, sentAt, resolveIfLate: false }, result)
 		yield* Effect.annotateCurrentSpan({
 			"maple.delivery.outcome": "delivered",
 			...(result.responseCode != null

@@ -121,12 +121,12 @@ export const tooltipContent = <M>(state: SheetState<M>, triggerId: string): stri
 /** A faint wash of the severity colour; unknown levels keep the plain border. */
 const heroToneStyle = (severity: string): Readonly<Record<string, string>> | undefined => {
 	const color = SEVERITY_COLORS[Str.toUpperCase(severity)]
-	return color === undefined
-		? undefined
-		: {
-				backgroundColor: `color-mix(in oklch, ${color} 5%, transparent)`,
-				borderColor: `color-mix(in oklch, ${color} 20%, transparent)`,
-			}
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(color), (color) => ({
+			backgroundColor: `color-mix(in oklch, ${color} 5%, transparent)`,
+			borderColor: `color-mix(in oklch, ${color} 20%, transparent)`,
+		})),
+	)
 }
 
 /** `CopyableValue`: inline text that copies itself, tinted by the copy's outcome. */
@@ -269,7 +269,10 @@ export const MetaStrip = <M>(
 						label: formatTimestampInTimezone(log.timestamp, {
 							timeZone,
 							withMilliseconds: true,
-							...(hourCycle === undefined ? undefined : { hourCycle }),
+							...Option.match(Option.fromUndefinedOr(hourCycle), {
+								onNone: () => undefined,
+								onSome: (hourCycle) => ({ hourCycle }),
+							}),
 						}),
 					}),
 				]),
@@ -464,7 +467,7 @@ const ContextList = <M>(
 					.attr("style", styleText({ borderLeftColor: getSeverityColor(row.severityText) }))
 				return (isCurrent ? item.onMount(CenterContextRow({})) : item).children(
 					isCurrent
-						? h.div.class(cn(ROW_CLASS, "bg-primary-a1")).children(cells)
+						? HStack(h, { className: cn(ROW_CLASS, "bg-primary-a1") }).children(cells)
 						: Pressable(h, {
 								className: cn(
 									ROW_CLASS,
@@ -562,14 +565,13 @@ const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray
 			const previous = index > 0 ? logs[Num.decrement(index)] : undefined
 			const spanChanged =
 				previous !== undefined && previous.spanId !== log.spanId ? log.spanId : undefined
-			const row = h.div
-				.class(
-					cn(
-						"border-l-2 flex items-center gap-1.5 px-2 py-1 text-xs font-mono cursor-pointer border-b border-border last:border-b-0 hover:bg-surface-sunken active:bg-surface-sunken",
-						isCurrent && "bg-primary-a1",
-					),
-				)
-				.attr("style", styleText({ borderLeftColor: getSeverityColor(log.severityText) }))
+			const row = HStack(h, {
+				gap: "1.5",
+				className: cn(
+					"border-l-2 px-2 py-1 text-xs font-mono cursor-pointer border-b border-border last:border-b-0 hover:bg-surface-sunken active:bg-surface-sunken",
+					isCurrent && "bg-primary-a1",
+				),
+			}).attr("style", styleText({ borderLeftColor: getSeverityColor(log.severityText) }))
 			return h.div
 				.key(`${log.timestamp}-${log.spanId}-${Str.slice(0, 20)(log.body)}-${index}`)
 				.children(

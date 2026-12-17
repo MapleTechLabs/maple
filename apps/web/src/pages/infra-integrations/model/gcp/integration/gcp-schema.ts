@@ -19,11 +19,3 @@ export const RemovedConnector = Schema.Struct({
 })
 
 export type RemovedConnector = typeof RemovedConnector.Type
-
-/** What Configure opens: a new connection, or one connection at a stage. */
-export const ConfigureTarget = Schema.Union([
-	Schema.TaggedStruct("New", {}),
-	Schema.TaggedStruct("Connection", { id: Schema.String, stage: Schema.Literals(["choose", "apply"]) }),
-])
-
-export type ConfigureTarget = typeof ConfigureTarget.Type

@@ -29,11 +29,13 @@ import {
 	HostMetric,
 	ReadHostSeries,
 	ReadHostSummary,
+	ReadInstallIngestKey,
 	RefreshInfra,
 	ResolveInfraWindow,
 	RetryHostSummary,
 } from "../../../queries/infra"
 import { effectiveTimeSearch } from "../kit/DetailPivots"
+import { InstallModal } from "../kit/InstallModal"
 import {
 	FrameControls,
 	FrameFields,
@@ -56,6 +58,8 @@ export type HostDetailProps = typeof HostDetailProps.Type
 export const HostDetailMessage = UiSchema.TaggedEnum({
 	ClickedRetrySummary: {},
 	ClickedWidenRange: {},
+	ClickedOpenInstall: {},
+	ClosedInstall: {},
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { metric: HostMetric, message: Chart.Message },
 	ClickedReload: {},
@@ -96,7 +100,11 @@ const seriesArgs = (
 const HostDetailDef = Html.component({
 	name: "HostDetailPage",
 	props: HostDetailProps,
-	model: Schema.Struct({ charts: Schema.Record(Schema.String, Chart.Model), ...FrameFields }),
+	model: Schema.Struct({
+		charts: Schema.Record(Schema.String, Chart.Model),
+		isInstallOpen: Schema.Boolean,
+		...FrameFields,
+	}),
 	message: HostDetailMessage,
 	queries: {
 		window: {
@@ -150,7 +158,7 @@ const navigate = (hostName: string, search: HostDetailProps["search"]) =>
 const INIT_CHART = Chart.init()
 
 export const HostDetailPageNoDeps = HostDetailDef.make({
-	init: ($) => $.set({ charts: {}, ...initFrame() }),
+	init: ($) => $.set({ charts: {}, isInstallOpen: false, ...initFrame() }),
 	update: {
 		ClickedRetrySummary: ($) => $.run(RetryHostSummary.make({})),
 		ClickedWidenRange: ($) =>
@@ -162,6 +170,8 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 					timePreset: WIDEN_TIME_PRESET,
 				}),
 			),
+		ClickedOpenInstall: ($) => $.evolve({ isInstallOpen: true }),
+		ClosedInstall: ($) => $.evolve({ isInstallOpen: false }),
 		// A push, so Back returns to the window the drag started in.
 		GotLinkedCursor: ($, { message }) =>
 			LinkedCursorMessage.match(message, {
@@ -266,6 +276,8 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 					h.div.class("space-y-8").children(
 						hero.body,
 						MetricsPanel(h, {
+							hostName: props.hostName,
+							timeSearch,
 							summary: loaded,
 							series: {
 								cpu: queries.cpu,
@@ -285,10 +297,21 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 								? ChartRuntime.Ready()
 								: ChartRuntime.Loading(),
 							timeZone,
+							onOpenInstall: Msg.ClickedOpenInstall(),
 							onChart: (metric, message) => Msg.GotChartMessage({ metric, message }),
 							onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
 						}),
 					),
+					InstallModal(h, {
+						key: "infra-host-install",
+						props: {
+							id: "infra-host-install",
+							orgId: props.context.orgId,
+							defaultTab: "hosts",
+							open: model.isInstallOpen,
+						},
+						onEmit: { RequestedClose: () => Msg.ClosedInstall() },
+					}),
 				],
 			),
 		)
@@ -300,6 +323,7 @@ export const HostDetailPage = HostDetailPageNoDeps.pipe(
 		ResolveInfraWindow.layer,
 		ReadHostSummary.layer,
 		ReadHostSeries.layer,
+		ReadInstallIngestKey.layer,
 		LoadChartRuntime.layer,
 		ReadThemeColors.layer,
 		RefreshInfra.layer,

@@ -14,6 +14,9 @@ export const HttpV2OrganizationLive = HttpApiBuilder.group(MapleApiV2, "organiza
 				const org = yield* service.retrieve(tenant.orgId)
 				return {
 					id: org.id,
+					...("smartAlertsShadow" in org && org.smartAlertsShadow === true
+						? { smart_alerts_shadow: true }
+						: undefined),
 					object: "organization" as const,
 					name: org.name,
 					slug: org.slug,

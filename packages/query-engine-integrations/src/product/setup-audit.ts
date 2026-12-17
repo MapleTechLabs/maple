@@ -39,12 +39,6 @@ const quoteList = (values: ReadonlyArray<string>) =>
 		", ",
 	)
 
-export interface AuditAttributeKeyRow {
-	readonly scope: string
-	readonly attributeKey: string
-	readonly usageCount: number
-}
-
 export const auditAttributeKeyInventoryRowSchema = Schema.Struct({
 	scope: Schema.String,
 	attributeKey: Schema.String,
@@ -76,23 +70,6 @@ export function auditAttributeKeyInventoryQuery(opts: { limit?: number } = {}) {
 		.orderBy(["usageCount", "desc"])
 		.limit(opts.limit ?? 2000)
 		.format("JSON")
-}
-
-export interface AuditSpanProfileRow {
-	readonly serviceName: string
-	readonly weightedSpanCount: number
-	readonly weightedErrorCount: number
-	readonly serverCount: number
-	readonly consumerCount: number
-	readonly clientCount: number
-	readonly producerCount: number
-	readonly noEnvCount: number
-	readonly spanNameCount: number
-	readonly badStatusCodes: ReadonlyArray<string>
-	readonly badSpanKinds: ReadonlyArray<string>
-	/** The busiest root span that is not Server/Consumer, at most one; with its kind. */
-	readonly rootSpanNames: ReadonlyArray<string>
-	readonly rootSpanKinds: ReadonlyArray<string>
 }
 
 export const auditSpanProfileRowSchema = Schema.Struct({
@@ -157,15 +134,6 @@ export function auditSpanProfileByServiceQuery(opts: { limit?: number } = {}) {
 		.orderBy(["weightedSpanCount", "desc"])
 		.limit(opts.limit ?? 500)
 		.format("JSON")
-}
-
-export interface AuditSpanNameTemplateRow {
-	readonly serviceName: string
-	readonly rawNameCount: number
-	readonly templateCount: number
-	/** Raw names behind the busiest template, and up to three of them. */
-	readonly topTemplateNameCount: number
-	readonly exampleNames: ReadonlyArray<string>
 }
 
 export const auditSpanNameTemplateRowSchema = Schema.Struct({
@@ -235,13 +203,6 @@ export function auditSpanNameTemplatesQuery() {
 		.format("JSON")
 }
 
-export interface AuditSamplingRow {
-	readonly serviceName: string
-	readonly spanCount: number
-	readonly estimatedSpanCount: number
-	readonly commitTaggedSpanCount: number
-}
-
 export const auditSamplingRowSchema = Schema.Struct({
 	serviceName: Schema.String,
 	spanCount: CHNumber,
@@ -276,12 +237,6 @@ export function auditSamplingByServiceQuery(opts: { limit?: number } = {}) {
 		.format("JSON")
 }
 
-export interface AuditLogSeverityRow {
-	readonly serviceName: string
-	readonly severityText: string
-	readonly logCount: number
-}
-
 export const auditLogSeverityRowSchema = Schema.Struct({
 	serviceName: Schema.String,
 	severityText: Schema.String,
@@ -308,12 +263,6 @@ export function auditLogSeverityByServiceQuery(opts: { limit?: number } = {}) {
 		.orderBy(["logCount", "desc"])
 		.limit(opts.limit ?? 2000)
 		.format("JSON")
-}
-
-export interface AuditMetricLabelRow {
-	readonly attributeKey: string
-	readonly valueCardinality: number
-	readonly usageCount: number
 }
 
 export const auditMetricLabelRowSchema = Schema.Struct({
@@ -360,12 +309,6 @@ export const AUDIT_PEER_KEYS = [
 	"rpc.system",
 ] as const
 
-export interface AuditPeerValueRow {
-	readonly attributeKey: string
-	readonly attributeValue: string
-	readonly usageCount: number
-}
-
 export const auditPeerValueRowSchema = Schema.Struct({
 	attributeKey: Schema.String,
 	attributeValue: Schema.String,
@@ -396,14 +339,6 @@ export function auditPeerValueInventoryQuery(opts: { limit?: number } = {}) {
 		.orderBy(["usageCount", "desc"])
 		.limit(opts.limit ?? 500)
 		.format("JSON")
-}
-
-export interface AuditDbEdgeRow {
-	readonly serviceName: string
-	readonly dbSystem: string
-	/** As the service map keys the node: empty, the `hyperdrive` sentinel, or a host fallback included. */
-	readonly dbNamespace: string
-	readonly callCount: number
 }
 
 export const auditDbEdgeRowSchema = Schema.Struct({
@@ -438,18 +373,6 @@ export function auditDbEdgeIdentityQuery(opts: { limit?: number } = {}) {
 		.format("JSON")
 }
 
-export interface AuditServiceIdentityRow {
-	readonly serviceName: string
-	readonly namespaces: ReadonlyArray<string>
-	readonly environments: ReadonlyArray<string>
-}
-
-export const auditServiceIdentityRowSchema = Schema.Struct({
-	serviceName: Schema.String,
-	namespaces: Schema.Array(Schema.String),
-	environments: Schema.Array(Schema.String),
-})
-
 /** Non-empty `service.namespace`s and environments per traced service, from the overview rollup. */
 export function auditServiceIdentityQuery(opts: { limit?: number } = {}) {
 	return from(Datasources.serviceOverviewHourly)
@@ -468,16 +391,6 @@ export function auditServiceIdentityQuery(opts: { limit?: number } = {}) {
 		.format("JSON")
 }
 
-export interface AuditServiceSdkRow {
-	readonly serviceName: string
-	readonly sdkLanguages: ReadonlyArray<string>
-}
-
-export const auditServiceSdkRowSchema = Schema.Struct({
-	serviceName: Schema.String,
-	sdkLanguages: Schema.Array(Schema.String),
-})
-
 /** `telemetry.sdk.language` per traced service (`webjs`, `swift`, ...), from the runtimes rollup. */
 export function auditServiceSdkQuery(opts: { limit?: number } = {}) {
 	return from(Datasources.serviceRuntimesHourly)
@@ -493,12 +406,6 @@ export function auditServiceSdkQuery(opts: { limit?: number } = {}) {
 		.groupBy("serviceName")
 		.limit(opts.limit ?? 500)
 		.format("JSON")
-}
-
-export interface AuditResourceValueRow {
-	readonly attributeKey: string
-	readonly attributeValue: string
-	readonly usageCount: number
 }
 
 export const auditResourceValueRowSchema = Schema.Struct({
@@ -534,12 +441,6 @@ export function auditResourceValueSamplesQuery(keys: ReadonlyArray<string>, opts
 /** Upper bound on the raw `traces` window for resource-key attribution. */
 export const AUDIT_RESOURCE_KEY_SERVICE_MAX_HOURS = 1
 
-export interface AuditKeyServiceRow {
-	readonly serviceName: string
-	/** Rows carrying each requested key, aligned with the `keys` argument. */
-	readonly keyCounts: ReadonlyArray<number>
-}
-
 export const auditKeyServiceRowSchema = Schema.Struct({
 	serviceName: Schema.String,
 	keyCounts: Schema.Array(CHNumber),
@@ -551,11 +452,6 @@ const keyPresence = (map: CH.Expr<Record<string, string>>, keys: Arr.NonEmptyRea
 		any: Arr.reduce(Arr.tailNonEmpty(has), Arr.headNonEmpty(has), (a, b) => a.or(b)),
 		counts: CH.arrayOf(...Arr.map(has, (condition) => CH.countIf(condition))),
 	}
-}
-
-export interface AuditResourceKeyServiceRow extends AuditKeyServiceRow {
-	/** Rows where a pair's key and its semconv twin hold the same (or prefix-equal) value, aligned with `duplicatePairs`. */
-	readonly duplicateCounts: ReadonlyArray<number>
 }
 
 export const auditResourceKeyServiceRowSchema = Schema.Struct({
@@ -619,19 +515,6 @@ export function auditResourceKeyServicesQuery(
 /** Upper bound on the raw `traces` window for naming who emits a sensitive-looking span key. */
 export const AUDIT_SENSITIVE_KEY_MAX_HOURS = 1
 
-export interface AuditSensitiveKeyEmitterRow {
-	readonly serviceName: string
-	readonly spanName: string
-	/** Spans carrying each requested key, aligned with the `keys` argument. */
-	readonly keyCounts: ReadonlyArray<number>
-}
-
-export const auditSensitiveKeyEmitterRowSchema = Schema.Struct({
-	serviceName: Schema.String,
-	spanName: Schema.String,
-	keyCounts: Schema.Array(CHNumber),
-})
-
 /**
  * Service and span name behind span keys PII-01 flagged. Presence only: the attribute value is
  * never selected, since it is the suspected secret.
@@ -664,13 +547,6 @@ export function auditSensitiveKeyEmittersQuery(keys: Arr.NonEmptyReadonlyArray<s
  * against one threshold over the same span (measured ~0.5s median on prod at 2.3M rows a day).
  */
 export const AUDIT_METRIC_LABEL_MAX_HOURS = 24
-
-export interface AuditMetricLabelByMetricRow {
-	readonly serviceName: string
-	readonly metricName: string
-	/** Distinct values of each requested label on this metric, aligned with the `keys` argument. */
-	readonly valueCardinalities: ReadonlyArray<number>
-}
 
 export const auditMetricLabelByMetricRowSchema = Schema.Struct({
 	serviceName: Schema.String,
@@ -722,13 +598,6 @@ export function auditMetricLabelByMetricQuery(
 /** Upper bound on the raw `traces` window for per-service resource keys. */
 export const AUDIT_SERVICE_RESOURCE_MAX_HOURS = 6
 
-export interface AuditServiceResourceKeyRow {
-	readonly serviceName: string
-	readonly spanCount: number
-	/** Entry spans carrying each requested key, aligned with the `keys` argument. */
-	readonly keyCounts: ReadonlyArray<number>
-}
-
 export const auditServiceResourceKeyRowSchema = Schema.Struct({
 	serviceName: Schema.String,
 	spanCount: CHNumber,
@@ -776,17 +645,6 @@ export function auditServiceResourceKeysQuery(
 
 /** Upper bound on the raw `logs` window, applied in the builder — callers cannot widen it. */
 export const AUDIT_LOG_CORRELATION_MAX_HOURS = 6
-
-export interface AuditLogCorrelationRow {
-	readonly serviceName: string
-	readonly logCount: number
-	readonly uncorrelatedCount: number
-	readonly errorLogCount: number
-	readonly uncorrelatedErrorCount: number
-	/** Non-standard severity texts seen with a valid `SeverityNumber` (1-24), and without one. */
-	readonly numberedOddSeverities: ReadonlyArray<string>
-	readonly unnumberedOddSeverities: ReadonlyArray<string>
-}
 
 export const auditLogCorrelationRowSchema = Schema.Struct({
 	serviceName: Schema.String,
@@ -851,17 +709,6 @@ export function auditLogCorrelationQuery(opts: { excludeServiceNames?: ReadonlyA
 
 /** Window of the uncorrelated-message follow-up; the counts above keep their own six hours. */
 export const AUDIT_LOG_MESSAGE_MAX_HOURS = 1
-
-export interface AuditUncorrelatedLogMessageRow {
-	readonly serviceName: string
-	/** The commonest uncorrelated message, as a prefix; at most one. */
-	readonly topMessages: ReadonlyArray<string>
-}
-
-export const auditUncorrelatedLogMessageRowSchema = Schema.Struct({
-	serviceName: Schema.String,
-	topMessages: Schema.Array(Schema.String),
-})
 
 /**
  * The commonest log line without a `TraceId`, for the few services LOG-02 already flagged. The only
@@ -1174,12 +1021,6 @@ export function auditRootlessTracesSQL(
 		childEnd: params.childEnd,
 		parentStart: params.parentStart,
 	})
-}
-
-export interface AuditInboundRouteRow {
-	readonly serviceName: string
-	readonly route: string
-	readonly traceCount: number
 }
 
 export const auditInboundRouteRowSchema = Schema.Struct({

@@ -10,6 +10,7 @@ import {
 	Severity as SecurityAuditSeverity,
 	Verdict as SecurityAuditVerdict,
 } from "@maple/security-audit/schema"
+import { currentModelId } from "./http/pr-review"
 
 export { SecurityAuditProfile, SecurityAuditSeverity, SecurityAuditVerdict }
 export { isSafeScopePath } from "@maple/security-audit/scope-path"
@@ -86,7 +87,7 @@ export const securityAuditSpendWindow = (
  */
 export const SECURITY_AUDIT_MODELS = [
 	{
-		id: "deepseek/deepseek-v4.1-flash-1017:nitro",
+		id: "deepseek/deepseek-v4.1-flash-1214:nitro",
 		label: "DeepSeek V4.1 Flash",
 		provider: "DeepSeek",
 		eu: false,
@@ -181,9 +182,11 @@ const INTELLIGENCE_LEVEL_BOUNDS: LevelBounds = [15, 25, 35, 45]
 export const securityAuditIntelligenceLevel = (model: Readonly<{ intelligenceIndex: number }>): number =>
 	levelWithin(INTELLIGENCE_LEVEL_BOUNDS, model.intelligenceIndex)
 
-/** The catalogue entry for an id, or undefined for one the catalogue no longer lists. */
-export const securityAuditModelOption = (id: string): SecurityAuditModelOption | undefined =>
-	Option.getOrUndefined(Arr.findFirst(SECURITY_AUDIT_MODELS, (model) => model.id === id))
+/** The catalogue entry for an id, a retired id's successor, or undefined for an id dropped outright. */
+export const securityAuditModelOption = (id: string): SecurityAuditModelOption | undefined => {
+	const current = currentModelId(id)
+	return Option.getOrUndefined(Arr.findFirst(SECURITY_AUDIT_MODELS, (model) => model.id === current))
+}
 
 /**
  * Security-audit default models per deployment region. Discovery hunts on a cheap model so
@@ -192,6 +195,6 @@ export const securityAuditModelOption = (id: string): SecurityAuditModelOption |
  * on Claude Haiku there.
  */
 export const DEFAULT_AUDIT_MODELS = {
-	us: { discovery: "deepseek/deepseek-v4.1-flash-1017:nitro", validation: "anthropic/claude-sonnet-5.5" },
+	us: { discovery: "deepseek/deepseek-v4.1-flash-1214:nitro", validation: "anthropic/claude-sonnet-5.5" },
 	eu: { discovery: "anthropic/claude-haiku-5.5", validation: "anthropic/claude-sonnet-5.5" },
 } as const satisfies Record<"us" | "eu", Record<"discovery" | "validation", string>>

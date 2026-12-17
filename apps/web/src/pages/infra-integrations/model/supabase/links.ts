@@ -1,5 +1,6 @@
 import { encodeLogAttributeFilter } from "@maple/views/lib/log-attribute-filters"
 import { AppRoute, hrefOf } from "../../../../route/index"
+import { Option } from "effect"
 
 type TimeSearch = Readonly<{
 	startTime?: string | undefined
@@ -16,17 +17,16 @@ export const supabaseLogsHref = (search: TimeSearch, projectRef?: string): strin
 				endTime: search.endTime,
 				timePreset: search.timePreset,
 				services: ["supabase"],
-				attrs:
-					projectRef === undefined
-						? undefined
-						: [
-								encodeLogAttributeFilter({
-									source: "resource",
-									key: "supabase.project.ref",
-									value: projectRef,
-									negated: false,
-								}),
-							],
+				attrs: Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(projectRef), (projectRef) => [
+						encodeLogAttributeFilter({
+							source: "resource",
+							key: "supabase.project.ref",
+							value: projectRef,
+							negated: false,
+						}),
+					]),
+				),
 			},
 		}),
 	)

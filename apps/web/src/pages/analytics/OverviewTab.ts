@@ -94,7 +94,10 @@ const metricStrip = (
 						? undefined
 						: Delta(h, {
 								ratio: change,
-								...(metric.invertDelta !== undefined && { invert: metric.invertDelta }),
+								...Option.match(Option.fromUndefinedOr(metric.invertDelta), {
+									onNone: () => undefined,
+									onSome: (invertDelta) => ({ invert: invertDelta }),
+								}),
 							}),
 				subline: isAvailable ? metric.subline(source) : "No visitor ids",
 				isSelected: metric.key === selected,
@@ -139,14 +142,13 @@ const summarySection = (
 				pageviews: dataOf(model.pageviews) ?? [],
 			}
 			const previousSummary = dataOf(model.previousSummary)
-			const previous: AnalyticsMetricSource | undefined =
-				previousSummary === undefined
-					? undefined
-					: {
-							summary: previousSummary,
-							timeseries: [],
-							pageviews: dataOf(model.previousPageviews) ?? [],
-						}
+			const previous: AnalyticsMetricSource | undefined = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(previousSummary), (previousSummary) => ({
+					summary: previousSummary,
+					timeseries: [],
+					pageviews: dataOf(model.previousPageviews) ?? [],
+				})),
+			)
 			const picked = Option.filter(
 				model.pickedMetric === null
 					? Option.none()

@@ -118,7 +118,9 @@ const decodeSpanId = Schema.decodeUnknownOption(SpanId)
 /** The popover's span and the tab it shows, once the session is in and a view that draws it has `?span=`. */
 const popoverOf = (props: SessionProps, model: SessionModel, queries: FirstQueries) => {
 	const data = dataOf(queries, model)
-	const found = data === undefined ? undefined : popoverSpanOf(props.search, data)
+	const found = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(data), (data) => popoverSpanOf(props.search, data)),
+	)
 	if (data === undefined || found === undefined) return undefined
 	const tab = activeTab(model.spanTab, found.span, data.toolResults)
 	const ids = Option.all({
@@ -571,8 +573,11 @@ export const makeSessionPage = () =>
 					: "Loading…"
 			const view = viewOf($.props.search.view)
 			const data = dataOf($.queries, $.model)
-			const landing =
-				data === undefined ? undefined : landingOf({ model: $.model, props: $.props, data }, view)
+			const landing = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(data), (data) =>
+					landingOf({ model: $.model, props: $.props, data }, view),
+				),
+			)
 			const isWaterfall = view === "trace" && hasViews
 			return [
 				// The landing the view drew becomes the view's own cursor and scroll.

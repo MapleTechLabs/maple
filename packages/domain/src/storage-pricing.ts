@@ -59,13 +59,6 @@ export const INGEST_RATES_PER_GB = {
 /** The mean length of a month, so a period's monthly cost does not depend on the calendar. */
 export const DAYS_PER_MONTH = Num.divideUnsafe(365.25, 12)
 
-/**
- * What keeping a signal for `days` costs a month once the period is full: the GB stored then
- * (each day's ingest, kept `days` days) at `rate` per GB-month.
- */
-export const estimateMonthlyStorageCost = (avgDailyGb: number, days: number, rate: number): number =>
-	Num.multiply(Num.multiply(Num.ReducerMax.combine(0, avgDailyGb), Num.ReducerMax.combine(0, days)), rate)
-
 /** Days in the UTC month holding `epochMs`. */
 export const daysInUtcMonth = (epochMs: number): number => {
 	const date = DateTime.toDateUtc(DateTime.makeUnsafe(epochMs))
@@ -77,24 +70,3 @@ export const daysInUtcMonth = (epochMs: number): number => {
 /** One day's share of a month's storage: GB stored that day, in GB-months. */
 export const dailyGbMonths = (storedGb: number, epochMs: number): number =>
 	Num.divideUnsafe(storedGb, daysInUtcMonth(epochMs))
-
-export const StorageSignalUsage = Schema.Struct({
-	signal: StorageSignal,
-	/** GB still inside its retention period now. */
-	storedGb: Schema.Number,
-	/** Mean GB ingested a day over the last 7 complete UTC days. */
-	avgDailyGb: Schema.Number,
-	/** Dollars per GB ingested past the plan's included GB, for this signal. */
-	ingestPerGb: Schema.Number,
-})
-export type StorageSignalUsage = typeof StorageSignalUsage.Type
-
-export const StorageRates = Schema.Struct({
-	storagePerGbMonth: Schema.Number,
-})
-
-export const StorageUsageSummary = Schema.Struct({
-	signals: Schema.Array(StorageSignalUsage),
-	rates: StorageRates,
-}).annotate({ identifier: "@maple/StorageUsageSummary", title: "Storage Usage Summary" })
-export type StorageUsageSummary = typeof StorageUsageSummary.Type

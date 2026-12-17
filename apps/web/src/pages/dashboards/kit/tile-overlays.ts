@@ -218,9 +218,10 @@ export const exemplarScopeOf = (
 									startTime: params.startTime,
 									endTime: params.endTime,
 									query,
-									...(params.maxDataPoints === undefined
-										? undefined
-										: { maxDataPoints: params.maxDataPoints }),
+									...Option.match(Option.fromUndefinedOr(params.maxDataPoints), {
+										onNone: () => undefined,
+										onSome: (maxDataPoints) => ({ maxDataPoints }),
+									}),
 								}),
 				),
 			)

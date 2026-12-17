@@ -118,20 +118,15 @@ const LaneLabel = (h: H, lane: FlowLane) => {
 		focusable: false,
 		style: { "pointer-events": "none" },
 	}).children(
-		h.div
-			.class("pointer-events-none w-28 text-xs")
-			.children(
-				Eyebrow(h, { as: "p", tone: "primary" }, ["Turn ", String(lane.turn.index)]),
-				h.p
-					.class(
-						cn(
-							"tabular-nums",
-							lane.turn.failed ? "text-severity-error" : "text-muted-foreground",
-						),
-					)
-					.children(formatDuration(lane.turn.durationMs)),
-				lane.turn.failed && Typography(h, { size: "xs", tone: "error", as: "p" }).children("failed"),
-			),
+		h.div.class("pointer-events-none w-28 text-xs").children(
+			Eyebrow(h, { as: "p", tone: "primary" }, ["Turn ", String(lane.turn.index)]),
+			Typography(h, {
+				as: "p",
+				numeric: true,
+				tone: lane.turn.failed ? "error" : "muted",
+			}).children(formatDuration(lane.turn.durationMs)),
+			lane.turn.failed && Typography(h, { size: "xs", tone: "error", as: "p" }).children("failed"),
+		),
 	)
 }
 

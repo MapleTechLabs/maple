@@ -483,7 +483,19 @@ describe("metricsBreakdownQuery", () => {
 		const { sql } = compileUnsafe(q, baseParams)
 		expect(sql).toContain("metrics_sum.ServiceName = 'api'")
 		expect(sql).toContain("'production'")
-		expect(sql).toContain("Attributes['state'] = 'idle'")
+		// Every spelling of the state key: the receiver's, then current and deprecated semconv.
+		expect(sql).toContain(
+			"if(Attributes['state'] != '', Attributes['state'], if(Attributes['cpu.mode'] != '', Attributes['cpu.mode'], if(Attributes['system.cpu.state'] != ''",
+		)
+		expect(sql).toContain(") = 'idle'")
+	})
+
+	it("groups by every spelling of a host datapoint key", () => {
+		const q = metricsBreakdownQuery({ metricType: "gauge", groupByAttributeKey: "state" })
+		const { sql } = compileUnsafe(q, baseParams)
+		expect(sql).toContain(
+			"if(metrics_gauge.Attributes['state'] != '', metrics_gauge.Attributes['state'], if(metrics_gauge.Attributes['cpu.mode'] != '', metrics_gauge.Attributes['cpu.mode'], if(metrics_gauge.Attributes['system.cpu.state'] != '', metrics_gauge.Attributes['system.cpu.state'], if(metrics_gauge.Attributes['system.memory.state'] != '', metrics_gauge.Attributes['system.memory.state'], metrics_gauge.Attributes['system.filesystem.state'])))) AS name",
+		)
 	})
 
 	it("applies negated and IN attribute filters on the datapoint labels", () => {
@@ -496,7 +508,7 @@ describe("metricsBreakdownQuery", () => {
 			],
 		})
 		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("NOT (Attributes['state'] = 'idle')")
+		expect(sql).toContain("NOT ((if(Attributes['state'] != '', Attributes['state'],")
 		expect(sql).toContain("Attributes['cpu'] IN ('cpu0', 'cpu1')")
 	})
 

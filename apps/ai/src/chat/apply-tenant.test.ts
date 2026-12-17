@@ -55,7 +55,6 @@ const unusedActors: ErrorActorsService["Service"] = {
 	listAgents: die,
 	lookupActor: die,
 	ensureUserActor: die,
-	actorExists: die,
 	ensureSystemActor: die,
 	ensureAgentActor: die,
 	touchActor: die,

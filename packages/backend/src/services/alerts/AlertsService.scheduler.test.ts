@@ -1088,14 +1088,14 @@ describe("AlertsService claim fence", () => {
 					Arr.map(incidents, (incident) => incident.status),
 					["resolved", "resolved"],
 				)
-				// Each group resolved once, by one tick each: the first tick stopped at
-				// the group the second tick had already resolved.
-				assert.sameMembers(
-					Arr.map(incidents, (incident) => incident.resolvedAt),
+				// Each group resolved once. Groups run concurrently, so the other group may
+				// resolve under the first claim before the re-claim lands; either tick may own it.
+				assert.includeMembers(
 					[
 						DateTime.formatIso(DateTime.makeUnsafe(firstClaimAt)),
 						DateTime.formatIso(DateTime.makeUnsafe(secondClaimAt)),
 					],
+					Arr.map(incidents, (incident) => incident.resolvedAt),
 				)
 				const resolveEvents = Arr.filter(
 					(yield* alerts.listDeliveryEvents(orgId)).events,
@@ -1106,22 +1106,28 @@ describe("AlertsService claim fence", () => {
 					Arr.map(incidents, (incident) => incident.id),
 				)
 
-				const lateGroup = Option.getOrUndefined(
-					Arr.findFirst(
-						incidents,
-						(incident) =>
-							incident.resolvedAt === DateTime.formatIso(DateTime.makeUnsafe(secondClaimAt)),
-					),
-				)!.groupKey
-				const lateState = yield* Effect.promise(() =>
-					queryFirstRow<{ lastEvaluatedAt: Date | null; consecutiveHealthy: number }>(
-						testDb,
-						`select last_evaluated_at as "lastEvaluatedAt", consecutive_healthy as "consecutiveHealthy"
-					   from alert_rule_states where rule_id = $1 and group_key = $2`,
-						[rule.id, lateGroup],
+				// Each group's state was written by the tick that resolved it: the first tick
+				// wrote nothing for a group once the second had re-claimed the rule.
+				const states = yield* Effect.promise(() =>
+					testDb.pglite.query<{ groupKey: string; lastEvaluatedAt: Date | null }>(
+						`select group_key as "groupKey", last_evaluated_at as "lastEvaluatedAt"
+						   from alert_rule_states where rule_id = $1`,
+						[rule.id],
 					),
 				)
-				assert.strictEqual(lateState?.lastEvaluatedAt?.getTime(), secondClaimAt)
+				assert.sameDeepMembers(
+					Arr.map(states.rows, (state) => ({
+						groupKey: state.groupKey,
+						at:
+							state.lastEvaluatedAt === null
+								? null
+								: DateTime.formatIso(DateTime.makeUnsafe(state.lastEvaluatedAt)),
+					})),
+					Arr.map(incidents, (incident) => ({
+						groupKey: incident.groupKey,
+						at: incident.resolvedAt,
+					})),
+				)
 			}).pipe(Effect.provide(makeLayer(testDb, stub, overrides)))
 		},
 	)

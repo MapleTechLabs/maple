@@ -6,7 +6,7 @@ import {
 	ErrorIssueId,
 } from "@maple/domain/http"
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
-import { pipe, Schema, Record as Rec } from "effect"
+import { pipe, Schema, Record as Rec, Option } from "effect"
 import * as Route from "./parser"
 import { query, schemaSegment, slash } from "./parser"
 import { AppRoute } from "./app-route"
@@ -40,7 +40,10 @@ const settingsUrl = mapBiparser(
 		search: { ...rest, tab: segment, legacyTab: tab },
 	}),
 	({ search: { tab, legacyTab, ...rest } }) => ({
-		...(tab !== undefined && { segment: tab }),
+		...Option.match(Option.fromUndefinedOr(tab), {
+			onNone: () => undefined,
+			onSome: (tab) => ({ segment: tab }),
+		}),
 		search: { ...rest, tab: legacyTab },
 	}),
 )

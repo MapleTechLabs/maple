@@ -7,7 +7,7 @@
 	pointer-events: none;
 	user-select: none;
 	color: var(--maple-air-paper);
-	font-weight: 650;
+	font-weight: 600;
 	display: grid;
 	place-items: center;
 }
@@ -18,14 +18,12 @@
 	justify-content: center;
 	gap: 7px;
 	border: 2px solid var(--maple-air-ink);
-	border-radius: 10px;
+	border-radius: var(--radius-lg);
 	cursor: pointer;
 	font-size: 13px;
-	font-weight: 750;
+	font-weight: 600;
 	padding: 7px 12px;
-	box-shadow:
-		0 3px 0 var(--maple-air-ink),
-		inset 0 2px color-mix(in srgb, var(--on-fill) 34%, transparent);
+	box-shadow: var(--shadow-air-control);
 }
 .air-primary {
 	background: var(--maple-air-gold);
@@ -40,7 +38,7 @@
 	pointer-events: none;
 	visibility: hidden;
 	background: transparent;
-	border-radius: 50%;
+	border-radius: var(--radius-full);
 }
 .island-spot:focus-visible {
 	outline: 2px solid var(--maple-air-gold);
@@ -57,7 +55,7 @@
 	color: var(--maple-air-paper);
 	font-size: 12px;
 	padding: 4px 8px;
-	border-radius: 5px;
+	border-radius: var(--radius-md-inset);
 }
 .air-deck .air-primary {
 	font-size: 16px;
@@ -86,10 +84,8 @@
 	border: 2px solid var(--maple-air-ink);
 	background: color-mix(in srgb, var(--maple-air-ink) 96%, transparent);
 	padding: 8px 14px;
-	border-radius: 12px;
-	box-shadow:
-		0 3px 0 color-mix(in srgb, var(--maple-air-shade) 52%, transparent),
-		inset 0 1px color-mix(in srgb, var(--on-fill) 19%, transparent);
+	border-radius: var(--radius-xl);
+	box-shadow: var(--shadow-air-hud);
 }
 .air-hud {
 	top: 14px;
@@ -113,12 +109,12 @@
 .air-stat {
 	display: grid;
 	text-align: center;
-	font: bold 18px/1.2 var(--font-mono);
+	font: 600 18px/1.2 var(--font-mono);
 	font-variant-numeric: tabular-nums;
 }
 .air-stat span:first-child {
-	font: 700 10px/1.4 var(--font-sans);
-	letter-spacing: 0.08em;
+	font: 600 10px/1.4 var(--font-sans);
+	letter-spacing: var(--tracking-caption);
 	text-transform: uppercase;
 	opacity: 0.8;
 }
@@ -134,19 +130,16 @@
 	width: min(334px, 92cqw);
 	padding: 28px 22px 18px;
 	border: 3px solid var(--maple-air-ink);
-	border-radius: 18px;
+	border-radius: var(--radius-2xl);
 	background: var(--maple-air-paper);
 	color: var(--maple-air-ink);
 	text-align: center;
-	box-shadow:
-		inset 0 0 0 4px color-mix(in srgb, var(--maple-air-paper) 50%, var(--on-fill)),
-		0 6px var(--maple-air-ink),
-		0 18px 36px color-mix(in srgb, var(--maple-air-shade) 33%, transparent);
+	box-shadow: var(--shadow-air-card);
 }
 .air-stripe {
 	height: 7px;
 	margin: -18px -10px 12px;
-	border-radius: 4px;
+	border-radius: var(--radius-sm);
 	background: repeating-linear-gradient(
 		-55deg,
 		var(--maple-air-red) 0 12px,
@@ -156,8 +149,8 @@
 	);
 }
 .air-card h2 {
-	font: italic 950 clamp(28px, 6cqw, 38px)/1 var(--font-display, var(--font-sans));
-	letter-spacing: -0.05em;
+	font: italic 600 clamp(28px, 6cqw, 38px)/1 var(--font-display, var(--font-sans));
+	letter-spacing: var(--tracking-italic-display);
 	margin: 0 0 14px;
 }
 .air-card p {
@@ -165,7 +158,7 @@
 	max-width: 29ch;
 	font-size: 14px;
 	line-height: 1.45;
-	font-weight: 550;
+	font-weight: 500;
 }
 .air-help {
 	font-size: 12px;
@@ -237,9 +230,9 @@
 	background: var(--maple-air-ink);
 	color: var(--maple-air-gold);
 	padding: 3px 8px;
-	border-radius: 7px;
+	border-radius: var(--radius-lg-inset);
 	white-space: nowrap;
-	font-weight: 800;
+	font-weight: 600;
 	font-size: 14px;
 }
 [data-scene-root] [data-labels="hidden"] [data-scene-label] {

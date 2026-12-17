@@ -26,7 +26,7 @@ import {
 } from "./charts"
 import { GCP_IDLE_IN_TRANSACTION, GCP_LIMIT_FRACTION } from "./list-model"
 import { gcpMetricReader, serverErrors, unhealthy, type GcpMetricReader } from "./tabs"
-import { Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 const { mean, rate } = gcpSeries
 
@@ -562,7 +562,7 @@ export interface GcpRailFact {
 
 /** A share of a limit: fine below 60%, a warning from 60%, critical from 90%. */
 export const gcpShareTone = (fraction: number | undefined): UtilizationLevel | undefined =>
-	fraction === undefined ? undefined : utilizationLevel(fraction)
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(fraction), utilizationLevel))
 
 /** The latest reading of a gauge in the window, by bucket. */
 function latest(points: ReadonlyArray<GcpBucketPoint>, bucketSeconds: number, metric: string) {
@@ -582,7 +582,8 @@ const facts = (
 		value === undefined ? [] : [{ label, value, tone }],
 	)
 
-const percentOf = (value: number | undefined) => (value === undefined ? undefined : formatPercent(value))
+const percentOf = (value: number | undefined) =>
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(value), formatPercent))
 
 /** A share as its percentage and its tone, for `facts`. */
 const share = (label: string, value: number | undefined) =>
@@ -610,7 +611,12 @@ export function gcpRailFacts(
 				share("memory p95", read.mean(`${RUN}.container.memory.utilization`, "0.95")),
 				[
 					"concurrency",
-					concurrency === undefined ? undefined : `${decimal(concurrency)} per instance, p95`,
+					Option.getOrUndefined(
+						Option.map(
+							Option.fromUndefinedOr(concurrency),
+							(concurrency) => `${decimal(concurrency)} per instance, p95`,
+						),
+					),
 				],
 				// Billable seconds: the instance time the window costs.
 				[
@@ -621,7 +627,12 @@ export function gcpRailFacts(
 		}
 		case "cloudFunctions": {
 			const memory = read.mean(`${FUNCTION}.memory.usage`, "0.95")
-			return facts([["memory p95", memory === undefined ? undefined : formatBytes(memory)]])
+			return facts([
+				[
+					"memory p95",
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(memory), formatBytes)),
+				],
+			])
 		}
 		case "cloudSql": {
 			const lag = latest(points, bucketSeconds, `${DATABASE}.replication.lag`)
@@ -639,7 +650,14 @@ export function gcpRailFacts(
 						: percentOf(disk),
 					gcpShareTone(disk),
 				],
-				["replica lag", lag === undefined ? undefined : formatLatency(Num.multiply(lag, MS))],
+				[
+					"replica lag",
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(lag), (lag) =>
+							formatLatency(Num.multiply(lag, MS)),
+						),
+					),
+				],
 			])
 		}
 		case "gke":

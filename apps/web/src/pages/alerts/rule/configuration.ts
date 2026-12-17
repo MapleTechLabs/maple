@@ -36,9 +36,15 @@ const Row = <M>(
 	isWide = false,
 ) => KeyValue(h, { label, wrap: true, className: cn("items-center", isWide && "sm:col-span-2") }, children)
 
-const BadgeList = <M>(h: Html.H<M>, values: ReadonlyArray<string>, className: string) =>
+const BadgeList = <M>(h: Html.H<M>, values: ReadonlyArray<string>, excluded = false) =>
 	HStack(h, { gap: "1", align: "stretch", justify: "end", wrap: true }).children(
-		Arr.map(values, (value) => Badge(h, { variant: "outline", className }).children(value)),
+		Arr.map(values, (value) =>
+			Badge(h, {
+				variant: "outline",
+				textSize: "xs",
+				className: excluded ? "line-through" : undefined,
+			}).children(value),
+		),
 	)
 
 const MonoAll = <M>(h: Html.H<M>, text: string) =>
@@ -117,7 +123,7 @@ export const Configuration = <M>(h: Html.H<M>, rule: AlertRuleDocument, routedBy
 				]),
 				Row(h, "Scope", [
 					rule.serviceNames?.length > 0
-						? BadgeList(h, rule.serviceNames, "text-xs")
+						? BadgeList(h, rule.serviceNames)
 						: MonoAll(
 								h,
 								rule.groupBy && rule.groupBy.length > 0
@@ -126,12 +132,10 @@ export const Configuration = <M>(h: Html.H<M>, rule: AlertRuleDocument, routedBy
 							),
 				]),
 				Row(h, "Environments", [
-					rule.environments?.length > 0
-						? BadgeList(h, rule.environments, "text-xs")
-						: MonoAll(h, "all"),
+					rule.environments?.length > 0 ? BadgeList(h, rule.environments) : MonoAll(h, "all"),
 				]),
 				rule.excludeServiceNames?.length > 0
-					? Row(h, "Excluded", [BadgeList(h, rule.excludeServiceNames, "text-xs line-through")])
+					? Row(h, "Excluded", [BadgeList(h, rule.excludeServiceNames, true)])
 					: null,
 				...Arr.map(rule.thresholds, (tier) =>
 					Row(h, ALERT_SEVERITY_LABEL[tier.severity], [

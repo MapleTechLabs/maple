@@ -18,15 +18,15 @@ interface Vendor {
 	 * A framework a model vendor publishes wears that vendor's color, so the Claude Agent SDK and a
 	 * Claude model agree; one whose color we cannot name with confidence gets the neutral.
 	 */
-	readonly color?: BrandColor
+	readonly color?: string
 }
 
 /** Black on light, white on dark: a brand whose mark has no color of its own. */
-const MONOCHROME: BrandColor = { light: "#000000", dark: "#FFFFFF" }
+const MONOCHROME = "var(--brand-mono)"
 // Anthropic's, Google's and Microsoft's, as `VENDOR_BRAND_COLORS` in lib/ai-model-catalog lists them.
-const ANTHROPIC: BrandColor = { light: "#D97757", dark: "#D97757" }
-const GOOGLE: BrandColor = { light: "#4285F4", dark: "#4285F4" }
-const MICROSOFT: BrandColor = { light: "#0078D4", dark: "#0078D4" }
+const ANTHROPIC = "var(--brand-claude)"
+const GOOGLE = "var(--brand-gcp)"
+const MICROSOFT = "var(--brand-microsoft)"
 
 const VENDORS = {
 	claude_agent_sdk: { label: "Claude Agent SDK", icon: "ClaudeIcon", color: ANTHROPIC },
@@ -34,33 +34,33 @@ const VENDORS = {
 		label: "Cloudflare AI Gateway",
 		icon: "CloudflareBrandIcon",
 		// Cloudflare's orange.
-		color: { light: "#F38020", dark: "#F38020" },
+		color: "var(--brand-cloudflare)",
 	},
-	crewai: { label: "CrewAI", icon: "CrewAiIcon", color: { light: "#FF5A50", dark: "#FF5A50" } },
+	crewai: { label: "CrewAI", icon: "CrewAiIcon", color: "var(--brand-crewai)" },
 	dspy: { label: "DSPy" },
 	effect_ai: { label: "Effect AI", icon: "EffectIcon", color: MONOCHROME },
 	// eve is Vercel's agent framework, and Vercel's brand is black and white.
 	eve: { label: "eve", icon: "VercelIcon", color: MONOCHROME },
 	google_adk: { label: "Google ADK", icon: "GoogleIcon", color: GOOGLE },
 	haystack: { icon: "HaystackIcon" },
-	langchain: { label: "LangChain", icon: "LangchainIcon", color: { light: "#1C3C3C", dark: "#5A7C7B" } },
+	langchain: { label: "LangChain", icon: "LangchainIcon", color: "var(--brand-langchain)" },
 	litellm: { label: "LiteLLM" },
 	llamaindex: { label: "LlamaIndex" },
 	// Maple's own amber, which the theme already resolves per canvas.
-	maple: { icon: "MapleMark", color: { light: "var(--primary)", dark: "var(--primary)" } },
+	maple: { icon: "MapleMark", color: "var(--primary)" },
 	microsoft_agent_framework: { icon: "MicrosoftIcon", color: MICROSOFT },
 	openai_agents_sdk: { label: "OpenAI Agents SDK", icon: "OpenAiIcon", color: MONOCHROME },
 	"openinference-openai": { label: "OpenInference · OpenAI", icon: "OpenAiIcon", color: MONOCHROME },
 	openrouter: { label: "OpenRouter", icon: "OpenRouterIcon" },
-	pydantic_ai: { label: "Pydantic AI", icon: "PydanticIcon", color: { light: "#E92063", dark: "#E92063" } },
+	pydantic_ai: { label: "Pydantic AI", icon: "PydanticIcon", color: "var(--brand-pydantic)" },
 	semantic_kernel: { icon: "MicrosoftIcon", color: MICROSOFT },
 	// Hugging Face's yellow.
 	smolagents: {
 		label: "smolagents",
 		icon: "HuggingFaceIcon",
-		color: { light: "#BA8E00", dark: "#FFD21E" },
+		color: "var(--brand-hugging-face)",
 	},
-	spring_ai: { label: "Spring AI", icon: "SpringIcon", color: { light: "#5EA32D", dark: "#6DB33F" } },
+	spring_ai: { label: "Spring AI", icon: "SpringIcon", color: "var(--brand-spring)" },
 	vercel_ai_gateway: { label: "Vercel AI Gateway", icon: "VercelIcon", color: MONOCHROME },
 	vercel_ai_sdk: { label: "Vercel AI SDK", icon: "VercelIcon", color: MONOCHROME },
 } satisfies Record<string, Vendor>
@@ -108,7 +108,7 @@ const brandColorCss = (brand: BrandColor): string =>
 /** The CSS color for `vendorLabel(vendorId)`'s brand; see `brandColorCss`. */
 export function vendorColor(vendorId: string): string {
 	const color = vendorOf(vendorId)?.color
-	return color === undefined ? NEUTRAL : brandColorCss(color)
+	return color ?? NEUTRAL
 }
 
 const MODEL_VENDOR_ICONS = new Map<string, IconName>([

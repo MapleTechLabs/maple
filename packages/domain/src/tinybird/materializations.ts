@@ -2309,16 +2309,16 @@ const infraMetricsHourlySql = (metricType: "sum" | "gauge") => `
 export const infraMetricsHourlySumMv = defineMaterializedView("infra_metrics_hourly_sum_mv", {
 	description: "Rolls up the infra pages' sum metrics hourly per series into infra_metrics_hourly.",
 	datasource: infraMetricsHourly,
-	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
-	// before changing it, or a rebuild empties the target.
+	// Altered in place: the target was backfilled by hand, so a rebuild would empty it.
+	deploymentMethod: "alter",
 	nodes: [node({ name: "infra_metrics_hourly_sum_mv_node", sql: infraMetricsHourlySql("sum") })],
 })
 
 export const infraMetricsHourlyGaugeMv = defineMaterializedView("infra_metrics_hourly_gauge_mv", {
 	description: "Rolls up the infra pages' gauge metrics hourly per series into infra_metrics_hourly.",
 	datasource: infraMetricsHourly,
-	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
-	// before changing it, or a rebuild empties the target.
+	// Altered in place: the target was backfilled by hand, so a rebuild would empty it.
+	deploymentMethod: "alter",
 	nodes: [node({ name: "infra_metrics_hourly_gauge_mv_node", sql: infraMetricsHourlySql("gauge") })],
 })
 

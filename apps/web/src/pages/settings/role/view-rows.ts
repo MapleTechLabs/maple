@@ -5,6 +5,7 @@ import * as Policy from "@maple/domain/policy"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Checkbox, labelId } from "@maple/views/kit/Checkbox"
+import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { CollapsibleView } from "@maple/views/kit/Collapsible"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
@@ -149,15 +150,14 @@ const GrantMark = (h: H, isGranted: boolean) =>
 		SrOnly(h, isGranted ? "Granted" : "Not granted"),
 	)
 
-const ROW = "flex items-start gap-3 px-3 py-3"
+const ROW = { align: "start", gap: "3", className: "px-3 py-3" } as const
 
 const PermissionRow = (h: H, ctx: Ctx, permission: Policy.Permission, compared: Option.Option<RoleEntry>) => {
 	const held = currentDraft(ctx).permissions
 	const isChecked = held.includes(permission)
 	if (!isEditable(ctx))
-		return h.div
+		return HStack(h, ROW)
 			.key(permission)
-			.class(ROW)
 			.children(
 				GrantMark(h, isChecked),
 				PermissionText(h, permission, [], isRuledOut(ctx, permission)),
@@ -165,7 +165,9 @@ const PermissionRow = (h: H, ctx: Ctx, permission: Policy.Permission, compared: 
 			)
 	const needers = requiredBy(held, permission)
 	const inputId = `role-permission-${Str.replaceAll(":", "-")(permission)}`
-	return Label(h, { className: cn(ROW, "font-normal hover:bg-surface-sunken active:bg-surface-sunken") })
+	return Label(h, {
+		className: cn(hstackClass(ROW), "font-normal hover:bg-surface-sunken active:bg-surface-sunken"),
+	})
 		.key(permission)
 		.attr("id", labelId(inputId))
 		.children(

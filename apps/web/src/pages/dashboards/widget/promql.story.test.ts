@@ -73,7 +73,14 @@ const discoveries = (s: Opened) =>
 	Arr.filterMap(s.pending, ({ command }) => {
 		if (command.name !== FetchPromqlDiscovery.key) return Result.failVoid
 		const { key, label, match } = argsOf(command.args)
-		return Result.succeed({ key, label, ...(match === undefined ? undefined : { match }) })
+		return Result.succeed({
+			key,
+			label,
+			...Option.match(Option.fromUndefinedOr(match), {
+				onNone: () => undefined,
+				onSome: (match) => ({ match }),
+			}),
+		})
 	})
 
 /** Sends each message, leaving what is still running (pauses, reads) pending. */

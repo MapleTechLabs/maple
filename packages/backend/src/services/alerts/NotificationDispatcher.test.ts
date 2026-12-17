@@ -3,8 +3,8 @@ import { ChatAlertPoster } from "./ChatAlertPoster"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertDestinations, ErrorNotificationDeliveries } from "@maple/db/tables"
-import { Clock, ConfigProvider, DateTime, Effect, Layer, Option, Schema } from "effect"
+import { AlertDeliverySends, AlertDestinations, ErrorNotificationDeliveries } from "@maple/db/tables"
+import { Array as Arr, Clock, ConfigProvider, DateTime, Effect, Layer, Option, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import { AlertValidationError } from "@maple/domain/http"
@@ -256,6 +256,84 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 				db.run(PG.from(ErrorNotificationDeliveries).select()),
 			)
 			assert.strictEqual(rows[0]?.status, "success")
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect(
+		"a retried notice whose send already landed is recorded from the send ledger, not resent",
+		() => {
+			const testDb = createTestDb(createdDbs)
+			const keys: Array<string> = []
+			const receiver: typeof fetch = async (_input, init) => {
+				keys.push(new Headers(init?.headers).get("idempotency-key") ?? "")
+				return new Response("ok", { status: 200 })
+			}
+			const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+				Layer.provide(ChatAlertPoster.layer),
+				Layer.provide(LinearIssueTracker.layer),
+				Layer.provide(Layer.succeed(EmailService, emailStub)),
+				Layer.provide(FetchHttpClient.layer),
+				Layer.provide(OrgProductService.fixed()),
+				Layer.provideMerge(testDb.layer),
+				Layer.provideMerge(EnvTestLive),
+				Layer.provide(testConfig()),
+				Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, receiver)),
+			)
+			return Effect.gen(function* () {
+				yield* seedWebhook
+				const dispatcher = yield* NotificationDispatcher
+				const database = yield* Database
+				// The caller's success write was lost after the first send, so it dispatches again.
+				const first = yield* dispatcher.dispatch(ORG, [DESTINATION_ID], request)
+				const retried = yield* dispatcher.dispatch(ORG, [DESTINATION_ID], request)
+				const other = yield* dispatcher.dispatch(ORG, [DESTINATION_ID], {
+					...request,
+					deliveryKey: "org_dispatcher_test:dest:another",
+				})
+
+				assert.strictEqual(first.delivered, 1)
+				assert.strictEqual(retried.delivered, 1)
+				assert.strictEqual(other.delivered, 1)
+				assert.lengthOf(keys, 2)
+				const ledger = yield* database.execute((db) =>
+					db.run(PG.from(AlertDeliverySends).select("deliveryKey", "responseCode")),
+				)
+				assert.sameMembers(
+					Arr.map(ledger, (row) => row.deliveryKey),
+					[request.deliveryKey, "org_dispatcher_test:dest:another"],
+				)
+				assert.isTrue(Arr.every(ledger, (row) => row.responseCode === 200))
+			}).pipe(Effect.provide(layer))
+		},
+	)
+
+	it.effect("a failed send writes no ledger row, so the retry sends it", () => {
+		const testDb = createTestDb(createdDbs)
+		let calls = 0
+		const receiver: typeof fetch = async () => {
+			calls += 1
+			return new Response("busy", { status: calls === 1 ? 503 : 200 })
+		}
+		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+			Layer.provide(ChatAlertPoster.layer),
+			Layer.provide(LinearIssueTracker.layer),
+			Layer.provide(Layer.succeed(EmailService, emailStub)),
+			Layer.provide(FetchHttpClient.layer),
+			Layer.provide(OrgProductService.fixed()),
+			Layer.provideMerge(testDb.layer),
+			Layer.provideMerge(EnvTestLive),
+			Layer.provide(testConfig()),
+			Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, receiver)),
+		)
+		return Effect.gen(function* () {
+			yield* seedWebhook
+			const dispatcher = yield* NotificationDispatcher
+			const failed = yield* dispatcher.dispatch(ORG, [DESTINATION_ID], request)
+			const retried = yield* dispatcher.dispatch(ORG, [DESTINATION_ID], request)
+
+			assert.strictEqual(failed.failed, 1)
+			assert.strictEqual(retried.delivered, 1)
+			assert.strictEqual(calls, 2)
 		}).pipe(Effect.provide(layer))
 	})
 })

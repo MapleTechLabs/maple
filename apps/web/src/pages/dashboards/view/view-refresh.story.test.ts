@@ -58,7 +58,10 @@ const sqlTile = (id: string, timeRange?: unknown) => ({
 	}),
 	display: { title: id, unit: "number" },
 	layout: { x: 0, y: 0, w: 3, h: 2 },
-	...(timeRange === undefined ? undefined : { timeRange }),
+	...Option.match(Option.fromUndefinedOr(timeRange), {
+		onNone: () => undefined,
+		onSome: (timeRange) => ({ timeRange }),
+	}),
 })
 
 const logList = {

@@ -11,6 +11,7 @@ import { PersonLabel } from "@maple/views/kit/PersonAvatar"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { hasNamespaceLimit, PERMISSION_TOTAL, permissionCountLabel, type RoleEntry } from "./roles"
+import { Option } from "effect"
 
 /** "Built-in" with a lock, or "Custom": the same quiet chip, since neither is a status. */
 export const RoleTypeBadge = <M>(h: Html.H<M>, isBuiltIn: boolean) =>
@@ -72,7 +73,9 @@ export const RoleTextField = <M>(
 		FieldInput(h, { ids, state, isDisabled: options.isDisabled })
 			.attrs({
 				placeholder: options.placeholder,
-				maxlength: options.maxLength === undefined ? undefined : String(options.maxLength),
+				maxlength: Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(options.maxLength), String),
+				),
 			})
 			.value(options.value)
 			.on("input", ({ value }) => options.onInput(value)),

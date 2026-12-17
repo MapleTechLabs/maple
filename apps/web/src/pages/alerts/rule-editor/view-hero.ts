@@ -26,7 +26,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { conditionSubject, groupBySummary, previewIdentityKey } from "./derive"
 import type { RuleForm } from "./form"
@@ -109,9 +109,7 @@ const Header = (h: H, v: EditorView, form: RuleForm) => {
 		className: "px-4 pt-3 pb-2",
 	}).children(
 		HStack(h, { gap: "2", shrink: true, wrap: true }).children(
-			Badge(h, { variant: "outline", className: typographyClass({ size: "xs", mono: true }) }).children(
-				conditionSubject(form),
-			),
+			Badge(h, { variant: "outline", textSize: "xs", mono: true }).children(conditionSubject(form)),
 			summary !== null &&
 				h.span
 					.class("hidden max-w-90 truncate text-muted-foreground text-xs md:inline")
@@ -133,9 +131,11 @@ const Header = (h: H, v: EditorView, form: RuleForm) => {
 					TimeRangePickerEvents.match(event, {
 						// A custom range is not kept: only a preset sets the preview's lookback.
 						PickedRange: ({ patch }) =>
-							patch.timePreset === undefined
-								? undefined
-								: Msg.PickedPreviewPreset({ preset: patch.timePreset }),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(patch.timePreset), (timePreset) =>
+									Msg.PickedPreviewPreset({ preset: timePreset }),
+								),
+							),
 						RejectedRange: () => undefined,
 					}),
 			}),
@@ -174,25 +174,22 @@ const SkippedWarning = (h: H, v: EditorView, form: RuleForm) => {
 			: form.alertOnNoData
 				? null
 				: "Turn on alerting when there is no data to count them."
-	return h.div
-		.class(
-			cn(
-				"flex items-start gap-2 text-xs",
-				share >= 0.25 ? "text-severity-warn" : "text-muted-foreground",
-			),
-		)
-		.children(
-			Icon(h, "CircleWarningIcon", { size: 14, className: "mt-px shrink-0" }),
-			h.span.children(
-				String(skipped.skipped),
-				" of ",
-				String(skipped.total),
-				" windows would be skipped (",
-				Arr.join(reasons, ", "),
-				"), and a skipped window can't fire.",
-				...(advice === null ? [] : [` ${advice}`]),
-			),
-		)
+	return HStack(h, {
+		align: "start",
+		gap: "2",
+		className: cn("text-xs", share >= 0.25 ? "text-severity-warn" : "text-muted-foreground"),
+	}).children(
+		Icon(h, "CircleWarningIcon", { size: 14, className: "mt-px shrink-0" }),
+		h.span.children(
+			String(skipped.skipped),
+			" of ",
+			String(skipped.total),
+			" windows would be skipped (",
+			Arr.join(reasons, ", "),
+			"), and a skipped window can't fire.",
+			...(advice === null ? [] : [` ${advice}`]),
+		),
+	)
 }
 
 const ChartBody = (h: H, v: EditorView, form: RuleForm) => {

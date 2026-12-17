@@ -240,9 +240,11 @@ const EventRow = (h: H, event: SecurityAuditEvent, timeZone: string, nowMs: numb
 				className: typographyClass({ tone: "muted", mono: true }),
 			}),
 			VStack(h, { gap: "0.5", shrink: true, as: "span" }).children(
-				h.span
-					.class(cn("text-sm break-words", line.isProblem && "text-severity-warn"))
-					.children(line.sentence),
+				Typography(h, {
+					size: "sm",
+					className: "break-words",
+					tone: line.isProblem ? "warning" : undefined,
+				}).children(line.sentence),
 				...(line.meta === null || line.meta === ""
 					? []
 					: [Typography(h, { tone: "muted", mono: true }).children(line.meta)]),

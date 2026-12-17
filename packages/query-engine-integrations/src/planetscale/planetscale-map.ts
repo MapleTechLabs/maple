@@ -79,20 +79,12 @@ export interface PlanetScaleDatabaseStatsOutput {
 	readonly replicaLagMaxSeconds: number
 }
 
-export interface PlanetScaleBranchStatsOutput extends PlanetScaleDatabaseStatsOutput {
-	readonly branch: string
-}
-
 export interface PlanetScaleConnectionsOutput {
 	readonly database: string
 	/** Average of the per-timestamp total (summed across series) — “typical” concurrency. */
 	readonly connectionsAvg: number
 	/** Peak per-timestamp total over the window. */
 	readonly connectionsMax: number
-}
-
-export interface PlanetScaleBranchConnectionsOutput extends PlanetScaleConnectionsOutput {
-	readonly branch: string
 }
 
 export const planetscaleStorageRowSchema = Schema.Struct({
@@ -125,8 +117,6 @@ export const planetscaleBranchStorageRowSchema = Schema.Struct({
 	storageAvailableBytes: CHNumber,
 	storageSamples: CHNumber,
 })
-
-export type PlanetScaleBranchStorageOutput = typeof planetscaleBranchStorageRowSchema.Type
 
 /**
  * CPU/memory/replica-lag rollup over `metrics_gauge`, one row per database.

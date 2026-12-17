@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Google Cloud's product icon as a tile, or a Cloud SQL instance's engine logo (Effect UI), as `gcp/service-icon`. */
+import { HStack } from "@maple/views/kit/Stack"
 import type { Html } from "effect/ui/html"
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
 import { cn } from "@maple/ui/lib/utils"
@@ -53,14 +54,11 @@ export const GcpServiceIcon = <M>(
 		(options.service === "cloudSql" ? engineIcon(options.databaseVersion) : undefined) ??
 		SERVICE_ICON[options.service]
 	const tile = TILE[options.size ?? "md"]
-	return h.span
-		.attrs({
-			"aria-hidden": "true",
-			class: cn(
-				"flex shrink-0 items-center justify-center border bg-surface-sunken text-foreground-soft",
-				tile.box,
-				options.className,
-			),
-		})
+	return HStack(h, {
+		as: "span",
+		justify: "center",
+		className: cn("shrink-0 border bg-surface-sunken text-foreground-soft", tile.box, options.className),
+	})
+		.attrs({ "aria-hidden": "true" })
 		.children(Icon(h, name, { size: tile.icon }))
 }

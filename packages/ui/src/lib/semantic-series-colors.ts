@@ -1,4 +1,4 @@
-import { getIdentityColorBySlot, getIdentitySlot, IDENTITY_SLOT_COUNT } from "./colors"
+import { getIdentityColorBySlot, getIdentitySlot, IDENTITY_HUE_COUNT, IDENTITY_SLOT_COUNT } from "./colors"
 import { HTTP_METHOD_SERIES_HEX } from "./http"
 import { SEVERITY_COLORS } from "./severity"
 import { Number as Num, Option, String as Str } from "effect"
@@ -161,17 +161,24 @@ export function resolveSeriesColors(names: readonly string[]): Map<string, strin
 	}
 
 	// Sorted, so the assignment depends on the set of names and nothing else.
+	// Exhaust all 16 distinct hues before reusing a hue at another lightness tier so sibling
+	// series (like pods in one deployment) never collapse into shades of the same orange/blue.
 	const takenSlots = new Set<number>()
+	const takenHues = new Set<number>()
 	for (const name of [...identityNames].sort((a, b) => Str.localeCompare(b)(a))) {
 		let slot = getIdentitySlot(name)
 		for (
 			let probe = 0;
-			probe < IDENTITY_SLOT_COUNT && takenSlots.has(slot);
+			probe < IDENTITY_SLOT_COUNT &&
+			(takenSlots.has(slot) ||
+				(takenHues.size < IDENTITY_HUE_COUNT &&
+					takenHues.has(Num.remainder(slot, IDENTITY_HUE_COUNT))));
 			probe = Num.increment(probe)
 		) {
 			slot = Num.remainder(Num.sum(slot, COLLISION_PROBE_STRIDE), IDENTITY_SLOT_COUNT)
 		}
 		takenSlots.add(slot)
+		takenHues.add(Num.remainder(slot, IDENTITY_HUE_COUNT))
 		colors.set(name, getIdentityColorBySlot(slot))
 	}
 

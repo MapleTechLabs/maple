@@ -174,7 +174,10 @@ const Stack = <M>(
 			style: styleText({
 				...position,
 				width: barWidth,
-				...(opacity === undefined ? undefined : { opacity }),
+				...Option.match(Option.fromUndefinedOr(opacity), {
+					onNone: () => undefined,
+					onSome: (opacity) => ({ opacity }),
+				}),
 			}),
 		})
 		.children(
@@ -193,7 +196,8 @@ const Stack = <M>(
 							"flex-grow": String(value),
 							"flex-basis": "0",
 							"min-height": `${MIN_SEGMENT_PX}px`,
-							"background-color": entry.color,
+							"--series-color": entry.color,
+							"background-color": "var(--series-color)",
 							...(isDimmed ? { opacity: DIMMED_SERIES_OPACITY } : undefined),
 						}),
 					}),
@@ -456,9 +460,11 @@ export const DivergingBarChart = <M>(
 							if (key === "Escape") return onMessage(Message.LeftChart())
 							const next = columnAfterKey(key, Option.getOrNull(hoveredIndex), columns.length)
 							const column = next === null ? undefined : columns[next]
-							return column === undefined
-								? undefined
-								: onMessage(Message.EnteredLegendItem({ key: column.key }))
+							return Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(column), (column) =>
+									onMessage(Message.EnteredLegendItem({ key: column.key })),
+								),
+							)
 						},
 						{ preventDefault: true },
 					)

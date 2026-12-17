@@ -10,7 +10,7 @@ import {
 	STALLED_TRACE,
 } from "@maple/alerting-core/delivery-lease-oracle-model"
 import { describe, expect, it } from "@effect/vitest"
-import { Conform, type Oracle } from "@maple/oracle"
+import { Conform } from "@maple/oracle"
 import type { QueryOptions, Results } from "@electric-sql/pglite"
 import {
 	Array as Arr,
@@ -86,11 +86,14 @@ interface Provider {
 	readonly keys: Set<string>
 }
 
-/** Email has no idempotency key; the webhook receiver dedupes on the key `keyOf` reads. */
+/**
+ * Email has no idempotency key; the webhook receiver dedupes on the key `keyOf` reads. `attempt`
+ * is the seeded page's attempt number, 1 unless a path needs the last one.
+ */
 type Destination = (
 	| { readonly kind: "email" }
 	| { readonly kind: "webhook"; readonly keyOf: (key: string, worker: Worker) => string }
-) & { readonly blindLedger?: boolean }
+) & { readonly blindLedger?: boolean; readonly attempt?: number }
 
 const HOOK_URL = "https://example.com/maple-hook"
 
@@ -258,7 +261,7 @@ const until = (ready: () => boolean, what: string) =>
 
 const settle = TestClock.withLive(Effect.sleep("10 millis"))
 
-const seed = (db: TestDb, kind: Destination["kind"]) =>
+const seed = (db: TestDb, kind: Destination["kind"], attempt: number) =>
 	Effect.gen(function* () {
 		const alerts = yield* alertServices
 		const orgId = asOrgId("org_conform")
@@ -311,7 +314,7 @@ const seed = (db: TestDb, kind: Destination["kind"]) =>
 				destinationId: destination.id,
 				deliveryKey: DELIVERY_KEY,
 				eventType: "trigger",
-				attemptNumber: 1,
+				attemptNumber: attempt,
 				status: "queued",
 				scheduledAt: BASE - 10,
 				payloadJson: JSON.stringify({
@@ -344,49 +347,31 @@ const setup = (destination: Destination) =>
 		yield* TestClock.setTime(BASE)
 		yield* Effect.forEach(
 			Arr.take(workers, 1),
-			({ context }) => Effect.provide(seed(db, destination.kind), context),
+			({ context }) => Effect.provide(seed(db, destination.kind, destination.attempt ?? 1), context),
 			{ discard: true },
 		)
 		const ctx: Ctx = { db, provider, workers }
 		return ctx
 	})
 
-const RetryRow = Schema.Struct({
-	attempt_number: Schema.Number,
-	status: Schema.String,
-	scheduled_ms: Schema.Number,
-})
+const AttemptRow = Schema.Struct({ attempt_number: Schema.Number, status: Schema.String })
 
-// alertDeliveryRetryDelayMs for attempt 1: a minute, plus up to 999 ms of jitter.
-const RETRY_DELAY = 60_000
-const RETRY_JITTER = 1_000
-
-/** The stopped attempt is failed and its retry is queued a minute after the stop. */
-const expectRetry = (ctx: Ctx, stoppedAt: number) =>
+/** A stopped send spends no attempt: the one row is still claimed, at the attempt it was seeded at. */
+const expectNoAttemptSpent = (ctx: Ctx, attempt: number) =>
 	Effect.gen(function* () {
 		const result = yield* Effect.promise(() =>
 			ctx.db.pglite.query(
-				`select attempt_number, status, (extract(epoch from scheduled_at) * 1000)::float8 as scheduled_ms
-				 from alert_delivery_events where delivery_key = $1 order by attempt_number`,
+				"select attempt_number, status from alert_delivery_events where delivery_key = $1",
 				[DELIVERY_KEY],
 			),
 		)
-		const rows = Schema.decodeUnknownSync(Schema.Array(RetryRow))(result.rows)
-		const stopped = Arr.get(rows, rows.length - 2)
-		const retry = Arr.last(rows)
+		const rows = Schema.decodeUnknownSync(Schema.Array(AttemptRow))(result.rows)
 		const ok =
-			Option.exists(stopped, (row) => row.status === "failed") &&
-			Option.exists(
-				retry,
-				(row) =>
-					row.status === "queued" &&
-					Option.exists(stopped, (s) => row.attempt_number === s.attempt_number + 1) &&
-					row.scheduled_ms >= stoppedAt + RETRY_DELAY &&
-					row.scheduled_ms < stoppedAt + RETRY_DELAY + RETRY_JITTER,
-			)
+			rows.length === 1 &&
+			Arr.every(rows, (row) => row.status === "processing" && row.attempt_number === attempt)
 		if (!ok)
 			return yield* new Stuck({
-				message: `Expected a failed attempt and a retry due ${RETRY_DELAY}ms after ${stoppedAt}, got ${JSON.stringify(rows)}`,
+				message: `Expected attempt ${attempt} still claimed after the stop, got ${JSON.stringify(rows)}`,
 			})
 	})
 
@@ -403,9 +388,10 @@ const failedTicks = (ctx: Ctx) =>
 		{ discard: true },
 	)
 
-const step = (ctx: Ctx, action: string) => Effect.andThen(applyStep(ctx, action), () => failedTicks(ctx))
+const step = (attempt: number) => (ctx: Ctx, action: string) =>
+	Effect.andThen(applyStep(ctx, action, attempt), () => failedTicks(ctx))
 
-const applyStep = (ctx: Ctx, action: string) =>
+const applyStep = (ctx: Ctx, action: string, attempt: number) =>
 	Effect.gen(function* () {
 		if (action === "Tick") {
 			const clock = yield* Clock.currentTimeMillis
@@ -465,7 +451,7 @@ const applyStep = (ctx: Ctx, action: string) =>
 				const stoppedAt = w.leaseUntil - STOP_MARGIN
 				yield* TestClock.setTime(stoppedAt)
 				yield* until(() => w.done, `${w.name} to stop sending`)
-				return yield* Effect.andThen(failedTicks(ctx), () => expectRetry(ctx, stoppedAt))
+				return yield* Effect.andThen(failedTicks(ctx), () => expectNoAttemptSpent(ctx, attempt))
 			}
 			case "FinalizeOk": {
 				yield* until(() => Option.isSome(w.finalize) || w.done, `${w.name}'s success write`)
@@ -546,7 +532,7 @@ const observe = (ctx: Ctx) =>
 
 const makeDriver = (destination: Destination) => ({
 	setup: setup(destination),
-	apply: step,
+	apply: step(destination.attempt ?? 1),
 	abstract: observe,
 })
 
@@ -554,37 +540,15 @@ const driver = makeDriver({ kind: "email" })
 /** A receiver that dedupes on `idempotency-key`, as the webhook docs ask. */
 const webhookDriver = makeDriver({ kind: "webhook", keyOf: (key) => key })
 
-// A send stopped for its lease fails the attempt and queues a retry a minute out, where the
-// model leaves the row to its lease. Either way nobody holds it, so both read as queued.
-const stopped = (s: LeaseState) =>
-	s.status === "processing" &&
-	Option.exists(
-		Arr.get(s.workers, s.claimedBy === "w1" ? 0 : s.claimedBy === "w2" ? 1 : -1),
-		(w) => w.pc === "done",
-	)
-
-const view = (s: LeaseState) => {
-	const held = s.status === "processing" && !stopped(s)
-	return {
-		now: s.now,
-		sends: s.sends,
-		effects: s.effects,
-		marked: s.marked,
-		status: stopped(s) ? "queued" : s.status,
-		claimedBy: held ? s.claimedBy : "none",
-		expires: held ? s.expires : 0,
-		workers: Arr.map(s.workers, (w): Pc | "claiming" => w.pc),
-	}
-}
-
-/** The model without a reclaim after a stopped send: the code's retry is due a minute later. */
-const withoutReclaimAfterStop = (model: Oracle.Model<LeaseState>): Oracle.Model<LeaseState> => ({
-	...model,
-	next: (s) =>
-		Arr.filter(
-			Arr.fromIterable(model.next(s)),
-			([action]) => !(stopped(s) && Str.startsWith("Claim")(action)),
-		),
+const view = (s: LeaseState) => ({
+	now: s.now,
+	sends: s.sends,
+	effects: s.effects,
+	marked: s.marked,
+	status: s.status,
+	claimedBy: s.status === "processing" ? s.claimedBy : "none",
+	expires: s.status === "processing" ? s.expires : 0,
+	workers: Arr.map(s.workers, (w): Pc | "claiming" => w.pc),
 })
 
 const words = (actions: string) => Str.split(actions, " ")
@@ -594,46 +558,42 @@ describe("AlertDeliveryLease model against AlertsService", () => {
 		"Shipped: the real workers follow every replayed path",
 		() =>
 			Effect.gen(function* () {
-				const report = yield* Conform.check(
-					withoutReclaimAfterStop(leaseCases.Shipped.model),
-					driver,
-					{
-						abstraction: view,
-						paths: [
-							words("Claim(w1) SendLands(w1) MarkSent(w1) FinalizeOk(w1) Tick"),
-							words("Claim(w1) Tick RenewFail(w1) Tick RenewFail(w1) StopSend(w1) Tick"),
-							words(
-								"Claim(w1) Tick RenewOk(w1) Tick RenewOk(w1) SendLands(w1) Tick RenewOk(w1) MarkSent(w1) FinalizeOk(w1)",
-							),
-							words(
-								"Claim(w2) Tick RenewFail(w2) Tick RenewOk(w2) Tick RenewOk(w2) SendLands(w2) MarkSent(w2) FinalizeOk(w2)",
-							),
-						],
-						depth: 3,
-						walks: { count: 24, length: 14, seed: 20261213 },
-					},
-				)
+				const report = yield* Conform.check(leaseCases.Shipped.model, driver, {
+					abstraction: view,
+					paths: [
+						words("Claim(w1) SendLands(w1) MarkSent(w1) FinalizeOk(w1) Tick"),
+						words("Claim(w1) Tick RenewFail(w1) Tick RenewFail(w1) StopSend(w1) Tick"),
+						words(
+							"Claim(w1) Tick RenewOk(w1) Tick RenewOk(w1) SendLands(w1) Tick RenewOk(w1) MarkSent(w1) FinalizeOk(w1)",
+						),
+						words(
+							"Claim(w2) Tick RenewFail(w2) Tick RenewOk(w2) Tick RenewOk(w2) SendLands(w2) MarkSent(w2) FinalizeOk(w2)",
+						),
+					],
+					depth: 3,
+					walks: { count: 24, length: 14, seed: 20261213 },
+				})
 				expect(report.paths).toBe(44)
 			}),
 		120_000,
 	)
 })
 
-describe("AlertDeliveryLease known divergences", () => {
-	it.effect("a stopped send is retried a minute later, not when its lease ends as the model allows", () =>
+describe("AlertDeliveryLease regressions and residuals", () => {
+	// The model's StopSend leaves the row to its lease. The code used to fail the attempt instead,
+	// so on the last attempt the page was marked failed without ever reaching the provider.
+	const stoppedThenReclaimed = words(
+		"Claim(w1) Tick RenewFail(w1) Tick RenewFail(w1) StopSend(w1) Tick Claim(w2) SendLands(w2) MarkSent(w2) FinalizeOk(w2)",
+	)
+
+	it.effect("a send stopped on the last attempt keeps it, and the next claim sends the page", () =>
 		Effect.gen(function* () {
-			const failure = yield* Effect.flip(
-				Conform.check(leaseCases.Shipped.model, driver, {
-					abstraction: view,
-					paths: [
-						words("Claim(w1) Tick RenewFail(w1) Tick RenewFail(w1) StopSend(w1) Tick Claim(w2)"),
-					],
-				}),
-			)
-			expect(failure.actions).toEqual(
-				words("Claim(w1) Tick RenewFail(w1) Tick RenewFail(w1) StopSend(w1) Tick Claim(w2)"),
-			)
-			expect(failure.message).toContain(`at .status the system has "queued", the model "processing"`)
+			const lastAttempt = makeDriver({ kind: "email", attempt: 5 })
+			const report = yield* Conform.check(leaseCases.Shipped.model, lastAttempt, {
+				abstraction: view,
+				paths: [stoppedThenReclaimed],
+			})
+			expect(report).toEqual({ paths: 1, steps: stoppedThenReclaimed.length })
 		}),
 	)
 
@@ -716,7 +676,7 @@ describe("AlertDeliveryLease known divergences", () => {
 		Effect.gen(function* () {
 			const lying: typeof driver = {
 				...driver,
-				apply: (ctx, action) => step(ctx, Str.replace("RenewFail", "RenewOk")(action)),
+				apply: (ctx, action) => step(1)(ctx, Str.replace("RenewFail", "RenewOk")(action)),
 			}
 			const failure = yield* Effect.flip(
 				Conform.check(leaseCases.Shipped.model, lying, {

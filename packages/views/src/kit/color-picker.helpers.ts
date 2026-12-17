@@ -1,4 +1,4 @@
-import { Number as Num, Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
+import { Number as Num, Effect, Option, Queue, Schema, Stream } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { type Hsv, hexToHsv, hsvToHex, normalizeHex } from "./color-hsv"
 import { anchorPosition, positionDefaults } from "./overlay/position"
@@ -20,10 +20,9 @@ export const ColorPickerMessage = /* @__PURE__ */ defineMessageUnion({
 export type ColorPickerMessage = typeof ColorPickerMessage.Type
 
 const hueHex = (hue: number): string => hsvToHex({ hue, saturation: 1, value: 1 })
-export const WHITE = hsvToHex({ hue: 0, saturation: 0, value: 1 })
-const BLACK = hsvToHex({ hue: 0, saturation: 0, value: 0 })
-export const HUE_RAIL = `linear-gradient(to right, ${Arr.join(Arr.map([0, 60, 120, 180, 240, 300, 360], hueHex), ", ")})`
-export const AREA = `linear-gradient(to top, ${BLACK}, transparent), linear-gradient(to right, ${WHITE}, var(--color-picker-hue))`
+export const WHITE = "var(--picker-white)"
+export const HUE_RAIL = "var(--picker-hues)"
+export const AREA = `linear-gradient(to top, var(--picker-black), transparent), linear-gradient(to right, ${WHITE}, var(--color-picker-hue))`
 
 const clampUnit = (value: number): number => Num.ReducerMin.combine(1, Num.ReducerMax.combine(0, value))
 

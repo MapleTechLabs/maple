@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Number as Num, Schema, Array as Arr } from "effect"
+import { Number as Num, Schema, Array as Arr, Option } from "effect"
 import { formatBytes, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import {
@@ -78,18 +78,10 @@ const payloadLineView = (h: H, line: PayloadLine) =>
 						'"',
 						h.span.class("opacity-80").children("missing, required"),
 					)
-				: h.span
-						.class(
-							cn(
-								"whitespace-pre-wrap break-words",
-								line.highlight
-									? "text-foreground"
-									: line.folded !== undefined
-										? "text-muted-foreground"
-										: "text-foreground-soft",
-							),
-						)
-						.children(line.text),
+				: Typography(h, {
+						tone: line.highlight ? "foreground" : line.folded !== undefined ? "muted" : "soft",
+						className: "whitespace-pre-wrap break-words",
+					}).children(line.text),
 			line.folded === undefined
 				? []
 				: [Badge(h, { variant: "muted", size: "xs", className: "ml-2" }).children(line.folded)],
@@ -124,7 +116,9 @@ const argumentsBlock = (h: H, model: Model, row: ToolErrorOccurrenceRow, message
 			payloadHead(h, { label: "Arguments", attribute: "gen_ai.tool.call.arguments", bytes: 0 }),
 			notRecorded(h, "arguments"),
 		)
-	const lines = args === undefined ? undefined : payloadLines(args, message)
+	const lines = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(args), (args) => payloadLines(args, message)),
+	)
 	const isFull = model.isFullArguments
 	const isTruncatedByRead = row.argumentsBytes > utf8Length(row.arguments)
 	const copyLabel =

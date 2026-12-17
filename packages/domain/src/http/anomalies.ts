@@ -71,13 +71,6 @@ export class AnomalyIncidentsListResponse extends Schema.Class<AnomalyIncidentsL
 	incidents: Schema.Array(AnomalyIncidentDocument),
 }) {}
 
-export class AnomalyIncidentLinkIssueRequest extends Schema.Class<AnomalyIncidentLinkIssueRequest>(
-	"AnomalyIncidentLinkIssueRequest",
-)({
-	/** Issue to link the incident to; null clears an existing link. */
-	issueId: Schema.NullOr(ErrorIssueId),
-}) {}
-
 export const AnomalyTimeseriesUnit = Schema.Literals([
 	"ratio",
 	"milliseconds",

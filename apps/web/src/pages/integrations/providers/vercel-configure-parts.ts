@@ -6,8 +6,8 @@ import type { Html } from "effect/ui/html"
 import { VercelDiscoverRequest, type VercelTeam } from "@maple/domain/http"
 import { INTEGRATION_FEATURES, type IntegrationFeatureId } from "@maple/domain/integration-features"
 import { countLabel } from "@maple/ui/lib/format"
-import { cn } from "@maple/ui/lib/utils"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
+import { ExternalLink } from "@maple/views/kit/TextLink"
 import { Badge } from "@maple/views/kit/Display"
 import * as Field from "@maple/views/kit/Field"
 import { Icon } from "@maple/views/kit/Icon"
@@ -15,7 +15,7 @@ import { Input } from "@maple/views/kit/Input"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import { GCP_LINK, SMALL } from "../../infra-integrations/model/gcp/integration/view-gcp-parts"
+import { SMALL } from "../../infra-integrations/model/gcp/integration/gcp-classes"
 import { VERCEL_TOKENS_URL } from "../../infra-integrations/model/vercel/integration/vercel"
 import { DIALOG_GROUP_TITLE_CLASS } from "../../../kit/ConfigureDialog"
 import { VercelCardMessage as Msg, type VercelConfigure } from "./vercel-model"
@@ -30,25 +30,6 @@ const decodeToken = Schema.decodeUnknownOption(VercelDiscoverRequest)
 
 /** The token decodes: trimmed, 8 to 512 characters. */
 export const isTokenValid = (value: string): boolean => Option.isSome(decodeToken({ token: value }))
-
-/** A named link stays on one line; the icon never wraps away from the last word. */
-export const ExternalLink = (h: H, href: string, text: string) =>
-	h.a
-		.attrs({
-			href,
-			target: "_blank",
-			rel: "noreferrer",
-			class: cn(GCP_LINK, text !== href && "whitespace-nowrap"),
-		})
-		.children(
-			text,
-			h.span
-				.class("whitespace-nowrap")
-				.children(
-					"⁠",
-					Icon(h, "ExternalLinkIcon", { size: 12, className: "ml-1 inline align-[-1px]" }),
-				),
-		)
 
 /** One short line at the footer's start: why the action waits, or what closing leaves behind. */
 export const FooterNote = (h: H, children: Children) =>
@@ -183,3 +164,5 @@ export const pickedLabel = (picked: number, total: number) =>
 
 export const FrameworkBadge = (h: H, framework: string | null) =>
 	framework !== null && Badge(h, { variant: "meta", size: "xs" }).children(framework)
+
+export { ExternalLink }

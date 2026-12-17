@@ -12,7 +12,7 @@ import {
 	isSameFailure,
 	type LoadFailure,
 } from "@maple/views/data/load-failure"
-import { presenceOf } from "@maple/views/data/signal-presence"
+import { presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { RefreshButton } from "@maple/views/kit/RefreshButton"
 import { HStack } from "@maple/views/kit/Stack"
@@ -121,7 +121,7 @@ import { ReadInfraSource } from "../../queries/infra-overview"
 import { ListDeployments } from "../../queries/deployments"
 import { ListTopErrors } from "../../queries/analyst-home"
 import { GetAnalyticsSummary } from "../../queries/analytics"
-import { ExpireUndo, SaveLayout } from "./messages"
+import { ExpireUndo, SaveLayout, TrackOverview, trackLayout, trackSuggestion } from "./messages"
 import {
 	activeSections,
 	editSections,
@@ -143,12 +143,16 @@ import {
 	sourceArgs,
 	windowArgs,
 	workspaceArgs,
+	isSettled,
+	viewedProps,
 	spendArgs,
 	reviewsArgs,
 } from "./home"
 import { Explanation, MoreCards, NotSetUp, OverviewDescription, PageMenu, sections } from "./Customize"
 import { Sections, errorTrend } from "./Sections"
 import { UsageCards } from "./Usage"
+import { QuietPanel, quietOf, reachesLastData, type Quiet } from "./Quiet"
+import { toEpochMs } from "@maple/ui/lib/time-format"
 
 export const OverviewProps = nativePageProps({ search: HomeSearch })
 export type OverviewProps = typeof OverviewProps.Type
@@ -157,6 +161,8 @@ const OverviewModel = Schema.Struct({
 	home: HomeModel,
 	/** Grows on each return to a parked page: the entry clock and hint are read again. */
 	visit: Schema.Number,
+	/** The visit `overview_viewed` was sent for, so it goes once per visit. */
+	viewedVisit: Schema.NullOr(Schema.Number),
 	/** Reloads so far (non-zero stops snapping) and the 600 ms spinner. */
 	refreshVersion: Schema.Number,
 	isReloading: Schema.Boolean,
@@ -288,16 +294,29 @@ const OverviewDef = Html.component({
 			},
 			onChange: () => OverviewMessage.SettledFacets(),
 		},
-		presence: { query: ReadOverviewPresence, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		presence: {
+			query: ReadOverviewPresence,
+			args: ({ props }) => ({ orgId: props.context.orgId }),
+			onChange: () => OverviewMessage.SettledHome(),
+		},
 		home: {
 			query: ReadHome,
 			args: ({ props, model }) => {
 				const key = viewerKey(props.context)
 				return key === null ? undefined : { key, visit: model.visit }
 			},
+			onChange: () => OverviewMessage.SettledHome(),
 		},
-		costSources: { query: ListCostSources, args: (s) => workspaceArgs(s, "cost") },
-		github: { query: GithubStatus, args: (s) => workspaceArgs(s, "reviews") },
+		costSources: {
+			query: ListCostSources,
+			args: (s) => workspaceArgs(s, "cost"),
+			onChange: () => OverviewMessage.SettledHome(),
+		},
+		github: {
+			query: GithubStatus,
+			args: (s) => workspaceArgs(s, "reviews"),
+			onChange: () => OverviewMessage.SettledHome(),
+		},
 		anomalies: {
 			query: ListOpenAnomalies,
 			args: (s) => (wants(s, "services") ? { orgId: s.props.context.orgId } : undefined),
@@ -328,9 +347,12 @@ const OverviewDef = Html.component({
 				if (!wants(state, "telemetry")) return undefined
 				const scoped = scopedArgs(state)
 				const pin = state.props.context.pinnedNamespace
-				return scoped === undefined
-					? undefined
-					: { ...scoped, namespaces: pin === null ? undefined : [pin] }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(scoped), (scoped) => ({
+						...scoped,
+						namespaces: pin === null ? undefined : [pin],
+					})),
+				)
 			},
 		},
 		// The exact pre-sampling volume, only while sampling is on over every environment.
@@ -503,6 +525,28 @@ const healthInputsOf = (queries: Queries): HealthInputs => ({
 	rules: rulesData(queries),
 })
 
+/** Only the cards drawn from telemetry: an empty window leaves the whole page empty. */
+const TELEMETRY_CARDS: ReadonlyArray<string> = ["services", "telemetry"]
+
+/**
+ * The window holds no telemetry and nothing else is on the page, so one status card replaces the
+ * empty ones. The setup checklist already speaks for a workspace that never sent anything.
+ */
+const quietPage = (
+	home: ReturnType<typeof homeOf>,
+	presence: AsyncResult.AsyncResult<SignalPresences, unknown>,
+	window: TimeWindow | undefined,
+	hasChecklist: boolean,
+): Quiet | null => {
+	if (!home.ready || window === undefined) return null
+	if (!Arr.every(home.order, (id) => TELEMETRY_CARDS.includes(id))) return null
+	const quiet = quietOf(
+		AsyncResult.isSuccess(presence) ? presence.value : null,
+		toEpochMs(window.startTime),
+	)
+	return quiet?._tag === "Never" && hasChecklist ? null : quiet
+}
+
 const navigateTo = (search: Search) =>
 	Navigate.make({ url: hrefOf(AppRoute.Home({ search })), isReplace: false })
 
@@ -618,6 +662,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 		const next = $.set({
 			home: initHome,
 			visit: 0,
+			viewedVisit: null,
 			refreshVersion: 0,
 			isReloading: false,
 			savedHint: null,
@@ -646,7 +691,9 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 								? `Added ${title}`
 								: `Moved ${title} to position ${Num.increment(next.indexOf(id))} of ${next.length}`,
 					}),
-				}).run(SaveLayout.make({ key, layout }))
+				})
+					.run(SaveLayout.make({ key, layout }))
+					.run(trackLayout({ action, card: id, position: Num.increment(next.indexOf(id)) }))
 			const undoVersion = Num.increment($.model.home.undoVersion)
 			return $.evolve({
 				home: stored($.model.home, key, layout, {
@@ -656,19 +703,24 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				}),
 			})
 				.run(SaveLayout.make({ key, layout }))
+				.run(trackLayout({ action, card: id, position: Num.increment(order.indexOf(id)) }))
 				.run(ExpireUndo.make({ version: undoVersion }))
 		},
 		ResizedCard: ($, { id, size }) => {
 			const { key, state } = homeOf($)
 			if (key === null) return $.model
 			const layout = withCard(state.layout, id, { size })
-			return $.evolve({ home: stored($.model.home, key, layout) }).run(SaveLayout.make({ key, layout }))
+			return $.evolve({ home: stored($.model.home, key, layout) })
+				.run(SaveLayout.make({ key, layout }))
+				.run(trackLayout({ action: "resize", card: id, size }))
 		},
 		PickedCardView: ($, { id, view }) => {
 			const { key, state } = homeOf($)
 			if (key === null) return $.model
 			const layout = withCard(state.layout, id, { view })
-			return $.evolve({ home: stored($.model.home, key, layout) }).run(SaveLayout.make({ key, layout }))
+			return $.evolve({ home: stored($.model.home, key, layout) })
+				.run(SaveLayout.make({ key, layout }))
+				.run(trackLayout({ action: "view", card: id, view }))
 		},
 		UndidRemove: ($) => {
 			const { key, state, order, available, allowed } = homeOf($)
@@ -690,7 +742,9 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 					announcement:
 						removed.id === null ? "Restored your layout" : `Restored ${sections[removed.id][0]}`,
 				}),
-			}).run(SaveLayout.make({ key, layout }))
+			})
+				.run(SaveLayout.make({ key, layout }))
+				.run(trackLayout({ action: "undo", card: removed.id ?? "layout" }))
 		},
 		ExpiredUndo: ($, { version }) =>
 			version === $.model.home.undoVersion && $.model.home.removed !== null
@@ -725,7 +779,15 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				home: stored($.model.home, key, layout, {
 					announcement: `Moved ${sections[dragging][0]} to position ${Num.increment(next.indexOf(dragging))} of ${next.length}`,
 				}),
-			}).run(SaveLayout.make({ key, layout }))
+			})
+				.run(SaveLayout.make({ key, layout }))
+				.run(
+					trackLayout({
+						action: "drag",
+						card: dragging,
+						position: Num.increment(next.indexOf(dragging)),
+					}),
+				)
 		},
 		EndedCardDrag: ($) =>
 			$.model.home.dragging === null && $.model.home.drop === null
@@ -746,34 +808,37 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				}),
 			})
 				.run(SaveLayout.make({ key, layout }))
+				.run(trackLayout({ action: "reset", card: "layout" }))
 				.run(ExpireUndo.make({ version: undoVersion }))
 		},
 		RestoredSuggestions: ($) => {
 			const { key, state } = homeOf($)
 			if (key === null) return $.model
 			const layout = { ...state.layout, dismissed: [] }
-			return $.evolve({ home: stored($.model.home, key, layout, { snoozed: false }) }).run(
-				SaveLayout.make({ key, layout }),
-			)
+			return $.evolve({ home: stored($.model.home, key, layout, { snoozed: false }) })
+				.run(SaveLayout.make({ key, layout }))
+				.run(trackSuggestion({ action: "restored" }))
 		},
 		ToggledSuggestions: ($) => {
 			const { key, state } = homeOf($)
 			if (key === null) return $.model
 			const layout = { ...state.layout, suggestions: !state.layout.suggestions }
-			return $.evolve({ home: stored($.model.home, key, layout, { preview: null }) }).run(
-				SaveLayout.make({ key, layout }),
-			)
+			return $.evolve({ home: stored($.model.home, key, layout, { preview: null }) })
+				.run(SaveLayout.make({ key, layout }))
+				.run(trackSuggestion({ action: layout.suggestions ? "turned_on" : "turned_off" }))
 		},
 		ToggledExplanation: ($) =>
 			$.evolve({ home: { ...$.model.home, explaining: !$.model.home.explaining } }),
-		PreviewedIdea: ($, { idea }) =>
-			$.evolve({
+		PreviewedIdea: ($, { idea }) => {
+			const next = $.evolve({
 				home: {
 					...$.model.home,
 					preview: idea,
 					returned: idea === null ? $.model.home.preview : null,
 				},
-			}),
+			})
+			return idea === null ? next : next.run(trackSuggestion({ action: "previewed", idea }))
+		},
 		LostPreview: ($) => $.evolve({ home: { ...$.model.home, preview: null, returned: null } }),
 		ChangedBudgetPercent: ($, { percent }) =>
 			$.evolve({ home: { ...$.model.home, budgetPercent: percent } }),
@@ -783,7 +848,9 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			const layout = { ...state.layout, dismissed: Arr.dedupe([...state.layout.dismissed, idea]) }
 			return $.evolve({
 				home: stored($.model.home, key, layout, { snoozed: true, preview: null }),
-			}).run(SaveLayout.make({ key, layout }))
+			})
+				.run(SaveLayout.make({ key, layout }))
+				.run(trackSuggestion({ action: "dismissed", idea }))
 		},
 		StoredLayout: ($, { ok }) => {
 			const next =
@@ -827,6 +894,15 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 					)
 		},
 		CompletedSaveFacetsHint: ($) => $.model,
+		SettledHome: ($) =>
+			$.model.viewedVisit === $.model.visit || !isSettled($)
+				? $.model
+				: $.evolve({ viewedVisit: $.model.visit }).run(
+						TrackOverview.make({
+							event: "overview_viewed",
+							props: viewedProps(homeOf($), $.props.context),
+						}),
+					),
 		ClickedReload: ($) => {
 			const refreshVersion = Num.increment($.model.refreshVersion)
 			const reloaded = $.evolve({
@@ -1031,6 +1107,21 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			refinement: asData(queries.refinement),
 			presence,
 		}
+		const checklist = setup === null ? null : SetupChecklist(h, setup, setupDataOf(queries, setup))
+		const quiet = quietPage(home, queries.presence, resolved?.window, checklist !== null)
+		const widerHref =
+			quiet?._tag === "Stopped" && reachesLastData(quiet.lastSeenMs, nowMs)
+				? hrefOf(
+						AppRoute.Home({
+							search: {
+								...searchOf(props),
+								startTime: undefined,
+								endTime: undefined,
+								timePreset: "1mo",
+							},
+						}),
+					)
+				: null
 		const emptyState = SignalEmptyState(h, {
 			signal: "traces",
 			noun: "services",
@@ -1054,17 +1145,20 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 						title: "Overview",
 						gap: "md",
 						scrollClassName: "pt-0",
-						description: OverviewDescription(h, model.home, home, hasFilters),
-						actions: hasFilters
-							? HeaderActions(h, props, resolved, model.isReloading, facetsState, menu)
-							: HStack(h, { gap: "2" }).children(
-									RefreshButton(h, {
-										onRefresh: OverviewMessage.ClickedReload(),
-										isPending: model.isReloading,
-										label: "Reload",
-									}),
-									menu,
-								),
+						// An empty window has nothing to filter and no sections to explain.
+						description:
+							quiet === null ? OverviewDescription(h, model.home, home, hasFilters) : undefined,
+						actions:
+							hasFilters && quiet === null
+								? HeaderActions(h, props, resolved, model.isReloading, facetsState, menu)
+								: HStack(h, { gap: "2" }).children(
+										RefreshButton(h, {
+											onRefresh: OverviewMessage.ClickedReload(),
+											isPending: model.isReloading,
+											label: "Reload",
+										}),
+										menu,
+									),
 					},
 					[
 						...LiveAlerts(h, health),
@@ -1072,64 +1166,70 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 						home.order.includes("services") && AsyncData.hasData(healthData(health))
 							? null
 							: AlertsUnavailable(h, health),
-						setup === null ? null : SetupChecklist(h, setup, setupDataOf(queries, setup)),
+						checklist,
 						...Arr.map(failures, ({ failure, title, onRetry }) =>
 							ErrorState(h, { failure, title, variant: "row", onRetry }),
 						),
 						Explanation(h, model.home, home),
-						Sections(
-							h,
-							home,
-							model.home,
-							queries,
-							props.context,
-							nowMs,
-							slice,
-							spendArgs({ props, model, queries })?.startTime,
-							(sort, rows) =>
-								HealthList(h, {
-									inputs: health,
-									trend: errorTrend(h, queries),
-									slice,
+						quiet !== null
+							? QuietPanel(h, quiet, { nowMs, timeZone }, widerHref)
+							: Sections(
+									h,
+									home,
+									model.home,
+									queries,
+									props.context,
 									nowMs,
-									emptyState,
-									isNeverReceived: presenceOf(presence, "traces").status === "absent",
-									sort,
-									rows,
-								}),
-							() =>
-								h.div.children(
-									UsageCards(h, asData(queries.usage), isExplained),
-									MetricsGrid(h, {
-										data: metrics,
-										charts: model.charts,
-										context: {
-											colors: model.themeColors ?? {},
-											isChartReady:
-												model.themeColors !== null &&
-												isChartRuntimeReady(model.chartRuntime),
-											timeZone,
+									slice,
+									spendArgs({ props, model, queries })?.startTime,
+									(sort, rows) =>
+										HealthList(h, {
+											inputs: health,
+											trend: errorTrend(h, queries),
+											slice,
 											nowMs,
-											useRefinement: environments === undefined,
-											pageFailureKeys,
-										},
-										handlers: {
-											onRetry: (target) => OverviewMessage.ClickedRetry({ target }),
-											onChart: (chartId, message) =>
-												OverviewMessage.GotChartMessage({ chartId, message }),
-											onLinkedCursor: (message) =>
-												LinkedCursorMessage.match(message, {
-													CompletedMountLinkedCursor: () =>
-														OverviewMessage.CompletedMountLinkedCursor(),
-													SelectedChartRange: (range) =>
-														OverviewMessage.SelectedChartRange(range),
-												}),
-										},
-									}),
+											emptyState,
+											isNeverReceived:
+												presenceOf(presence, "traces").status === "absent",
+											sort,
+											rows,
+										}),
+									() =>
+										h.div.children(
+											UsageCards(h, asData(queries.usage), isExplained),
+											MetricsGrid(h, {
+												data: metrics,
+												charts: model.charts,
+												context: {
+													colors: model.themeColors ?? {},
+													isChartReady:
+														model.themeColors !== null &&
+														isChartRuntimeReady(model.chartRuntime),
+													timeZone,
+													nowMs,
+													useRefinement: environments === undefined,
+													pageFailureKeys,
+												},
+												handlers: {
+													onRetry: (target) =>
+														OverviewMessage.ClickedRetry({ target }),
+													onChart: (chartId, message) =>
+														OverviewMessage.GotChartMessage({ chartId, message }),
+													onLinkedCursor: (message) =>
+														LinkedCursorMessage.match(message, {
+															CompletedMountLinkedCursor: () =>
+																OverviewMessage.CompletedMountLinkedCursor(),
+															SelectedChartRange: (range) =>
+																OverviewMessage.SelectedChartRange(range),
+														}),
+												},
+											}),
+										),
 								),
-						),
-						home.ready ? MoreCards(h, home, model.home.removed?.id ?? null) : null,
-						home.ready ? NotSetUp(h, home, props.context) : null,
+						home.ready && home.isRanked && quiet === null
+							? MoreCards(h, home, model.home.removed?.id ?? null)
+							: null,
+						home.ready && home.isRanked ? NotSetUp(h, home, props.context) : null,
 					],
 				),
 			)
@@ -1163,6 +1263,7 @@ export const OperatorOverview = OperatorOverviewNoDeps.pipe(
 		ListTopErrors.layer,
 		GetAnalyticsSummary.layer,
 		SaveLayout.layer,
+		TrackOverview.layer,
 		ReadOverviewEntry.layer,
 		ResolveOverviewClock.layer,
 		GetOverviewFacets.layer,

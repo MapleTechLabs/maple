@@ -14,6 +14,7 @@
  * ledger day, so every owed day stays inside the 7-day backfill; the ledger is written before the
  * first tick; provider timeouts are not generated (they take the transport branch).
  */
+import { afterAll } from "@effect/vitest"
 import {
 	Arbitrary,
 	Array as Arr,
@@ -28,7 +29,7 @@ import {
 import { HttpClient, HttpClientError, HttpClientResponse, type HttpClientRequest } from "effect/http"
 import { TestClock } from "effect/testing"
 import { Diff, Gen, Oracle } from "@maple/oracle"
-import { createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { executeSql, makeReusableTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { runStorageMetering } from "./storage-metering"
 
 const DAY_MS = 86_400_000
@@ -233,25 +234,24 @@ const providerClient = (state: ProviderState) =>
 		}),
 	)
 
-/** A fresh database, provider and clock per evaluation. */
+// One database for the file, emptied before each history: restoring the snapshot per history
+// took most of each run and pushed its CI lane past the 240s budget.
+const evaluationDb = makeReusableTestDb()
+afterAll(() => evaluationDb.db.close())
+
+/** An emptied database, provider and clock per evaluation. */
 const evaluationLayer = Layer.unwrap(
-	Effect.map(
-		Effect.acquireRelease(
-			Effect.sync(() => createTestDb()),
-			(db) => Effect.promise(() => db.close()),
-		),
-		(db) => {
-			const state: ProviderState = { counted: [], faults: [], calls: 0 }
-			return Layer.mergeAll(
-				db.layer,
-				Layer.succeed(OracleDb, db),
-				Layer.succeed(Provider, state),
-				Layer.succeed(HttpClient.HttpClient, providerClient(state)),
-				ConfigProvider.layer(ConfigProvider.fromUnknown({ AUTUMN_SECRET_KEY: "test_key" })),
-				TestClock.layer(),
-			)
-		},
-	),
+	Effect.map(evaluationDb.fresh, (db) => {
+		const state: ProviderState = { counted: [], faults: [], calls: 0 }
+		return Layer.mergeAll(
+			db.layer,
+			Layer.succeed(OracleDb, db),
+			Layer.succeed(Provider, state),
+			Layer.succeed(HttpClient.HttpClient, providerClient(state)),
+			ConfigProvider.layer(ConfigProvider.fromUnknown({ AUTUMN_SECRET_KEY: "test_key" })),
+			TestClock.layer(),
+		)
+	}),
 )
 
 const run = (plan: Plan) =>
@@ -301,7 +301,7 @@ Oracle.testLayer(
 		statement:
 			"For every storage ledger and sequence of hourly ticks whose provider calls are refused, lost after counting, or broken in transit, once a clean tick has run the billing provider has counted every owed (org, signal, day) exactly once, at that day's GB-month share of the GB kept that day, and nothing else.",
 		authority:
-			"storage-metering.ts module JSDoc (each completed day billed once per org and signal, a refused day billed again under its own idempotency key, a 409 counted as accepted); autumn-tracker.ts (Idempotency-Key on every track call; trackFeatureUsageOrFail fails unless the provider accepted); StorageUsageService keptOn (a row counts on days day..day+retention-1).",
+			"storage-metering.ts module JSDoc (each completed day billed once per org and signal, a refused day billed again under its own idempotency key, a 409 counted as accepted); autumn-tracker.ts (Idempotency-Key on every track call; trackFeatureUsageOrFail fails unless the provider accepted); storage-metering.ts keptOn (a row counts on days day..day+retention-1).",
 		limits: "No billing-org links; every owed day inside the 7-day backfill; ledger fixed before the first tick; no provider timeouts.",
 		owns: [
 			"packages/backend/src/services/billing/storage-metering.ts#meterStorage",

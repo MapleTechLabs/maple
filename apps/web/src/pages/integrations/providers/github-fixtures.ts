@@ -3,7 +3,7 @@
 /** GitHub's card on fixture data, for its parity and behaviour tests and the lab. */
 import { VcsRepositoryId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Effect, Layer, Schema } from "effect"
+import { Effect, Layer, Schema, Option } from "effect"
 import { ShowToast } from "../../../app-requests"
 import { GithubStatus } from "../../../queries/integrations"
 import { FAILURE } from "../detail/piece-states"
@@ -89,21 +89,30 @@ export const githubModelOf = (c: GithubCase): GithubCardModel => {
 		...(c.saving === "securityAlerts" && {
 			auditCategories: [{ id: "securityAlerts", enabled: true, isSaving: true }],
 		}),
-		...(c.repoDelete !== undefined && {
-			repoToDelete: repoIdOf(REPO_OLD),
-			isDeleteOpen: true,
-			deletingRepo: c.repoDelete === "pending" ? repoIdOf(REPO_OLD) : null,
+		...Option.match(Option.fromUndefinedOr(c.repoDelete), {
+			onNone: () => undefined,
+			onSome: (repoDelete) => ({
+				repoToDelete: repoIdOf(REPO_OLD),
+				isDeleteOpen: true,
+				deletingRepo: repoDelete === "pending" ? repoIdOf(REPO_OLD) : null,
+			}),
 		}),
-		...(c.branchOpen !== undefined && {
-			branchRepo: repoIdOf(c.branchOpen.repoId),
-			branchQuery: c.branchOpen.query ?? "",
+		...Option.match(Option.fromUndefinedOr(c.branchOpen), {
+			onNone: () => undefined,
+			onSome: (branchOpen) => ({
+				branchRepo: repoIdOf(branchOpen.repoId),
+				branchQuery: branchOpen.query ?? "",
+			}),
 		}),
-		...(change !== undefined && {
-			pendingBranch: { repoId: repoIdOf(change.repoId), branch: change.branch },
-			isBranchDialogOpen: true,
-			savingBranches: change.isSaving
-				? [{ repoId: repoIdOf(change.repoId), branch: change.branch }]
-				: [],
+		...Option.match(Option.fromUndefinedOr(change), {
+			onNone: () => undefined,
+			onSome: (change) => ({
+				pendingBranch: { repoId: repoIdOf(change.repoId), branch: change.branch },
+				isBranchDialogOpen: true,
+				savingBranches: change.isSaving
+					? [{ repoId: repoIdOf(change.repoId), branch: change.branch }]
+					: [],
+			}),
 		}),
 	}
 }

@@ -23,12 +23,7 @@ import { UPTIME_FAILED_CHECK_LIST_LIMIT } from "@maple/web-data/warehouse/uptime
 import { Array as Arr, Option, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { traceHref, UPTIME_SERVICE, uptimeTracesHref } from "../../../kit/uptime/commands"
-import {
-	certificateSummary,
-	formatEvery,
-	formatMs,
-	type UptimeMonitor,
-} from "../../../kit/uptime/derive"
+import { certificateSummary, formatEvery, formatMs, type UptimeMonitor } from "../../../kit/uptime/derive"
 import { UptimePanelBody } from "../../../kit/UptimeParts"
 import { UptimeMonitorMessage as Msg } from "./messages"
 import type { CheckStats } from "./stats"
@@ -149,15 +144,14 @@ const RowView = (h: H, row: CheckRow, index: number, timeOf: (iso: string) => st
 
 export const ChecksPanel = (h: H, v: UptimeView) => {
 	const body = checksBody(v)
-	const tracesLink = h.a
+	const tracesLink = TextLink(h, {
+		href: uptimeTracesHref(),
+		tone: "primary",
+		weight: "normal",
+		size: "xs",
+	})
 		.attrs({
-			href: uptimeTracesHref(),
 			title: `Each check is a span in the ${UPTIME_SERVICE} service, namespace ${MAPLE_SERVICES_NAMESPACE}.`,
-			class: typographyClass({
-				size: "xs",
-				tone: "primary",
-				className: "hover:underline active:underline",
-			}),
 		})
 		.children("View all checks in Traces")
 	return Panel(h, { className: "@container/checks" })
@@ -280,15 +274,11 @@ export const SetupPanel = (h: H, v: UptimeView) => {
 			: Fact(
 					h,
 					"Service",
-					h.a
-						.attrs({
-							href: hrefOf(AppRoute.Service({ serviceName: service, search: {} })),
-							class: typographyClass({
-								tone: "primary",
-								className: "hover:underline active:underline",
-							}),
-						})
-						.children(ServiceLabel(h, { serviceName: service, tone: "primary" })),
+					TextLink(h, {
+						href: hrefOf(AppRoute.Service({ serviceName: service, search: {} })),
+						tone: "primary",
+						weight: "normal",
+					}).children(ServiceLabel(h, { serviceName: service, tone: "primary" })),
 				),
 	)
 }

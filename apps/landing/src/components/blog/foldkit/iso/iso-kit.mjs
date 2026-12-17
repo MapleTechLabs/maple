@@ -54,7 +54,6 @@ export function pathOf(points, closed = false) {
 	if (!points.length) return ""
 	return `${points.map(([x, y], at) => `${at ? "L" : "M"}${tenth(x)} ${tenth(y)}`).join("")}${closed ? "Z" : ""}`
 }
-export const joinPaths = (paths) => paths.filter(Boolean).join("")
 export function roundedPlan({ x, y, w, d, r }, steps = 8) {
 	const radius = Num.ReducerMax.combine(
 		0,
@@ -276,24 +275,8 @@ export function onTop(points, z, projection, closed = false) {
 export const planOutline = (plan, z, projection, steps = 8) => onTop(ringOf(plan, steps), z, projection, true)
 export const lineOnTop = (from, to, z, projection) => onTop([from, to], z, projection)
 export const segment = (from, to, projection) => pathOf([iso(from, projection), iso(to, projection)])
-export const rise = (at, from, to, projection) =>
-	segment([at[0], at[1], from], [at[0], at[1], to], projection)
 export const ring = (cx, cy, radius, z, projection, steps = 40) =>
 	onTop(circleRing(cx, cy, radius, steps), z, projection, true)
-export const pointsAt = (points, projection) => points.map((point) => iso(point, projection))
-export function dotGrid(x, y, columns, rows, gap, z, projection) {
-	const dots = []
-	for (let row = 0; row < rows; row = Num.increment(row)) {
-		for (let column = 0; column < columns; column = Num.increment(column))
-			dots.push(
-				iso(
-					[Num.sum(x, Num.multiply(column, gap)), Num.sum(y, Num.multiply(row, gap)), z],
-					projection,
-				),
-			)
-	}
-	return dots
-}
 export function corners({ x, y, w, d }, inset = 0) {
 	return [
 		[Num.sum(x, inset), Num.sum(y, inset)],
@@ -372,55 +355,6 @@ export function ringSeam(ring, z, projection) {
 		.join("")
 }
 export const sideSeam = (plan, z, projection, steps = 8) => ringSeam(ringOf(plan, steps), z, projection)
-export function sideRing(center, radius, axis, projection, steps = 20) {
-	const [px, py, pz] = center
-	const points = []
-	for (let step = 0; step < steps; step = Num.increment(step)) {
-		const angle = Num.multiply(Num.multiply(Num.divideUnsafe(step, steps), Math.PI), 2)
-		const u = Num.multiply(radius, Math.cos(angle))
-		const v = Num.multiply(radius, Math.sin(angle))
-		points.push(
-			iso(
-				axis === "x" ? [px, Num.sum(py, u), Num.sum(pz, v)] : [Num.sum(px, u), py, Num.sum(pz, v)],
-				projection,
-			),
-		)
-	}
-	return pathOf(points, true)
-}
-export function coil(from, to, center, radius, turns, axis, projection, perTurn = 16) {
-	const count = Num.ReducerMax.combine(1, Num.round(Num.multiply(turns, perTurn), 0))
-	const back = []
-	const front = []
-	let run = []
-	let near = null
-	for (let index = 0; index <= count; index = Num.increment(index)) {
-		const share = Num.divideUnsafe(index, count)
-		const angle = Num.multiply(Num.multiply(Num.multiply(share, turns), Math.PI), 2)
-		const u = Num.multiply(radius, Math.cos(angle))
-		const v = Num.multiply(radius, Math.sin(angle))
-		const along = Num.sum(from, Num.multiply(Num.subtract(to, from), share))
-		const point =
-			axis === "x"
-				? [along, Num.sum(center[0], u), Num.sum(center[1], v)]
-				: [Num.sum(center[0], u), along, Num.sum(center[1], v)]
-		const normal =
-			axis === "x" ? [0, Math.cos(angle), Math.sin(angle)] : [Math.cos(angle), 0, Math.sin(angle)]
-		const facing = depthOf(normal, projection) > 0
-		const flat = iso(point, projection)
-		if (near === null) near = facing
-		if (facing !== near) {
-			run.push(flat)
-			;(near ? front : back).push(pathOf(run))
-			run = [flat]
-			near = facing
-			continue
-		}
-		run.push(flat)
-	}
-	if (run.length > 1) (near ? front : back).push(pathOf(run))
-	return { back: back.join(""), front: front.join("") }
-}
 export function topTicks(from, to, step, every, edge, z, lengths, projection, axis = "x") {
 	const minor = []
 	const major = []
@@ -435,23 +369,6 @@ export function topTicks(from, to, step, every, edge, z, lengths, projection, ax
 		const a = axis === "x" ? [at, edge] : [edge, at]
 		const b = axis === "x" ? [at, Num.sum(edge, length)] : [Num.sum(edge, length), at]
 		;(big ? major : minor).push(lineOnTop(a, b, z, projection))
-	}
-	return { minor: minor.join(""), major: major.join("") }
-}
-export function sideTicks(from, to, step, every, face, top, lengths, projection, axis = "x") {
-	const minor = []
-	const major = []
-	const first = Num.multiply(Math.ceil(Num.divideUnsafe(from, step)), step)
-	for (
-		let at = first, index = Num.round(Num.divideUnsafe(first, step), 0);
-		at <= Num.sum(to, 1e-9);
-		at = Num.sum(at, step), index = Num.increment(index)
-	) {
-		const big = Num.remainder(index, every) === 0
-		const length = big ? lengths[1] : lengths[0]
-		const a = axis === "x" ? [at, face, top] : [face, at, top]
-		const b = axis === "x" ? [at, face, Num.subtract(top, length)] : [face, at, Num.subtract(top, length)]
-		;(big ? major : minor).push(segment(a, b, projection))
 	}
 	return { minor: minor.join(""), major: major.join("") }
 }
@@ -498,41 +415,6 @@ const fine = (value) => Num.divideUnsafe(Num.round(Num.multiply(value, 100), 0),
 export function translateAlong(projection, by) {
 	const [x, y] = axisVector(projection, by)
 	return `translate(${fine(x)} ${fine(y)})`
-}
-const thousandth = (value) => Num.divideUnsafe(Num.round(Num.multiply(value, 1000), 0), 1000)
-function axesAt(at, z, projection) {
-	const origin = iso([at[0], at[1], z], projection)
-	const along = (point) => {
-		const [px, py] = iso(point, projection)
-		return [Num.subtract(px, origin[0]), Num.subtract(py, origin[1])]
-	}
-	return {
-		origin,
-		x: along([Num.increment(at[0]), at[1], z]),
-		y: along([at[0], Num.increment(at[1]), z]),
-		z: along([at[0], at[1], Num.increment(z)]),
-	}
-}
-const matrixOf = (u, v, origin) =>
-	`matrix(${thousandth(u[0])} ${thousandth(u[1])} ${thousandth(v[0])} ${thousandth(v[1])} ${thousandth(origin[0])} ${thousandth(origin[1])})`
-export function holdStill(element, [dx, dy]) {
-	const text = dx || dy ? `translate(${-dx} ${-dy})` : ""
-	element
-		.querySelectorAll("[data-hold]")
-		.forEach((node) => (text ? node.setAttribute("transform", text) : node.removeAttribute("transform")))
-}
-export function topMatrix(at, z, projection, along = "x") {
-	const { origin, x, y } = axesAt(at, z, projection)
-	return along === "x" ? matrixOf(x, y, origin) : matrixOf([-y[0], -y[1]], x, origin)
-}
-export function sideMatrix(at, z, projection, face) {
-	const { origin, x, y, z: up } = axesAt(at, z, projection)
-	const down = [-up[0], -up[1]]
-	return face === "left" ? matrixOf(x, down, origin) : matrixOf([-y[0], -y[1]], down, origin)
-}
-export function screenRise(height, projection) {
-	const { cosE, k } = cameraOf(projection)
-	return Num.multiply(Num.multiply(height, cosE), k)
 }
 export function fitProjection(
 	points,
@@ -622,116 +504,6 @@ export function dotsSvg(points, { size = 0.5, tone = "mid", pulse = false } = {}
 		)
 		.join("")
 	return `<g class="iso-dots" data-tone="${tone}">${dots}</g>`
-}
-export function fadedSvg(list, style = {}) {
-	const groups = new Map()
-	for (const entry of list) {
-		const [d, alpha] = Array.isArray(entry) ? entry : [entry.d, entry.alpha]
-		if (!d || !(alpha > 0.02)) continue
-		const level = Num.ReducerMin.combine(1, Num.divideUnsafe(Num.round(Num.multiply(alpha, 20), 0), 20))
-		groups.set(level, Num.sum(groups.get(level) ?? "", d))
-	}
-	return [...groups]
-		.map(([alpha, d]) =>
-			alpha >= 1 ? lineSvg(d, style) : `<g opacity="${alpha.toFixed(2)}">${lineSvg(d, style)}</g>`,
-		)
-		.join("")
-}
-export function fadeLineSvg(points, { fade = [0, 0], tone = "lo", className, stops = 6 } = {}) {
-	if (points.length < 2) return ""
-	const ease = (t) => Num.multiply(Num.multiply(t, t), Num.subtract(3, Num.multiply(2, t)))
-	const hashOf = (text) => {
-		let hash = 2166136261
-		for (let index = 0; index < text.length; index = Num.increment(index))
-			hash = Math.imul(hash ^ text.charCodeAt(index), 16777619)
-		return (hash >>> 0).toString(36)
-	}
-	const lengths = [0]
-	for (let index = 1; index < points.length; index = Num.increment(index))
-		lengths.push(
-			Num.sum(
-				lengths[Num.decrement(index)],
-				Math.hypot(
-					Num.subtract(points[index][0], points[Num.decrement(index)][0]),
-					Num.subtract(points[index][1], points[Num.decrement(index)][1]),
-				),
-			),
-		)
-	const at = (length) => {
-		let index = 1
-		while (index < Num.decrement(points.length) && lengths[index] < length) index = Num.increment(index)
-		const span =
-			lengths[index] !== lengths[Num.decrement(index)]
-				? Num.subtract(lengths[index], lengths[Num.decrement(index)])
-				: 1
-		const t = Num.ReducerMax.combine(
-			0,
-			Num.ReducerMin.combine(
-				1,
-				Num.divideUnsafe(Num.subtract(length, lengths[Num.decrement(index)]), span),
-			),
-		)
-		return [
-			Num.sum(
-				points[Num.decrement(index)][0],
-				Num.multiply(Num.subtract(points[index][0], points[Num.decrement(index)][0]), t),
-			),
-			Num.sum(
-				points[Num.decrement(index)][1],
-				Num.multiply(Num.subtract(points[index][1], points[Num.decrement(index)][1]), t),
-			),
-		]
-	}
-	const pieceOf = (from, to) => [
-		at(from),
-		...points.filter(
-			(_, index) => lengths[index] > Num.sum(from, 1e-6) && lengths[index] < Num.subtract(to, 1e-6),
-		),
-		at(to),
-	]
-	const total = lengths[Num.decrement(lengths.length)]
-	if (total < 1e-6) return ""
-	let [start, end] = Array.isArray(fade) ? fade : [fade, fade]
-	if (Num.sum(start, end) > total) {
-		const share = Num.divideUnsafe(total, Num.sum(start, end))
-		start = Num.multiply(start, share)
-		end = Num.multiply(end, share)
-	}
-	const paint = `var(--anatomy-${tone})`
-	const ramp = (piece, rising) => {
-		const d = pathOf(piece)
-		const [x1, y1] = piece[0]
-		const [x2, y2] = piece[Num.decrement(piece.length)]
-		const id = `iso-fade-${hashOf(`${d}|${tone}|${rising}`)}`
-		const marks = Array.from({ length: Num.increment(stops) }, (_, index) => {
-			const t = Num.divideUnsafe(index, stops)
-			const alpha = ease(rising ? t : Num.subtract(1, t))
-			return `<stop offset="${t.toFixed(3)}" stop-opacity="${alpha.toFixed(3)}" style="stop-color:${paint}"/>`
-		}).join("")
-		const gradient = `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${tenth(x1)}" y1="${tenth(y1)}" x2="${tenth(x2)}" y2="${tenth(y2)}">${marks}</linearGradient>`
-		return `<defs>${gradient}</defs><path${attrs({ class: className ? `iso-line ${className}` : "iso-line", "data-tone": tone, "data-free": rising ? "start" : "end", d, style: `stroke:url(#${id})` })}/>`
-	}
-	const parts = []
-	if (start > 0.05) parts.push(ramp(pieceOf(0, start), true))
-	if (Num.subtract(Num.subtract(total, end), start) > 0.05)
-		parts.push(lineSvg(pathOf(pieceOf(start, Num.subtract(total, end))), { tone, className }))
-	if (end > 0.05) parts.push(ramp(pieceOf(Num.subtract(total, end), total), false))
-	return `<g class="iso-fade">${parts.join("")}</g>`
-}
-export function wireSvg(
-	from,
-	to,
-	{ via = [], tone = "lo", dotted = false, dashed = false, flow = false, ends = "both", size = 1.2 } = {},
-) {
-	const d = pathOf([from, ...via, to])
-	const end = ([x, y]) => `<circle class="iso-wire-end" cx="${tenth(x)}" cy="${tenth(y)}" r="${size}"/>`
-	return `<g class="iso-wire" data-tone="${tone}">${lineSvg(d, { tone, dotted, dashed, flow })}${ends === "both" || ends === "from" ? end(from) : ""}${ends === "both" || ends === "to" ? end(to) : ""}</g>`
-}
-export function faceTextSvg(transform, text, { size = 3, tone = "mid", anchor = "start" } = {}) {
-	return `<text class="iso-face-text" data-tone="${tone}" transform="${transform}" font-size="${size}" text-anchor="${anchor}">${escape(text)}</text>`
-}
-export function groupSvg(children, extra = {}) {
-	return `<g${attrs(extra)}>${Array.isArray(children) ? children.join("") : children}</g>`
 }
 export function figureSvg({ width, height, label, body, standalone = false, className }) {
 	const style = standalone ? `<style>${ISO_CSS}</style>` : ""

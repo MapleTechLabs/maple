@@ -981,17 +981,6 @@ export class QueryEngineEvaluateRequest extends Schema.Class<QueryEngineEvaluate
 	sampleCountStrategy: QueryEngineSampleCountStrategy,
 }) {}
 
-export class QueryEngineEvaluateResponse extends Schema.Class<QueryEngineEvaluateResponse>(
-	"QueryEngineEvaluateResponse",
-)({
-	value: Schema.NullOr(Schema.Number),
-	sampleCount: Schema.Number,
-	hasData: Schema.Boolean,
-	reason: Schema.optional(Schema.String),
-	reducer: QueryEngineAlertReducer,
-	observations: Schema.Array(QueryEngineAlertObservation),
-}) {}
-
 /**
  * Compiled, evaluation-ready form of an alert rule's query.
  *

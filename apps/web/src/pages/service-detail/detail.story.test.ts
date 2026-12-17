@@ -979,8 +979,13 @@ describe("service detail, Source maps card", () => {
 			{
 				overview: OVERVIEW,
 				sourceMaps: { maps, hasMore },
-				...(resolvedSha !== undefined && {
-					commits: [{ args: { orgId: "org_acme", sha: resolvedSha }, value: commit(resolvedSha) }],
+				...Option.match(Option.fromUndefinedOr(resolvedSha), {
+					onNone: () => undefined,
+					onSome: (resolvedSha) => ({
+						commits: [
+							{ args: { orgId: "org_acme", sha: resolvedSha }, value: commit(resolvedSha) },
+						],
+					}),
 				}),
 			},
 			{ serviceName: "web" },

@@ -1,6 +1,6 @@
 import { Effect, Option, Schema } from "effect"
 
-/** A throw or rejection captured by `trySync` / `tryPromise`; callers only see `None`. */
+/** A throw captured by `trySync`. Callers only see `None`. */
 class ThrownError extends Schema.TaggedError<ThrownError>()("@maple/ui/lib/ThrownError", {
 	message: Schema.String,
 	cause: Schema.Defect(),
@@ -26,20 +26,6 @@ export const trySync = <A>(thunk: () => A): Option.Option<A> =>
 			Effect.try({
 				try: thunk,
 				catch: (cause) => new ThrownError({ message: "Synchronous call threw", cause }),
-			}),
-		),
-	)
-
-/**
- * The async twin, for a promise that rejects rather than a call that throws.
- * Resolves to `None` on rejection.
- */
-export const tryPromise = <A>(thunk: () => Promise<A>): Promise<Option.Option<A>> =>
-	Effect.runPromise(
-		Effect.option(
-			Effect.tryPromise({
-				try: thunk,
-				catch: (cause) => new ThrownError({ message: "Promise rejected", cause }),
 			}),
 		),
 	)

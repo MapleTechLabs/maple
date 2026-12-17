@@ -31,4 +31,4 @@ export const projectHref = (projectId: string, time: TimeSearch) =>
 export const LEAD_COLUMN = "w-0 flex-1 min-w-[200px]"
 
 /** A Vercel table body row. */
-export const ROW_CLASS = "flex items-center gap-4 border-b border-border/40 px-4 py-3 last:border-0"
+export const ROW_CLASS = "border-b border-border/40 px-4 py-3 last:border-0"

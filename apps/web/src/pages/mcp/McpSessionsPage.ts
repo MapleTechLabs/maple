@@ -265,10 +265,12 @@ export const McpSessionsPageNoDeps = McpSessionsDef.make({
 						service,
 						window: windowPhrase(window),
 						hasOtherSpans: response.otherRequests > 0,
-						widen:
-							widenText === undefined
-								? undefined
-								: { onWiden: McpSessionsMessage.ClickedWiden(), label: widenText },
+						widen: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(widenText), (widenText) => ({
+								onWiden: McpSessionsMessage.ClickedWiden(),
+								label: widenText,
+							})),
+						),
 					})
 				if (screen === "noSessions")
 					return NoSessionsState(h, {

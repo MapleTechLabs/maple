@@ -3,7 +3,7 @@
  * org pin, the links a row opens, and the edits the rail and toolbar make to the search.
  */
 import { USERS_SEARCH_MAX_LENGTH } from "@maple/web-data/warehouse/users"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, Option } from "effect"
 import type { TimeWindow } from "../../data/time-range"
 import type { PresetValue } from "../../kit/time-controls"
 import { AppRoute, hrefOf } from "../../route"
@@ -77,7 +77,7 @@ export const listInputs = (search: Search, window: TimeWindow, pinnedNamespace: 
 	search: searchText(search.q),
 	hasErrors: search.hasErrors === true ? true : undefined,
 	hasReplay: search.hasReplay === true ? true : undefined,
-	groups: search.groups === undefined ? undefined : validGroups(search.groups),
+	groups: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(search.groups), validGroups)),
 	limit: USERS_LIMIT,
 })
 

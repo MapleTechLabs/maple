@@ -23,12 +23,12 @@ export type ListKeyOptions<M> = Readonly<{
 }>
 
 /**
- * A row that holds DOM focus (from a Tab or a click) keeps Enter for itself, so a step would leave
- * two focused rows and Enter on the wrong one. Stepping hands the list the only focus.
+ * A row or a column head's sort button that holds DOM focus keeps Enter for itself, so after a step
+ * Enter would hit it, not the stepped row. Stepping hands the list the only focus.
  */
 const releaseRowFocus = (): void => {
 	const active = document.activeElement
-	if (active instanceof HTMLElement && active.closest(LIST_ROW_SELECTOR) !== null) active.blur()
+	if (active instanceof HTMLElement && active.closest(`${LIST_ROW_SELECTOR}, thead`) !== null) active.blur()
 }
 
 /** The list's keys from anywhere on the page, while no field has focus and no modifier is held. */

@@ -65,8 +65,6 @@ export interface ErrorActorsPublicApi {
 }
 
 export interface ErrorActorsServiceApi extends ErrorActorsPublicApi {
-	/** Existence check used by assignment without changing its span topology. */
-	readonly actorExists: (orgId: OrgId, actorId: ActorId) => Effect.Effect<boolean, ErrorPersistenceError>
 	/** System actor used by the scheduled error workflow. */
 	readonly ensureSystemActor: (orgId: OrgId) => Effect.Effect<ActorDocument, ErrorPersistenceError>
 	/**
@@ -164,9 +162,6 @@ const make: Effect.Effect<ErrorActorsServiceApi, never, Database> = Effect.gen(f
 					: Option.none(),
 			),
 		)
-
-	const actorExists: ErrorActorsServiceApi["actorExists"] = (orgId, actorId) =>
-		selectActorRow(orgId, actorId).pipe(Effect.map((row) => row !== null))
 
 	// Best-effort: a failed lastActiveAt bump must never fail the calling
 	// mutation, but persistent failures should still be diagnosable.
@@ -323,7 +318,6 @@ const make: Effect.Effect<ErrorActorsServiceApi, never, Database> = Effect.gen(f
 		registerAgent,
 		listAgents,
 		lookupActor,
-		actorExists,
 		findOwnedAgentActor,
 		ensureUserActor,
 		ensureSystemActor,

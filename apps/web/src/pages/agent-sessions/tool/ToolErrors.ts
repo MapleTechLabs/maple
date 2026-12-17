@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
-import { TONE_FILL, TONE_TEXT } from "@maple/ui/lib/tone"
+import { TONE_FILL } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import {
 	commonErrorPrefix,
@@ -20,7 +20,7 @@ import { ShareCell, Th, ToolTable, ToolTableBody, ToolTableHead, ToolTableRow } 
 import { ToolMessage as Message } from "./messages"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { columnClass } from "@maple/views/kit/column.helpers"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import { type SortState, sortRows } from "../../../kit/table-sort"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -149,7 +149,8 @@ const errorRow = (
 							Badge(h, {
 								variant: "meta",
 								size: "xs",
-								className: cn("px-1.5", TONE_TEXT.crit),
+								className: "px-1.5",
+								textTone: "crit",
 							}).children(row.errorType),
 						]
 					: [],
@@ -367,7 +368,12 @@ export const ErrorsTable = (h: H, inputs: ErrorsTableInputs) => {
 		Arr.filter(
 			[
 				prepared.prefix === "" ? undefined : `all start “${Str.trim(prepared.prefix)}”`,
-				prepared.errorType === undefined ? undefined : `error.type ${prepared.errorType}`,
+				Option.getOrUndefined(
+					Option.map(
+						Option.fromUndefinedOr(prepared.errorType),
+						(errorType) => `error.type ${errorType}`,
+					),
+				),
 			],
 			(part) => part !== undefined,
 		),

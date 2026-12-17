@@ -57,17 +57,14 @@ const ACCESS: ReadonlyArray<Readonly<{ value: Access; icon: IconName; title: str
 
 /** A muted (or error) line with the warning glyph. */
 export const NoticeRow = (h: H, tone: "muted" | "error", children: ReadonlyArray<string>) =>
-	h.div
-		.class(
-			cn(
-				"flex items-start gap-2 text-xs leading-relaxed",
-				tone === "error" ? TONE_TEXT.crit : "text-muted-foreground",
-			),
-		)
-		.children(
-			Icon(h, "CircleWarningIcon", { size: 14, className: "mt-0.5 shrink-0" }),
-			h.p.class("min-w-0").children(...children),
-		)
+	HStack(h, {
+		align: "start",
+		gap: "2",
+		className: cn("text-xs leading-relaxed", tone === "error" ? TONE_TEXT.crit : "text-muted-foreground"),
+	}).children(
+		Icon(h, "CircleWarningIcon", { size: 14, className: "mt-0.5 shrink-0" }),
+		h.p.class("min-w-0").children(...children),
+	)
 
 /** The copyable link, and Replace behind a confirmation. */
 export const ShareLinkRow = (
@@ -108,7 +105,11 @@ const ExpiryRow = (h: H, board: ShareRow, options: ShareDialogOptions) => {
 					style: "range",
 					withYear: true,
 				})
-	const expiresMs = expiresAt === undefined ? undefined : Option.getOrUndefined(DateTime.make(expiresAt))
+	const expiresMs = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(expiresAt), (expiresAt) =>
+			Option.getOrUndefined(DateTime.make(expiresAt)),
+		),
+	)
 	const expired =
 		expiresMs !== undefined &&
 		options.nowMs !== null &&

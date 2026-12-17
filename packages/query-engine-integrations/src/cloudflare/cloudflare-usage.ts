@@ -20,29 +20,12 @@ export const CLOUDFLARE_USAGE_METRIC_NAMES = [
 	"cloudflare.worker.requests",
 ] as const
 
-export interface CloudflareUsageOutput {
-	readonly serviceName: string
-	/** Bucket start, ISO-8601 UTC. */
-	readonly bucket: string
-	readonly requests: number
-	readonly datapoints: number
-	/** Most recent datapoint timestamp within the bucket, ISO-8601 UTC. */
-	readonly lastTimeUnix: string
-}
-
 /**
  * Firewall actions that actually mitigated a request (challenges count as
  * mitigation; `skip`/`log` are observability-only and excluded). Single source
  * of truth for the drill-in "blocked" stat.
  */
 export const BLOCKED_FIREWALL_ACTIONS = ["block", "challenge", "jschallenge", "managed_challenge"] as const
-
-export interface CloudflareUsageStatsOutput {
-	/** Total requests in the previous window `[prevStartTime, currentStartTime)`. */
-	readonly previousRequests: number
-	/** Org-wide mitigated firewall events in the current window `[currentStartTime, endTime]`. */
-	readonly firewallBlockedEvents: number
-}
 
 /**
  * Single-row companion to {@link cloudflareUsageQuery}: the previous-window
