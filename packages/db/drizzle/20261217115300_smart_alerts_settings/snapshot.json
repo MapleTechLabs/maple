@@ -1,9 +1,9 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "e1c1658eebbf18524e7a1a3b67d1641035be687762cd523c34e414af22c49d26",
+	"id": "6903689aad73a5d0ad86e7708821d4b39557872098362b898e883b3f604f66c0",
 	"prevIds": [
-		"35918abc1dff2e2df3ca40c6f8200996cbd980417310cce02dc2b972dd17f036"
+		"18c491b6a17d4ade3cd184b2fea984adf2c50a302a34c68a9841ed36764f2ce9"
 	],
 	"entities": [
 		{
@@ -4635,9 +4635,9 @@
 		{
 			"kind": "column",
 			"table": "alert_rule_states",
-			"name": "last_error",
+			"name": "last_reported_at",
 			"position": 10,
-			"type": "text",
+			"type": "timestamp with time zone",
 			"notNull": false,
 			"default": null,
 			"identity": null
@@ -4645,7 +4645,7 @@
 		{
 			"kind": "column",
 			"table": "alert_rule_states",
-			"name": "last_error_kind",
+			"name": "last_error",
 			"position": 11,
 			"type": "text",
 			"notNull": false,
@@ -4655,8 +4655,18 @@
 		{
 			"kind": "column",
 			"table": "alert_rule_states",
-			"name": "signal_since",
+			"name": "last_error_kind",
 			"position": 12,
+			"type": "text",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_rule_states",
+			"name": "signal_since",
+			"position": 13,
 			"type": "timestamp with time zone",
 			"notNull": false,
 			"default": null,
@@ -4666,7 +4676,7 @@
 			"kind": "column",
 			"table": "alert_rule_states",
 			"name": "signal_severity",
-			"position": 13,
+			"position": 14,
 			"type": "text",
 			"notNull": false,
 			"default": null,
@@ -4676,7 +4686,7 @@
 			"kind": "column",
 			"table": "alert_rule_states",
 			"name": "updated_at",
-			"position": 14,
+			"position": 15,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
