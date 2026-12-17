@@ -1110,6 +1110,15 @@ export const querySpecFixtures: ReadonlyArray<QuerySpecFixture> = [
 		query: { kind: "count", source: "logs", filters: { serviceName: service("api") } },
 		allCapabilities: true,
 	},
+	{
+		// The baseline probe saw no `logs.EventName`: the filter reads the attribute, on raw logs.
+		label: "logs-count-by-event-name",
+		query: {
+			kind: "count",
+			source: "logs",
+			filters: { eventNames: ["checkout.failed", "cart.add"] },
+		},
+	},
 	{ label: "traces-stats", query: { kind: "stats", source: "traces", filters: TRACES_FILTERS } },
 
 	{

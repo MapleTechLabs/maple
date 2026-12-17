@@ -198,6 +198,12 @@ export class SpanDetailResponse extends Schema.Class<SpanDetailResponse>("SpanDe
 			/** How many population spans the stored row stands for; 1 when unsampled. */
 			sampleRate: Schema.optionalKey(Schema.Number),
 			resourceSchemaUrl: Schema.optionalKey(Schema.String),
+			/** OTLP span `flags`. `null` (or absent) is unknown: the row predates the column. */
+			flags: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+			/** What the SDK dropped at its limits. `null` (or absent) is unknown; 0 is "nothing". */
+			droppedAttributesCount: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+			droppedEventsCount: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+			droppedLinksCount: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 		}),
 	),
 }) {}

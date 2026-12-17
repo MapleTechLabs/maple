@@ -18,6 +18,7 @@ export const logsQueryOptions = (filters: LogsFilters | undefined) => {
 		traceId: filters?.traceId,
 		spanId: filters?.spanId,
 		search: filters?.search,
+		eventNames: filters?.eventNames,
 		environments: filters?.environments,
 		namespaces: filters?.namespaces,
 		matchModes,
