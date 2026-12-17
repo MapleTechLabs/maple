@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** The Smart Alerts page's parts: the status line, the decision filter, the table and its empties. */
+/** The Smart Alerts page's decision parts: the status line, the filter, the table and its empties. */
 import type { V2SmartAlertsShadow, V2SmartAlertsShadowDecision } from "@maple/domain/http/v2"
 import type { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
 import type { Html } from "effect/ui/html"
@@ -30,14 +30,17 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option } from "effect"
 import { ListEmpty } from "../../../kit/ListEmpty"
 import { ListToolbar } from "../../../kit/ListToolbar"
+import { SectionHeading } from "../../../kit/SectionHeading"
 import { MutedRelativeTime } from "../../../kit/RelativeTime"
 import { AppRoute, hrefOf } from "../../../route"
 import {
 	DECISION_BADGE,
+	DECISION_KIND_LABEL,
+	DECISION_KIND_MEANING,
 	DECISION_KINDS,
-	DECISION_LABEL,
-	DECISION_MEANING,
 	decisionKey,
+	decisionLabel,
+	decisionMeaning,
 	reasonText,
 	STATUS_BADGE,
 	STATUS_LABEL,
@@ -76,10 +79,10 @@ const Warmup = (h: H, shadow: V2SmartAlertsShadow) => {
 	)
 }
 
-/** Where shadow mode stands: the status, how far it has scored, and the worker's version. */
+/** Where the worker stands: the status, how far it has scored, and its version. */
 export const StatusLine = (h: H, shadow: V2SmartAlertsShadow, clock: Clock) =>
 	HStack(h, { gap: "3", wrap: true, className: "min-h-5 gap-y-1.5" })
-		.attrs({ role: "group", "aria-label": "Shadow status" })
+		.attrs({ role: "group", "aria-label": "Smart Alerts status" })
 		.children(
 			Badge(h, { variant: STATUS_BADGE[shadow.status], size: "sm" }).children(
 				STATUS_LABEL[shadow.status],
@@ -103,7 +106,7 @@ const ALL = "all"
 const FILTER_VALUES: ReadonlyArray<string> = [ALL, ...DECISION_KINDS]
 const FILTER_LABELS: ReadonlyArray<string> = [
 	"All",
-	...Arr.map(DECISION_KINDS, (kind) => DECISION_LABEL[kind]),
+	...Arr.map(DECISION_KINDS, (kind) => DECISION_KIND_LABEL[kind]),
 ]
 
 /** The kind a filter tab's value names; `null` for All and for anything else. */
@@ -154,9 +157,15 @@ export const DecisionFilter = (
 export const Legend = (h: H, selected: Kind | null) =>
 	Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 		selected === null
-			? "Page, update and warn are what would have gone out. Held, review and diagnostic rows send nothing."
-			: `${DECISION_MEANING[selected]}.`,
+			? "Pages, updates and warnings go to the destinations above. Held, review and diagnostic rows never notify."
+			: `${DECISION_KIND_MEANING[selected]}.`,
 	)
+
+export const DECISIONS_HEADING_ID = "smart-alerts-decisions-heading"
+
+/** The list's heading: everything Smart Alerts decided, sent or not. */
+export const DecisionsHeading = (h: H) =>
+	SectionHeading(h, { id: DECISIONS_HEADING_ID, title: "Decisions", hint: "Kept for 30 days" })
 
 const HEADS = ["Time", "Decision", "Service", "Reason"] as const
 
@@ -171,8 +180,8 @@ const DecisionRow = (h: H, decision: V2SmartAlertsShadowDecision, timeZone: stri
 			),
 			TableCell(h).children(
 				Badge(h, { variant: DECISION_BADGE[decision.decision], size: "sm" })
-					.attrs(tooltipTrigger(DECISION_MEANING[decision.decision]))
-					.children(DECISION_LABEL[decision.decision]),
+					.attrs(tooltipTrigger(decisionMeaning(decision)))
+					.children(decisionLabel(decision)),
 			),
 			TableCell(h).children(
 				TextLink(h, {
@@ -197,7 +206,7 @@ export const DecisionsTable = (
 	decisions: ReadonlyArray<V2SmartAlertsShadowDecision>,
 	timeZone: string,
 ) =>
-	Table(h, { ariaLabel: "Shadow decisions" }).children(
+	Table(h, { ariaLabel: "Smart Alerts decisions" }).children(
 		TableHeader(h).children(TableRow(h).children(Arr.map(HEADS, (head) => TableHead(h, [head])))),
 		TableBody(h).children(Arr.map(decisions, (decision) => DecisionRow(h, decision, timeZone))),
 	)
@@ -253,7 +262,7 @@ export const DecisionsEmpty = (h: H, shadow: V2SmartAlertsShadow, selected: Kind
 			})
 		: FilteredEmpty(h, {
 				noun: "decisions",
-				description: `Nothing is stored as "${DECISION_LABEL[selected]}". Decisions are kept for 30 days.`,
+				description: `Nothing is stored under "${DECISION_KIND_LABEL[selected]}". Decisions are kept for 30 days.`,
 				onClear: SmartAlertsMessage.ClickedClearFilter(),
 				clearLabel: "Show all decisions",
 				className: "py-12 md:py-16",

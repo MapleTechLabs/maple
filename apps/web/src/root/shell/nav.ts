@@ -65,7 +65,7 @@ export interface NavGroup {
 }
 
 /** "New" marks a page shipped in the last few weeks; drop it once the page has settled in. */
-export type NavBadge = "Beta" | "New" | "Shadow"
+export type NavBadge = "Beta" | "New"
 
 type InfraProvider = "cloudflare" | "planetscale" | "railway" | "vercel" | "supabase" | "gcp" | "aws"
 
@@ -226,7 +226,7 @@ const smartAlertsSubItem: NavSubItem = {
 	title: "Smart Alerts",
 	href: "/alerts/smart",
 	icon: "RadarIcon",
-	badge: "Shadow",
+	badge: "Beta",
 }
 
 /** The Alerts row; after Rules, `alertFlows` adds Flows and `smartAlertsShadow` Smart Alerts. */

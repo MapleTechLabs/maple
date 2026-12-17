@@ -2,7 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage, type NativePageSpec } from "../../../island"
 import { preloadQuery } from "../../../queries/define"
-import { GetSmartAlertsShadow, ListSmartAlertsDecisionsPage } from "../../../queries/smart-alerts"
+import {
+	GetSmartAlertsShadow,
+	ListSmartAlertsDecisionsPage,
+	ReadSmartAlertsSettings,
+} from "../../../queries/smart-alerts"
 import { SMART_ALERTS_BREADCRUMBS, SmartAlertsPage, SmartAlertsProps } from "./SmartAlertsPage"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
@@ -11,9 +15,10 @@ export const smartAlertsPageSpec: NativePageSpec<"SmartAlerts", SmartAlertsProps
 	propsSchema: SmartAlertsProps,
 	props: (route, envelope) => ({ search: route.search, ...envelope }),
 	breadcrumbs: SMART_ALERTS_BREADCRUMBS,
-	// The status and page one of the filter the URL names.
+	// The status, the destinations it sends to and page one of the filter the URL names.
 	preload: (route, { context }) => [
 		preloadQuery(GetSmartAlertsShadow, { orgId: context.orgId }),
+		preloadQuery(ReadSmartAlertsSettings, { orgId: context.orgId }),
 		preloadQuery(ListSmartAlertsDecisionsPage, {
 			orgId: context.orgId,
 			decision: route.search.decision ?? null,

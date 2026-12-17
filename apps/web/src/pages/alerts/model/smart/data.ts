@@ -5,12 +5,12 @@ import { Effect, Schema } from "effect"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { AppRoute, hrefOf } from "../../../../route"
 
-// The Smart Alerts shadow reads, as Effects the page's Queries wrap, and the page's link.
+// The Smart Alerts reads, as Effects the page's Queries wrap, and the page's link.
 
 /** How many decisions one page of the list asks for. */
 export const SMART_ALERTS_PAGE_SIZE = 50
 
-/** One page of shadow decisions, newest minute first. */
+/** One page of decisions, newest minute first. */
 export const SmartAlertsDecisionPage = Schema.Struct({
 	data: Schema.Array(V2SmartAlertsShadowDecision),
 	hasMore: Schema.Boolean,
@@ -18,7 +18,13 @@ export const SmartAlertsDecisionPage = Schema.Struct({
 })
 export type SmartAlertsDecisionPage = typeof SmartAlertsDecisionPage.Type
 
-/** Where shadow mode stands for the org, with its stored decision counts. */
+/** Where Smart Alerts sends pages and warnings for the org. */
+export const readSmartAlertsSettings = Effect.gen(function* () {
+	const client = yield* MapleApiV2Client
+	return yield* client.smartAlerts.getSettings()
+}).pipe(Effect.mapError(toLoadFailure))
+
+/** Where the worker stands for the org, with its stored decision counts. */
 export const readShadowStatus = Effect.gen(function* () {
 	const client = yield* MapleApiV2Client
 	return yield* client.smartAlerts.getShadow()

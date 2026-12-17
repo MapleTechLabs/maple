@@ -1,8 +1,11 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Smart Alerts page's messages, and the Command that reads its clock. */
+import { V2SmartAlertsSettings } from "@maple/domain/http/v2"
+import { AlertDestinationId } from "@maple/primitives"
 import { Command, UiSchema } from "effect/ui"
 import { Clock, Effect, Schema } from "effect"
+import { SettingsRow } from "../model/smart/settings"
 
 export const SmartAlertsMessage = UiSchema.TaggedEnum({
 	ReadClock: { nowMs: Schema.Number },
@@ -13,6 +16,14 @@ export const SmartAlertsMessage = UiSchema.TaggedEnum({
 	/** A filter tab: `all`, or a decision kind. */
 	SelectedDecision: { value: Schema.String },
 	ClickedClearFilter: {},
+	FailedLoadProviderLogo: { type: Schema.String },
+	/** An entry of a row's "Add destination" menu: a destination's id. */
+	PickedDestination: { row: SettingsRow, value: Schema.String },
+	ClickedRemoveDestination: { row: SettingsRow, id: AlertDestinationId },
+	ClickedSaveSettings: {},
+	ClickedDiscardSettings: {},
+	SavedSettings: { settings: V2SmartAlertsSettings },
+	FailedSaveSettings: { error: Schema.String },
 })
 export type SmartAlertsMessage = typeof SmartAlertsMessage.Type
 

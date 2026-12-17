@@ -2,9 +2,9 @@ import type { V2SmartAlertsShadow, V2SmartAlertsShadowDecision } from "@maple/do
 import type { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
 import { Array as Arr, Number as Num, String as Str } from "effect"
 
-// What each Smart Alerts shadow decision and status is called, and how its badge is toned.
+// What each Smart Alerts decision and status is called, and how its badge is toned.
 
-/** The decision kinds in the order the filter lists them: what would have reached someone first. */
+/** The decision kinds in the order the filter lists them: what reaches someone first. */
 export const DECISION_KINDS: ReadonlyArray<SmartAlertsShadowDecisionKind> = [
 	"page",
 	"update",
@@ -15,26 +15,58 @@ export const DECISION_KINDS: ReadonlyArray<SmartAlertsShadowDecisionKind> = [
 	"diagnostic",
 ]
 
-export const DECISION_LABEL = {
-	page: "Would page",
-	update: "Would update",
-	warn: "Would warn",
+/** A kind as the filter names it, whether or not its decisions were sent. */
+export const DECISION_KIND_LABEL = {
+	page: "Pages",
+	update: "Updates",
+	warn: "Warnings",
 	held: "Held",
 	database_review: "Database review",
 	recurrence_review: "Recurrence review",
 	diagnostic: "Diagnostic",
 } as const satisfies Record<SmartAlertsShadowDecisionKind, string>
 
-/** One line per kind, for the badge's tooltip. */
-export const DECISION_MEANING = {
-	page: "Would have paged for the service",
-	update: "Would have posted an update on an open page",
-	warn: "Would have sent a low-urgency warning",
-	held: "A candidate was held back and nothing would have been sent",
+/** One line per kind, under the filter that lists it. */
+export const DECISION_KIND_MEANING = {
+	page: "A page for the service, sent to the Pages destinations",
+	update: "An update on an open page, sent to the Pages destinations",
+	warn: "A low-urgency warning, sent to the Warnings destinations",
+	held: "A candidate that was held back, with no notification",
 	database_review: "A database signal flagged for review, with no notification",
 	recurrence_review: "A recurring pattern flagged for review, with no notification",
 	diagnostic: "An internal event, such as a calibration cutoff being set",
 } as const satisfies Record<SmartAlertsShadowDecisionKind, string>
+
+type Words = Readonly<{ label: string; meaning: string }>
+
+/** A page, update or warning that reached a destination. */
+const SENT = {
+	page: { label: "Paged", meaning: "Paged for the service" },
+	update: { label: "Updated", meaning: "Posted an update on an open page" },
+	warn: { label: "Warned", meaning: "Sent a low-urgency warning" },
+} as const
+
+/** The same kinds while nothing was sent: no destination was set for them. */
+const UNSENT = {
+	page: { label: "Would page", meaning: "Would have paged for the service" },
+	update: { label: "Would update", meaning: "Would have posted an update on an open page" },
+	warn: { label: "Would warn", meaning: "Would have sent a low-urgency warning" },
+} as const satisfies Record<keyof typeof SENT, Words>
+
+const isNotifying = (kind: SmartAlertsShadowDecisionKind): kind is keyof typeof SENT => kind in SENT
+
+type Sendable = Pick<V2SmartAlertsShadowDecision, "decision" | "notified_at">
+
+const wordsOf = ({ decision, notified_at }: Sendable): Words =>
+	isNotifying(decision)
+		? (notified_at === null ? UNSENT : SENT)[decision]
+		: { label: DECISION_KIND_LABEL[decision], meaning: DECISION_KIND_MEANING[decision] }
+
+/** A row's badge: "Paged" once it was sent to a destination, "Would page" while it was not. */
+export const decisionLabel = (decision: Sendable): string => wordsOf(decision).label
+
+/** The badge's tooltip, in the same tense as its label. */
+export const decisionMeaning = (decision: Sendable): string => wordsOf(decision).meaning
 
 /** A page is the strongest tone, a warning the warning tone, the rest neutral. */
 export const DECISION_BADGE = {

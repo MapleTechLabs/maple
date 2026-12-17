@@ -1,31 +1,47 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { V2SmartAlertsShadow, V2SmartAlertsShadowDecision } from "@maple/domain/http/v2"
+import { AlertDestinationDocument } from "@maple/domain/http"
+import type {
+	V2SmartAlertsSettings,
+	V2SmartAlertsShadow,
+	V2SmartAlertsShadowDecision,
+} from "@maple/domain/http/v2"
+import * as Policy from "@maple/domain/policy"
 import type { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
+import { Menu, MenuEvents } from "@maple/views/kit/Menu"
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { Navigate } from "../../../app-requests"
+import { Navigate, ShowToast, toast } from "../../../app-requests"
 import {
 	decisionPage,
 	SHADOW_WAITING,
 	SHADOW_WARMING_UP,
 	shadowScoring,
 	shadowStalled,
+	SMART_ALERTS_DESTINATIONS,
 	SMART_ALERTS_NEXT_CURSOR,
+	SMART_ALERTS_NO_SETTINGS,
 	SMART_ALERTS_NOW,
 	SMART_ALERTS_OLDER_ROWS,
+	SMART_ALERTS_SETTINGS,
+	smartAlertsDestination,
+	smartAlertsDraft,
 	smartAlertsRows,
+	smartAlertsSettings,
 } from "../../../lab/smart-alerts-fixture"
-import { RefreshSmartAlerts } from "../../../queries/smart-alerts"
+import { RefreshSmartAlerts, SaveSmartAlertsSettings } from "../../../queries/smart-alerts"
 import { AppRoute, hrefOf } from "../../../route"
 import type { SmartAlertsSearch } from "../../../route/search"
-import { seededSmartAlertsPage, smartAlertsFixtureProps } from "./fixtures"
+import { routingTabHref } from "../model/shared/escalation-chains"
+import type { SettingsRow } from "../model/smart/settings"
+import { seededSmartAlertsPage, type SmartAlertsSeed, smartAlertsFixtureProps } from "./fixtures"
 import { SmartAlertsPageNoDeps } from "./SmartAlertsPage"
 import { ReadSmartAlertsClock, SmartAlertsMessage } from "./messages"
+import { addMenuIdOf } from "./view-settings"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -41,9 +57,15 @@ const pageArgs = (decision: Kind | null = null, cursor: string | null = null) =>
 	cursor,
 })
 
-/** The page on `search` with its clock read; its reads wait until a test answers them. */
-const entered = (search: typeof SmartAlertsSearch.Type = {}) =>
-	HtmlScene.make(seededSmartAlertsPage({ nowMs: SMART_ALERTS_NOW }), smartAlertsFixtureProps(ORG, search))
+/** The page on `search` with its clock read; the Notifications card stays loading, the other reads wait for the test. */
+const entered = (search: typeof SmartAlertsSearch.Type = {}, seed: SmartAlertsSeed = {}) =>
+	Effect.map(
+		HtmlScene.make(
+			seededSmartAlertsPage({ nowMs: SMART_ALERTS_NOW, ...seed }),
+			smartAlertsFixtureProps(ORG, search),
+		),
+		(s) => s.keepPending("settings").keepPending("destinations"),
+	)
 
 type Scene = Effect.Success<ReturnType<typeof entered>>
 
@@ -61,9 +83,9 @@ const given = (
 const pagesArgs = (s: Scene) =>
 	Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === "pages"))?.args
 
-const table = HtmlLocator.role("table", { name: "Shadow decisions" })
+const table = HtmlLocator.role("table", { name: "Smart Alerts decisions" })
 const tab = (name: RegExp) => HtmlLocator.role("tab", { name })
-const button = (name: string) => HtmlLocator.role("button", { name })
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 const goTo = (decision: Kind | null) =>
 	Navigate.make({
 		url: hrefOf(AppRoute.SmartAlerts({ search: decision === null ? {} : { decision } })),
@@ -88,7 +110,7 @@ describe("smart alerts", () => {
 						hrefOf(AppRoute.Service({ serviceName: "sessions-cache", search: {} })),
 					)
 					s.expect(tab(/^All\s*33$/)).toExist()
-					s.expect(tab(/^Would page\s*2$/)).toExist()
+					s.expect(tab(/^Pages\s*2$/)).toExist()
 					s.expect(tab(/^Held\s*10$/)).toExist()
 				}),
 			),
@@ -146,8 +168,10 @@ describe("smart alerts", () => {
 					s.loaded("status", shadowScoring(ALL))
 					s.loaded("pages", pageArgs("warn"), decisionPage(warns))
 					s.expect(HtmlLocator.role("row")).toHaveCount(warns.length + 1)
-					s.expect(Locator.text("Would have sent a low-urgency warning.")).toExist()
-					s.expect(tab(/^Would warn/)).toHaveAttribute("aria-selected", "true")
+					s.expect(
+						Locator.text("A low-urgency warning, sent to the Warnings destinations."),
+					).toExist()
+					s.expect(tab(/^Warnings/)).toHaveAttribute("aria-selected", "true")
 					s.expect(tab(/^All/)).toHaveAttribute("aria-selected", "false")
 				}),
 			),
@@ -191,12 +215,9 @@ describe("smart alerts", () => {
 			run(
 				Effect.gen(function* () {
 					const after = "off_50"
-					const s = yield* HtmlScene.make(
-						seededSmartAlertsPage({
-							nowMs: SMART_ALERTS_NOW,
-							more: { decision: null, cursors: [SMART_ALERTS_NEXT_CURSOR, after] },
-						}),
-						smartAlertsFixtureProps(ORG),
+					const s = yield* entered(
+						{},
+						{ more: { decision: null, cursors: [SMART_ALERTS_NEXT_CURSOR, after] } },
 					)
 					given(s, shadowScoring(ALL), ROWS, SMART_ALERTS_NEXT_CURSOR)
 					s.loadFailed("pages", pageArgs(null, SMART_ALERTS_NEXT_CURSOR), DOWN)
@@ -242,6 +263,7 @@ describe("smart alerts", () => {
 						smartAlertsFixtureProps(ORG, { decision: "warn" }),
 					)
 					s.keepPending("status").keepPending("pages")
+					s.keepPending("settings").keepPending("destinations")
 					s.send(SmartAlertsMessage.SelectedDecision({ value: "held" })).expectExact(goTo("held"))
 					s.resolve(Navigate, Component.noop)
 					s.send(SmartAlertsMessage.SelectedDecision({ value: "all" })).expectExact(goTo(null))
@@ -262,6 +284,7 @@ describe("smart alerts", () => {
 						SmartAlertsMessage.ReadClock({ nowMs: SMART_ALERTS_NOW }),
 					)
 					s.keepPending("status").keepPending("pages")
+					s.keepPending("settings").keepPending("destinations")
 					s.send(SmartAlertsMessage.TickedLive({ nowMs: SMART_ALERTS_NOW + 60_000 })).expectExact(
 						RefreshSmartAlerts.make({}),
 					)
@@ -282,11 +305,348 @@ describe("smart alerts", () => {
 						smartAlertsFixtureProps(ORG, { decision: "held" }),
 					)
 					filtered.keepPending("status").keepPending("pages")
+					filtered.keepPending("settings").keepPending("destinations")
 					expect(
 						Option.getOrUndefined(
 							Arr.findFirst(filtered.queryInfo, (info) => info.name === "pages"),
 						)?.args,
 					).toEqual([pageArgs("held")])
+				}),
+			),
+		).resolves.toBeUndefined())
+})
+
+const PAGERDUTY = smartAlertsDestination("PagerDuty Platform on-call")
+const INCIDENTS = smartAlertsDestination("#incidents")
+const PLATFORM = smartAlertsDestination("#platform-alerts")
+const EMAIL = smartAlertsDestination("platform-oncall")
+const LEGACY = smartAlertsDestination("Legacy ops webhook")
+const API_DOWN = "The API is down"
+
+/** The page with its decisions and its Notifications card read: what is stored, over the org's destinations. */
+const configured = (
+	options: Readonly<{
+		settings?: V2SmartAlertsSettings
+		destinations?: ReadonlyArray<AlertDestinationDocument>
+		seed?: SmartAlertsSeed
+		/** The session's grants; without them the viewer holds every permission. */
+		grants?: ReadonlyArray<Policy.Permission>
+	}> = {},
+) =>
+	Effect.gen(function* () {
+		const s = yield* HtmlScene.make(
+			seededSmartAlertsPage({ nowMs: SMART_ALERTS_NOW, ...options.seed }),
+			smartAlertsFixtureProps(ORG, {}, options.grants !== undefined),
+		)
+		given(s, shadowScoring(ALL), ROWS)
+		s.loaded("settings", options.settings ?? SMART_ALERTS_SETTINGS)
+		s.loaded("destinations", options.destinations ?? SMART_ALERTS_DESTINATIONS)
+		if (options.grants !== undefined) s.loaded("grants", options.grants)
+		return s
+	})
+
+const list = (name: string) => HtmlLocator.role("region", { name })
+/** A destination picked in a row's "Add destination" menu. */
+const pick = (s: Scene, row: SettingsRow, destination: AlertDestinationDocument) =>
+	s.childEmit(Menu, addMenuIdOf(row), MenuEvents.SelectedItem({ value: destination.id }))
+const savedToast = toast("success", "Smart Alerts destinations saved")
+const NOTHING_SENT = Locator.text("No destination set. Decisions are recorded and nothing is sent.")
+
+describe("smart alerts destinations", () => {
+	it("lists what is stored per row, marks a disabled destination, and offers no Save without edits", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* configured()
+					s.expect(HtmlLocator.role("heading", { name: "Notifications" })).toExist()
+					s.expect(list("Pages destinations")).toHaveText(/PagerDuty Platform on-call.*#incidents/)
+					s.expect(list("Warnings destinations")).toHaveText(
+						/#platform-alerts.*Legacy ops webhook.*Disabled/,
+					)
+					s.expect(Locator.text("Disabled")).toHaveCount(1)
+					s.expect(button("Add destination for pages")).toExist()
+					s.expect(button("Save")).toHaveCount(0)
+					s.expect(button("Discard")).toHaveCount(0)
+					s.expect(NOTHING_SENT).toHaveCount(0)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("add and remove, then Save sends both lists once and the form follows what was stored", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* configured()
+					pick(s, "warnings", EMAIL)
+					s.click(button("Stop sending pages to #incidents"))
+					s.expect(Locator.text("Unsaved changes")).toExist()
+					s.expect(list("Pages destinations")).toHaveText(/^((?!#incidents).)*$/)
+					const params = {
+						page_destination_ids: [PAGERDUTY.id],
+						warning_destination_ids: [PLATFORM.id, LEGACY.id, EMAIL.id],
+					}
+					s.click(button("Save")).expectExact(SaveSmartAlertsSettings.make({ orgId: ORG, params }))
+					s.expect(button("Save")).toHaveAttribute("aria-busy", "true")
+					const saved: V2SmartAlertsSettings = {
+						object: "smart_alerts_settings",
+						...params,
+						updated_at: null,
+					}
+					s.resolve(SaveSmartAlertsSettings, SmartAlertsMessage.SavedSettings({ settings: saved }))
+					s.expectExact(savedToast).resolve(ShowToast, Component.noop)
+					s.loaded("settings", saved)
+					s.expect(button("Save")).toHaveCount(0)
+					s.expect(list("Warnings destinations")).toHaveText(/platform-oncall@acme\.dev/)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a destination can be in both rows, and one already in a row is not offered again", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* configured()
+					pick(s, "warnings", INCIDENTS)
+					s.expect(list("Warnings destinations")).toHaveText(/#incidents/)
+					s.expect(list("Pages destinations")).toHaveText(/#incidents/)
+					// Picked twice (a stale menu), it is still listed once.
+					pick(s, "warnings", INCIDENTS)
+					s.expect(button("Stop sending warnings to #incidents")).toHaveCount(1)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("Discard restores what is stored, and an edit undone by hand is no edit", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* configured()
+					s.click(button("Stop sending pages to #incidents"))
+					s.expect(button("Stop sending pages to #incidents")).toHaveCount(0)
+					s.click(button("Discard"))
+					s.expect(button("Stop sending pages to #incidents")).toExist()
+					s.expect(button("Save")).toHaveCount(0)
+
+					s.click(button("Stop sending pages to #incidents"))
+					s.expect(button("Save")).toExist()
+					pick(s, "pages", INCIDENTS)
+					s.expect(button("Save")).toHaveCount(0)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a failed save keeps the edits, says why, and Save sends them again", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* configured()
+					s.click(button("Stop sending pages to #incidents"))
+					const command = SaveSmartAlertsSettings.make({
+						orgId: ORG,
+						params: {
+							page_destination_ids: [PAGERDUTY.id],
+							warning_destination_ids: [PLATFORM.id, LEGACY.id],
+						},
+					})
+					s.click(button("Save")).expectExact(command)
+					s.resolve(
+						SaveSmartAlertsSettings,
+						SmartAlertsMessage.FailedSaveSettings({ error: API_DOWN }),
+					)
+					s.expect(HtmlLocator.role("alert")).toHaveText(
+						"Couldn't save the destinations. The API is down",
+					)
+					s.expect(button("Stop sending pages to #incidents")).toHaveCount(0)
+					s.expect(button("Save")).toHaveAttribute("aria-busy", false)
+					s.click(button("Save")).expectExact(command)
+					s.expect(HtmlLocator.role("alert")).toHaveCount(0)
+					s.resolve(
+						SaveSmartAlertsSettings,
+						SmartAlertsMessage.FailedSaveSettings({ error: API_DOWN }),
+					)
+					s.expect(HtmlLocator.role("alert")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a viewer without alerts:manage reads the destinations and gets no control", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* configured({ grants: Policy.grantsOf(["org:analyst"]) })
+					s.expect(list("Pages destinations")).toHaveText(/PagerDuty Platform on-call.*#incidents/)
+					s.expect(button(/^Stop sending/)).toHaveCount(0)
+					s.expect(button(/^Add destination/)).toHaveCount(0)
+					s.expect(button("Save")).toHaveCount(0)
+					s.expect(Locator.text(Policy.denialFor("alerts:manage").message)).toExist()
+
+					// Until the grants answer nothing is offered and nothing is denied.
+					const waiting = yield* HtmlScene.make(
+						seededSmartAlertsPage({ nowMs: SMART_ALERTS_NOW }),
+						smartAlertsFixtureProps(ORG, {}, true),
+					)
+					given(waiting, shadowScoring(ALL), ROWS)
+					waiting.loaded("settings", SMART_ALERTS_SETTINGS)
+					waiting.loaded("destinations", SMART_ALERTS_DESTINATIONS)
+					waiting.keepPending("grants")
+					waiting.expect(button(/^Stop sending/)).toHaveCount(0)
+					waiting.expect(Locator.text(Policy.denialFor("alerts:manage").message)).toHaveCount(0)
+
+					const engineer = yield* configured({ grants: Policy.grantsOf(["org:engineer"]) })
+					engineer.expect(button("Stop sending pages to #incidents")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("an org with no destination links to where one is created; with none chosen it says nothing is sent", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const none = yield* configured({ settings: SMART_ALERTS_NO_SETTINGS, destinations: [] })
+					none.expect(Locator.text("No destinations yet")).toExist()
+					none.expect(HtmlLocator.role("link", { name: "Add a destination" })).toHaveAttribute(
+						"href",
+						routingTabHref(),
+					)
+					none.expect(button(/^Add destination/)).toHaveCount(0)
+					none.expect(NOTHING_SENT).toExist()
+
+					const unset = yield* configured({ settings: SMART_ALERTS_NO_SETTINGS })
+					unset.expect(NOTHING_SENT).toExist()
+					unset.expect(Locator.text("No destination. Pages are recorded and not sent.")).toExist()
+					pick(unset, "pages", PAGERDUTY)
+					unset.expect(NOTHING_SENT).toHaveCount(0)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a row at the limit of ten offers no more, and a stored id the org no longer lists can be removed", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const many = Schema.decodeSync(Schema.Array(AlertDestinationDocument))(
+						Arr.makeBy(11, (index) => ({
+							...Schema.encodeSync(AlertDestinationDocument)(PAGERDUTY),
+							id: `0d1f6b1e-2f4a-4c58-9a51-6c1f0f3a7d${20 + index}`,
+							name: `PagerDuty service ${index + 1}`,
+						})),
+					)
+					const s = yield* HtmlScene.make(
+						seededSmartAlertsPage({ nowMs: SMART_ALERTS_NOW }),
+						smartAlertsFixtureProps(ORG),
+					)
+					given(s, shadowScoring(ALL), ROWS)
+					s.loaded("destinations", many)
+					s.loaded("settings", {
+						...SMART_ALERTS_NO_SETTINGS,
+						page_destination_ids: Arr.map(Arr.take(many, 10), (destination) => destination.id),
+						warning_destination_ids: [LEGACY.id],
+					})
+					s.expect(button("Add destination for pages")).toHaveCount(0)
+					s.expect(
+						Locator.text("10 destinations is the limit. Remove one to add another."),
+					).toExist()
+					s.expect(Locator.text("Destination unavailable")).toExist()
+					s.click(button("Stop sending warnings to this unavailable destination"))
+					s.expect(Locator.text("Destination unavailable")).toHaveCount(0)
+					s.expect(button("Save")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("the settings failing to load says so beside the decisions and reads again", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(
+						seededSmartAlertsPage({ nowMs: SMART_ALERTS_NOW }),
+						smartAlertsFixtureProps(ORG),
+					)
+					given(s, shadowScoring(ALL), ROWS)
+					s.keepPending("destinations")
+					s.loadFailed("settings", DOWN)
+					s.expect(Locator.text("Couldn't load the destinations")).toExist()
+					s.expect(table).toExist()
+					s.click(button("Try again")).expectExact(RefreshSmartAlerts.make({}))
+					s.resolve(RefreshSmartAlerts, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a live tick reads again and keeps the unsaved edits over whatever is stored by then", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const edits = smartAlertsDraft(["PagerDuty Platform on-call"], ["#platform-alerts"])
+					const s = yield* HtmlScene.make(
+						seededSmartAlertsPage({ nowMs: SMART_ALERTS_NOW, edits }),
+						smartAlertsFixtureProps(ORG),
+					)
+					given(s, shadowScoring(ALL), ROWS)
+					s.loaded("settings", SMART_ALERTS_SETTINGS)
+					s.loaded("destinations", SMART_ALERTS_DESTINATIONS)
+					s.expect(button("Stop sending pages to #incidents")).toHaveCount(0)
+
+					const story = yield* Story.make(
+						seededSmartAlertsPage({ nowMs: SMART_ALERTS_NOW, edits }),
+						smartAlertsFixtureProps(ORG),
+					)
+					story.keepPending("status").keepPending("pages").keepPending("destinations")
+					story.loaded("settings", SMART_ALERTS_SETTINGS)
+					story
+						.send(SmartAlertsMessage.TickedLive({ nowMs: SMART_ALERTS_NOW + 60_000 }))
+						.expectExact(RefreshSmartAlerts.make({}))
+					story.resolve(RefreshSmartAlerts, Component.noop)
+					// Someone else saved in the meantime: the read changes, the edits do not.
+					story.loaded("settings", smartAlertsSettings(["#incidents"], []))
+					expect(story.model.edits).toEqual(edits)
+					expect(story.model.nowMs).toBe(SMART_ALERTS_NOW + 60_000)
+
+					// The same in the page: the tick's read lands and the form still shows the edits.
+					s.loaded("settings", smartAlertsSettings(["#incidents"], []))
+					s.expect(list("Pages destinations")).toHaveText(/PagerDuty Platform on-call/)
+					s.expect(button("Stop sending pages to #incidents")).toHaveCount(0)
+					s.expect(button("Save")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+})
+
+describe("smart alerts sent decisions", () => {
+	const row = (kind: Kind, notified: boolean): V2SmartAlertsShadowDecision => ({
+		object: "smart_alerts_shadow.decision",
+		minute: "2026-12-17T09:30:00.000Z",
+		decision: kind,
+		service_name: `${kind}-${notified ? "sent" : "unsent"}`,
+		reason: "errors",
+		recorded_at: "2026-12-17T09:32:07.000Z",
+		notified_at: notified ? "2026-12-17T09:32:10.000Z" : null,
+	})
+
+	it("a decision that was sent reads Paged, Updated or Warned; one that was not reads what it would have done", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* entered()
+					const rows = [
+						row("page", true),
+						row("update", true),
+						row("warn", true),
+						row("page", false),
+						row("update", false),
+						row("warn", false),
+						row("held", false),
+					]
+					given(s, shadowScoring(rows), rows)
+					s.expect(table).toHaveText(
+						/Paged.*page-sent.*Updated.*update-sent.*Warned.*warn-sent.*Would page.*page-unsent.*Would update.*update-unsent.*Would warn.*warn-unsent.*Held.*held-unsent/s,
+					)
+					s.expect(Locator.text("Paged")).toHaveCount(1)
+					s.expect(Locator.text("Would page")).toHaveCount(1)
+					// The filter names the kind either way.
+					s.expect(tab(/^Pages\s*2$/)).toExist()
+					s.expect(tab(/^Updates\s*2$/)).toExist()
+					s.expect(tab(/^Warnings\s*2$/)).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())

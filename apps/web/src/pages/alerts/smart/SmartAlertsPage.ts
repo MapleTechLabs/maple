@@ -1,34 +1,50 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** `/alerts/smart`: what Smart Alerts shadow mode decided for the org. Nothing here was sent. */
+/** `/alerts/smart`: where Smart Alerts sends pages and warnings for the org, and what it decided. */
 import type { V2SmartAlertsShadowDecision } from "@maple/domain/http/v2"
+import * as Policy from "@maple/domain/policy"
 import { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
-import { Component, Subscription } from "effect/ui"
+import { Component, Subscription, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { VStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Clock, Duration, Effect, Number as Num, Schema, Stream } from "effect"
+import { Array as Arr, Clock, Duration, Effect, Number as Num, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { appRequestsLayer, Navigate } from "../../../app-requests"
+import { appRequestsLayer, Navigate, toast } from "../../../app-requests"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
 import { reportBreadcrumbs } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { pollTicks } from "../../../data/poll"
 import { DashboardPage } from "../../../kit/DashboardPage"
+import { latestValueOf, successValueOf } from "../../../queries/result"
+import { ReadSessionGrants } from "../../../queries/session-grants"
+import { ReadEscalationDestinations } from "../../../queries/settings-automation"
 import {
 	GetSmartAlertsShadow,
 	ListSmartAlertsDecisionsPage,
+	ReadSmartAlertsSettings,
 	RefreshSmartAlerts,
+	SaveSmartAlertsSettings,
 } from "../../../queries/smart-alerts"
 import { SmartAlertsSearch } from "../../../route/search"
 import { smartAlertsHref } from "../model/smart/data"
 import { uniqueDecisions } from "../model/smart/decisions"
+import {
+	draftOfSettings,
+	isSameDraft,
+	paramsOfDraft,
+	SettingsDraft,
+	withDestination,
+	withoutDestination,
+} from "../model/smart/settings"
 import { ReadSmartAlertsClock, SmartAlertsMessage } from "./messages"
 import {
 	DecisionFilter,
+	DECISIONS_HEADING_ID,
 	DecisionsEmpty,
+	DecisionsHeading,
 	DecisionsSkeleton,
 	DecisionsTable,
 	kindOfFilter,
@@ -38,6 +54,7 @@ import {
 	StatusLine,
 	StatusLineSkeleton,
 } from "./view"
+import { Notifications, type SettingsAccess, type SettingsState } from "./view-settings"
 
 export const SmartAlertsProps = nativePageProps({ search: SmartAlertsSearch })
 export type SmartAlertsProps = typeof SmartAlertsProps.Type
@@ -55,10 +72,23 @@ export const SmartAlertsModel = Schema.Struct({
 		decision: Schema.NullOr(SmartAlertsShadowDecisionKind),
 		cursors: Schema.Array(Schema.String),
 	}),
+	/** The destinations as edited, `null` while the form follows what is stored. */
+	edits: Schema.NullOr(SettingsDraft),
+	isSaving: Schema.Boolean,
+	/** Why the last save failed; the next edit, save or discard clears it. */
+	saveError: Schema.NullOr(Schema.String),
+	brokenLogos: Schema.Array(Schema.String),
 })
 export type SmartAlertsModel = typeof SmartAlertsModel.Type
 
-export const ENTRY_MODEL: SmartAlertsModel = { nowMs: 0, more: { decision: null, cursors: [] } }
+export const ENTRY_MODEL: SmartAlertsModel = {
+	nowMs: 0,
+	more: { decision: null, cursors: [] },
+	edits: null,
+	isSaving: false,
+	saveError: null,
+	brokenLogos: [],
+}
 
 const selectedOf = (props: SmartAlertsProps) => props.search.decision ?? null
 
@@ -83,6 +113,17 @@ export const SmartAlertsDef = Html.component({
 					...Arr.map(cursorsOf(props, model), (cursor) => ({ ...page, cursor })),
 				]
 			},
+		},
+		settings: { query: ReadSmartAlertsSettings, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		/** The org's alert destinations, the same ones alert rules send to. */
+		destinations: {
+			query: ReadEscalationDestinations,
+			args: ({ props }) => ({ orgId: props.context.orgId }),
+		},
+		// Self-hosted mode has no session and holds every permission.
+		grants: {
+			query: ReadSessionGrants,
+			args: ({ props }) => (props.context.requiresSession ? { orgId: props.context.orgId } : undefined),
 		},
 	},
 })
@@ -146,14 +187,57 @@ const failedMoreOf = (pages: PagesRead): LoadFailure | null => {
 	return stopped !== undefined && AsyncResult.isFailure(stopped.result) ? failureOf(stopped.result) : null
 }
 
+type Source = Readonly<{ props: SmartAlertsProps; queries: Pick<Queries, "grants"> }>
+
+/** Whether the viewer may change the destinations (`alerts:manage`); `locked` until the grants are read. */
+export const accessOf = ({ props, queries }: Source): SettingsAccess => {
+	if (!props.context.requiresSession) return "manage"
+	const grants = successValueOf(queries.grants)
+	if (grants === null) return "locked"
+	return Policy.can(grants, "alerts:manage") ? "manage" : "read"
+}
+
+/** The stored lists as the form edits them; `null` until the settings are read. */
+const storedDraftOf = (queries: Pick<Queries, "settings">): SettingsDraft | null => {
+	const stored = latestValueOf(queries.settings)
+	return stored === null ? null : draftOfSettings(stored)
+}
+
+/** The Notifications card: the edits over what is stored, once the settings and the destinations are read. */
+const settingsStateOf = (
+	props: SmartAlertsProps,
+	model: SmartAlertsModel,
+	queries: Queries,
+): SettingsState => {
+	const stored = storedDraftOf(queries)
+	if (stored === null)
+		return AsyncResult.isFailure(queries.settings)
+			? { _tag: "Failed", failure: failureOf(queries.settings) }
+			: { _tag: "Loading" }
+	const destinations = latestValueOf(queries.destinations)
+	if (destinations === null) return { _tag: "Loading" }
+	return {
+		_tag: "Ready",
+		form: {
+			draft: model.edits ?? stored,
+			destinations,
+			access: accessOf({ props, queries }),
+			isDirty: model.edits !== null && !isSameDraft(model.edits, stored),
+			isSaving: model.isSaving,
+			saveError: model.saveError,
+			brokenLogos: model.brokenLogos,
+		},
+	}
+}
+
 const HEADER = {
 	title: "Smart Alerts",
 	description:
-		"Shadow mode. Maple scores your services every minute and records what it would have done. Nothing is sent.",
+		"Maple scores your services every minute and decides when to page or warn. Choose where that goes; with no destination it only records what it decided.",
 	gap: "lg",
 } as const
 
-/** The worker reports every minute: a tick each minute reads the clock and both reads again. */
+/** The worker reports every minute: a tick each minute reads the clock and every read again. */
 const liveRefresh = Subscription.make("smart-alerts-live", true, () =>
 	pollTicks(Duration.minutes(1)).pipe(
 		Stream.mapEffect(() =>
@@ -163,6 +247,16 @@ const liveRefresh = Subscription.make("smart-alerts-live", true, () =>
 )
 
 type SmartAlertsImpl = Parameters<typeof SmartAlertsDef.make>[0]
+type Update = Extract<SmartAlertsImpl["update"], { readonly ClickedSaveSettings: unknown }>
+type Step = Parameters<Update["ClickedSaveSettings"]>[0]
+
+/** An edit to the lists; one that lands back on what is stored is no edit. A viewer without the grant makes none. */
+const edit = ($: Step, change: (draft: SettingsDraft) => SettingsDraft) => {
+	const stored = storedDraftOf($.queries)
+	if (stored === null || accessOf($) !== "manage" || $.model.isSaving) return $.model
+	const next = change($.model.edits ?? stored)
+	return $.evolve({ edits: isSameDraft(next, stored) ? null : next, saveError: null })
+}
 
 /** The page's init, update, subscriptions and view; tests and the lab make it again over a seeded Model. */
 export const smartAlertsPageImpl: SmartAlertsImpl = {
@@ -184,6 +278,39 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 				: $.run(Navigate.make({ url: smartAlertsHref(decision), isReplace: false }))
 		},
 		ClickedClearFilter: ($) => $.run(Navigate.make({ url: smartAlertsHref(), isReplace: false })),
+		FailedLoadProviderLogo: ($, { type }) =>
+			$.model.brokenLogos.includes(type)
+				? $.model
+				: $.evolve({ brokenLogos: [...$.model.brokenLogos, type] }),
+		PickedDestination: ($, { row, value }) =>
+			Option.match(
+				Arr.findFirst(latestValueOf($.queries.destinations) ?? [], (entry) => entry.id === value),
+				{
+					onNone: () => $.model,
+					onSome: (destination) => edit($, (draft) => withDestination(draft, row, destination.id)),
+				},
+			),
+		ClickedRemoveDestination: ($, { row, id }) => edit($, (draft) => withoutDestination(draft, row, id)),
+		ClickedDiscardSettings: ($) =>
+			$.model.isSaving ? $.model : $.evolve({ edits: null, saveError: null }),
+		ClickedSaveSettings: ($) => {
+			const edits = $.model.edits
+			return edits === null || $.model.isSaving || accessOf($) !== "manage"
+				? $.model
+				: $.evolve({ isSaving: true, saveError: null }).run(
+						SaveSmartAlertsSettings.make({
+							orgId: $.props.context.orgId,
+							params: paramsOfDraft(edits),
+						}),
+					)
+		},
+		// The saved lists are what is stored now: the form follows them again.
+		SavedSettings: ($) =>
+			$.evolve({ isSaving: false, edits: null, saveError: null }).run(
+				toast("success", "Smart Alerts destinations saved"),
+			),
+		// The edits stay, so Save sends them again.
+		FailedSaveSettings: ($, { error }) => $.evolve({ isSaving: false, saveError: error }),
 	},
 	subscriptions: () => [reportBreadcrumbs(SMART_ALERTS_BREADCRUMBS), liveRefresh],
 	view: (h, model) => {
@@ -202,38 +329,51 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 		const shadow = AsyncResult.isSuccess(status) ? status.value : null
 		const first = firstPageOf(pages)
 		const filter = VStack(h, { gap: "2" }).children(
+			DecisionsHeading(h),
 			DecisionFilter(h, selected, shadow?.decision_counts ?? null),
 			Legend(h, selected),
 		)
-		const head = [shadow === null ? StatusLineSkeleton(h) : StatusLine(h, shadow, clock), filter]
+		const head = [
+			shadow === null ? StatusLineSkeleton(h) : StatusLine(h, shadow, clock),
+			Notifications(h, settingsStateOf(h.props, model, h.queries)),
+		]
+		/** The list under its heading and filter, as one section below the destinations. */
+		const decisions = (list: View.Content<SmartAlertsMessage>) =>
+			VStack(h, { gap: "4", as: "section", className: "min-w-0" })
+				.attr("aria-labelledby", DECISIONS_HEADING_ID)
+				.children(filter, list)
 		if (first._tag === "Failed")
 			return DashboardPage(h, HEADER, [
 				...head,
-				ErrorState(h, {
-					failure: first.failure,
-					title: "Couldn't load decisions",
-					onRetry: retry,
-				}),
+				decisions(
+					ErrorState(h, {
+						failure: first.failure,
+						title: "Couldn't load decisions",
+						onRetry: retry,
+					}),
+				),
 			])
 		if (shadow === null || first._tag === "Loading")
-			return DashboardPage(h, HEADER, [...head, DecisionsSkeleton(h)])
+			return DashboardPage(h, HEADER, [...head, decisions(DecisionsSkeleton(h))])
 		const rows = rowsOf(pages)
 		const paging = pagingOf(pages)
 		const failedMore = failedMoreOf(pages)
 		return DashboardPage(h, HEADER, [
 			...head,
-			BorderedBox(h, { overflow: "hidden" }).children(
-				rows.length === 0
-					? DecisionsEmpty(h, shadow, selected)
-					: DecisionsTable(h, rows, clock.timeZone),
-				(paging.cursor !== null || paging.isLoadingMore) && LoadMore(h, paging),
-				failedMore !== null &&
-					ErrorState(h, {
-						failure: failedMore,
-						title: "Couldn't load more decisions",
-						variant: "row",
-						onRetry: retry,
-					}),
+			decisions(
+				BorderedBox(h, { overflow: "hidden" }).children(
+					rows.length === 0
+						? DecisionsEmpty(h, shadow, selected)
+						: DecisionsTable(h, rows, clock.timeZone),
+					(paging.cursor !== null || paging.isLoadingMore) && LoadMore(h, paging),
+					failedMore !== null &&
+						ErrorState(h, {
+							failure: failedMore,
+							title: "Couldn't load more decisions",
+							variant: "row",
+							onRetry: retry,
+						}),
+				),
 			),
 		])
 	},
@@ -246,7 +386,11 @@ export const SmartAlertsPage = SmartAlertsPageNoDeps.pipe(
 	Component.provide([
 		GetSmartAlertsShadow.layer,
 		ListSmartAlertsDecisionsPage.layer,
+		ReadSmartAlertsSettings.layer,
+		ReadEscalationDestinations.layer,
+		ReadSessionGrants.layer,
 		RefreshSmartAlerts.layer,
+		SaveSmartAlertsSettings.layer,
 		...appRequestsLayer,
 	]),
 )

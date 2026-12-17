@@ -161,7 +161,7 @@ describe("navGroups", () => {
 		const both = { ...OFF, alertFlows: true, smartAlertsShadow: true }
 		expect(Arr.take(titles(both), 4)).toEqual(["Inbox", "Rules", "Flows", "Smart Alerts"])
 		expect(Arr.findFirst(alertsSubs(both), (sub) => sub.title === "Smart Alerts")).toMatchObject(
-			Option.some({ href: "/alerts/smart", badge: "Shadow" }),
+			Option.some({ href: "/alerts/smart", badge: "Beta" }),
 		)
 		// An analyst's Incidents section has no setup pages, the pilot's included.
 		expect(
