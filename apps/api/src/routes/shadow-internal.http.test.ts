@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr, Effect, Option, Redacted, DateTime, String as Str } from "effect"
+import { Array as Arr, Deferred, Effect, Fiber, Option, Redacted, DateTime, String as Str } from "effect"
+import { TestClock } from "effect/testing"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { shadowDirectory, shadowEligible } from "@maple/backend/services/org/shadow-directory"
 import { compileShadow } from "@maple/backend/services/warehouse/shadow-queries"
 import { makeRecordingTracer } from "@maple/backend/testing/recording-tracer"
 import type { SmartAlertsShadowReport } from "@maple/backend/services/alerts/SmartAlertsShadowService"
-import { shadowHandler } from "./shadow-internal.http"
+import { SHADOW_NOTIFY_TIMEOUT, shadowHandler } from "./shadow-internal.http"
 
 const token = "independent-worker-token"
 const end = Math.floor(DateTime.toEpochMillis(DateTime.nowUnsafe()) / 60000) * 60 - 180
@@ -135,6 +136,38 @@ describe("internal shadow aggregates", () => {
 		h.disable()
 		expect((await h.send(request)).status).toBe(403)
 		expect(h.seen).toEqual(["org_a", "org_a"])
+	})
+	it("answers a stored report when its sends never finish, inside the worker's wait", async () => {
+		const response = await Effect.gen(function* () {
+			yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.nowUnsafe()))
+			const started = yield* Deferred.make<void>()
+			const handler = shadowHandler(
+				token,
+				{
+					page: () => Effect.succeed({ orgs: ["org_a"], next: null }),
+					allowed: () => Effect.succeed(true),
+				},
+				() => Effect.succeed({ rows: [] }),
+				() => Effect.succeed({ stored: 2 }),
+				() => Effect.andThen(Deferred.succeed(started, undefined), Effect.never),
+			)
+			const pending = yield* Effect.forkChild(
+				handler(
+					HttpServerRequest.fromWeb(
+						new Request("https://api.localhost/api/internal/smart-alerts", {
+							method: "POST",
+							headers: { authorization: "Bearer " + token },
+							body: JSON.stringify(report),
+						}),
+					),
+				),
+			)
+			yield* Deferred.await(started)
+			yield* TestClock.adjust(SHADOW_NOTIFY_TIMEOUT)
+			return HttpServerResponse.toWeb(yield* Fiber.join(pending))
+		}).pipe(Effect.provide(TestClock.layer()), Effect.runPromise)
+		expect(response.status).toBe(200)
+		expect(await response.json()).toEqual({ stored: 2 })
 	})
 	it("opens no span for a read, a report or anything below them", async () => {
 		const { spans, tracer } = makeRecordingTracer()
