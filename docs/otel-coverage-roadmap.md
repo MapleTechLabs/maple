@@ -398,6 +398,23 @@ Still open: the metric page does not ask `Observability.metricTemporality` for a
 window predates the column, so that metric shows no badge; a metrics read narrowed to a service
 alone still lists org-wide label keys; log record values have no lookup in the query builder.
 
+#### Wave 2 status (2026-12-17)
+
+Three of the six migrations are merged and live in both production regions (local schema v76,
+ClickHouse migration 0084). No consumer lane has started.
+
+| Migration                        | PRs   | State       | Still open after these PRs                                                                                          |
+| -------------------------------- | ----- | ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| a Span and log fidelity          |       | not started |                                                                                                                     |
+| b Metric catalog and key rollups | #3478 | merged      | M12; `timestamp(target_info)` is exact to the 5-minute bucket; the consumers named above                            |
+| c Trace index                    | #3479 | merged      | a Maple Local store with a raised retention floor reads its index for 30 days only; the consumers named above       |
+| d Edges and endpoints            | #3469 | merged      | S6, S9, R3 and T3; the agent tool half of S5; the Dependencies tab and the dependencies tool                        |
+| e Infra rollup                   |       | not started | #3492 and #3493 fixed host CPU and memory state and the Kubernetes semconv names; cut the lane's scope against them |
+| f Runtime and GenAI              |       | not started |                                                                                                                     |
+
+The `last_reported_at` column that wave 1 left for the train merged as #3467: a split rule forgets
+a group after 24 hours without data and resolves its incident.
+
 ### Wave 3: projects, each with its own plan
 
 Each gets a planner agent first, then two to four implementers and a reviewer.

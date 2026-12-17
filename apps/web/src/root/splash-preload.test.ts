@@ -44,6 +44,7 @@ const snapshot: ClerkSnapshot = {
 			llmEvals: false,
 			securityAudit: false,
 			securityPosture: false,
+			smartAlertsShadow: false,
 		},
 	}),
 	memberships: [],

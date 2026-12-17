@@ -222,10 +222,13 @@ export const groupBySummary = (form: RuleForm): string | null => {
 	return visible.length === 0 ? null : Arr.join(visible, ", ")
 }
 
-/** Where a destination delivers, ahead of its name. */
+/**
+ * Where a destination delivers, ahead of its name. `name` is the name when `primary` does not
+ * already say it, and `context` the rest of `secondary`: the provider and where it posts.
+ */
 export const destinationTarget = (
 	destination: AlertDestinationDocument,
-): { primary: string; secondary: string } => {
+): { primary: string; secondary: string; name: string | null; context: string } => {
 	const provider = destinationProvider(destination.type, destination.chatConnector ?? undefined).label
 	const primary =
 		destination.type === "chat"
@@ -238,12 +241,12 @@ export const destinationTarget = (
 						? Str.replace(/^Linear · /, "")(destination.summary)
 						: destination.name
 	const where = destination.type === "chat" ? destination.summary : null
-	const secondary = Arr.join(
-		Arr.filter(
-			[provider, where, Str.includes(destination.name)(primary) ? null : destination.name],
-			(part): part is string => part !== null && part.length > 0,
-		),
+	const name =
+		destination.name.length === 0 || Str.includes(destination.name)(primary) ? null : destination.name
+	const context = Arr.join(
+		Arr.filter([provider, where], (part): part is string => part !== null && part.length > 0),
 		" · ",
 	)
-	return { primary, secondary }
+	const secondary = name === null ? context : `${context} · ${name}`
+	return { primary, secondary, name, context }
 }
