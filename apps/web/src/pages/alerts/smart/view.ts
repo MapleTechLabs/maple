@@ -38,6 +38,7 @@ import {
 	DECISION_LABEL,
 	DECISION_MEANING,
 	decisionKey,
+	reasonText,
 	STATUS_BADGE,
 	STATUS_LABEL,
 	totalDecisions,
@@ -186,8 +187,8 @@ const DecisionRow = (h: H, decision: V2SmartAlertsShadowDecision, timeZone: stri
 				decision.reason === ""
 					? Typography(h, { size: "xs", tone: "faint" }).children(EMPTY_VALUE)
 					: Typography(h, { size: "xs", tone: "muted", truncate: true, as: "div" })
-							.attr("title", decision.reason)
-							.children(decision.reason),
+							.attr("title", reasonText(decision.reason))
+							.children(reasonText(decision.reason)),
 			),
 		)
 

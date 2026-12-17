@@ -82,7 +82,7 @@ describe("smart alerts", () => {
 					s.expect(Locator.text("25.0.0-shadow.1")).toExist()
 					s.expect(table).toExist()
 					s.expect(HtmlLocator.role("row")).toHaveCount(26)
-					s.expect(Locator.text("error rate 4.1% over a 0.6% baseline for 3 minutes")).toExist()
+					s.expect(Locator.text("Severe errors, http 5xx")).toExist()
 					s.expect(HtmlLocator.role("link", { name: "sessions-cache" })).toHaveAttribute(
 						"href",
 						hrefOf(AppRoute.Service({ serviceName: "sessions-cache", search: {} })),

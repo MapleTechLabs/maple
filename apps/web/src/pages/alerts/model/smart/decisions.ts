@@ -1,6 +1,6 @@
 import type { V2SmartAlertsShadow, V2SmartAlertsShadowDecision } from "@maple/domain/http/v2"
 import type { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
-import { Array as Arr, Number as Num } from "effect"
+import { Array as Arr, Number as Num, String as Str } from "effect"
 
 // What each Smart Alerts shadow decision and status is called, and how its badge is toned.
 
@@ -77,3 +77,9 @@ export const uniqueDecisions = (
 	rows: ReadonlyArray<V2SmartAlertsShadowDecision>,
 ): ReadonlyArray<V2SmartAlertsShadowDecision> =>
 	Arr.dedupeWith(rows, (a, b) => decisionKey(a) === decisionKey(b))
+
+/**
+ * The worker's reason as text. It sends short codes (`scope_cooldown`, `severe_errors, http_5xx`),
+ * so underscores read as spaces and the first letter is capitalised.
+ */
+export const reasonText = (reason: string): string => Str.capitalize(Str.replaceAll("_", " ")(reason))
