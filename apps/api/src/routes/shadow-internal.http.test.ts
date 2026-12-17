@@ -238,7 +238,7 @@ describe("internal shadow aggregates", () => {
 			{ version: "" },
 			{ version: "25.0.0 shadow" },
 			{ version: Str.repeat("v", 41) },
-			{ events: Arr.makeBy(201, () => report.events[0]) },
+			{ events: Arr.makeBy(101, () => report.events[0]) },
 			{ events: [[end - 60, "warn", "maple-api"]] },
 			{ events: [[end - 60, "warn", "maple-api", "database_latency", "extra"]] },
 			event([end - 59]),
@@ -246,12 +246,8 @@ describe("internal shadow aggregates", () => {
 			event([end - 691200 - 60]),
 			event([undefined, "silence"]),
 			event([undefined, undefined, ""]),
-			event([undefined, undefined, Str.repeat("s", 257)]),
-			event([undefined, undefined, undefined, Str.repeat("r", 513)]),
-			{
-				version: Str.repeat("v", 40),
-				events: Arr.makeBy(200, () => [end - 60, "warn", Str.repeat("s", 256), Str.repeat("r", 512)]),
-			},
+			event([undefined, undefined, Str.repeat("s", 201)]),
+			event([undefined, undefined, undefined, Str.repeat("r", 201)]),
 		]) {
 			expect(
 				(await h.send({ ...report, ...override })).status,
@@ -263,12 +259,12 @@ describe("internal shadow aggregates", () => {
 		const widest = {
 			...report,
 			version: Str.repeat("v", 40),
-			events: [[end - 691200, "diagnostic", Str.repeat("s", 256), Str.repeat("r", 512)]],
+			events: [[end - 691200, "diagnostic", Str.repeat("s", 200), Str.repeat("r", 200)]],
 		}
 		expect((await h.send(widest)).status).toBe(200)
-		expect((await h.send({ ...report, events: Arr.makeBy(200, () => report.events[0]) })).status).toBe(
-			200,
-		)
+		// So is a full report of the widest text: the body bound is above any valid report.
+		const full = Arr.makeBy(100, () => [end - 60, "warn", Str.repeat("€", 200), Str.repeat("€", 200)])
+		expect((await h.send({ ...report, events: full })).status).toBe(200)
 		expect(h.reports).toHaveLength(2)
 	})
 })

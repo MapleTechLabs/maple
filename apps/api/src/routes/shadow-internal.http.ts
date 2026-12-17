@@ -22,8 +22,10 @@ import { SMART_ALERTS_INTERNAL_PATH } from "../http/api-observability"
 
 const integer = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))
 const orgField = Schema.String.check(Schema.isPattern(/^org_[A-Za-z0-9]{1,100}$/))
-const MAX_BODY_BYTES = 65536
-const MAX_REPORT_EVENTS = 200
+const MAX_REPORT_EVENTS = 100
+const MAX_REPORT_TEXT = 200
+// A full report of three-byte characters is about 125 KB, so every valid one fits.
+const MAX_BODY_BYTES = 196608
 /** The oldest minute the worker may read or report on: eight days back. */
 const MAX_AGE_SECONDS = 691200
 const decode = Schema.decodeUnknownEffect(
@@ -47,8 +49,8 @@ const decode = Schema.decodeUnknownEffect(
 					Schema.Tuple([
 						integer,
 						SmartAlertsShadowDecisionKind,
-						Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
-						Schema.String.check(Schema.isMaxLength(512)),
+						Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_REPORT_TEXT)),
+						Schema.String.check(Schema.isMaxLength(MAX_REPORT_TEXT)),
 					]),
 				).check(Schema.isMaxLength(MAX_REPORT_EVENTS)),
 			}),
@@ -146,7 +148,7 @@ export const shadowHandler =
 		}).pipe(
 			// The upstream error may contain SQL or a Clerk record. Only log a bounded stage label.
 			Effect.tapError((stage) =>
-				Effect.logWarning("Smart Alerts shadow read failed").pipe(
+				Effect.logWarning("Smart Alerts shadow request failed").pipe(
 					Effect.annotateLogs({ stage: typeof stage === "string" ? stage : "response" }),
 				),
 			),
