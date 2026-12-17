@@ -35,13 +35,14 @@ let rt: EvalRuntime
 
 beforeAll(() => {
 	installFakeWarehouse([
+		// Values first: a resource value read also counts the key rollup's rows to pick its scope.
+		{
+			match: (sql) => Str.includes("FROM attribute_values_hourly")(sql) && (rollupSql.push(sql), true),
+			rows: () => [{ attributeValue: "payment.failed", usageCount: 4 }],
+		},
 		{
 			match: (sql) => Str.includes("attribute_keys_hourly")(sql) && (rollupSql.push(sql), true),
 			rows: () => Arr.map(recordKeys, (attributeKey) => ({ attributeKey, usageCount: 10 })),
-		},
-		{
-			match: (sql) => Str.includes("attribute_values_hourly")(sql) && (rollupSql.push(sql), true),
-			rows: () => [{ attributeValue: "payment.failed", usageCount: 4 }],
 		},
 		{
 			match: (sql) =>
@@ -95,6 +96,20 @@ describe("search_logs filters", () => {
 		])
 		expect(output.decisions?.[0]).toContain('"k8s.pod.name" matched on resource attributes')
 		expect(markdown(result)).toContain("order.id = 7 AND resource k8s.pod.name = checkout-7d9")
+	})
+
+	it("asks the logs' own resource keys, not the traces', once the record catalogue is cut at its cap", async () => {
+		recordKeys = Arr.makeBy(500, (index) => `key.${index}`)
+		// A window of its own: the key catalogue is cached per window.
+		await call("search_logs", {
+			start_time: "2026-09-23 05:00:00",
+			end_time: "2026-09-23 06:00:00",
+			attribute_filters: [{ key: "k8s.pod.name", value: "checkout-7d9" }],
+		})
+		// Two key reads: the record scope, then the log resource scope.
+		expect(rollupSql).toHaveLength(2)
+		expect(rollupSql[0]).toContain("AttributeScope = 'log'")
+		expect(rollupSql[1]).toContain("'log_resource'")
 	})
 
 	it("takes a stated scope without reading the key catalogue", async () => {
@@ -220,14 +235,15 @@ describe("explore_attributes source=logs", () => {
 	const decode = (result: McpToolResult) =>
 		Schema.decodeUnknownSync(ExploreAttributesOutput)(result.structuredContent)
 
-	it("lists log record keys from the log scope, and says resource keys are not catalogued", async () => {
+	it("lists log record keys from the log scope, and points at scope=resource for the resource's keys", async () => {
 		const result = await call("explore_attributes", { source: "logs" })
 		expect(rollupSql).toHaveLength(1)
 		expect(rollupSql[0]).toContain("AttributeScope = 'log'")
 		expect(Arr.map(decode(result).keys ?? [], (k) => k.key)).toEqual(["event.name", "order.id"])
 		const text = markdown(result)
 		expect(text).toContain("logs (log record attributes)")
-		expect(text).toContain("have no key catalogue")
+		expect(text).toContain("are listed by scope=resource")
+		expect(text).not.toContain("have no key catalogue")
 		expect(text).toContain('explore_attributes source="logs" key="event.name"')
 	})
 
@@ -245,12 +261,35 @@ describe("explore_attributes source=logs", () => {
 		expect(text).toContain(`key="event.name" start_time="${WINDOW.start_time}"`)
 	})
 
-	it("answers scope=resource with where the keys are, never with trace keys", async () => {
+	it("answers scope=resource with the log resource keys the rollup holds", async () => {
+		recordKeys = ["service.version", "k8s.namespace.name"]
 		const result = await call("explore_attributes", { source: "logs", scope: "resource" })
-		expect(rollupSql).toHaveLength(0)
-		expect(decode(result).keys).toEqual([])
+		// One read of the key rollup, on the log resource scope (trace-fed scope only as its fallback).
+		expect(rollupSql).toHaveLength(1)
+		expect(rollupSql[0]).toContain("attribute_keys_hourly")
+		expect(rollupSql[0]).toContain("'log_resource'")
+		expect(rollupSql[0]).not.toContain("AttributeScope = 'log'")
+		const output = decode(result)
+		expect(output.scope).toBe("resource")
+		expect(Arr.map(output.keys ?? [], (k) => k.key)).toEqual(["service.version", "k8s.namespace.name"])
 		const text = markdown(result)
-		expect(text).toContain("log resource attributes are not catalogued")
-		expect(text).toContain('explore_attributes source="traces" scope="resource"')
+		expect(text).toContain("Listed from the resources of log records")
+		expect(text).not.toContain("not catalogued")
+		expect(text).toContain('explore_attributes source="logs" key="service.version" scope="resource"')
+	})
+
+	it("lists a log resource key's values from the log resource scope", async () => {
+		const result = await call("explore_attributes", {
+			source: "logs",
+			scope: "resource",
+			key: "service.version",
+		})
+		expect(rollupSql).toHaveLength(1)
+		expect(rollupSql[0]).toContain("attribute_values_hourly")
+		expect(rollupSql[0]).toContain("'log_resource'")
+		const output = decode(result)
+		expect(output.scope).toBe("resource")
+		expect(output.values).toEqual([{ value: "payment.failed", count: 4 }])
+		expect(markdown(result)).toContain(String.raw`\"scope\":\"resource\"`)
 	})
 })
