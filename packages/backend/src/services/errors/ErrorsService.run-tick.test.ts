@@ -165,6 +165,18 @@ describe("ErrorsService.runTick", () => {
 		return rows[0]
 	})
 
+	it.effect("Tinybird discovery cannot rule out events on a separate ClickHouse read backend", () => {
+		const scanned = new Set<string>()
+		return Effect.gen(function* () {
+			const errors = yield* ErrorsService
+			yield* TestClock.setTime(TICK_MS)
+			yield* seedIssue(asIssueId(randomUUID()))
+			yield* seedCursor(TICK_MS - 2 * MINUTE)
+			yield* errors.runTick
+			assert.isTrue(scanned.has(ORG))
+		}).pipe(Effect.provide(makeGatingLayer({ vanillaClickHouse: true, scanned })))
+	})
+
 	// The cutoff trails the clock by a minute; an idle cursor is parked five short of it.
 	const PARKED_MS = TICK_MS - 6 * MINUTE
 
@@ -997,6 +1009,7 @@ describe("ErrorsService.runTick", () => {
 
 	it.effect("an open incident auto-resolves after 30 quiet minutes without touching the issue", () => {
 		const rows = [scanRow()]
+		let scans = 0
 		return Effect.gen(function* () {
 			const errors = yield* ErrorsService
 			const database = yield* Database
@@ -1013,6 +1026,10 @@ describe("ErrorsService.runTick", () => {
 			const caughtUp = yield* runTicksUntilCaughtUp()
 			assert.strictEqual(caughtUp.issuesTouched, 0)
 			assert.strictEqual(caughtUp.incidentsResolved, 1)
+			// Bootstrap and the four five-minute windows starting before discovery.
+			// The remaining quiet windows, including the resolution, need no scan.
+			assert.strictEqual(scans, 5)
+			assert.strictEqual((yield* cursor)?.processedThrough, resolveTickMs - MINUTE)
 
 			const incidents = yield* loadIncidentsForIssue(issue.id)
 			assert.lengthOf(incidents, 1)
@@ -1042,7 +1059,16 @@ describe("ErrorsService.runTick", () => {
 			const after = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
 			assert.isDefined(after)
 			assert.strictEqual(after.workflowState, "triage")
-		}).pipe(Effect.provide(makeErrorsLayer(() => rows)))
+		}).pipe(
+			Effect.provide(
+				makeErrorsLayer(
+					() => rows,
+					() => {
+						scans += 1
+					},
+				),
+			),
+		)
 	})
 
 	it.effect("a window over the fingerprint cap is halved and rescanned before it is applied", () => {
@@ -1053,7 +1079,9 @@ describe("ErrorsService.runTick", () => {
 		// Oversized only on the first scan of the second tick; the rescan of the
 		// halved window comes back empty, so nothing is applied and the assertion
 		// is about the cursor, not about 20k inserted rows.
-		const rowsFor = () => (issueScans === 2 ? oversized : [])
+		// Discovery sees the same burst before the second scan starts.
+		let burstReady = false
+		const rowsFor = () => (burstReady && issueScans <= 2 ? oversized : [])
 		return Effect.gen(function* () {
 			const errors = yield* ErrorsService
 			const database = yield* Database
@@ -1063,6 +1091,7 @@ describe("ErrorsService.runTick", () => {
 			assert.strictEqual(issueScans, 1)
 
 			// Cursor sits at TICK_MS - 60s; a 6-minute jump offers a 5-minute window.
+			burstReady = true
 			yield* TestClock.setTime(TICK_MS + 6 * 60_000)
 			const result = yield* errors.runTick
 
