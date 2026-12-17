@@ -18,7 +18,7 @@ import { reportBreadcrumbs } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { pollTicks } from "../../../data/poll"
 import { DashboardPage } from "../../../kit/DashboardPage"
-import { latestValueOf, successValueOf } from "../../../queries/result"
+import { latestValueOf } from "../../../queries/result"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { WatchEscalationDestinations } from "../../../queries/settings-automation"
 import {
@@ -195,12 +195,16 @@ const failedMoreOf = (pages: PagesRead): LoadFailure | null => {
 
 type Source = Readonly<{ props: SmartAlertsProps; queries: Pick<Queries, "grants"> }>
 
-/** Whether the viewer may change the destinations (`alerts:manage`); `locked` until the grants are read. */
+/**
+ * Whether the viewer may change the destinations (`alerts:manage`); `locked` until the grants
+ * answer. A session that could not be read is not a denial: the controls show and the API decides.
+ */
 export const accessOf = ({ props, queries }: Source): SettingsAccess => {
 	if (!props.context.requiresSession) return "manage"
-	const grants = successValueOf(queries.grants)
-	if (grants === null) return "locked"
-	return Policy.can(grants, "alerts:manage") ? "manage" : "read"
+	if (!AsyncResult.isSuccess(queries.grants))
+		return AsyncResult.isFailure(queries.grants) ? "manage" : "locked"
+	const grants = queries.grants.value
+	return grants === null || Policy.can(grants, "alerts:manage") ? "manage" : "read"
 }
 
 /** The stored lists as the form edits them; `null` until the settings are read. */

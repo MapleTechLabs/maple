@@ -495,6 +495,18 @@ describe("smart alerts destinations", () => {
 					waiting.expect(button(/^Stop sending/)).toHaveCount(0)
 					waiting.expect(Locator.text(Policy.denialFor("alerts:manage").message)).toHaveCount(0)
 
+					// A session that could not be read is not a denial: the controls show and the API decides.
+					const unread = yield* HtmlScene.make(
+						seededSmartAlertsPage({ nowMs: SMART_ALERTS_NOW }),
+						smartAlertsFixtureProps(ORG, {}, true),
+					)
+					given(unread, shadowScoring(ALL), ROWS)
+					unread.loaded("settings", SMART_ALERTS_SETTINGS)
+					unread.loaded("destinations", { _tag: "Rows", rows: SMART_ALERTS_DESTINATIONS })
+					unread.loaded("grants", null)
+					unread.expect(button("Stop sending pages to #incidents")).toExist()
+					unread.expect(Locator.text(Policy.denialFor("alerts:manage").message)).toHaveCount(0)
+
 					const engineer = yield* configured({ grants: Policy.grantsOf(["org:engineer"]) })
 					engineer.expect(button("Stop sending pages to #incidents")).toExist()
 				}),
@@ -561,6 +573,16 @@ describe("smart alerts destinations", () => {
 					s.click(button("Stop sending warnings to this unavailable destination"))
 					s.expect(Locator.text("Destination unavailable")).toHaveCount(0)
 					s.expect(button("Save")).toExist()
+
+					// The org's last destination was deleted: removing it leaves an edit that can be saved.
+					const last = yield* configured({
+						settings: { ...SMART_ALERTS_NO_SETTINGS, warning_destination_ids: [LEGACY.id] },
+						destinations: [],
+					})
+					last.click(button("Stop sending warnings to this unavailable destination"))
+					last.expect(Locator.text("No destinations yet")).toExist()
+					last.expect(button("Save")).toExist()
+					last.expect(button("Discard")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())

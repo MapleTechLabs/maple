@@ -313,10 +313,9 @@ const Ready = (h: H, form: SettingsForm) => {
 		Panel(h, { divided: true }).children(
 			...(isOrgEmpty
 				? [NoDestinations(h, form)]
-				: [
-						...Arr.map(SETTINGS_ROWS, (row) => FormRow(h, form, row)),
-						(form.isDirty || form.isSaving || form.saveError !== null) && Footer(h, form),
-					]),
+				: Arr.map(SETTINGS_ROWS, (row) => FormRow(h, form, row))),
+			// Also under the empty state: removing the last, deleted destination leaves an edit to save.
+			(form.isDirty || form.isSaving || form.saveError !== null) && Footer(h, form),
 		),
 		// The rows say it themselves once there is a destination to choose.
 		...(isOrgEmpty

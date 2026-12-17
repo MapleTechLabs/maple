@@ -104,17 +104,21 @@ export const totalDecisions = (counts: V2SmartAlertsShadow["decision_counts"]): 
 export const decisionKey = (decision: V2SmartAlertsShadowDecision): string =>
 	Arr.join([decision.minute, decision.decision, decision.service_name, decision.reason], "\u0000")
 
-/** The rows of every page read so far, in order, each once. */
+/**
+ * The rows of every page read so far, in order, each once. A later read of a row replaces an
+ * earlier one that was not sent yet, so a decision sent between two reads shows as sent.
+ */
 export const uniqueDecisions = (
 	rows: ReadonlyArray<V2SmartAlertsShadowDecision>,
 ): ReadonlyArray<V2SmartAlertsShadowDecision> => {
-	const seen = new Set<string>()
-	return Arr.filter(rows, (row) => {
+	const byKey = new Map<string, V2SmartAlertsShadowDecision>()
+	Arr.forEach(rows, (row) => {
 		const key = decisionKey(row)
-		const isFirst = !seen.has(key)
-		seen.add(key)
-		return isFirst
+		const first = byKey.get(key)
+		if (first === undefined || (first.notified_at === null && row.notified_at !== null))
+			byKey.set(key, row)
 	})
+	return Arr.fromIterable(byKey.values())
 }
 
 /**

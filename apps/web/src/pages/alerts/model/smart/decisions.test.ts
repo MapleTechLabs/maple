@@ -13,6 +13,15 @@ describe("smart alerts decisions", () => {
 		expect(uniqueDecisions(Arr.empty())).toEqual([])
 	})
 
+	test("a row sent between two reads keeps its place and shows as sent", () => {
+		const [first, second] = smartAlertsRows()
+		if (first === undefined || second === undefined) throw new Error("the fixture has two rows")
+		const unsent = { ...first, notified_at: null }
+		const sent = { ...first, notified_at: "2026-12-17T10:00:00.000Z" }
+		expect(uniqueDecisions([unsent, second, sent])).toEqual([sent, second])
+		expect(uniqueDecisions([sent, second, unsent])).toEqual([sent, second])
+	})
+
 	test("a page, update or warning reads as sent only once it was notified", () => {
 		const sentAt = "2026-12-17T09:32:10.000Z"
 		expect(decisionLabel({ decision: "page", notified_at: null })).toBe("Would page")
