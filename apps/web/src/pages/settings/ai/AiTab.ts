@@ -7,7 +7,7 @@ import { OPENROUTER_BYOK_ADDON_ID } from "@maple/domain/billing"
 import { AiTriageSettingsUpdateRequest, AttachRequest, OpenRouterKeyUpdateRequest } from "@maple/domain/http"
 import { focusRadio } from "@maple/views/kit/RadioGroup"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Schema, Stream, String as Str } from "effect"
+import { Effect, Schema, Stream, String as Str, Option } from "effect"
 import { trackProduct } from "../../../data/analytics"
 import { buildCheckoutSuccessUrl } from "../../../kit/billing/checkout-return"
 import { limitsUpdate } from "./ai-triage-limits"
@@ -149,9 +149,18 @@ export class UpdateAiTriage extends Command.Service<UpdateAiTriage>()("ai/Update
 					client.aiTriage
 						.updateSettings({
 							payload: new AiTriageSettingsUpdateRequest({
-								...(enabled !== undefined && { enabled }),
-								...(maxRunsPerDay !== undefined && { maxRunsPerDay }),
-								...(maxPassesPerDay !== undefined && { maxPassesPerDay }),
+								...Option.match(Option.fromUndefinedOr(enabled), {
+									onNone: () => undefined,
+									onSome: (enabled) => ({ enabled }),
+								}),
+								...Option.match(Option.fromUndefinedOr(maxRunsPerDay), {
+									onNone: () => undefined,
+									onSome: (maxRunsPerDay) => ({ maxRunsPerDay }),
+								}),
+								...Option.match(Option.fromUndefinedOr(maxPassesPerDay), {
+									onNone: () => undefined,
+									onSome: (maxPassesPerDay) => ({ maxPassesPerDay }),
+								}),
 							}),
 						})
 						.pipe(

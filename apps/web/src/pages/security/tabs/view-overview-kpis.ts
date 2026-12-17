@@ -260,13 +260,10 @@ const LeadCounts = (h: H, findings: ReadonlyArray<SecurityAuditFinding>) => {
 		className: typographyClass({ size: "xs", numeric: true }),
 	}).children(
 		...Arr.map(SEVERITIES, (severity) =>
-			h.span
+			HStack(h, { as: "span", gap: "1.5", inline: true, className: ROW_LINK_LIFT })
 				.key(severity)
 				// Lifted over the row link so its title still shows on hover.
-				.attrs({
-					class: cn(hstackClass({ gap: "1.5", inline: true }), ROW_LINK_LIFT),
-					title: countTitle(counts[severity], severity, unverified),
-				})
+				.attrs({ title: countTitle(counts[severity], severity, unverified) })
 				.children(SeverityDot(h, severity), String(counts[severity])),
 		),
 		...(toValidate === 0
@@ -335,21 +332,23 @@ const CoverageCell = (h: H, view: TabsView, run: SecurityAuditRun | undefined) =
 
 /** One span per part, so the ellipsis lands inside a word rather than after a separator's space. */
 const MetaLine = (h: H, parts: ReadonlyArray<string>, title: string) =>
-	h.span
-		.attrs({
-			class: cn("flex max-w-72 min-w-0 overflow-hidden text-xs text-muted-foreground", ROW_LINK_LIFT),
-			title,
-		})
+	HStack(h, {
+		as: "span",
+		shrink: true,
+		align: "stretch",
+		className: cn("max-w-72 overflow-hidden text-xs text-muted-foreground", ROW_LINK_LIFT),
+	})
+		.attrs({ title })
 		.children(
 			...Arr.map(parts, (part, index) =>
-				h.span
+				Typography(h, {
+					truncate: index === Num.decrement(parts.length),
+					className: cn(
+						"whitespace-pre",
+						index === Num.decrement(parts.length) ? "min-w-0" : "shrink-0",
+					),
+				})
 					.key(String(index))
-					.class(
-						cn(
-							"whitespace-pre",
-							index === Num.decrement(parts.length) ? "min-w-0 truncate" : "shrink-0",
-						),
-					)
 					.children(index === 0 ? part : ` · ${part}`),
 			),
 		)

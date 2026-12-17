@@ -10,7 +10,7 @@ import { Panel } from "@maple/views/kit/Panel"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { VStack } from "@maple/views/kit/Stack"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Schema, Stream, String as Str } from "effect"
+import { Array as Arr, Schema, Stream, String as Str, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../route"
 import { SecurityAuditLogSearch } from "../../../route/search"
@@ -194,7 +194,13 @@ const view: Impl["view"] = (h, model) => {
 	return SecurityLayout(
 		h,
 		// In the header, beside the title: the toolbar is full at laptop width and would wrap it.
-		{ ...frame, ...(actions !== undefined && { actions }) },
+		{
+			...frame,
+			...Option.match(Option.fromUndefinedOr(actions), {
+				onNone: () => undefined,
+				onSome: (actions) => ({ actions }),
+			}),
+		},
 		[
 			...sourcesPanel(h, queries.sources, props.search, clock),
 			Panel(h, { className: "overflow-hidden" }).children(

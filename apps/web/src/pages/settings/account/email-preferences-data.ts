@@ -5,7 +5,7 @@ import { DigestSubscriptionResponse, UpsertDigestSubscriptionRequest } from "@ma
 import { Command, Query } from "effect/ui"
 import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
 import { failureMessage, LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Number as Num, Array as Arr, Clock, Effect, Predicate, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Predicate, Schema, String as Str, Option } from "effect"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import * as Draft from "../shared/draft"
 import { readQuery } from "../../../queries/define"
@@ -179,13 +179,31 @@ export const upsertDigest = (enabled: boolean, fields: UpsertFields) =>
 		client.digest.upsertSubscription({
 			payload: new UpsertDigestSubscriptionRequest({
 				enabled,
-				...(fields.dayOfWeek !== undefined && { dayOfWeek: fields.dayOfWeek }),
-				...(fields.sendHour !== undefined && { sendHour: fields.sendHour }),
-				...(fields.timezone !== undefined && { timezone: fields.timezone }),
-				...(fields.namespaces !== undefined && { namespaces: fields.namespaces }),
-				...(fields.environments !== undefined && { environments: fields.environments }),
-				...(fields.webAnalyticsEnabled !== undefined && {
-					webAnalyticsEnabled: fields.webAnalyticsEnabled,
+				...Option.match(Option.fromUndefinedOr(fields.dayOfWeek), {
+					onNone: () => undefined,
+					onSome: (dayOfWeek) => ({ dayOfWeek }),
+				}),
+				...Option.match(Option.fromUndefinedOr(fields.sendHour), {
+					onNone: () => undefined,
+					onSome: (sendHour) => ({ sendHour }),
+				}),
+				...Option.match(Option.fromUndefinedOr(fields.timezone), {
+					onNone: () => undefined,
+					onSome: (timezone) => ({ timezone }),
+				}),
+				...Option.match(Option.fromUndefinedOr(fields.namespaces), {
+					onNone: () => undefined,
+					onSome: (namespaces) => ({ namespaces }),
+				}),
+				...Option.match(Option.fromUndefinedOr(fields.environments), {
+					onNone: () => undefined,
+					onSome: (environments) => ({ environments }),
+				}),
+				...Option.match(Option.fromUndefinedOr(fields.webAnalyticsEnabled), {
+					onNone: () => undefined,
+					onSome: (webAnalyticsEnabled) => ({
+						webAnalyticsEnabled,
+					}),
 				}),
 			}),
 		}),

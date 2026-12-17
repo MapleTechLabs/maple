@@ -91,7 +91,13 @@ export const listOverrides = (id: OnCallScheduleId) =>
 			client.oncallSchedules
 				.listOverrides({
 					params: { id },
-					query: { limit: OVERRIDES_PAGE_SIZE, ...(cursor === undefined ? undefined : { cursor }) },
+					query: {
+						limit: OVERRIDES_PAGE_SIZE,
+						...Option.match(Option.fromUndefinedOr(cursor), {
+							onNone: () => undefined,
+							onSome: (cursor) => ({ cursor }),
+						}),
+					},
 				})
 				.pipe(
 					Effect.mapError(toLoadFailure),

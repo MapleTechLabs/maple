@@ -16,7 +16,7 @@ import {
 } from "@maple/views/kit/Sidebar"
 import { Typography } from "@maple/views/kit/Typography"
 import { iconColor } from "@maple/views/kit/icon.helpers"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { Menu, triggerIdOf } from "./menu"
 import {
 	isNavItemActive,
@@ -153,10 +153,12 @@ const NavRow = <M>(
 	const className = startsGroup ? "mt-2" : undefined
 	const isActive = isNavItemActive(currentPath, item)
 	const isCollapsed = !inputs.isSidebarOpen && !inputs.isMobile
-	const allSubItems =
-		item.subItems === undefined
-			? undefined
-			: partitionSubItems(item.subItems, inputs.surfaces, currentPath).shown
+	const allSubItems = Option.getOrUndefined(
+		Option.map(
+			Option.fromUndefinedOr(item.subItems),
+			(subItems) => partitionSubItems(subItems, inputs.surfaces, currentPath).shown,
+		),
+	)
 	if (isCollapsed && allSubItems !== undefined && allSubItems.length > 0)
 		return CollapsedSectionRow(h, inputs, item, isActive, className)
 	// A folded group keeps where you are: the section row and, under it, the current sub-item alone.

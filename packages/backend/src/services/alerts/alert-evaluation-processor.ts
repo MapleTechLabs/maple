@@ -23,12 +23,15 @@ import {
 	Chunk,
 	DateTime,
 	Effect,
+	Exit,
 	HashMap,
 	Metric,
+	Option,
 	Ref,
 	Schema,
 	String as Str,
 } from "effect"
+import type { MapleDb, MapleDbError } from "@maple/db/client"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
 import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -185,6 +188,10 @@ export const makeAlertEvaluationProcessor = (options: {
 			claimedAt: timestamp,
 			ruleUpdatedAt: row.updatedAt,
 		}
+		// A new incident's state row, held to commit in the incident's own fence.
+		const heldOpenState = yield* Ref.make(
+			Option.none<(db: MapleDb) => Effect.Effect<unknown, MapleDbError>>(),
+		)
 		const evaluateTransition = Effect.fnUntraced(function* () {
 			// Both reads come from the tick-head prefetch rather than a query per
 			// group. Safe because this function is the only writer of either key
@@ -225,7 +232,7 @@ export const makeAlertEvaluationProcessor = (options: {
 					lastValue: number | null
 					lastSampleCount: number
 				},
-				deferred: boolean,
+				mode: "batch" | "now" | "withOpen",
 			) => {
 				// Data after a check that read none: written now, or the gate would lose the report.
 				const stampDue =
@@ -261,12 +268,12 @@ export const makeAlertEvaluationProcessor = (options: {
 					signalSeverity: state?.signalSeverity ?? null,
 					updatedAt: timestamp,
 				}
-				if (deferred)
+				if (mode === "batch")
 					return Ref.update(stateWrites, (buffer) => ({
 						...buffer,
 						rows: HashMap.set(buffer.rows, groupKey, stateRow),
 					}))
-				return writeUnderClaim(claim, (db) =>
+				const write = (db: MapleDb) =>
 					db.run(
 						PG.insertInto(AlertRuleStates)
 							.values(stateRow)
@@ -281,8 +288,9 @@ export const makeAlertEvaluationProcessor = (options: {
 									updatedAt: timestamp,
 								},
 							}),
-					),
-				)
+					)
+				if (mode === "withOpen") return Ref.set(heldOpenState, Option.some(write))
+				return writeUnderClaim(claim, write)
 			}
 
 			const lifecycleInput: AlertLifecycleInput = {
@@ -325,8 +333,8 @@ export const makeAlertEvaluationProcessor = (options: {
 			// before extraction. A failed flap-history or liveness query must not
 			// discard an evaluation that already completed successfully.
 			// A group with no incident or hold work only changes its state row,
-			// so that row joins the rule's batched upsert. Any other group still
-			// writes it inline, before its incident write, as before.
+			// so that row joins the rule's batched upsert. A group opening its own incident,
+			// with no flow on the rule, writes the row in the incident's fence; any other now.
 			yield* upsertState(
 				{
 					consecutiveBreaches: lifecycle.state.consecutiveBreaches,
@@ -336,7 +344,12 @@ export const makeAlertEvaluationProcessor = (options: {
 					lastValue: evaluation.value,
 					lastSampleCount: evaluation.sampleCount,
 				},
-				lifecycle.transition === "none" && lifecycle.hold === null,
+				lifecycle.transition === "none" && lifecycle.hold === null
+					? "batch"
+					: // A flow marks the episode on this row before the open, so it must exist first.
+						lifecycle.transition === "opened" && flows.length === 0
+						? "withOpen"
+						: "now",
 			)
 
 			const groupBy = normalized.groupBy ?? []
@@ -729,7 +742,9 @@ export const makeAlertEvaluationProcessor = (options: {
 				// (org, rule, group). `writeUnderClaim` stops a tick whose claim
 				// expired; this is the backstop for the tick that re-claimed it,
 				// whose tick-head prefetch can predate the open. The loser lands
-				// here and must not notify.
+				// here and must not notify. The group's state row commits with the open
+				// either way, under the same fence, so a lost claim writes neither.
+				const openState = yield* Ref.get(heldOpenState)
 				const inserted = yield* writeUnderClaim(claim, (db) =>
 					db
 						.run(
@@ -756,8 +771,15 @@ export const makeAlertEvaluationProcessor = (options: {
 													}),
 										),
 							),
+							Effect.tap(() =>
+								Option.match(openState, {
+									onNone: () => Effect.void,
+									onSome: (writeState) => writeState(db),
+								}),
+							),
 						),
 				)
+				yield* Ref.set(heldOpenState, Option.none())
 				if (inserted.length === 0) {
 					yield* Effect.logWarning(
 						"Skipped duplicate incident open: another worker won the race",
@@ -1316,7 +1338,25 @@ export const makeAlertEvaluationProcessor = (options: {
 				severity: lifecycle.severity,
 			}
 		})
-		const outcome = yield* evaluateTransition()
+		// A group that did not reach its open (quiet, a failed read, a failed open, or the lane's
+		// deadline) still keeps its state. Cleanup is uninterruptible and the write fenced, so it
+		// cannot land on a newer owner's row. A lost claim writes nothing.
+		const outcome = yield* evaluateTransition().pipe(
+			Effect.onExit((exit) =>
+				Effect.gen(function* () {
+					const held = yield* Ref.getAndSet(heldOpenState, Option.none())
+					if (Option.isNone(held)) return
+					if (Option.exists(Exit.findErrorOption(exit), Schema.is(AlertRuleClaimLostError))) return
+					const writeState = writeUnderClaim(claim, held.value)
+					// After a failure or interruption the group keeps that outcome; this one is only logged.
+					yield* Exit.isSuccess(exit)
+						? writeState
+						: writeState.pipe(
+								Effect.ignore({ log: "Warn", message: "Failed to write alert rule state" }),
+							)
+				}),
+			),
+		)
 
 		// An anomaly can gain its issue after the alert incident opened; copy it across once.
 		const linkedIssueId = evaluation.anomaly?.errorIssueId ?? null

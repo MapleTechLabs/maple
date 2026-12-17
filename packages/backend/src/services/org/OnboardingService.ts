@@ -1,6 +1,6 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { OrgOnboardingState, type OrgOnboardingStateRow } from "@maple/db/tables"
-import { OnboardingPersistenceError, OnboardingStateResponse } from "@maple/domain/http"
+import { OnboardingPersistenceError } from "@maple/domain/http"
 import type { OrgId } from "@maple/domain/http"
 import { UserId } from "@maple/domain/http"
 import { Number as Num, Clock, Context, Effect, Layer, Option, Schema } from "effect"
@@ -16,46 +16,6 @@ const toPersistenceError = (error: unknown) =>
 	new OnboardingPersistenceError({
 		message: error instanceof Error ? error.message : `Onboarding persistence error: ${String(error)}`,
 	})
-
-export type OnboardingEmailField =
-	| "welcomeEmailSentAt"
-	| "connectNudgeEmailSentAt"
-	| "stalledEmailSentAt"
-	| "activationEmailSentAt"
-
-interface OnboardingUpdateInput {
-	role?: string
-	demoDataRequested?: boolean
-	markOnboardingComplete?: boolean
-	markChecklistDismissed?: boolean
-}
-
-function rowToResponse(row: OrgOnboardingStateRow): OnboardingStateResponse {
-	return new OnboardingStateResponse({
-		role: row.role ?? null,
-		demoDataRequested: row.demoDataRequested,
-		onboardingCompletedAt: row.onboardingCompletedAt,
-		checklistDismissedAt: row.checklistDismissedAt,
-		firstDataReceivedAt: row.firstDataReceivedAt,
-		rewardClaimedAt: row.rewardClaimedAt,
-		rewardReservedAt: row.rewardReservedAt,
-		createdAt: row.createdAt,
-		updatedAt: row.updatedAt,
-	})
-}
-
-const emailSentStamp = (field: OnboardingEmailField, now: number) => {
-	switch (field) {
-		case "welcomeEmailSentAt":
-			return { welcomeEmailSentAt: now }
-		case "connectNudgeEmailSentAt":
-			return { connectNudgeEmailSentAt: now }
-		case "stalledEmailSentAt":
-			return { stalledEmailSentAt: now }
-		case "activationEmailSentAt":
-			return { activationEmailSentAt: now }
-	}
-}
 
 export class OnboardingService extends Context.Service<OnboardingService>()(
 	"@maple/backend/services/OnboardingService",
@@ -114,57 +74,6 @@ export class OnboardingService extends Context.Service<OnboardingService>()(
 			const findState = Effect.fn("OnboardingService.findState")(function* (orgId: OrgId) {
 				const row = yield* findRow(orgId)
 				return Option.fromNullishOr(row)
-			})
-
-			const getState = Effect.fn("OnboardingService.getState")(function* (
-				orgId: OrgId,
-				userId?: string,
-				email?: string,
-			) {
-				yield* Effect.annotateCurrentSpan("orgId", orgId)
-				const row = yield* ensureRow(orgId, userId, email)
-				return rowToResponse(row)
-			})
-
-			const updateState = Effect.fn("OnboardingService.updateState")(function* (
-				orgId: OrgId,
-				userId: string | undefined,
-				email: string | undefined,
-				input: OnboardingUpdateInput,
-			) {
-				yield* Effect.annotateCurrentSpan("orgId", orgId)
-				yield* ensureRow(orgId, userId, email)
-
-				const now = yield* Clock.currentTimeMillis
-				yield* dbExecute((db) =>
-					db.run(
-						PG.update(OrgOnboardingState)
-							.set({
-								...(input.role != null ? { role: input.role } : undefined),
-								...(input.demoDataRequested != null
-									? {
-											demoDataRequested: input.demoDataRequested,
-										}
-									: undefined),
-								...(input.markOnboardingComplete
-									? { onboardingCompletedAt: now }
-									: undefined),
-								...(input.markChecklistDismissed ? { checklistDismissedAt: now } : undefined),
-								...(userId != null ? { userId } : undefined),
-								...(email != null ? { email } : undefined),
-								updatedAt: now,
-							})
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
-				)
-
-				const row = yield* findRow(orgId)
-				if (row == null) {
-					return yield* new OnboardingPersistenceError({
-						message: "Onboarding state row missing after update",
-					})
-				}
-				return rowToResponse(row)
 			})
 
 			const stampFirstData = Effect.fn("OnboardingService.stampFirstData")(function* (
@@ -324,62 +233,13 @@ export class OnboardingService extends Context.Service<OnboardingService>()(
 				yield* whileReserved(orgId, reservedAt, { rewardReservedAt: null, updatedAt: now })
 			})
 
-			const markEmailSent = Effect.fn("OnboardingService.markEmailSent")(function* (
-				orgId: OrgId,
-				field: OnboardingEmailField,
-			) {
-				const now = yield* Clock.currentTimeMillis
-				yield* dbExecute((db) =>
-					db.run(
-						PG.update(OrgOnboardingState)
-							.set({ ...emailSentStamp(field, now), updatedAt: now })
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
-				)
-			})
-
-			const listAll = Effect.fn("OnboardingService.listAll")(function* () {
-				return yield* dbExecute((db) => db.run(PG.from(OrgOnboardingState).select()))
-			})
-
-			/**
-			 * Mark an org as already-onboarded so the activation email sequence never
-			 * fires for it — used for orgs that predate the onboarding-emails feature.
-			 * One-shot: the `onboardingCompletedAt IS NULL` guard means re-running is a
-			 * no-op once an org has been suppressed.
-			 */
-			const suppressOnboardingEmails = Effect.fn("OnboardingService.suppressOnboardingEmails")(
-				function* (orgId: OrgId) {
-					const now = yield* Clock.currentTimeMillis
-					yield* dbExecute((db) =>
-						db.run(
-							PG.update(OrgOnboardingState)
-								.set({
-									welcomeEmailSentAt: now,
-									connectNudgeEmailSentAt: now,
-									stalledEmailSentAt: now,
-									activationEmailSentAt: now,
-									onboardingCompletedAt: now,
-									updatedAt: now,
-								})
-								.where(($) => [$.orgId.eq(orgId), $.onboardingCompletedAt.isNull()]),
-						),
-					)
-				},
-			)
-
 			return {
 				findState,
-				getState,
-				updateState,
 				ensureRow,
 				recordFirstDataReceived,
 				reserveRewardClaim,
 				finalizeRewardClaim,
 				releaseRewardClaim,
-				markEmailSent,
-				suppressOnboardingEmails,
-				listAll,
 			}
 		}),
 	},

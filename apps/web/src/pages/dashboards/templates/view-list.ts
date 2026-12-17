@@ -74,19 +74,19 @@ const templateRow = (
 				as: "span",
 				className: "grow py-2 pr-4 pl-4",
 			}).children(
-				h.span
-					.class(
-						cn(
-							"flex size-5.5 shrink-0 items-center justify-center rounded-sm border border-border",
-							isSelected ? "bg-background" : "bg-card",
-						),
-					)
-					.children(
-						Icon(h, templateIcon(template.id, template.category), {
-							size: 12,
-							className: status !== null ? "text-muted-foreground" : "text-foreground",
-						}),
+				HStack(h, {
+					as: "span",
+					justify: "center",
+					className: cn(
+						"size-5.5 shrink-0 rounded-sm border border-border",
+						isSelected ? "bg-background" : "bg-card",
 					),
+				}).children(
+					Icon(h, templateIcon(template.id, template.category), {
+						size: 12,
+						className: status !== null ? "text-muted-foreground" : "text-foreground",
+					}),
+				),
 				h.span
 					.class(
 						cn(
@@ -222,30 +222,27 @@ export const templateList = (
 	const isFilterHidingAll =
 		!isLoading && searched.length > 0 && Num.sum(ready.length, needsSetup.length) === 0
 	return VStack(h, { className: "min-h-0 overflow-hidden" }).children(
-		h.div
-			.class(
-				cn(
-					"flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3",
-					"shrink-0 flex-nowrap gap-2.5",
-				),
-			)
-			.children(
-				ToolbarSearch(h, {
-					id: "templates-search",
-					draft: inputs.searchDraft,
-					placeholder: "Search templates…",
-					className: "min-w-0 grow",
-					onInput: (value) => Message.ChangedSearchDraft({ value }),
-				}),
-				SegmentedSelect(h, {
-					options: READINESS_OPTIONS,
-					value: inputs.filter,
-					onChange: (filter) => Message.ChangedFilter({ filter }),
-					ariaLabel: "Filter templates by readiness",
-					size: "sm",
-					className: "shrink-0",
-				}),
-			),
+		HStack(h, {
+			justify: "between",
+			gap: "2.5",
+			className: "border-b px-4 py-3 shrink-0 flex-nowrap",
+		}).children(
+			ToolbarSearch(h, {
+				id: "templates-search",
+				draft: inputs.searchDraft,
+				placeholder: "Search templates…",
+				className: "min-w-0 grow",
+				onInput: (value) => Message.ChangedSearchDraft({ value }),
+			}),
+			SegmentedSelect(h, {
+				options: READINESS_OPTIONS,
+				value: inputs.filter,
+				onChange: (filter) => Message.ChangedFilter({ filter }),
+				ariaLabel: "Filter templates by readiness",
+				size: "sm",
+				className: "shrink-0",
+			}),
+		),
 		isSearching && !isLoading
 			? [
 					HStack(h, {

@@ -241,7 +241,6 @@ const dayOfWeekIndex = (self: CalendarDate): number => {
 
 export const dayOfWeek = (self: CalendarDate): DayOfWeek => daysOfWeek[dayOfWeekIndex(self)] ?? "Saturday"
 
-export const firstOfMonth = (self: CalendarDate): CalendarDate => unchecked(self.year, self.month, 1)
 export const lastOfMonth = (self: CalendarDate): CalendarDate =>
 	unchecked(self.year, self.month, daysInMonth(self.year, self.month))
 

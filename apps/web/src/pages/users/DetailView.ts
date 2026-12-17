@@ -11,7 +11,7 @@ import {
 	formatPercent,
 } from "@maple/ui/lib/format"
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
-import { TONE_SOFT, type Tone } from "@maple/ui/lib/tone"
+import { type Tone } from "@maple/ui/lib/tone"
 import { formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
@@ -45,7 +45,7 @@ import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Number as Num, Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str, Option } from "effect"
 import { dayKey, dayLabel } from "../../kit/day-label"
 import { WORKFLOW_LABEL } from "../../kit/issue-workflow"
 import { browserIconFor, osIconFor } from "../../kit/SessionMarks"
@@ -210,7 +210,7 @@ export const UserTabs = <M>(h: Html.H<M>, detail: UserDetail, options: UserDetai
 				href: options.hrefOf(tab),
 				label: TAB_LABEL[tab],
 				icon: TAB_ICON[tab],
-				count: count === undefined ? undefined : formatNumber(count),
+				count: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(count), formatNumber)),
 				countTone: tab === "errors" && count !== undefined && count > 0 ? "error" : "muted",
 				onClick: options.onSelectTab(tab),
 				isCurrent: tab === options.tab,
@@ -377,12 +377,18 @@ const groupFigures = <M>(
 			{
 				label: "Active 24h",
 				value: formatNumber(stats.activeToday),
-				...(activeShare !== undefined && { detail: activeShare }),
+				...Option.match(Option.fromUndefinedOr(activeShare), {
+					onNone: () => undefined,
+					onSome: (activeShare) => ({ detail: activeShare }),
+				}),
 			},
 			{
 				label: "Hit an error",
 				value: formatNumber(stats.withErrors),
-				...(errorShare !== undefined && { detail: errorShare }),
+				...Option.match(Option.fromUndefinedOr(errorShare), {
+					onNone: () => undefined,
+					onSome: (errorShare) => ({ detail: errorShare }),
+				}),
 				...(stats.withErrors > 0 && { tone: "error" as const }),
 			},
 			{ label: "Sessions per user", value: perUserText(Num.divideUnsafe(stats.sessions, stats.users)) },
@@ -787,7 +793,8 @@ const activityRow = <M>(h: Html.H<M>, item: ActivityItem, timeZone: string) =>
 			HStack(h, { gap: "2", className: "min-w-0" }).children(
 				Badge(h, {
 					variant: "tag",
-					className: cn("shrink-0", TONE_SOFT[KIND_TONE[item.kind]]),
+					className: "shrink-0",
+					softTone: KIND_TONE[item.kind],
 				}).children(KIND_LABEL[item.kind]),
 				Typography(h, { size: "xs", weight: "medium", truncate: true }).children(item.title),
 			),

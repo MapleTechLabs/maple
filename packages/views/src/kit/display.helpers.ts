@@ -23,6 +23,9 @@ export const badgeClass = (
 			pill: options.pill ?? false,
 			size: options.size,
 			variant: options.variant,
+			textTone: options.textTone,
+			textSize: options.textSize,
+			softTone: options.softTone,
 			weight: options.weight,
 		}),
 	)

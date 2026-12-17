@@ -214,35 +214,37 @@ export const destinationRow = (h: H, model: Model, inputs: RoutingInputs, row: R
 		.key(destination.id)
 		.children(
 			h.div.class(DESTINATION_ROW_GRID).children(
-				h.div
-					.class(cn(hstackClass({ gap: "3", shrink: true }), !destination.enabled && "opacity-60"))
-					.children(
-						StatusDot(h, { tone: healthTone(destination, recent), size: "lg" }),
-						ProviderLogo(h, {
-							type: destination.type,
-							chatConnector: destination.chatConnector ?? undefined,
-							size: 28,
-							isBare: true,
-							className: hstackClass({ className: "shrink-0" }),
-							isLogoBroken: model.model.brokenLogos.includes(destination.type),
-							onLogoError: Message.FailedLoadProviderLogo({ type: destination.type }),
-						}),
-						h.div.class("min-w-0").children(
-							Typography(h, {
-								size: "sm",
-								weight: "medium",
-								truncate: true,
-								as: "p",
-							}).children(destination.name),
-							Typography(h, {
-								size: "xs",
-								tone: "muted",
-								mono: true,
-								truncate: true,
-								as: "p",
-							}).children(destination.summary),
-						),
+				HStack(h, {
+					gap: "3",
+					shrink: true,
+					className: cn(!destination.enabled && "opacity-60"),
+				}).children(
+					StatusDot(h, { tone: healthTone(destination, recent), size: "lg" }),
+					ProviderLogo(h, {
+						type: destination.type,
+						chatConnector: destination.chatConnector ?? undefined,
+						size: 28,
+						isBare: true,
+						className: hstackClass({ className: "shrink-0" }),
+						isLogoBroken: model.model.brokenLogos.includes(destination.type),
+						onLogoError: Message.FailedLoadProviderLogo({ type: destination.type }),
+					}),
+					h.div.class("min-w-0").children(
+						Typography(h, {
+							size: "sm",
+							weight: "medium",
+							truncate: true,
+							as: "p",
+						}).children(destination.name),
+						Typography(h, {
+							size: "xs",
+							tone: "muted",
+							mono: true,
+							truncate: true,
+							as: "p",
+						}).children(destination.summary),
 					),
+				),
 				Typography(h, { size: "xs", tone: "muted", className: WIDE_ONLY }).children(provider.label),
 				h.div.class(cn("min-w-0", WIDE_ONLY)).children(deliveryStrip(h, recent, failed)),
 				h.span.class(cn("text-right text-xs text-muted-foreground tabular-nums", WIDE_ONLY)).children(

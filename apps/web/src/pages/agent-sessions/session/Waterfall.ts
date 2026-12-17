@@ -18,6 +18,7 @@ import { EMPTY_VALUE, formatDuration } from "@maple/ui/lib/format"
 import { formatSessionDuration } from "@maple/ui/lib/replay-format"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge, Separator } from "@maple/views/kit/Display"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
 import { Pressable } from "@maple/views/kit/Pressable"
@@ -41,7 +42,7 @@ import {
 	COL_AXIS,
 	COL_DUR,
 	COL_MODEL,
-	COL_SPAN,
+	SpanColumn,
 	COL_TOKENS,
 	SpanBar,
 	SpanCell,
@@ -54,15 +55,12 @@ type TurnRow = Extract<WaterfallRow, { kind: "turn" }>
 type SpanRow = Extract<WaterfallRow, { kind: "span" }>
 
 const TraceLink = (h: H, traceId: string, timestamp: string) =>
-	h.a
-		.attrs({
-			class: cn(
-				"shrink-0 cursor-pointer rounded-xs font-mono hover:text-foreground active:text-foreground",
-				"focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-			),
-			href: hrefOf(AppRoute.Trace({ traceId, search: { t: timestamp } })),
-		})
-		.children("Trace ", shortId(traceId, "trace"))
+	TextLink(h, {
+		tone: "muted",
+		isMono: true,
+		className: "shrink-0",
+		href: hrefOf(AppRoute.Trace({ traceId, search: { t: timestamp } })),
+	}).children("Trace ", shortId(traceId, "trace"))
 
 const TurnToggle = (h: H, row: TurnRow, isCollapsed: boolean) =>
 	Pressable(h, {
@@ -114,18 +112,16 @@ export const TurnHeader = (
 		className:
 			"h-full w-full rounded-md bg-card px-2.5 text-left text-xs hover:bg-surface-sunken active:bg-surface-sunken",
 	}).children(
-		h.span
-			.class(COL_SPAN)
-			.children(
-				TurnToggle(h, row, isCollapsed),
-				traceId !== undefined &&
-					Eyebrow(h, { className: hstackClass({ gap: "1", className: "shrink-0" }) }, [
-						TraceLink(h, traceId, turn.anchor.timestamp),
-						...(turn.traceIds.length > 1
-							? [h.span.children("+", String(Num.decrement(turn.traceIds.length)))]
-							: []),
-					]),
-			),
+		SpanColumn(h).children(
+			TurnToggle(h, row, isCollapsed),
+			traceId !== undefined &&
+				Eyebrow(h, { className: hstackClass({ gap: "1", className: "shrink-0" }) }, [
+					TraceLink(h, traceId, turn.anchor.timestamp),
+					...(turn.traceIds.length > 1
+						? [h.span.children("+", String(Num.decrement(turn.traceIds.length)))]
+						: []),
+				]),
+		),
 		h.span.class(COL_MODEL).children(turn.agentName ?? EMPTY_VALUE),
 		TokenCell(h, countTurnTokens(turn, turns), locale),
 		h.span.class(COL_AXIS).children(
@@ -228,10 +224,10 @@ const Ruler = (
 ) =>
 	h.div.class("sticky top-[var(--session-controls-height,0px)] z-10 bg-background").children(
 		Eyebrow(h, { variant: "label", as: "div", className: "flex h-7 items-center border-b px-2.5" }, [
-			h.span.class(COL_SPAN).children("Span"),
+			SpanColumn(h).children("Span"),
 			h.span.class(COL_MODEL).children("Model / target"),
 			h.span.class(COL_TOKENS).children("Tokens"),
-			h.span.class(cn(COL_AXIS, "flex items-center")).children(
+			HStack(h, { as: "span", className: COL_AXIS }).children(
 				...Arr.map(axis.ticks, (tick, index) =>
 					h.span
 						.key(String(tick.fraction))

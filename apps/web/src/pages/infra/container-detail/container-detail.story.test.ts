@@ -128,6 +128,10 @@ describe("container detail", () => {
 					)
 					s.expect(HtmlLocator.role("link", { name: "Container logs" })).toHaveCount(1)
 					s.expect(HtmlLocator.role("link", { name: "Container traces" })).toHaveCount(1)
+					s.expect(HtmlLocator.role("link", { name: /Check host logs/ })).toHaveAttribute(
+						"href",
+						`/logs?whereClause=resource.host.name+%3D+%22api-prod-1%22&timePreset=1h`,
+					)
 					s.click(HtmlLocator.role("button", { name: "Show last 7 days" })).expectExact(Navigate)
 					const args = Option.getOrUndefined(
 						Arr.findFirst(s.pending, (pending) => pending.command.name === Navigate.key),
@@ -136,6 +140,28 @@ describe("container detail", () => {
 					assert.deepInclude(args, {
 						url: `/infra/containers/${SUMMARY.containerName}?host=api-prod-1&timePreset=7d`,
 					})
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("filters troubleshooting Docker logs by container.id when the container summary provides one", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(
+						ContainerDetailPageNoDeps,
+						containerDetailFixtureProps("org_acme", { host: "api-prod-1" }),
+					)
+					s.loaded("chartRuntime", {})
+					s.loaded("themeColors", {})
+					s.loaded("window", WINDOW_ANSWER)
+					s.loaded("summary", SUMMARY)
+					Arr.forEach(METRICS, (metric) => s.loaded(metric, { rows: [], unit: "percent" }))
+					s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
+					s.expect(HtmlLocator.role("link", { name: /Check container logs/ })).toHaveAttribute(
+						"href",
+						`/logs?whereClause=resource.container.id+%3D+%22${SUMMARY.containerId}%22&timePreset=1h`,
+					)
 				}),
 			),
 		).resolves.toBeUndefined())

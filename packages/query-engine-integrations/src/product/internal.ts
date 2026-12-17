@@ -36,18 +36,6 @@ export interface DbStatementSamplesOpts {
 	limit?: number
 }
 
-export interface DbStatementSamplesOutput {
-	readonly fingerprint: string
-	readonly context: string
-	readonly profile: string
-	readonly sampleSql: string
-	readonly sampleCount: number
-	readonly p50DurationMs: number
-	readonly p95DurationMs: number
-	readonly p99DurationMs: number
-	readonly maxDurationMs: number
-}
-
 export function dbStatementSamplesQuery(opts: DbStatementSamplesOpts) {
 	return from(Datasources.traces)
 		.select(($) => ({

@@ -7,6 +7,7 @@ import { formatWarehouseDateTime } from "@maple/query-client"
 import { formatLatency, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { EmptyMessage } from "@maple/views/kit/Empty"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { Icon } from "@maple/views/kit/Icon"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
@@ -85,7 +86,7 @@ const FailedCell = <M>(h: Html.H<M>, errors: number) =>
 		cn("w-14", errors > 0 ? "text-severity-error" : "text-foreground-subtle"),
 	)
 
-const USER_CELL = "hidden w-36 shrink-0 truncate font-mono text-xs @min-[950px]/panel:block"
+const USER_CELL = "hidden w-36 shrink-0 truncate @min-[950px]/panel:block"
 
 /** Who the session belongs to: their name, else their id, linked to their user page; else nobody named. */
 const UserCell = <M>(
@@ -95,13 +96,17 @@ const UserCell = <M>(
 	userHref: (userId: string) => string,
 ) =>
 	user === null
-		? h.span.class(cn(USER_CELL, "text-foreground-subtle")).children(sessionUserLabel(user, userName))
-		: h.a
-				.attrs({
-					href: userHref(user),
-					title: `Open user ${user}`,
-					class: cn(USER_CELL, ROW_LINK_LIFT, "text-foreground hover:underline active:underline"),
-				})
+		? h.span
+				.class(cn(USER_CELL, "text-foreground-subtle font-mono text-xs"))
+				.children(sessionUserLabel(user, userName))
+		: TextLink(h, {
+				href: userHref(user),
+				tone: "foreground",
+				isMono: true,
+				size: "xs",
+				className: cn(USER_CELL, ROW_LINK_LIFT),
+			})
+				.attr("title", `Open user ${user}`)
 				.children(sessionUserLabel(user, userName))
 
 const SessionRow = <M>(h: Html.H<M>, row: McpSessionItem, options: SessionsBodyOptions<M>) =>

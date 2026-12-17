@@ -7,9 +7,8 @@ import { Command, Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option, Stream } from "effect"
 import type { InvestigationSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import {
@@ -100,15 +99,6 @@ export const investigationFixtureData = (answers: InvestigationAnswers) =>
 		PostChatMessage.toLayer(() => Effect.never),
 		AbortChatTurn.toLayer(() => Effect.void),
 		DecideChatApproval.toLayer(() => Effect.never),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const investigationFixtureLayer = (answers: InvestigationAnswers) =>
-	Layer.mergeAll(
-		investigationFixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 export const FIXTURE_ORG = "org_parity"

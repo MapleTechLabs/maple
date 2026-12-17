@@ -15,7 +15,6 @@ import { Pressable } from "@maple/views/kit/Pressable"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { countLabel } from "@maple/ui/lib/format"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { Number as Num, Array as Arr, Option } from "effect"
@@ -100,16 +99,16 @@ const TabBar = (h: H, rename: Rename | null, section: Section, activeTabId: stri
 								{ preventDefault: true },
 							)
 					: pressable
-				return h.div
+				return HStack(h, {
+					gap: "1",
+					className: cn(
+						"group/tab -mb-px shrink-0 border-b-2 px-2.5 py-2 text-xs",
+						isActive
+							? "border-primary text-foreground"
+							: "border-transparent text-muted-foreground hover:text-foreground active:text-foreground",
+					),
+				})
 					.key(tab.id)
-					.class(
-						cn(
-							"group/tab -mb-px flex shrink-0 items-center gap-1 border-b-2 px-2.5 py-2 text-xs",
-							isActive
-								? "border-primary text-foreground"
-								: "border-transparent text-muted-foreground hover:text-foreground active:text-foreground",
-						),
-					)
 					.children(
 						keyed.children(
 							InlineEditableText(h, rename, {
@@ -273,35 +272,33 @@ export const SectionView = <R>(h: H, inputs: SectionViewInputs<R>) => {
 					h.div
 						.class("ml-2 min-w-0 flex-1 self-end")
 						.children(TabBar(h, inputs.rename, section, activeTabId, isEditable)),
-				h.div
-					.class(cn(hstackClass({ gap: "1" }), !showTabs && "ml-auto", showTabs && "mb-1"))
-					.children(
-						isEditable &&
-							!isCollapsed &&
-							IconButton(h, { size: "icon-xs", label: `Add widget to ${section.title}` }, [
-								Icon(h, "PlusIcon"),
-							]).on(
-								"click",
-								ViewMessage.ClickedAddSectionWidget({
-									sectionId: section.id,
-									tabId: activeTabId,
-								}),
-							),
-						isEditable &&
-							RowActionsMenu(h, {
-								key: `section-menu-${section.id}`,
-								id: `dashboard-section-menu-${section.id}`,
-								entries: optionEntries(h, section, inputs.index, inputs.sectionCount),
-								label: `${section.title} options`,
-								onEmit: (event) =>
-									event._tag === "SelectedItem"
-										? ViewMessage.PickedSectionAction({
-												sectionId: section.id,
-												value: event.value,
-											})
-										: undefined,
+				HStack(h, { gap: "1", className: cn(!showTabs && "ml-auto", showTabs && "mb-1") }).children(
+					isEditable &&
+						!isCollapsed &&
+						IconButton(h, { size: "icon-xs", label: `Add widget to ${section.title}` }, [
+							Icon(h, "PlusIcon"),
+						]).on(
+							"click",
+							ViewMessage.ClickedAddSectionWidget({
+								sectionId: section.id,
+								tabId: activeTabId,
 							}),
-					),
+						),
+					isEditable &&
+						RowActionsMenu(h, {
+							key: `section-menu-${section.id}`,
+							id: `dashboard-section-menu-${section.id}`,
+							entries: optionEntries(h, section, inputs.index, inputs.sectionCount),
+							label: `${section.title} options`,
+							onEmit: (event) =>
+								event._tag === "SelectedItem"
+									? ViewMessage.PickedSectionAction({
+											sectionId: section.id,
+											value: event.value,
+										})
+									: undefined,
+						}),
+				),
 			),
 			!isCollapsed && SectionBody(h, inputs),
 		)

@@ -8,27 +8,21 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { V2AwsConnection, V2AwsIngest, V2AwsIntegration, V2AwsSetup } from "@maple/domain/http/v2"
-import { cn } from "@maple/ui/lib/utils"
 import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button, LinkButton } from "@maple/views/kit/Button"
+import { ExternalLink, TextLink } from "@maple/views/kit/TextLink"
 import { Badge } from "@maple/views/kit/Display"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { AwsSetupMethod } from "../../infra-integrations/model/aws/integration/aws"
-import { GCP_LINK } from "../../infra-integrations/model/gcp/integration/view-gcp-parts"
 import { AWS_FLOW_HREF } from "../../infra-integrations/model/aws/integration/view-aws"
-import {
-	AWS_CONDITION_LABEL,
-	type AwsConnectionCondition,
-	awsConditionOf,
-} from "../model/derive"
+import { AWS_CONDITION_LABEL, type AwsConnectionCondition, awsConditionOf } from "../model/derive"
 import { providerBrand } from "../../../kit/providers"
 import { CodeBlock } from "../../../kit/CodeBlock"
 import { MethodPicker } from "../../../kit/MethodPicker"
@@ -59,25 +53,6 @@ const CONDITION_VARIANT = {
 } satisfies Record<AwsConnectionCondition, "ok" | "warn" | "crit" | "muted">
 
 const ROLE_METHODS: ReadonlyArray<AwsSetupMethod> = ["cloudshell", "console", "terraform"]
-
-/** A link out of Maple, its icon kept on the last word's line. */
-const ExternalLink = (h: H, href: string, text: string) =>
-	h.a
-		.attrs({
-			href,
-			target: "_blank",
-			rel: "noreferrer",
-			class: cn(GCP_LINK, text !== href && "whitespace-nowrap"),
-		})
-		.children(
-			text,
-			h.span
-				.class("whitespace-nowrap")
-				.children(
-					"⁠",
-					Icon(h, "ExternalLinkIcon", { size: 12, className: "ml-1 inline align-[-1px]" }),
-				),
-		)
 
 /** A generated file to copy, its name in the header; a long one scrolls under its copy button. */
 const FileBlock = (h: H, key: string, name: string, text: string) =>
@@ -259,7 +234,7 @@ const ConnectionCard = (
 		disconnect: null,
 		brand: BRAND,
 		title: connection.account_id,
-		titleClassName: typographyClass({ mono: true }),
+		monoTitle: true,
 		badge: Badge(h, { variant: CONDITION_VARIANT[condition] }).children(AWS_CONDITION_LABEL[condition]),
 		summary: null,
 		body: [
@@ -346,15 +321,12 @@ const byStatus = (h: H, model: AwsCardModel, status: V2AwsIntegration, inputs: A
 		? VStack(h, { gap: "3" }).children(
 				...removed,
 				// A source whose connection was removed: the way back is the connect flow.
-				h.p.class(SMALL).children(
-					"This AWS account is no longer connected. ",
-					h.a
-						.attrs({
-							href: AWS_FLOW_HREF,
-							class: typographyClass({ tone: "foreground", hoverUnderline: true }),
-						})
-						.children("Reconnect"),
-				),
+				h.p
+					.class(SMALL)
+					.children(
+						"This AWS account is no longer connected. ",
+						TextLink(h, { href: AWS_FLOW_HREF, tone: "foreground" }).children("Reconnect"),
+					),
 				// A source page's removal can still be confirming once its connection is gone.
 				inputs.focusId === null ? null : DisconnectDialog(h, model, status),
 			)

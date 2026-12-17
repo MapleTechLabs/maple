@@ -10,9 +10,8 @@ import {
 	ONCALL_NOW,
 } from "../model/shared/oncall-test-fixtures"
 import { localInputOf } from "../model/shared/schedule-draft"
-import { appRequestsLayer, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import {
 	ListOnCallShifts,
 	ListOrgMembers,
@@ -68,14 +67,6 @@ const fixtureData = (answers: ScheduleAnswers) => {
 		DeleteCalendarFeed.toLayer(() => Effect.never),
 	)
 }
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const scheduleFixtureLayer = (answers: ScheduleAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
 
 /** The page's props in `orgId` at UTC on a desktop viewport, on a session. */
 export const scheduleFixtureProps = (orgId: string, answers: ScheduleAnswers) => ({

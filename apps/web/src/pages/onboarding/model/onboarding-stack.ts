@@ -2,7 +2,7 @@ import type { FrameworkId } from "../../../kit/sdk-snippets"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import type { DocsPage } from "../../../kit/docs"
 import { ONBOARDING_INTENT_IDS, type OnboardingIntent } from "./onboarding-intent"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, Option } from "effect"
 
 // The onboarding stack step: what the user runs, and which of Maple's surfaces each pick fills.
 
@@ -146,7 +146,9 @@ export const languageDocsOf = (
 	answers: StackAnswers,
 ): Readonly<{ label: string; page: DocsPage }> | undefined => {
 	const first = answers.languages[0]
-	return first === undefined ? undefined : STACK_LANGUAGE_DOCS[first]
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(first), (first) => STACK_LANGUAGE_DOCS[first]),
+	)
 }
 
 export const STACK_PLATFORMS = {

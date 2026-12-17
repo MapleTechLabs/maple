@@ -83,14 +83,13 @@ const PreviewSidebar = (h: H, model: CreateOrgModel, showRegions: boolean) =>
 		),
 		VStack(h, { gap: "0.5" }).children(
 			Arr.map(NAV, ([iconName, label], index) =>
-				h.div
-					.class(
-						cn(
-							"flex h-7 items-center gap-2 rounded-md px-2 text-xs",
-							index === 0 ? "bg-sidebar-accent text-foreground" : "text-muted-foreground",
-						),
-					)
-					.children(Icon(h, iconName, { size: 14 }), label),
+				HStack(h, {
+					gap: "2",
+					className: cn(
+						"h-7 rounded-md px-2 text-xs",
+						index === 0 ? "bg-sidebar-accent text-foreground" : "text-muted-foreground",
+					),
+				}).children(Icon(h, iconName, { size: 14 }), label),
 			),
 		),
 	)

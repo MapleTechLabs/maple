@@ -1,21 +1,8 @@
 import { AwsMetricStream, awsModuleGranted } from "@maple/domain/aws"
-import {
-	V2AwsConnection,
-	V2AwsCreateConnectionRequest,
-	V2AwsIngest,
-	type V2AwsIntegration,
-	V2AwsSetup,
-} from "@maple/domain/http/v2"
+import { V2AwsConnection, V2AwsCreateConnectionRequest, type V2AwsIntegration } from "@maple/domain/http/v2"
 import { AWS_METRIC_NAMESPACES, AwsConnectionId, AwsMetricNamespace, AwsModule } from "@maple/primitives"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { KeyedSchema } from "@maple/views/data/keyed"
-import { LoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../../../../platform/api-clients"
-import * as CopyButton from "@maple/views/kit/copy-button.helpers"
-import * as Dialog from "@maple/views/kit/dialog.helpers"
-import * as Field from "@maple/views/kit/field.helpers"
-import { defineTaggedUnion } from "@maple/views/data/tagged-union"
-import { AwsRemovedStack, AwsSetupMethod } from "./aws-schema"
 
 export { AwsRemovedStack, AwsSetupMethod } from "./aws-schema"
 
@@ -64,44 +51,6 @@ export const AwsModuleSave = Schema.Union([
 ])
 
 export type AwsModuleSave = typeof AwsModuleSave.Type
-
-/** The account the disconnect dialog names; while its delete is out the dialog stays open. */
-export const AwsDisconnect = defineTaggedUnion({
-	Confirming: { id: AwsConnectionId },
-	Disconnecting: { id: AwsConnectionId },
-})
-
-export type AwsDisconnect = typeof AwsDisconnect.Type
-
-export const AwsCardModel = Schema.Struct({
-	accountId: Field.Model,
-	isCreating: Schema.Boolean,
-	createError: Schema.NullOr(Schema.String),
-	/** The connect flow's account form, over the connection it would otherwise resume. */
-	isAdding: Schema.Boolean,
-	/** The connection the connect flow works on: the one made or set up in this visit. */
-	flowId: Schema.NullOr(AwsConnectionId),
-	/** The connection whose setup is open, and its setup read. */
-	setupId: Schema.NullOr(AwsConnectionId),
-	setup: KeyedSchema(V2AwsSetup, LoadFailure),
-	method: AwsSetupMethod,
-	/** The metric stream's own method: Terraform covers only the role. */
-	streamMethod: AwsSetupMethod,
-	/** Checks in flight, by connection; a quiet one raises no toast unless the user asks meanwhile. */
-	checking: Schema.Array(Schema.Struct({ id: AwsConnectionId, quiet: Schema.Boolean })),
-	copies: Schema.Record(Schema.String, CopyButton.Model),
-	disconnect: Schema.NullOr(AwsDisconnect),
-	disconnectDialog: Dialog.Model,
-	removed: Schema.Array(AwsRemovedStack),
-	metrics: AwsMetricsEdit,
-	moduleSave: AwsModuleSave,
-	/** The modules ticked for the account the connect flow is about to connect. */
-	newModules: Schema.Array(AwsModule),
-	/** What each streaming connection stored in the last hour, by connection id. */
-	ingest: Schema.Record(Schema.String, KeyedSchema(V2AwsIngest, LoadFailure)),
-})
-
-export type AwsCardModel = typeof AwsCardModel.Type
 
 export const DEFAULT_METRIC_REGIONS: ReadonlyArray<string> = ["us-east-1"]
 

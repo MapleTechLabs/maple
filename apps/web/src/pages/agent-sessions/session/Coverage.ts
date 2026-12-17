@@ -96,14 +96,18 @@ export const CoverageLine = <M>(h: Html.H<M>, coverage: SessionCoverage) =>
 		HStack(h, { align: "stretch", wrap: true, as: "span", className: "gap-x-4 gap-y-1" }).children(
 			...Arr.map(coverageSignals(coverage), (signal) => {
 				const mark = SIGNAL_MARK[signal.state]
-				return h.span
+				return HStack(h, {
+					as: "span",
+					align: "baseline",
+					gap: "1.5",
+					className: cn(
+						"cursor-default",
+						signal.state === "captured" ? "text-muted-foreground" : "text-foreground-subtle",
+						signal.state === "missing" && "line-through",
+					),
+				})
 					.key(signal.label)
 					.attrs({
-						class: cn(
-							"flex cursor-default items-baseline gap-1.5",
-							signal.state === "captured" ? "text-muted-foreground" : "text-foreground-subtle",
-							signal.state === "missing" && "line-through",
-						),
 						"data-base-ui-tooltip-trigger": "",
 						"data-slot": "tooltip-trigger",
 						tabindex: "0",

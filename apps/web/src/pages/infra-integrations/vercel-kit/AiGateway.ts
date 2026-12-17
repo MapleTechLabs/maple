@@ -35,7 +35,7 @@ import { projectHref, ROW_CLASS } from "../model/vercel/view-parts"
 import { docsUrl } from "../../../kit/docs"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { ChartCard } from "../../../kit/ChartCard"
-import { ColumnHead, DataTable, ROW_LINK_CLASS } from "../../../kit/DataTable"
+import { ColumnHead, DataTable, DataTableRowLink } from "../../../kit/DataTable"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
 
@@ -157,9 +157,8 @@ const bySpend = <T extends Usage>(rows: ReadonlyArray<T>): ReadonlyArray<T> => A
 type ModelUsage = VercelAiGatewayResponse["models"][number]
 
 const ModelRow = <M>(h: H<M>, model: ModelUsage) =>
-	h.div
+	HStack(h, { gap: "4", className: ROW_CLASS })
 		.key(`${model.provider}:${model.model}`)
-		.class(ROW_CLASS)
 		.children(
 			HStack(h, { align: "baseline", gap: "2", grow: true, className: "w-0 min-w-[220px]" }).children(
 				Typography(h, {
@@ -229,13 +228,11 @@ export const AiGatewayProjectsTable = <M>(
 		[ColumnHead<M>(h, { label: "Project", width: "w-0 flex-1 min-w-[220px]" }), ...usageHeads(h)],
 		Arr.map(bySpend(projects), (project) =>
 			project.projectId === ""
-				? h.div
+				? HStack(h, { gap: "4", className: ROW_CLASS })
 						.key("")
-						.class(ROW_CLASS)
 						.children(name(""), ...UsageCells(h, project))
-				: h.a
+				: DataTableRowLink(h, projectHref(project.projectId, time))
 						.key(project.projectId)
-						.attrs({ class: ROW_LINK_CLASS, href: projectHref(project.projectId, time) })
 						.children(name(project.projectId), ...UsageCells(h, project)),
 		),
 	)

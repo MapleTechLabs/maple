@@ -98,32 +98,26 @@ const ProviderCard = (
 	}>,
 ) => {
 	const isSelected = options.value === options.selected
-	return h.div
-		.class(
-			cn(
-				"flex flex-col gap-3 rounded-md border bg-card p-4",
-				isSelected && "border-primary-a4 bg-primary-a1",
-			),
-		)
-		.children(
-			Label(h, { className: "flex cursor-pointer flex-col items-stretch gap-2 font-normal" })
-				.id(labelId(`ai-provider-${options.value}-input`))
-				.children(
-					HStack(h, { gap: "2.5", as: "span" }).children(
-						...Radio(h, radioConfig(options.selected), options.value),
-						Typography(h, { size: "sm", tone: "foreground", weight: "medium" }).children(
-							options.title,
-						),
-						options.badge,
+	return VStack(h, {
+		gap: "3",
+		className: cn("rounded-md border bg-card p-4", isSelected && "border-primary-a4 bg-primary-a1"),
+	}).children(
+		Label(h, { className: "flex cursor-pointer flex-col items-stretch gap-2 font-normal" })
+			.id(labelId(`ai-provider-${options.value}-input`))
+			.children(
+				HStack(h, { gap: "2.5", as: "span" }).children(
+					...Radio(h, radioConfig(options.selected), options.value),
+					Typography(h, { size: "sm", tone: "foreground", weight: "medium" }).children(
+						options.title,
 					),
-					h.span
-						.class("pl-6.5 text-xs leading-relaxed text-muted-foreground")
-						.children(options.description),
+					options.badge,
 				),
-			isSelected &&
-				options.children !== undefined &&
-				h.div.class("pl-6.5").children(...options.children),
-		)
+				h.span
+					.class("pl-6.5 text-xs leading-relaxed text-muted-foreground")
+					.children(options.description),
+			),
+		isSelected && options.children !== undefined && h.div.class("pl-6.5").children(...options.children),
+	)
 }
 
 const KeyForm = (h: H, ctx: AiCtx, isReplacing: boolean) => {

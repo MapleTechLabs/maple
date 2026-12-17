@@ -8,8 +8,8 @@ import { cn } from "@maple/ui/lib/utils"
 // (a name in a table cell), `foreground` sets full ink on a link inside quieter text. An `href`
 // renders an anchor, an `onClick` a button. A truncating link takes `block truncate` in `className`.
 
-export type TextLinkTone = "primary" | "muted" | "subtle" | "faint" | "foreground" | "inherit"
-export type TextLinkSize = "inherit" | "ui" | "sm" | "xs" | "2xs" | "3xs" | "caption"
+export type TextLinkTone = "primary" | "muted" | "subtle" | "faint" | "foreground" | "error" | "inherit"
+export type TextLinkSize = "inherit" | "ui" | "base" | "sm" | "xs" | "2xs" | "3xs" | "caption"
 export type TextLinkWeight = "normal" | "medium"
 
 const BASE =
@@ -23,12 +23,14 @@ const TONE = {
 	/** An icon-only rail action, quieter still: the faint ink that brightens on hover. */
 	faint: "hover:text-foreground active:text-foreground text-foreground-faint",
 	foreground: "text-foreground",
+	error: "text-severity-error",
 	inherit: "",
 } as const satisfies Record<TextLinkTone, string>
 
 const SIZE = {
 	inherit: "",
 	ui: "text-ui",
+	base: "text-base",
 	sm: "text-sm",
 	xs: "text-xs",
 	"2xs": "text-2xs",

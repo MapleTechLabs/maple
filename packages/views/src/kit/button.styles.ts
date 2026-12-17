@@ -39,6 +39,10 @@ export const buttonVariants = variants(
 					"border-transparent text-destructive-foreground hover:bg-destructive-a1 active:bg-destructive-a1 data-pressed:bg-destructive-a1 *:data-[slot=button-loading-indicator]:text-foreground",
 				// Add-a-row affordances ("Add threshold", "New dashboard"): an outline that reads as an empty slot.
 				dashed: "active:scale-100! border-dashed border-input bg-transparent text-muted-foreground hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground data-pressed:bg-surface-sunken *:data-[slot=button-loading-indicator]:text-foreground",
+				// Inline code tokens, with a primary wash for user-defined values.
+				chip: "border-transparent bg-surface-sunken text-muted-foreground hover:bg-surface-strong active:bg-surface-strong hover:text-foreground active:text-foreground",
+				"chip-primary":
+					"border-transparent bg-primary-a2 text-primary hover:bg-primary-a3 active:bg-primary-a3",
 				// A quiet toolbar or row action: muted ink that lifts to foreground on hover, press or open.
 				"ghost-muted":
 					"border-transparent text-muted-foreground hover:bg-accent active:bg-accent hover:text-foreground active:text-foreground data-pressed:bg-accent data-[popup-open]:text-foreground *:data-[slot=button-loading-indicator]:text-foreground",

@@ -1,4 +1,5 @@
 import * as Clerk from "@distilled.cloud/clerk"
+import { organizationFeatureFlagsFrom } from "@maple/domain/organization-feature-flags"
 import * as Policy from "@maple/domain/policy"
 import { MAPLE_PRODUCT_ID, type ProductId, organizationCreationMetadata } from "@maple/domain/product"
 import { ownBillingCustomer } from "@maple/backend/services/billing/billing-customer"
@@ -308,6 +309,7 @@ export const ORG_DELETE_REGISTRY = {
 
 /** Read model for the org identity — sourced from Clerk when available. */
 export interface OrganizationInfo {
+	readonly smartAlertsShadow?: boolean
 	readonly id: OrgId
 	readonly name: string | null
 	readonly slug: string | null
@@ -395,6 +397,8 @@ export class OrganizationService extends Context.Service<OrganizationService, Or
 					slug: org.slug,
 					imageUrl: org.has_image ? (org.image_url ?? null) : null,
 					createdAtMs: org.created_at,
+					smartAlertsShadow:
+						organizationFeatureFlagsFrom(org.public_metadata).smartAlertsShadow === true,
 				} satisfies OrganizationInfo
 			})
 

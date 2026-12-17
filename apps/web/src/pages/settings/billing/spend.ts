@@ -74,20 +74,20 @@ export const FEATURE_LABELS: Record<SpendFeatureId, string> = {
  * between the blue of logs and the green of traces without touching either.
  */
 export const FEATURE_COLORS: Record<SpendFeatureId, string> = {
-	logs: "#3987e5",
-	traces: "#199e70",
-	metrics: "#9085e9",
+	logs: "var(--billing-logs)",
+	traces: "var(--billing-traces)",
+	metrics: "var(--billing-metrics)",
 	// Rust: a flame-graph hue darker than amber and the lime of AI credits, so deutan CVD keeps them apart.
-	profiles: "#a3542f",
+	profiles: "var(--billing-profiles)",
 	// Storage is one slate for every signal: it stacks as one band, apart from the ingest hues.
-	storage_traces: "#7d8590",
-	storage_logs: "#7d8590",
-	storage_metrics: "#7d8590",
-	storage_profiles: "#7d8590",
-	browser_sessions: "#d55181",
+	storage_traces: "var(--billing-storage)",
+	storage_logs: "var(--billing-storage)",
+	storage_metrics: "var(--billing-storage)",
+	storage_profiles: "var(--billing-storage)",
+	browser_sessions: "var(--billing-browser-sessions)",
 	product_events: "light-dark(var(--chart-5), var(--chart-4))",
 	// Lime: lighter than the traces green, so the two stay apart under deutan CVD.
-	ai_credits: "#93b532",
+	ai_credits: "var(--billing-ai-credits)",
 } satisfies Record<SpendFeatureId, string>
 
 /** Singular unit for the count-metered features; every other feature is per GB. */
@@ -326,8 +326,14 @@ export function buildSpendModel({
 			ratePerUnit: amount == null ? null : Num.divideUnsafe(amount, billingUnits),
 			unlimited: balance?.unlimited === true,
 			// A hard-capped feature bills no overage — see `billsOverage`.
-			...(overageAllowed === undefined ? undefined : { overageAllowed }),
-			...(overageLimit === undefined ? undefined : { overageLimit }),
+			...Option.match(Option.fromUndefinedOr(overageAllowed), {
+				onNone: () => undefined,
+				onSome: (overageAllowed) => ({ overageAllowed }),
+			}),
+			...Option.match(Option.fromUndefinedOr(overageLimit), {
+				onNone: () => undefined,
+				onSome: (overageLimit) => ({ overageLimit }),
+			}),
 		}
 	}
 

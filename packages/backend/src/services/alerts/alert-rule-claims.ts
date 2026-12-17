@@ -47,9 +47,10 @@ export const makeAlertRuleClaims = (options: {
 
 	/**
 	 * Run `write` only while `claim` still owns the rule. The claim row is
-	 * locked FOR UPDATE and re-read in the same transaction as the write, so a
-	 * later tick's re-claim (an upsert on that row) waits for this commit, and
+	 * locked FOR SHARE and re-read in the same transaction as the write, so a
+	 * later tick's re-claim (an update of that row) waits for this commit, and
 	 * a write after a re-claim rolls back with `AlertRuleClaimLostError`.
+	 * Shared, so one tick's writes for different groups of a rule run at once.
 	 * Keep `write` short: it holds the claim row lock. `null` writes unfenced,
 	 * for callers that hold no claim.
 	 */
@@ -66,7 +67,7 @@ export const makeAlertRuleClaims = (options: {
 								PG.from(AlertRuleClaims)
 									.select("lastScheduledAt")
 									.where(($) => [$.ruleId.eq(claim.ruleId)])
-									.forUpdate(),
+									.forShare(),
 							)
 							const currentClaimAt = current[0]?.lastScheduledAt ?? null
 							if (currentClaimAt !== claim.claimedAt) {
@@ -84,7 +85,7 @@ export const makeAlertRuleClaims = (options: {
 								PG.from(AlertRules)
 									.select("updatedAt")
 									.where(($) => [$.id.eq(claim.ruleId)])
-									.forUpdate(),
+									.forShare(),
 							)
 							if (rule[0]?.updatedAt !== claim.ruleUpdatedAt) {
 								return yield* new AlertRuleClaimLostError({

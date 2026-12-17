@@ -4,6 +4,7 @@
  * One error type's card on the Local errors page: the header toggles a panel of its most recently
  * errored traces, read while the card is open. The card owns its open state and that read.
  */
+import { TextLink } from "@maple/views/kit/TextLink"
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { formatDuration, formatNumber } from "@maple/ui/lib/format"
@@ -157,33 +158,29 @@ const traceLinkHref = (trace: ErrorTrace, search: string): string => {
 
 const TraceItem = (h: H, trace: ErrorTrace, search: string, clock: Clock) =>
 	h.li.key(trace.traceId).children(
-		h.a
-			.attrs({
-				href: traceLinkHref(trace, search),
-				class: hstackClass({
-					gap: "3",
-					className:
-						"w-full py-2 text-left text-xs text-muted-foreground hover:text-foreground active:text-foreground",
-				}),
-			})
-			.children(
-				Typography(h, { mono: true, truncate: true, className: "min-w-0 flex-1" }).children(
-					trace.errorSpanName || trace.rootSpanName || trace.traceId,
-					trace.errorServiceName
-						? h.span.class("ml-2 text-foreground-subtle").children(trace.errorServiceName)
-						: null,
-				),
-				Typography(h, { numeric: true, className: "shrink-0" }).children(
-					String(trace.spanCount),
-					" spans",
-				),
-				Typography(h, { numeric: true, className: "shrink-0" }).children(
-					formatDuration(Num.divideUnsafe(trace.durationMicros, 1000)),
-				),
-				Typography(h, { numeric: true, className: "shrink-0" }).children(
-					RelativeTime(h, trace.startTime, clock),
-				),
+		TextLink(h, {
+			href: traceLinkHref(trace, search),
+			tone: "muted",
+			size: "xs",
+			className: "flex w-full gap-3 py-2 text-left",
+		}).children(
+			Typography(h, { mono: true, truncate: true, className: "min-w-0 flex-1" }).children(
+				trace.errorSpanName || trace.rootSpanName || trace.traceId,
+				trace.errorServiceName
+					? h.span.class("ml-2 text-foreground-subtle").children(trace.errorServiceName)
+					: null,
 			),
+			Typography(h, { numeric: true, className: "shrink-0" }).children(
+				String(trace.spanCount),
+				" spans",
+			),
+			Typography(h, { numeric: true, className: "shrink-0" }).children(
+				formatDuration(Num.divideUnsafe(trace.durationMicros, 1000)),
+			),
+			Typography(h, { numeric: true, className: "shrink-0" }).children(
+				RelativeTime(h, trace.startTime, clock),
+			),
+		),
 	)
 
 type Traces = Parameters<Parameters<typeof ErrorTypeCardDef.view>[0]>[0]["queries"]["traces"]
@@ -229,12 +226,5 @@ export const ErrorTypeCard = ErrorTypeCardDef.make({
 		// Refetches every errors read, this card's traces among them.
 		ClickedRetryTraces: ($) => $.run(RefreshErrors.make({})),
 	},
-	view: (h, model) => CardView(h, model.isExpanded, h.props, h.queries.traces),
-})
-
-/** The card drawn open, for parity. */
-export const OpenErrorTypeCard = ErrorTypeCardDef.make({
-	init: () => ({ isExpanded: true }),
-	update: ($) => $.model,
 	view: (h, model) => CardView(h, model.isExpanded, h.props, h.queries.traces),
 })

@@ -73,6 +73,11 @@ folders by name and applies every folder the database has not recorded. A hand-a
 (data backfill, publication change) uses `db:generate --custom --name <name>`, so the snapshot
 chain stays intact. `parity.test.ts` fails when the tables and the migrations disagree.
 
+All migration SQL is retained. The snapshot chain starts at
+`20261213133532_require_alert_tiers_and_history`. For a local database that predates that migration,
+`db:verify` has no snapshot to compare against. Check `db:status` and apply the pending local
+migrations before relying on drift verification.
+
 Useful local commands:
 
 ```bash

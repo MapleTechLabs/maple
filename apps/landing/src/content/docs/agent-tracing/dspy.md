@@ -9,7 +9,7 @@ icon: "python"
 
 This guide traces DSPy with OpenInference's DSPy instrumentor, adds tokens and tool names with a small DSPy callback, and groups each conversation into one session with `using_session`.
 
-Tested with DSPy 3.4 and `openinference-instrumentation-dspy` 0.1.45 on Python 3.10 or later.
+Tested with DSPy 3.5 and `openinference-instrumentation-dspy` 0.1.45 on Python 3.10 or later.
 
 ## Quick setup with a coding agent
 
@@ -29,7 +29,7 @@ Use the **Public key** (`maple_pk_…`) from **Settings → Ingestion**. The age
 ## Install and point the exporter at Maple
 
 ```bash
-pip install "dspy>=3.4" "openinference-instrumentation-dspy>=0.1.45" \
+pip install "dspy>=3.5" "openinference-instrumentation-dspy>=0.1.45" \
   "openinference-instrumentation>=0.1.66" \
   "opentelemetry-sdk>=1.45" "opentelemetry-exporter-otlp-proto-http>=1.45" \
   "opentelemetry-instrumentation-threading>=0.66b0"
@@ -71,6 +71,37 @@ ThreadingInstrumentor().instrument()
 
 If the app already has a `TracerProvider` (from `opentelemetry-instrument`, Logfire or another library), add the OTLP exporter to it and pass it to `instrument()` instead of creating a second one.
 
+## Prove the export locally
+
+Before sending production traffic, run one offline DSPy program into Maple Local. This checks the OTLP endpoint, the DSPy instrumentor and the session id without using a model provider key.
+
+Start Maple Local:
+
+```bash
+maple start --offline --background --port 4318 --data-dir .maple/data
+```
+
+Install the same dependencies as above in a virtual environment, then run the proof script from the Maple repository root. The proof lives with the DSPy tracing skill so the docs and coding-agent setup use the same sample. It requires DSPy 3.5 or later because it uses DSPy's current `BaseLM` engine API.
+
+```bash
+PROOF_OUTPUT=$(mktemp)
+python skills/maple-agent-tracing-dspy/references/local-proof.py | tee "$PROOF_OUTPUT"
+RUN_ID=$(sed -n 's/^maple.proof.run_id=//p' "$PROOF_OUTPUT")
+test -n "$RUN_ID"
+```
+
+The script uses a deterministic local DSPy LM engine. It sends no traffic to a model provider, so it needs no OpenAI, Anthropic or other model API key.
+
+Query Maple for this run's spans:
+
+```bash
+MAPLE_LOCAL_URL=http://127.0.0.1:4318 maple query --local \
+  "select TraceId, SpanName, SpanAttributes['gen_ai.operation.name'] as op, SpanAttributes['gen_ai.response.model'] as model, SpanAttributes['gen_ai.usage.input_tokens'] as input_tokens, SpanAttributes['gen_ai.conversation.id'] as conversation, SpanAttributes['maple.proof.run_id'] as run_id from traces where \$__orgFilter and TraceId in (select TraceId from traces where \$__orgFilter and ServiceName = 'dspy-maple-proof' and SpanAttributes['maple.proof.run_id'] = '$RUN_ID' and \$__timeFilter(Timestamp)) and \$__timeFilter(Timestamp) order by Timestamp desc limit 20" \
+  --since 10m --format table
+```
+
+You should see one trace with the DSPy module spans, `gen_ai.conversation.id = dspy-maple-proof-session`, and the LM span carrying `gen_ai.operation.name = chat`, model and token attributes. This proof validates the local endpoint, DSPy instrumentor, session id and GenAI fields. The production callback below is separate application code; validate callback edits with your app or a small driver that registers `MapleCallback`.
+
 ## Add the Maple callback
 
 The callback adds tokens, cost, tool names and agent spans. Save it as `maple_dspy.py`:
@@ -90,6 +121,41 @@ _config = TraceConfig()
 def _message(role, values):
     text = "\n".join(v for v in values if isinstance(v, str))
     return json.dumps([{"role": role, "parts": [{"type": "text", "content": text}]}]) if text else None
+
+
+def _usage_value(usage, key):
+    if usage is None:
+        return None
+    if isinstance(usage, dict):
+        return usage.get(key)
+    return getattr(usage, key, None)
+
+
+def _usage_any(usage, *keys):
+    for key in keys:
+        value = _usage_value(usage, key)
+        if value is not None:
+            return value
+    return None
+
+
+def _find_lm_entry(lm, outputs, start):
+    history = getattr(lm, "history", []) or []
+    window = history[start:] if start is not None and start < len(history) else history[-16:]
+    candidates = list(reversed(window))
+    for entry in candidates:
+        entry_outputs = entry.get("outputs")
+        response = entry.get("response")
+        if entry_outputs is outputs or response is outputs:
+            return entry
+        if isinstance(entry_outputs, (list, tuple)) and any(item is outputs for item in entry_outputs):
+            return entry
+    output_id = getattr(outputs, "id", None)
+    if output_id:
+        for entry in candidates:
+            if output_id == getattr(entry.get("response"), "id", None):
+                return entry
+    return None
 
 
 class MapleCallback(BaseCallback):
@@ -125,22 +191,28 @@ class MapleCallback(BaseCallback):
             span.set_attribute("gen_ai.tool.call.arguments", json.dumps(inputs.get("kwargs", {}), default=str))
 
     def on_lm_start(self, call_id, instance, inputs):
-        self._lms[call_id] = instance
+        self._lms[call_id] = (instance, len(getattr(instance, "history", []) or []))
 
     def on_lm_end(self, call_id, outputs, exception):
-        lm = self._lms.pop(call_id, None)
-        entry = next((e for e in reversed(lm.history[-16:]) if e["outputs"] is outputs), None) if lm else None
-        if entry is None or getattr(entry["response"], "cache_hit", False):
-            return  # history is off, or a cache hit that cost nothing
-        usage = entry["usage"] or {}
+        record = self._lms.pop(call_id, None)
+        lm, start = record if record else (None, None)
+        entry = _find_lm_entry(lm, outputs, start) if lm else None
+        response = entry.get("response") if entry else outputs
+        if response is None:
+            return
+        if getattr(response, "cache_hit", False):
+            return  # cache hits cost nothing
+        usage = (entry or {}).get("usage") or getattr(response, "usage", None)
+        prompt_details = _usage_value(usage, "prompt_tokens_details")
+        completion_details = _usage_value(usage, "completion_tokens_details")
         attributes = {
-            "gen_ai.response.id": getattr(entry["response"], "id", None),
-            "gen_ai.response.model": entry.get("response_model"),
-            "gen_ai.usage.input_tokens": usage.get("prompt_tokens"),
-            "gen_ai.usage.output_tokens": usage.get("completion_tokens"),
-            "gen_ai.usage.cache_read.input_tokens": (usage.get("prompt_tokens_details") or {}).get("cached_tokens"),
-            "gen_ai.usage.reasoning.output_tokens": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens"),
-            "gen_ai.usage.cost": entry.get("cost"),
+            "gen_ai.response.id": getattr(response, "id", None),
+            "gen_ai.response.model": (entry or {}).get("response_model") or getattr(response, "model", None),
+            "gen_ai.usage.input_tokens": _usage_any(usage, "prompt_tokens", "input_tokens"),
+            "gen_ai.usage.output_tokens": _usage_any(usage, "completion_tokens", "output_tokens"),
+            "gen_ai.usage.cache_read.input_tokens": _usage_value(prompt_details, "cached_tokens"),
+            "gen_ai.usage.reasoning.output_tokens": _usage_value(completion_details, "reasoning_tokens"),
+            "gen_ai.usage.cost": (entry or {}).get("cost") or getattr(response, "cost", None),
         }
         trace.get_current_span().set_attributes({k: v for k, v in attributes.items() if v is not None})
 ```

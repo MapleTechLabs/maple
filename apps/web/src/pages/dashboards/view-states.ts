@@ -1,4 +1,3 @@
-/** The dashboard view's states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { DashboardDocument } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
@@ -6,7 +5,6 @@ import { Schema } from "effect"
 import type { DashboardSearch } from "../../route/search"
 
 export const VIEW_NOW = toEpochMs("2026-10-01T12:00:00Z")
-export const VIEW_ORG = "org_parity"
 
 export const EDITOR = Policy.grantsOf(["org:engineer"])
 /** A custom role that reads telemetry but may not edit dashboards. */

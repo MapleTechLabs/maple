@@ -1,20 +1,6 @@
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import { DATA_RATES, dailyGbMonths, daysInUtcMonth, estimateMonthlyStorageCost } from "./storage-pricing"
-
-describe("estimateMonthlyStorageCost", () => {
-	it("prices a full period: 100 GB of logs a month kept 90 days is about $45", () => {
-		const avgDailyGb = 100 / 30
-		expect(estimateMonthlyStorageCost(avgDailyGb, 90, DATA_RATES.storagePerGbMonth)).toBeCloseTo(45, 6)
-	})
-
-	it("grows with the period and costs nothing with nothing ingested", () => {
-		expect(estimateMonthlyStorageCost(2, 30, 0.15)).toBeCloseTo(9, 6)
-		expect(estimateMonthlyStorageCost(2, 365, 0.15)).toBeCloseTo(109.5, 6)
-		expect(estimateMonthlyStorageCost(0, 730, 0.15)).toBe(0)
-		expect(estimateMonthlyStorageCost(-1, 30, 0.15)).toBe(0)
-	})
-})
+import { dailyGbMonths, daysInUtcMonth } from "./storage-pricing"
 
 describe("daily storage share", () => {
 	it("splits a month's GB stored over the days of that UTC month", () => {

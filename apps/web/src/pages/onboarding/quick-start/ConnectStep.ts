@@ -275,7 +275,7 @@ export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 	const { state, connect } = inputs
 	const { platforms } = state.stack
 	const docs = languageDocsOf(state.stack)
-	return h.div.class(STEP_BODY_CLASS).children(
+	return VStack(h, { grow: true, className: STEP_BODY_CLASS }).children(
 		VStack(h, { gap: "2.5" }).children(
 			Heading(h, { level: 1, variant: "display" }).children("Connect your stack"),
 			StepLede(h).children(

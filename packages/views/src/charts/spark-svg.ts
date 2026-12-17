@@ -34,7 +34,7 @@ const SVG_NS = "http://www.w3.org/2000/svg"
 const PADDING = { top: 4, right: 3, bottom: 2, left: 3 }
 const STROKE_WIDTH = 1.5
 const INACTIVE_OPACITY = 0.5
-const HOVER_FADE = "opacity 400ms ease-in-out"
+const HOVER_FADE = "opacity 300ms ease-in-out"
 /** The crosshair and dot (bklit's tooltip spring) and the highlight band. */
 const HOVER_SPRING = { stiffness: 300, damping: 30 }
 const BAND_SPRING = { stiffness: 180, damping: 28 }

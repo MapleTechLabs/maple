@@ -25,6 +25,7 @@ import {
 	Chunk,
 	Duration,
 	Effect,
+	Exit,
 	Fiber,
 	HashMap,
 	HashSet,
@@ -78,6 +79,7 @@ import type { AlertRuleClaimsApi } from "./alert-rule-claims"
 import type { AlertRuleEvaluator } from "./alert-rule-evaluator"
 import type { AlertSchedulerPrefetch } from "./alert-scheduler-prefetch"
 import {
+	AlertRuleClaimLostError,
 	applyEvaluationLogic,
 	EMPTY_OBSERVATION,
 	emptyRuleStateBuffer,
@@ -96,6 +98,24 @@ const NO_ABSENT_GROUPS: AbsentGroupPlan = { check: [], forget: [], deferred: [],
 const ISSUE_UPSERTS_PER_TICK = 50
 
 const SCHEDULER_LOCK_TTL_MS = 30_000
+
+// Groups of one rule processed at once. Each group holds at most one connection, and
+// the lane's pool (MAX_CONNECTIONS, 5) queues the rest, so rules and groups share it.
+const GROUP_CONCURRENCY = 4
+
+/**
+ * The failure a rule's group batch raises, if any. A lost claim wins over any other
+ * failure: the rule's state belongs to the new owner, so no error may be recorded on it.
+ */
+export const batchFailure = <E>(
+	exits: ReadonlyArray<Exit.Exit<void, E>>,
+): Option.Option<Exit.Exit<void, E>> =>
+	Option.orElse(
+		Arr.findFirst(exits, (exit) =>
+			Option.exists(Exit.findErrorOption(exit), Schema.is(AlertRuleClaimLostError)),
+		),
+		() => Arr.findFirst(exits, Exit.isFailure),
+	)
 
 // The tick deadline sits this far below SCHEDULER_LOCK_TTL_MS, leaving room
 // for processEvaluation's Postgres writes after the last warehouse call.
@@ -788,36 +808,49 @@ export const makeAlertScheduler = (options: {
 					})),
 				)
 
-				yield* Effect.forEach(eligible, ({ evaluation: observed, groupKey }) =>
-					Effect.gen(function* () {
-						// A budget's incident belongs to the period it opened in.
-						const evaluation =
-							normalized.costBudget === null
-								? observed
-								: closeLastPeriod(
-										normalized.costBudget,
-										observed,
-										prefetch.openIncidentFor(row.orgId, row.id, groupKey)
-											?.firstTriggeredAt ?? null,
-										timestamp,
-									)
-						yield* recordEvaluationStatus(evaluation)
-						yield* processEvaluation(
-							row,
-							normalized,
-							evaluation,
-							groupKey,
-							timestamp,
-							pendingChecks,
-							issueBudget,
-							pendingTriages,
-							pushBudget,
-							prefetch,
-							stateWrites,
-							tickWindowEndMs,
-						)
-					}),
-				).pipe(flushingStates)
+				// Groups run a few at a time: a 100-group rule opening every incident took 15 s
+				// one by one. Each runs to its end; the first failure is raised after the rest.
+				yield* Effect.forEach(
+					eligible,
+					({ evaluation: observed, groupKey }) =>
+						Effect.gen(function* () {
+							// A budget's incident belongs to the period it opened in.
+							const evaluation =
+								normalized.costBudget === null
+									? observed
+									: closeLastPeriod(
+											normalized.costBudget,
+											observed,
+											prefetch.openIncidentFor(row.orgId, row.id, groupKey)
+												?.firstTriggeredAt ?? null,
+											timestamp,
+										)
+							yield* recordEvaluationStatus(evaluation)
+							yield* processEvaluation(
+								row,
+								normalized,
+								evaluation,
+								groupKey,
+								timestamp,
+								pendingChecks,
+								issueBudget,
+								pendingTriages,
+								pushBudget,
+								prefetch,
+								stateWrites,
+								tickWindowEndMs,
+							)
+						}).pipe(Effect.exit),
+					{ concurrency: GROUP_CONCURRENCY },
+				).pipe(
+					Effect.flatMap((exits) =>
+						Option.match(batchFailure(exits), {
+							onNone: () => Effect.void,
+							onSome: (failed) => failed,
+						}),
+					),
+					flushingStates,
+				)
 
 				if (Arr.isReadonlyArrayNonEmpty(absent.forget)) {
 					yield* writeUnderClaim(

@@ -7,6 +7,7 @@ import { newStatusPageHref } from "../api"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"
+import { previewColors } from "../shared/Look"
 import { styleText } from "@maple/views/kit/style-text"
 import { Badge } from "@maple/views/kit/Display"
 import { Grid } from "@maple/views/kit/Grid"
@@ -84,33 +85,42 @@ const miniStatusPage = <M>(h: Html.H<M>) =>
 		.attr(
 			"style",
 			styleText({
-				backgroundColor: PAGE.bg,
-				borderColor: PAGE.line,
-				color: PAGE.fg,
+				...previewColors(PAGE),
+				backgroundColor: "var(--preview-bg)",
+				borderColor: "var(--preview-line)",
+				color: "var(--preview-fg)",
 				fontFamily: THEME.fontStack,
 			}),
 		)
 		.children(
 			HStack(h, { gap: "1.5" }).children(
-				h.span.class("size-2.5 rounded-xs").attr("style", styleText({ backgroundColor: PAGE.fg })),
+				h.span
+					.class("size-2.5 rounded-xs")
+					.attr("style", styleText({ backgroundColor: "var(--preview-fg)" })),
 				Typography(h, { size: "2xs", weight: "semibold" }).children("Acme Status"),
 			),
 			Typography(h, { size: "3xs", weight: "medium", as: "div", className: "rounded-sm px-2 py-1" })
-				.attr("style", styleText({ backgroundColor: PAGE.ok, color: PAGE.card }))
+				.attr(
+					"style",
+					styleText({ backgroundColor: "var(--preview-ok)", color: "var(--preview-card)" }),
+				)
 				.children("All systems operational"),
 			h.div
 				.class("rounded-sm border")
-				.attr("style", styleText({ backgroundColor: PAGE.card, borderColor: PAGE.line }))
+				.attr(
+					"style",
+					styleText({ backgroundColor: "var(--preview-card)", borderColor: "var(--preview-line)" }),
+				)
 				.children(
 					Arr.map(PAGE_COMPONENTS, (component, index) =>
 						VStack(h, { gap: "1", className: cn("px-2 py-1", index > 0 && "border-t") })
 							.key(component.name)
-							.attr("style", styleText({ borderColor: PAGE.line }))
+							.attr("style", styleText({ borderColor: "var(--preview-line)" }))
 							.children(
 								HStack(h, { justify: "between" }).children(
 									Typography(h, { size: "3xs", weight: "medium" }).children(component.name),
 									Typography(h, { size: "4xs", numeric: true })
-										.attr("style", styleText({ color: PAGE.muted }))
+										.attr("style", styleText({ color: "var(--preview-muted)" }))
 										.children(component.uptime),
 								),
 								HStack(h, { align: "stretch", className: "h-2 gap-px" }).children(
@@ -123,8 +133,8 @@ const miniStatusPage = <M>(h: Html.H<M>) =>
 												styleText({
 													backgroundColor:
 														tick === component.degradedTick
-															? PAGE.degraded
-															: PAGE.ok,
+															? "var(--preview-degraded)"
+															: "var(--preview-ok)",
 												}),
 											),
 									),

@@ -674,11 +674,8 @@ const PeekLoaded = (
 	const selected = selectedSpanOf(props, trace)
 	const errors = traceErrors(trace.data.rootSpans)
 	return [
-		h.div
-			.attrs({
-				class: cn(vstackClass({ grow: true, className: "min-h-0" }), refreshingClass(isWaiting)),
-				"aria-busy": isWaiting ? "true" : undefined,
-			})
+		VStack(h, { grow: true, className: cn("min-h-0", refreshingClass(isWaiting)) })
+			.attrs({ "aria-busy": isWaiting ? "true" : undefined })
 			.children(
 				SheetDetailHeader(h, {
 					dialogId: props.dialogId,

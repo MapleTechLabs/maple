@@ -35,6 +35,12 @@ describe("ApiObservabilityLive", () => {
 		expect(tracedFor("/calendar//oncall/mcal_abc123secret.ics")).toBe(false)
 	})
 
+	// The shadow worker scores an org's spans, Maple's own org included.
+	it("records no server span for a Smart Alerts shadow read", () => {
+		expect(tracedFor("/api/internal/smart-alerts", "POST")).toBe(false)
+		expect(tracedFor("/api/internal/smart-alerts-other", "POST")).toBe(true)
+	})
+
 	it("writes a request path to the logs without the credential it holds", () => {
 		expect(loggablePath("/calendar/oncall/mcal_abc123secret.ics")).toBe("/calendar/oncall/[redacted]")
 		expect(loggablePath("/Calendar//oncall/mcal_abc123secret.ics?x=1")).toBe(

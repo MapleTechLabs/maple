@@ -142,18 +142,6 @@ export class OrgClickHouseSchemaDiffResponse extends Schema.Class<OrgClickHouseS
 	entries: Schema.Array(ClickHouseTableDiffEntry),
 }) {}
 
-export class OrgClickHouseApplySchemaResult extends Schema.Class<OrgClickHouseApplySchemaResult>(
-	"OrgClickHouseApplySchemaResult",
-)({
-	applied: Schema.Array(Schema.String),
-	skipped: Schema.Array(
-		Schema.Struct({
-			name: Schema.String,
-			reason: Schema.String,
-		}),
-	),
-}) {}
-
 /**
  * Result of kicking off an apply. The actual work runs in a background
  * Cloudflare Workflow (heavy backfill migrations can't fit one request), so the

@@ -115,7 +115,9 @@ export const draftCoverage = (
 				overrides,
 				fromMs,
 				toMs,
-				isPresent === undefined ? undefined : { isPresent },
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(isPresent), (isPresent) => ({ isPresent })),
+				),
 			)
 			return {
 				layers: Arr.map(form.layers, (_, draftIndex) =>

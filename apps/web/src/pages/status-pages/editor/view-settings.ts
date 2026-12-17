@@ -402,7 +402,10 @@ const SaveBars = (h: H, c: Ctx, page: V2StatusPage, form: SettingsForm, section:
 		: SaveBar(h, {
 				isDirty: isSettingsDirty(c),
 				isPending: c.model.isSavingSettings,
-				...(context !== undefined && { context }),
+				...Option.match(Option.fromUndefinedOr(context), {
+					onNone: () => undefined,
+					onSome: (context) => ({ context }),
+				}),
 				onDiscard: Msg.ClickedDiscardSettings(),
 				onSave: Msg.ClickedSaveSettings(),
 				isSaveDisabled: hasSettingsIssues(form) || c.model.isApplyingJson,

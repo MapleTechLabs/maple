@@ -202,7 +202,6 @@ export interface UsersActiveRowsOpts {
 }
 
 export const usersActiveRowsRowSchema = Schema.Struct({ rows: CHNumber })
-export type UsersActiveRowsOutput = typeof usersActiveRowsRowSchema.Type
 
 /**
  * `{ rows }`: the stored rows of the scope's first bucket over the months a read would touch, a

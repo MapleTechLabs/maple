@@ -3,6 +3,7 @@
 /** The Keys tab's API reference (base URL and scope families) and the pointer to OAuth clients. */
 import type { Html } from "effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { CollapsibleView } from "@maple/views/kit/Collapsible"
 import { CopyableField } from "@maple/views/kit/CopyableField"
 import { Badge } from "@maple/views/kit/Display"
@@ -13,7 +14,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import { apiPublicUrl } from "../../../platform/api-base-url"
-import { INLINE_LINK_CLASS, SettingsSection } from "../../../kit/SettingsSection"
+import { SettingsSection } from "../../../kit/SettingsSection"
 import { KeysTabMessage as Msg } from "./model"
 
 type H = Html.H<Msg>
@@ -183,8 +184,8 @@ export const OauthPointer = (h: H) =>
 		.class("w-full rounded-md border border-dashed p-4 font-prose text-sm text-muted-foreground")
 		.children(
 			"Clients signed in with OAuth don't use keys. See and revoke them in the ",
-			h.a
-				.attrs({ href: "/settings/mcp", class: INLINE_LINK_CLASS })
-				.children("Connected clients section of MCP"),
+			TextLink(h, { href: "/settings/mcp", weight: "normal" }).children(
+				"Connected clients section of MCP",
+			),
 			".",
 		)

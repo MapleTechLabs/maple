@@ -11,13 +11,18 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { ariaSort, DivTableHead, SortButton } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
+import { ROW_LINK_CLASS } from "./data-table"
 import type { SortDir } from "./table-sort"
 
 // A sortable data table (Effect UI), as `page/kit/data-table`: its column heads, the frame, and
 // its empty and skeleton rows.
 
 export { headSort, NUMERIC_CELL, ROW_LINK_CLASS } from "./data-table"
+
+/** A linked data row with the same spacing and focus treatment as the surrounding table. */
+export const DataTableRowLink = <M>(h: Html.H<M>, href: string, className?: string) =>
+	h.a.attrs({ href, class: cn(ROW_LINK_CLASS, className) })
 
 export type ColumnHeadOptions<M> = Readonly<{
 	label: string
@@ -101,7 +106,11 @@ export const DataTable = <M>(
 				.class(cn("overflow-x-auto", scrolls && "overflow-y-auto overscroll-contain"))
 				.attr(
 					"style",
-					options.maxHeight === undefined ? undefined : styleText({ maxHeight: options.maxHeight }),
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(options.maxHeight), (maxHeight) =>
+							styleText({ maxHeight }),
+						),
+					),
 				)
 				.children(
 					h.div.class("min-w-fit").children(

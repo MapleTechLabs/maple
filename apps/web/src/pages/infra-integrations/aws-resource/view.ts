@@ -16,7 +16,9 @@ import type { Tone } from "@maple/ui/lib/tone"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { LinkButton } from "@maple/views/kit/Button"
+import { Typography } from "@maple/views/kit/Typography"
 import type * as Chart from "@maple/views/kit/charts/Chart"
+import type { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { ChartError, ChartLoading } from "@maple/views/kit/ChartState"
 import { Icon } from "@maple/views/kit/Icon"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
@@ -30,8 +32,6 @@ import { AppRoute, hrefOf } from "../../../route"
 import { IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"
 import { MetricChartCards, MetricChartsLoading } from "../../../kit/MetricChartCards"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
-
-const MUTED = "text-muted-foreground"
 
 type Tile = Readonly<{
 	eyebrow: string
@@ -149,18 +149,16 @@ export const judgementOf = (kind: AwsInfraKindId, rows: ReadonlyArray<BucketRow>
 }
 
 const Stat = <M>(h: Html.H<M>, label: string, value: string) =>
-	h.span.children(h.span.class(MUTED).children(label), value)
+	h.span.children(Typography(h, { tone: "muted" }).children(label), value)
 
 const TracedPanel = <M>(h: Html.H<M>, service: TracedService | null, kind: AwsInfraKindId, name: string) =>
 	Panel(h).children(
 		PanelHeader(h, { title: service === null ? "Not traced" : `Traced as ${service.serviceName}` }),
 		h.div.class("px-4 pb-4 text-xs").children(
 			service === null
-				? h.p
-						.class(MUTED)
-						.children(
-							`No traced service is named ${name}. Set OTEL_SERVICE_NAME=${name} on the ${AWS_INFRA_KINDS[kind].noun} and its traces line up with these metrics.`,
-						)
+				? Typography(h, { as: "p", tone: "muted" }).children(
+						`No traced service is named ${name}. Set OTEL_SERVICE_NAME=${name} on the ${AWS_INFRA_KINDS[kind].noun} and its traces line up with these metrics.`,
+					)
 				: HStack(h, {
 						align: "center",
 						wrap: true,
@@ -198,6 +196,7 @@ export type BodyInputs<M> = Readonly<{
 	charts: Readonly<Record<string, Chart.Model>>
 	initChart: Chart.Model
 	onChart: (chartId: string, message: Chart.Message) => M
+	onLinkedCursor: (message: LinkedCursorMessage) => M
 	timeZone: string
 	isWaiting: boolean
 }>
@@ -237,6 +236,7 @@ export const ResourceBody = <M>(h: Html.H<M>, inputs: BodyInputs<M>) => {
 					models: inputs.charts,
 					initChart: inputs.initChart,
 					onChart: inputs.onChart,
+					onLinkedCursor: inputs.onLinkedCursor,
 					theme,
 					timeZone: inputs.timeZone,
 					isWaiting: inputs.isWaiting,

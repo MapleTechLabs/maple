@@ -12,7 +12,7 @@ import {
 	RefreshInfra,
 	RetryInfraContainers,
 } from "../../../queries/infra"
-import { fixtureInfraWindow, fixtureIngestKey, silentRequests } from "../hosts-list/fixtures"
+import { fixtureInfraWindow, fixtureIngestKey } from "../hosts-list/fixtures"
 import type { ContainersAnswers, ContainersSearch } from "./fixture-data"
 
 type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }> | undefined
@@ -35,10 +35,6 @@ const containersData = (answers: ContainersAnswers) =>
 		RefreshInfra.toLayer(() => Effect.void),
 		RetryInfraContainers.toLayer(() => Effect.void),
 	)
-
-/** Every service the containers list needs, app requests dropped. */
-export const containersFixtureLayer = (answers: ContainersAnswers) =>
-	Layer.mergeAll(containersData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const containersIslandLayers = (answers: ContainersAnswers) =>

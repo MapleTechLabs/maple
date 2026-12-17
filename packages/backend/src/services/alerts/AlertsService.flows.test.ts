@@ -416,6 +416,54 @@ describe("alert flow runs", () => {
 		},
 	)
 
+	it.effect("a shadow flow on a rule that opens on its first breach marks the episode on the state", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const flows = yield* AlertFlowsService
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* alerts.createRule(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertRuleUpsertRequest({
+					name: "Checkout error rate",
+					severity: "critical",
+					enabled: true,
+					serviceNames: ["checkout"],
+					signalType: "error_rate",
+					comparator: "gt",
+					threshold: 5,
+					windowMinutes: 5,
+					minimumSampleCount: 10,
+					consecutiveBreachesRequired: 1,
+					consecutiveHealthyRequired: 2,
+					renotifyIntervalMinutes: 30,
+					destinationIds: [destination.id],
+				}),
+			)
+			yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({
+					mode: "shadow",
+					name: "Checkout",
+					graph: graphFor(rule.id, destination.id),
+				}),
+			)
+			// The group has no state row before this tick; its run's recheck reads signalSince.
+			yield* Effect.andThen(TestClock.adjust(Duration.minutes(1)), alerts.runSchedulerTick())
+			const opened = yield* snapshot
+			assert.deepStrictEqual(
+				Arr.map(opened.incidents, (incident) => incident.flowId),
+				[null],
+			)
+			assert.strictEqual(opened.runs.length, 1)
+			assert.isNotNull(opened.states[0]?.signalSince ?? null)
+		}).pipe(Effect.provide(setup(state)))
+	})
+
 	it.effect("a live flow taking a rule whose own incident already resolved starts no run", () => {
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		return Effect.gen(function* () {

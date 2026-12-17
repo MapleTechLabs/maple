@@ -10,7 +10,7 @@
 import { Command, UiSchema, View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
-import { Number as Num, Array as Arr, Effect, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema, String as Str, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { LoadFailure } from "../../data/load-failure"
 import type { TraceSpans } from "../log-source"
@@ -25,7 +25,6 @@ import { Panel, PanelBody, PanelHeader } from "../../kit/Panel"
 import { ScrollArea } from "../../kit/ScrollArea"
 import { VStack } from "../../kit/Stack"
 import { TabsView } from "../../kit/Tabs"
-import { focusToggleGroupItem } from "../../kit/ToggleGroup"
 import { Tooltip, TooltipPortal } from "../../kit/Tooltip"
 import type { IconName } from "../../kit/icon.helpers"
 import { LogRecord } from "../../kit/logs/log-row-view"
@@ -219,7 +218,9 @@ const contextArgs = (model: LogSheetModel, props: LogSheetProps, side: "before" 
 	const { log } = props
 	if (log === null || !isShowing(model, props, "context")) return undefined
 	const request = contextInput(log, scopedInstanceOf(model, log), side, props.pinnedNamespace)
-	return request === undefined ? undefined : { scope: props.scope, request }
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(request), (request) => ({ scope: props.scope, request })),
+	)
 }
 
 const LogSheetDef = Html.component({
@@ -235,16 +236,12 @@ const LogSheetDef = Html.component({
 			dropPrevious: true,
 			args: ({ model, props }) => {
 				const trace = traceArgs(model, props)
-				return trace === undefined
-					? undefined
-					: {
-							scope: props.scope,
-							request: traceLogsInput(
-								trace.traceId,
-								trace.log.timestamp,
-								props.pinnedNamespace,
-							),
-						}
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(trace), (trace) => ({
+						scope: props.scope,
+						request: traceLogsInput(trace.traceId, trace.log.timestamp, props.pinnedNamespace),
+					})),
+				)
 			},
 		},
 		traceSpans: {
@@ -252,9 +249,13 @@ const LogSheetDef = Html.component({
 			dropPrevious: true,
 			args: ({ model, props }) => {
 				const trace = traceArgs(model, props)
-				return trace === undefined
-					? undefined
-					: { scope: props.scope, traceId: trace.traceId, timestamp: trace.log.timestamp }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(trace), (trace) => ({
+						scope: props.scope,
+						traceId: trace.traceId,
+						timestamp: trace.log.timestamp,
+					})),
+				)
 			},
 		},
 		contextBefore: {
@@ -558,7 +559,3 @@ export const LogSheet = LogSheetDef.make({
 	},
 	view: (h, model) => LogSheetBody(h, model, h.props, h.queries, h.slots.infrastructure),
 })
-
-/** Focus for an arrow key on the context scope toggle (`ToggleGroup`'s roving focus). */
-export const focusContextScope = (index: number) =>
-	focusToggleGroupItem("Context scope", index, LogSheetMessage.PressedContextScopeArrow({ index }))

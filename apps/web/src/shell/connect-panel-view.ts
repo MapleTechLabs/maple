@@ -3,7 +3,6 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
-import { cn } from "@maple/ui/lib/utils"
 import { LinkButton } from "@maple/views/kit/Button"
 import { CopyButton } from "@maple/views/kit/CopyButton"
 import { CopyableField } from "@maple/views/kit/CopyableField"
@@ -17,7 +16,6 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
-import { toneBoxClass } from "@maple/views/kit/ToneBox"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Schema } from "effect"
 import { claudeCodeCommand, cursorInstallUrl, vscodeInstallUrl } from "../kit/mcp-client-config"
@@ -76,7 +74,8 @@ const StatusPill = <M>(h: Html.H<M>, body: ConnectBody) => {
 	return Badge(h, {
 		pill: true,
 		size: "dense",
-		className: cn("gap-1.5", toneBoxClass(isConnected ? "info" : "primary")),
+		className: "gap-1.5",
+		variant: isConnected ? "info-outline" : "primary-outline",
 	}).children(
 		...(isConnected
 			? [StatusDot(h, { tone: "ok" }), `Connected · ${countLabel(services.length, "service")}`]
@@ -232,8 +231,6 @@ const McpCard = <M>(h: Html.H<M>) =>
 	)
 
 /** The footer's two links share one style. */
-const LINK_CLASS =
-	"font-prose text-muted-foreground underline underline-offset-2 hover:text-foreground active:text-foreground"
 
 /** The panel, with the coding-agent prompt drawn by the caller. */
 export const ConnectPanelContent = <M, R = never>(
@@ -242,39 +239,38 @@ export const ConnectPanelContent = <M, R = never>(
 	messages: ConnectMessages<M>,
 	agentPrompt: View.Content<M, R>,
 ) =>
-	h.div.class("space-y-4").children(
-		h.div
-			.class("space-y-1.5")
-			.children(
-				HStack(h, { gap: "2", align: "start", justify: "between" }).children(
-					PopoverTitle(h, POPOVER_ID, "text-base").children("Connect your app"),
-					StatusPill(h, body),
+	h.div
+		.class("space-y-4")
+		.children(
+			h.div
+				.class("space-y-1.5")
+				.children(
+					HStack(h, { gap: "2", align: "start", justify: "between" }).children(
+						PopoverTitle(h, POPOVER_ID, "text-base").children("Connect your app"),
+						StatusPill(h, body),
+					),
+					PopoverDescription(h, POPOVER_ID, "text-xs").children(
+						"Point your OpenTelemetry SDK at this endpoint to start streaming telemetry into Maple.",
+					),
 				),
-				PopoverDescription(h, POPOVER_ID, "text-xs").children(
-					"Point your OpenTelemetry SDK at this endpoint to start streaming telemetry into Maple.",
+			Credentials(h, body, messages),
+			Separator(h, "horizontal"),
+			h.div
+				.class("space-y-2")
+				.children(
+					Eyebrow(h, { variant: "label" }, ["Use my coding agent"]),
+					Typography(h, { size: "xs", tone: "muted", as: "p", className: "font-prose" }).children(
+						"Paste this into Claude Code, Codex or Cursor. Your agent follows Maple's setup guide and checks that a real request arrives.",
+					),
+					agentPrompt,
 				),
+			McpCard(h),
+			HStack(h, { align: "center", justify: "between", className: "text-xs" }).children(
+				TextLink(h, { href: settingsHref("ingestion"), tone: "muted", isUnderlined: true }).children(
+					"Open setup guide",
+				),
+				TextLink(h, { href: "https://maple.dev/docs", tone: "muted", isUnderlined: true })
+					.attrs({ target: "_blank", rel: "noopener noreferrer" })
+					.children("Documentation"),
 			),
-		Credentials(h, body, messages),
-		Separator(h, "horizontal"),
-		h.div
-			.class("space-y-2")
-			.children(
-				Eyebrow(h, { variant: "label" }, ["Use my coding agent"]),
-				Typography(h, { size: "xs", tone: "muted", as: "p", className: "font-prose" }).children(
-					"Paste this into Claude Code, Codex or Cursor. Your agent follows Maple's setup guide and checks that a real request arrives.",
-				),
-				agentPrompt,
-			),
-		McpCard(h),
-		HStack(h, { align: "center", justify: "between", className: "text-xs" }).children(
-			h.a.attrs({ href: settingsHref("ingestion"), class: LINK_CLASS }).children("Open setup guide"),
-			h.a
-				.attrs({
-					href: "https://maple.dev/docs",
-					target: "_blank",
-					rel: "noopener noreferrer",
-					class: LINK_CLASS,
-				})
-				.children("Documentation"),
-		),
-	)
+		)

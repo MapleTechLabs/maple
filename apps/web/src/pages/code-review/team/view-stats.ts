@@ -99,8 +99,11 @@ export const MemberLabel = <M>(
 	login: string,
 	pullRequests: number,
 	scope: LinkScope,
-	className: string,
-) => (pullRequests === 0 ? AuthorLabel(h, login, className) : AuthorLink(h, login, { scope, className }))
+	size?: "base",
+) =>
+	pullRequests === 0
+		? AuthorLabel(h, login, size === "base" ? "max-w-full text-base" : "max-w-full")
+		: AuthorLink(h, login, { scope, size, className: "max-w-full" })
 
 export const Highlights = <M>(
 	h: Html.H<M>,
@@ -118,13 +121,7 @@ export const Highlights = <M>(
 					StatRailItem(h, {
 						compact: true,
 						eyebrow: item.title,
-						value: MemberLabel(
-							h,
-							item.login,
-							pullRequestsOf.get(item.login) ?? 0,
-							scope,
-							"max-w-full text-base",
-						),
+						value: MemberLabel(h, item.login, pullRequestsOf.get(item.login) ?? 0, scope, "base"),
 						subline: highlightLine(item.key, item.value),
 					}),
 				),

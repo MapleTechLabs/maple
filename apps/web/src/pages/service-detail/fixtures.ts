@@ -6,7 +6,7 @@ import { fleetDeployment, deploymentsList, deploymentDetail } from "../../lab/de
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Number as Num, Array as Arr, Effect, Layer, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Layer, Stream, Option } from "effect"
 import { resolveWindow } from "../../data/time-range"
 import type { ServiceSearch } from "../../route/search"
 import { appRequestsLayer } from "../../app-requests"
@@ -36,7 +36,6 @@ import {
 	ListServiceUptimeMonitors,
 	ResolveServiceDetailWindow,
 } from "../../queries/service-detail"
-import { silentRequests } from "../metrics/fixtures"
 import type { Answer, DetailAnswers, DetailState } from "./detail-fixture-states"
 import { RefreshServiceDetail, RetryServiceDetail } from "./messages"
 
@@ -114,10 +113,6 @@ const detailData = (answers: DetailAnswers, nowMs: number) =>
 		RetryServiceDetail.toLayer(() => Effect.void),
 	)
 
-/** Every service the page needs, app requests dropped. */
-export const serviceDetailFixtureLayer = (answers: DetailAnswers, nowMs: number) =>
-	Layer.mergeAll(detailData(answers, nowMs), silentRequests)
-
 /** The page's reads with the real app requests, for the shell lab's island. */
 export const serviceDetailIslandLayers = (answers: DetailAnswers, nowMs: number) =>
 	[detailData(answers, nowMs), ...appRequestsLayer] as const
@@ -131,7 +126,10 @@ export const serviceDetailFixtureProps = (
 	search: state.search satisfies typeof ServiceSearch.Type,
 	context: {
 		...fixtureNativeContext({ orgId, timeZone: "UTC" }),
-		...(state.audience !== undefined && { audience: state.audience }),
+		...Option.match(Option.fromUndefinedOr(state.audience), {
+			onNone: () => undefined,
+			onSome: (audience) => ({ audience }),
+		}),
 	},
 	media: DESKTOP_MEDIA,
 })

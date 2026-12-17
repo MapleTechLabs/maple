@@ -4,7 +4,7 @@
 import type { AlertQueryTiming } from "@maple/domain/http"
 import { rawAlertPerformanceHints, rawAlertSampleCountWarning, rawSqlIssue } from "@maple/domain/raw-sql"
 import { alertIntervalsFitting, alertQueryLimits } from "@maple/query-client/datetime"
-import { TONE_FILL, TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
+import { TONE_FILL, type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { RAW_QUERY_REDUCER_LABELS } from "@maple/web-data/alerts/form-utils"
 import { formatQuerySeconds } from "@maple/web-data/alerts/query-time"
@@ -78,22 +78,20 @@ const QueryTimeMeter = (h: H, form: RuleForm, timing: AlertQueryTiming) => {
 		.children(
 			HStack(h, { gap: "3", align: "baseline", justify: "between", className: "text-xs" }).children(
 				Typography(h, { weight: "medium" }).children("Query time"),
-				h.span
-					.class(cn("tabular-nums", TONE_TEXT[tone]))
-					.children(
-						...(elapsed === null
-							? [
-									timing.failure === "query_too_much_memory"
-										? "Out of memory"
-										: `Over ${formatQuerySeconds(timing.probeLimitMs)}`,
-								]
-							: [
-									formatQuerySeconds(elapsed),
-									Typography(h, { tone: "muted" }).children(
-										` of ${formatQuerySeconds(limitMs)}`,
-									),
-								]),
-					),
+				Typography(h, { numeric: true, statusTone: tone }).children(
+					...(elapsed === null
+						? [
+								timing.failure === "query_too_much_memory"
+									? "Out of memory"
+									: `Over ${formatQuerySeconds(timing.probeLimitMs)}`,
+							]
+						: [
+								formatQuerySeconds(elapsed),
+								Typography(h, { tone: "muted" }).children(
+									` of ${formatQuerySeconds(limitMs)}`,
+								),
+							]),
+				),
 			),
 			h.div.class("relative h-1.5 overflow-hidden rounded-full bg-muted").children(
 				h.div.attrs({

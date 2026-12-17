@@ -57,6 +57,12 @@ export type ProductEvent =
 	| "code_review_opportunity_shown"
 	/** Code review was switched on or off for repositories; `enabled`, `count`, `source` (`settings`, `opportunity`, `connect_flow`), `outcome` (`saved` or `failed`). */
 	| "code_review_repos_toggled"
+	/** An engineer's Overview settled, once per visit: `cards` in order, `arranged`, `setup_offered`, `addable`, `suggestions`, `infra_checked`. */
+	| "overview_viewed"
+	/** An Overview card changed: `action` (`add`, `remove`, `earlier`, `later`, `drag`, `resize`, `view`, `undo`, `reset`), `card`, and `position`, `size` or `view`. */
+	| "overview_layout_changed"
+	/** An Overview suggestion was used: `action` (`previewed`, `dismissed`, `restored`, `turned_on`, `turned_off`) and `idea` when one. */
+	| "overview_suggestion_used"
 	/** A member asked for a Slack Connect invite to the org's shared channel with the Maple team. */
 	| "support_channel_invite_sent"
 	/**

@@ -24,7 +24,7 @@ import {
 	ListSecurityTargets,
 } from "../../../queries/security-code"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { SECURITY_NOW_MS, securityFixtureEnvelope, silentAppRequests } from "../fixtures"
+import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
 import { CancelSecurityRun, FetchOlderEvents, RefreshRun, type RunModel, StartAnotherRun } from "./messages"
 import { makeRunPage } from "./RunPage"
 
@@ -50,9 +50,6 @@ const fixtureData = ({ runId }: RunFixture) => {
 	)
 }
 
-export const runFixtureLayer = (fixture: RunFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 /** The page as the fixture opens it: the clock read and the newest events page merged into its log. */
 export const runFixturePage = (fixture: RunFixture, isClockFixed = false) =>
 	makeRunPage({ nowMs: now, eventLog: eventsOf(now, fixture.runId).events, ...fixture.seed }, isClockFixed)
@@ -69,7 +66,6 @@ export const runFixtureProps = (
 	runId: Schema.decodeSync(SecurityAuditRunId)(fixture.runId),
 })
 
-/** Each state the page draws, as the lab and the baselines name it. */
 export const RUN_STATES: ReadonlyArray<readonly [string, RunFixture]> = [
 	["run-live", { runId: RUN_IDS.dashboard }],
 	["run-incomplete", { runId: RUN_IDS.billing }],

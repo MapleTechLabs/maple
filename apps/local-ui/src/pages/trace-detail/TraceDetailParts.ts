@@ -40,7 +40,7 @@ const httpInfoOf = (span: SpanNodeData) =>
 
 /** The page title: the root span, as an HTTP label when it is one. */
 export const Title = <M>(h: Html.H<M>, trace: TraceData | undefined) => {
-	const root = trace === undefined ? undefined : rootSpanOf(trace)
+	const root = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(trace), rootSpanOf))
 	if (root === undefined) return []
 	const http = httpInfoOf(root)
 	return http !== null && http !== undefined
@@ -71,7 +71,9 @@ export const AnatomyStrip = <M>(h: Html.H<M>, trace: TraceData) => {
 	const root = rootSpanOf(trace)
 	const shares = computeServiceShares(trace.rootSpans)
 	const hasError = traceHasError(trace)
-	const httpStatusCode = root === undefined ? undefined : httpInfoOf(root)?.statusCode
+	const httpStatusCode = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(root), (root) => httpInfoOf(root)?.statusCode),
+	)
 	const resource = root?.resourceAttributes ?? {}
 	const deploymentEnv = resource["deployment.environment.name"] || resource["deployment.environment"]
 	return h.div.class("shrink-0 space-y-2").children(

@@ -32,7 +32,6 @@ export {
 	AI_RESPONSE_SPANS_LIMIT,
 	idSearchPattern,
 	type AiSessionDistributionMeasure,
-	type AiSessionDistributionsOutput,
 	type AiSessionFacetType,
 	type AiSessionFacetsOutput,
 	type AiSessionFilterOpts,
@@ -45,7 +44,6 @@ export {
 	type AiSessionSpansOutput,
 	type AiSessionSummaryOutput,
 	type AiSessionTotalsOutput,
-	type AiSessionWindowOutput,
 } from "./ai-sessions"
 
 export {
@@ -80,17 +78,11 @@ export {
 	AI_TOOLS_BREAKDOWN_LIMIT,
 	AI_TOOLS_SERIES_MAX_KEYS,
 	AI_TOOLS_TOTALS_PERIODS,
-	type AiToolDescriptionOutput,
-	type AiToolErrorBreakdownOutput,
 	type AiToolErrorCallKey,
-	type AiToolErrorVariantsOutput,
-	type AiToolErrorOccurrencesOutput,
 	type AiToolErrorPayloadSlice,
 	type AiToolErrorPayloadsOutput,
 	type AiToolErrorPayloadsRow,
-	type AiToolErrorSessionsOutput,
 	type AiToolErrorsOpts,
-	type AiToolErrorsOutput,
 	type AiToolsBreakdownsOutput,
 	type AiToolsFilterOpts,
 	type AiToolsSeriesKind,

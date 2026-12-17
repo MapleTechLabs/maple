@@ -1,8 +1,5 @@
 import { SupabaseProjectRef } from "@maple/primitives"
 import { Effect, Schema } from "effect"
-import { KeyedSchema } from "@maple/views/data/keyed"
-import { LoadFailure } from "@maple/views/data/load-failure"
-import { SupabaseProjectRow } from "../model"
 import { IntegrationStatuses } from "../../../../../data/integration-statuses"
 
 export const SupabaseSwitchKind = Schema.Literals(["metrics", "logs", "drain"])
@@ -19,16 +16,6 @@ export const PendingSupabaseSwitch = Schema.Struct({
 })
 
 export type PendingSupabaseSwitch = typeof PendingSupabaseSwitch.Type
-
-export const SupabaseCardModel = Schema.Struct({
-	isSyncing: Schema.Boolean,
-	/** At most one per project: a project's switches lock while its write and re-read are in flight. */
-	pending: Schema.Array(PendingSupabaseSwitch),
-	/** The last hour's metrics rows, for each project's health and "Last data". */
-	metrics: KeyedSchema(Schema.Array(SupabaseProjectRow), LoadFailure),
-})
-
-export type SupabaseCardModel = typeof SupabaseCardModel.Type
 
 /** The hub's status read for Supabase, shared with the sidebar. */
 export const SUPABASE_STATUS_READ = {

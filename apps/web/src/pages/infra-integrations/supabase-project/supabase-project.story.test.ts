@@ -6,10 +6,12 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { SupabaseLogIssuesResponse, SupabaseProjectCallersResponse } from "@maple/domain/http"
 import { chartBucketSeconds } from "@maple/views/charts/infra-metric-series"
+import { LinkedCursorMessage, MountLinkedZoom } from "@maple/views/kit/charts/LinkedCursor"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { decodeLogAttributeFilters } from "@maple/views/lib/log-attribute-filters"
 import { Number as Num, Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
+import { Navigate } from "../../../app-requests"
 import { RefreshSupabaseProject, RetrySupabaseProjectSection } from "../../../queries/supabase-project"
 import { project, row, status } from "../supabase-list/fixture-data"
 import { insights, NOW, REF, SERIES, TOP_PATHS, traffic } from "./fixture-data"
@@ -73,6 +75,7 @@ const quietScene = (logsEnabled: boolean) =>
 		s.loaded("issues", NO_ISSUES)
 		s.loaded("insights", EMPTY_INSIGHTS)
 		s.keepPending("topPaths")
+		s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
 		return s
 	})
 
@@ -144,6 +147,7 @@ describe("supabase project", () => {
 					s.loaded("issues", NO_ISSUES)
 					s.loadFailed("insights", toLoadFailure("boom"))
 					s.keepPending("topPaths")
+					s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
 					s.expect(Locator.text("Nothing needs attention")).toHaveCount(0)
 					s.expect(Locator.text("Couldn't load advisors")).toHaveCount(1)
 				}),
@@ -206,4 +210,35 @@ describe("supabase project", () => {
 			{ source: "resource", key: "supabase.project.ref", value: REF, negated: false },
 		])
 	})
+
+	it("dragging across Postgres charts zooms the URL to the selected range", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* Story.make(
+						SupabaseProjectPageNoDeps,
+						projectFixtureProps("org_acme", { search: { timePreset: "6h" } }),
+					)
+					s.loaded("window", windowed)
+					Arr.forEach(READS, (name) => s.keepPending(name))
+					s.send(
+						SupabaseProjectMessage.GotLinkedCursor({
+							message: LinkedCursorMessage.SelectedChartRange({
+								startMs: Date.UTC(2026, 9, 1, 9),
+								endMs: Date.UTC(2026, 9, 1, 10),
+							}),
+						}),
+					).expectExact(Navigate)
+					const args = Option.getOrUndefined(
+						Arr.findFirst(s.pending, (pending) => pending.command.name === Navigate.key),
+					)?.command.args
+					s.resolve(Navigate, Component.noop)
+					const url =
+						typeof args === "object" && args !== null && "url" in args ? String(args.url) : ""
+					assert.include(url, `/infra/supabase/${REF}?`)
+					assert.include(url, "startTime=")
+					assert.notInclude(url, "timePreset=6h")
+				}),
+			),
+		).resolves.toBeUndefined())
 })

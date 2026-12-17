@@ -20,8 +20,6 @@ export const sourceUsageHourlyRowSchema = Schema.Struct({
 	bytes: CHNumber,
 })
 
-export type SourceUsageHourlyOutput = typeof sourceUsageHourlyRowSchema.Type
-
 export const sourceUsageTotalsRowSchema = Schema.Struct({
 	/** The public `src_` id stamped as `maple_source_id`. */
 	sourceId: Schema.String,
@@ -30,8 +28,6 @@ export const sourceUsageTotalsRowSchema = Schema.Struct({
 	metrics: CHNumber,
 	bytes: CHNumber,
 })
-
-export type SourceUsageTotalsOutput = typeof sourceUsageTotalsRowSchema.Type
 
 type Columns = ColumnAccessor<typeof Datasources.sourceUsageHourly.columns>
 

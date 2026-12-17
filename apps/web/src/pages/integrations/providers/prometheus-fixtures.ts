@@ -72,16 +72,22 @@ export const prometheusModelOf = (c: PrometheusCase): PrometheusCardModel => {
 		selectedId: c.selected === undefined ? null : idOf(c.selected),
 		toggling: c.toggling === undefined ? [] : [idOf(c.toggling)],
 		probing: c.probing === undefined ? [] : [idOf(c.probing)],
-		...(edited !== undefined && {
-			isFormOpen: true,
-			editingId: edited.id,
-			form: formOfTarget(edited),
-			isSaving: c.saving === true,
+		...Option.match(Option.fromUndefinedOr(edited), {
+			onNone: () => undefined,
+			onSome: (edited) => ({
+				isFormOpen: true,
+				editingId: edited.id,
+				form: formOfTarget(edited),
+				isSaving: c.saving === true,
+			}),
 		}),
-		...(c.deleting !== undefined && {
-			isDeleteOpen: true,
-			deleteId: idOf(c.deleting.id),
-			isDeleting: c.deleting.pending,
+		...Option.match(Option.fromUndefinedOr(c.deleting), {
+			onNone: () => undefined,
+			onSome: (deleting) => ({
+				isDeleteOpen: true,
+				deleteId: idOf(deleting.id),
+				isDeleting: deleting.pending,
+			}),
 		}),
 	}
 }

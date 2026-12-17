@@ -10,7 +10,7 @@ import {
 	withSectionCollapsed,
 } from "./section-view-state"
 import type { DashboardSection, SectionMembership } from "@maple/widgets/dashboard"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 
 const section = (
 	id: string,
@@ -19,7 +19,10 @@ const section = (
 ): DashboardSection => ({
 	id,
 	title: id,
-	...(collapsed !== undefined ? { collapsed } : undefined),
+	...Option.match(Option.fromUndefinedOr(collapsed), {
+		onNone: () => undefined,
+		onSome: (collapsed) => ({ collapsed }),
+	}),
 	tabs: Arr.map(tabIds, (tabId) => ({ id: tabId, title: tabId })),
 })
 

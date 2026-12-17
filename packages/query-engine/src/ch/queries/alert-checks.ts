@@ -27,29 +27,6 @@ export interface ListRuleChecksOpts {
 	readonly limit: number
 }
 
-export interface ListRuleChecksOutput {
-	readonly timestamp: DateTime.Utc
-	readonly groupKey: string
-	readonly status: string
-	readonly signalType: string
-	readonly comparator: string
-	readonly threshold: number
-	readonly observedValue: number | null
-	readonly sampleCount: number
-	readonly windowMinutes: number
-	readonly windowStart: DateTime.Utc
-	readonly windowEnd: DateTime.Utc
-	readonly consecutiveBreaches: number
-	readonly consecutiveHealthy: number
-	readonly incidentId: string | null
-	readonly incidentTransition: string
-	readonly evaluationDurationMs: number
-	readonly errorMessage: string | null
-	readonly errorCategory: string
-	readonly skipReason: string
-	readonly level: string
-}
-
 export function listRuleChecksQuery(opts: ListRuleChecksOpts) {
 	return (
 		from(Datasources.alertChecks)
@@ -108,11 +85,6 @@ export interface AlertCheckGroupTotalsOpts {
 	readonly limit?: number
 }
 
-export interface AlertCheckGroupTotalsOutput {
-	readonly groupKey: string
-	readonly totalCount: number
-}
-
 export function alertCheckGroupTotalsQuery(opts: AlertCheckGroupTotalsOpts) {
 	return from(Datasources.alertChecks)
 		.select(($) => ({
@@ -134,19 +106,6 @@ export function alertCheckGroupTotalsQuery(opts: AlertCheckGroupTotalsOpts) {
 
 export interface AlertChecksSummaryOpts {
 	readonly topGroupKeys: readonly string[]
-}
-
-export interface AlertChecksSummaryOutput {
-	readonly bucket: DateTime.Utc
-	readonly groupKey: string
-	readonly totalCount: number
-	readonly breachedCount: number
-	readonly healthyCount: number
-	readonly skippedCount: number
-	readonly errorCount: number
-	readonly transitionCount: number
-	readonly observedValue: number | null
-	readonly threshold: number
 }
 
 export function alertChecksSummaryQuery(opts: AlertChecksSummaryOpts) {
@@ -199,8 +158,6 @@ export const flowBacktestChecksRowSchema = Schema.Struct({
 	level: Schema.String,
 	observedValue: Schema.NullOr(CHNumber),
 })
-
-export type FlowBacktestChecksOutput = typeof flowBacktestChecksRowSchema.Type
 
 export function flowBacktestChecksQuery(opts: FlowBacktestChecksOpts) {
 	return from(Datasources.alertChecks)

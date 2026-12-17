@@ -2,13 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { PageDocsLink } from "../../../kit/SignalEmptyState"
 import { cn } from "@maple/ui/lib/utils"
-import { cardButtonClass } from "@maple/views/kit/card-button.helpers"
+import { CardLink } from "@maple/views/kit/CardButton"
 import { alertsHref, createHref } from "../../../kit/alert-links"
-import {
-	ALERT_TEMPLATES,
-	type AlertTemplate,
-	type AlertTemplateId,
-} from "../model/shared/templates"
+import { ALERT_TEMPLATES, type AlertTemplate, type AlertTemplateId } from "../model/shared/templates"
 import { Array as Arr } from "effect"
 import type { Html } from "effect/ui/html"
 import { Button, LinkButton } from "@maple/views/kit/Button"
@@ -144,18 +140,20 @@ const stepBadge = <M>(h: Html.H<M>, n: number) =>
 
 const templateTile = <M>(h: Html.H<M>, template: AlertTemplate, serviceName: string | undefined) => {
 	const tone = TILE_TONE.get(template.id)
-	return h.a
-		.class(cardButtonClass(false, cn("flex flex-col gap-1.5 p-3", tone?.hoverBorder)))
-		.attr("href", createHref({ template: template.id, serviceName }))
-		.children(
-			HStack(h, { gap: "2" }).children(
-				h.span
-					.class(cn("flex size-6 shrink-0 items-center justify-center rounded-md", tone?.glyph))
-					.children(Icon(h, template.icon, { size: 14 })),
-				Typography(h, { size: "sm", weight: "medium" }).children(template.title),
-			),
-			InlineCode(h, { size: "2xs", tone: "muted", className: "self-start" }).children(template.summary),
-		)
+	return CardLink(h, {
+		href: createHref({ template: template.id, serviceName }),
+		className: cn("flex flex-col gap-1.5 p-3", tone?.hoverBorder),
+	}).children(
+		HStack(h, { gap: "2" }).children(
+			HStack(h, {
+				as: "span",
+				justify: "center",
+				className: cn("size-6 shrink-0 rounded-md", tone?.glyph),
+			}).children(Icon(h, template.icon, { size: 14 })),
+			Typography(h, { size: "sm", weight: "medium" }).children(template.title),
+		),
+		InlineCode(h, { size: "2xs", tone: "muted", className: "self-start" }).children(template.summary),
+	)
 }
 
 /**

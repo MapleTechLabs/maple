@@ -17,11 +17,26 @@ const listEvents = (search: SecurityAuditLogSearch, cursor: string | undefined) 
 	Effect.flatMap(MapleInternalApiClient, (api) =>
 		api.auditTrail.list({
 			query: {
-				...(search.provider !== undefined ? { provider: search.provider } : undefined),
-				...(search.category !== undefined ? { category: search.category } : undefined),
-				...(search.outcome !== undefined ? { outcome: search.outcome } : undefined),
-				...(search.actor !== undefined ? { actor: search.actor } : undefined),
-				...(cursor !== undefined ? { cursor } : undefined),
+				...Option.match(Option.fromUndefinedOr(search.provider), {
+					onNone: () => undefined,
+					onSome: (provider) => ({ provider }),
+				}),
+				...Option.match(Option.fromUndefinedOr(search.category), {
+					onNone: () => undefined,
+					onSome: (category) => ({ category }),
+				}),
+				...Option.match(Option.fromUndefinedOr(search.outcome), {
+					onNone: () => undefined,
+					onSome: (outcome) => ({ outcome }),
+				}),
+				...Option.match(Option.fromUndefinedOr(search.actor), {
+					onNone: () => undefined,
+					onSome: (actor) => ({ actor }),
+				}),
+				...Option.match(Option.fromUndefinedOr(cursor), {
+					onNone: () => undefined,
+					onSome: (cursor) => ({ cursor }),
+				}),
 				limit: AUDIT_TRAIL_PAGE_LIMIT,
 			},
 		}),

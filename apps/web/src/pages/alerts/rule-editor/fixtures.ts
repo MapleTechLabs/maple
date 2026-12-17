@@ -13,10 +13,9 @@ import { resolveWindow } from "../../../data/time-range"
 import * as F from "./form-steps"
 import { previewPayload } from "../model/shared/preview"
 import { NOW } from "../../../kit/alert-test-rows"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { ListChatConnectors, RefreshChatConnectors } from "../../../kit/destination-dialog/data"
-import { Outbox } from "../../../outbox"
 import { RulePreview } from "../../../queries/alerts-core"
 import { AlertDestinationRows } from "../../../queries/alerts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
@@ -195,15 +194,6 @@ export const ruleEditorFixtureData = (answers: EditorAnswers) => {
 		RefreshAlertFlows.toLayer(() => Effect.void),
 	)
 }
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const ruleEditorFixtureLayer = (answers: EditorAnswers) =>
-	Layer.mergeAll(
-		ruleEditorFixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
 
 /** The page's props at UTC on a desktop viewport, its grants read from the session. */
 export const ruleEditorFixtureProps = (orgId: string, answers: EditorAnswers) => ({

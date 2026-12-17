@@ -11,7 +11,7 @@ import { Number as Num, Array as Arr, String as Str, Order, Record as Rec, Schem
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { VcsProviderId } from "@maple/domain/vcs"
 import { PROVIDERS } from "../../kit/providers"
-import type { ServicesSearch } from "../../route/search"
+import type { ServicesSearch, ServicesSortKey } from "../../route/search"
 import { type HealthIncident, serviceHealthCauses } from "../../kit/service-health"
 import { isResolvableSha } from "../../kit/commit-card"
 import { VCS_COMMIT_DETAILS_MAX_SHAS } from "@maple/domain/http"
@@ -133,25 +133,79 @@ const groupByEnvironment = (services: ReadonlyArray<ServiceRow>): ReadonlyArray<
 		),
 	)
 
+export type ServiceSort = Readonly<{ key: ServicesSortKey | null; dir: "asc" | "desc" }>
+
+/** The URL's sort; no `sortBy` keeps the server's order. */
+export const serviceSortOf = (search: Search): ServiceSort => ({
+	key: search.sortBy ?? null,
+	dir: search.sortDir ?? (search.sortBy === "serviceName" ? "asc" : "desc"),
+})
+
+const firstDirOf = (key: ServicesSortKey): ServiceSort["dir"] => (key === "serviceName" ? "asc" : "desc")
+
+/** A header click: a new column starts at its natural direction, the second flips it, the third resets. */
+export const nextServiceSort = (sort: ServiceSort, key: ServicesSortKey): ServiceSort => {
+	if (sort.key !== key) return { key, dir: firstDirOf(key) }
+	if (sort.dir === firstDirOf(key)) return { key, dir: sort.dir === "asc" ? "desc" : "asc" }
+	return { key: null, dir: firstDirOf(key) }
+}
+
+const sortValueOf = (service: ServiceRow, key: ServicesSortKey): number | string | undefined => {
+	if (key === "serviceName") return service.serviceName
+	if (key === "lastDeploy") {
+		const firstSeen = deployInfo(service.commits)?.firstSeen
+		return firstSeen === undefined || firstSeen === "" ? undefined : toEpochMs(firstSeen)
+	}
+	return service[key]
+}
+
+/** Stable sort within a group; rows without a value (no deploy) stay last in either direction. */
+const sortRows = (rows: ReadonlyArray<ServiceRow>, sort: ServiceSort): ReadonlyArray<ServiceRow> => {
+	const key = sort.key
+	if (key === null) return rows
+	const order: Order.Order<number | string> = (a, b) =>
+		typeof a === "number" && typeof b === "number"
+			? Order.Number(a, b)
+			: Str.localeCompare(String(b))(String(a))
+	const directed = sort.dir === "asc" ? order : Order.flip(order)
+	return Arr.sort(rows, (a: ServiceRow, b: ServiceRow) => {
+		const av = sortValueOf(a, key)
+		const bv = sortValueOf(b, key)
+		if (av === undefined || bv === undefined) return av === bv ? 0 : av === undefined ? 1 : -1
+		return directed(av, bv)
+	})
+}
+
 /** Namespace mode nests environment groups; environment mode is one anonymous outer group. */
-export const groupServices = (services: ReadonlyArray<ServiceRow>, mode: GroupBy): ReadonlyArray<Group> =>
-	mode === "namespace"
+export const groupServices = (
+	services: ReadonlyArray<ServiceRow>,
+	mode: GroupBy,
+	sort: ServiceSort = { key: null, dir: "desc" },
+): ReadonlyArray<Group> => {
+	const byEnvironment = (rows: ReadonlyArray<ServiceRow>) =>
+		Arr.map(
+			groupByEnvironment(rows),
+			([environment, envRows]) => [environment, sortRows(envRows, sort)] as const,
+		)
+	return mode === "namespace"
 		? Arr.map(
 				Arr.sort(
 					groupBy(services, (service) => service.serviceNamespace || NO_NAMESPACE),
 					([a]: readonly [string, unknown], [b]: readonly [string, unknown]) =>
 						a === NO_NAMESPACE ? 1 : b === NO_NAMESPACE ? -1 : Str.localeCompare(b)(a),
 				),
-				([namespace, rows]) => [namespace, groupByEnvironment(rows)] as const,
+				([namespace, rows]) => [namespace, byEnvironment(rows)] as const,
 			)
-		: [[NO_NAMESPACE, groupByEnvironment(services)]]
+		: [[NO_NAMESPACE, byEnvironment(services)]]
+}
 
 /** The rows in the order the table draws them, group by group: what the list keys step over. */
 export const orderedServices = (
 	services: ReadonlyArray<ServiceRow>,
 	mode: GroupBy,
+	sort?: ServiceSort,
 ): ReadonlyArray<ServiceRow> =>
-	Arr.flatMap(groupServices(services, mode), ([, environments]) =>
+	Arr.flatMap(groupServices(services, mode, sort), ([, environments]) =>
 		Arr.flatMap(environments, ([, rows]) => rows),
 	)
 

@@ -70,14 +70,16 @@ export type PopoverSpan = Readonly<{ span: AiSessionSpan; turn: SessionTurn }>
 
 /** The selected span among the session's, with its turn. */
 export const findSpan = (data: SessionData, spanId: string | undefined): PopoverSpan | undefined =>
-	spanId === undefined
-		? undefined
-		: Option.getOrUndefined(
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(spanId), (spanId) =>
+			Option.getOrUndefined(
 				Arr.findFirst(
 					Arr.flatMap(data.turns, (turn) => Arr.map(turn.spans, (span) => ({ span, turn }))),
 					({ span }) => span.spanId === spanId,
 				),
-			)
+			),
+		),
+	)
 
 const OVERLAY_VIEWS = new Set(["overview", "trace", "flow"])
 

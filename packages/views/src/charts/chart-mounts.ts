@@ -37,7 +37,6 @@ interface ChartHostModule {
 
 /** Hosts other than the full one (`./chart-host`, every definition), by name. */
 export const ChartHostName = Schema.Literals([
-	"lab",
 	"logs-volume",
 	"bar",
 	"area",
@@ -46,7 +45,6 @@ export const ChartHostName = Schema.Literals([
 ])
 export type ChartHostName = typeof ChartHostName.Type
 
-/** The landing's hosts ship here; the `/lab/charts` host lives with the app, which registers it. */
 const namedHosts = new Map<ChartHostName, () => Promise<ChartHostModule>>([
 	["logs-volume", () => import("./logs-volume-host")],
 	["bar", () => import("./bar-host")],
@@ -62,11 +60,6 @@ export const loadChartHost = (
 	name === undefined
 		? Option.some(() => import("./chart-host"))
 		: Option.fromNullishOr(namedHosts.get(name))
-
-/** The first registration of a name wins; a later one is ignored. */
-export const registerChartHost = (name: ChartHostName, load: () => Promise<ChartHostModule>): void => {
-	if (!namedHosts.has(name)) namedHosts.set(name, load)
-}
 
 /** What the chart Mount is given: everything but the spec and label, which it reads off the plot box. */
 export interface ChartHostArgs {

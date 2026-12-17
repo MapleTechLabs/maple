@@ -292,6 +292,23 @@ describe("personalized overview", () => {
 		expect(hrefOfLink(html, "Cloud cost")).toContain("timePreset=2w")
 		expect(hrefOfLink(html, "Code reviews")).toContain("timePreset=30d")
 	})
+	it("holds the suggested cards until the probes that rank them answer, so none jump in later", async () => {
+		const html = await operator({ ...LOADED, presence: null, home: { layout: AUTO, visits: [] } })
+		const text = textOf(html)
+		expect(text).not.toContain("Cloud cost")
+		expect(text).not.toContain("Code reviews")
+		expect(html).toContain('aria-busy="true"')
+		// A saved order needs no ranking, so it draws at once.
+		const saved = textOf(
+			await operator({
+				...LOADED,
+				presence: null,
+				home: { layout: { ...AUTO, order: ["cost", "reviews"] }, visits: [] },
+			}),
+		)
+		expect(saved).toContain("Cloud cost")
+		expect(saved).toContain("Code reviews")
+	})
 	it("names the infrastructure sources it could not check instead of reporting no findings", async () => {
 		const html = await operator({
 			...LOADED,

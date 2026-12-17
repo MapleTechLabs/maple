@@ -15,7 +15,7 @@ import {
 	RefreshGcpStatus,
 } from "../../../queries/gcp-infra"
 import { GcpStatus } from "../../../queries/integrations"
-import { fixtureInfraWindow, silentRequests } from "../../infra/hosts-list/fixtures"
+import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../aws-list/fixtures"
 import { type GcpListAnswers, NOW, searchOf } from "./fixture-data"
 
@@ -53,10 +53,6 @@ const listData = (answers: GcpListAnswers, isLab: boolean) =>
 					),
 		gcpRefreshes,
 	)
-
-/** Every service the list needs, app requests dropped. */
-export const gcpListFixtureLayer = (answers: GcpListAnswers) =>
-	Layer.mergeAll(listData(answers, false), silentRequests)
 
 /** The reads with the real chart env and app requests, for the shell lab's island. */
 export const gcpListIslandLayers = (answers: GcpListAnswers) =>

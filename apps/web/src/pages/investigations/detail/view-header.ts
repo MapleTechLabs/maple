@@ -24,7 +24,6 @@ import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { Menu } from "@maple/views/kit/Menu"
 import { type MenuEntry, MenuView } from "@maple/views/kit/MenuView"
-import { splitButtonClass } from "@maple/views/kit/SplitButton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
@@ -73,15 +72,17 @@ export const primaryKind = (investigation: V2Investigation): "resolve" | "restar
 		? "restart"
 		: "resolve"
 
-const MenuTrigger = <M>(
-	h: Html.H<M>,
-	label: string,
-	className: string | undefined,
-	icon: "DotsVerticalIcon" | "ChevronDownIcon",
-) =>
-	Button(h, { variant: "outline", size: "icon-sm", className, slot: "dropdown-menu-trigger" }, [
-		icon === "ChevronDownIcon" ? Icon(h, icon, { className: "size-3.5" }) : Icon(h, icon),
-	]).attr("aria-label", label)
+const MenuTrigger = <M>(h: Html.H<M>, label: string, icon: "DotsVerticalIcon" | "ChevronDownIcon") =>
+	Button(
+		h,
+		{
+			variant: "outline",
+			size: "icon-sm",
+			split: icon === "ChevronDownIcon" ? "tail" : undefined,
+			slot: "dropdown-menu-trigger",
+		},
+		[icon === "ChevronDownIcon" ? Icon(h, icon, { className: "size-3.5" }) : Icon(h, icon)],
+	).attr("aria-label", label)
 
 export type HandoffOptions<M> = Readonly<{
 	target: AgentTarget
@@ -113,7 +114,7 @@ export const HandoffButton = <M>(h: Html.H<M>, options: HandoffOptions<M>) => {
 				variant: "outline",
 				size: "sm",
 				href: agentDeepLink(options.target, options.input),
-				className: splitButtonClass("lead"),
+				split: "lead",
 			},
 			// A phone keeps "Fix" so the status actions still fit beside it.
 			[
@@ -140,14 +141,7 @@ export const HandoffButton = <M>(h: Html.H<M>, options: HandoffOptions<M>) => {
 							.class("contents")
 							.children(
 								withTrigger(
-									trigger(
-										MenuTrigger(
-											h,
-											"Choose a coding agent",
-											splitButtonClass("tail", "outline"),
-											"ChevronDownIcon",
-										),
-									),
+									trigger(MenuTrigger(h, "Choose a coding agent", "ChevronDownIcon")),
 								),
 							),
 				}),
@@ -234,12 +228,7 @@ export const HeaderActions = <M>(
 								.children(
 									withTrigger(
 										trigger(
-											MenuTrigger(
-												h,
-												"More investigation actions",
-												undefined,
-												"DotsVerticalIcon",
-											),
+											MenuTrigger(h, "More investigation actions", "DotsVerticalIcon"),
 										),
 									),
 								),

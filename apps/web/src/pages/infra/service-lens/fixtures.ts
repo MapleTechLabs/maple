@@ -16,7 +16,7 @@ import {
 } from "../../../queries/kubernetes"
 import { fixtureChartEnv } from "../container-detail/fixtures"
 import { answerEffect } from "../containers-list/fixtures"
-import { fixtureInfraWindow, silentRequests } from "../hosts-list/fixtures"
+import { fixtureInfraWindow } from "../hosts-list/fixtures"
 import type { ServiceLensAnswers } from "./fixture-data"
 
 const lensData = (answers: ServiceLensAnswers) =>
@@ -39,10 +39,6 @@ const lensData = (answers: ServiceLensAnswers) =>
 		RetryLensOverview.toLayer(() => Effect.void),
 		RetryInfraPods.toLayer(() => Effect.void),
 	)
-
-/** Every service the lens needs, app requests dropped. */
-export const serviceLensFixtureLayer = (answers: ServiceLensAnswers) =>
-	Layer.mergeAll(lensData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const serviceLensIslandLayers = (answers: ServiceLensAnswers) =>

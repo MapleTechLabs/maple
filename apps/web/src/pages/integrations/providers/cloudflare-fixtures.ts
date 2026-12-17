@@ -3,17 +3,13 @@
 /** Cloudflare's card on fixture data, for its parity and behaviour tests and the lab. */
 import { CloudflareFeatureSwitches } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Effect, Layer } from "effect"
+import { Array as Arr, Effect, Layer, Option } from "effect"
 import {
 	CHIP_ORDER,
 	zoneChoicesOf,
 } from "../../infra-integrations/model/cloudflare/integration/cloudflare-derive"
 import { savedCloudflareFeatures } from "../../infra-integrations/model/cloudflare/integration/update-cloudflare"
-import {
-	completedSwitches,
-	initFeatureSwitches,
-	toggledSwitches,
-} from "../model/feature-switches"
+import { completedSwitches, initFeatureSwitches, toggledSwitches } from "../model/feature-switches"
 import { ShowToast } from "../../../app-requests"
 import { LoadChartRuntime } from "../../../queries/chart-env"
 import { CloudflareStatus } from "../../../queries/integrations"
@@ -95,22 +91,34 @@ export const cloudflareModelOf = (c: CloudflareCase): CloudflareCardModel => {
 				: initFeatureSwitches
 	return {
 		...initCloudflareCard(),
-		...(c.zoneFilter !== undefined && {
-			zoneFilter: Arr.contains(CHIP_ORDER, c.zoneFilter) ? c.zoneFilter : "all",
-			zoneFilterIndex: FILTER_INDEX,
+		...Option.match(Option.fromUndefinedOr(c.zoneFilter), {
+			onNone: () => undefined,
+			onSome: (zoneFilter) => ({
+				zoneFilter: Arr.contains(CHIP_ORDER, zoneFilter) ? zoneFilter : "all",
+				zoneFilterIndex: FILTER_INDEX,
+			}),
 		}),
-		...(c.zoneSearch !== undefined && { zoneSearch: c.zoneSearch }),
-		...(c.zoneSort !== undefined && {
-			// One click from the default (requests, high to low): a new column starts low to high, requests flips.
-			zoneSort: { key: c.zoneSort, dir: "asc" as const },
+		...Option.match(Option.fromUndefinedOr(c.zoneSearch), {
+			onNone: () => undefined,
+			onSome: (zoneSearch) => ({ zoneSearch }),
+		}),
+		...Option.match(Option.fromUndefinedOr(c.zoneSort), {
+			onNone: () => undefined,
+			onSome: (zoneSort) => ({
+				// One click from the default (requests, high to low): a new column starts low to high, requests flips.
+				zoneSort: { key: zoneSort, dir: "asc" as const },
+			}),
 		}),
 		workersExpanded: c.workersExpanded === true,
-		...(zones !== undefined && {
-			isZonesOpen: true,
-			zoneDraft: draft,
-			zoneDraftSearch: zones.search ?? "",
-			isSavingZones: zones.isSaving === true,
-			zoneSaveError: zones.error ?? null,
+		...Option.match(Option.fromUndefinedOr(zones), {
+			onNone: () => undefined,
+			onSome: (zones) => ({
+				isZonesOpen: true,
+				zoneDraft: draft,
+				zoneDraftSearch: zones.search ?? "",
+				isSavingZones: zones.isSaving === true,
+				zoneSaveError: zones.error ?? null,
+			}),
 		}),
 		features,
 	}

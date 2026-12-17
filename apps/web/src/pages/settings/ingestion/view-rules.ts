@@ -164,14 +164,14 @@ const ruleRow = (h: H, ctx: IngestionCtx, rule: V2IngestRule, index: number, cou
 	const canManage = canManageRules(ctx.props)
 	const menuId = `ingest-rule-row-${rule.id}`
 	const action = ACTION_BADGE[rule.action.type]
-	return h.div
+	return HStack(h, {
+		gap: "3",
+		className: cn(
+			"hover:bg-surface-sunken active:bg-surface-sunken border-t px-4 py-2.5",
+			!rule.enabled && "text-muted-foreground",
+		),
+	})
 		.key(rule.id)
-		.class(
-			cn(
-				"hover:bg-surface-sunken active:bg-surface-sunken flex items-center gap-3 border-t px-4 py-2.5",
-				!rule.enabled && "text-muted-foreground",
-			),
-		)
 		.children(
 			VStack(h, {
 				gap: "1",

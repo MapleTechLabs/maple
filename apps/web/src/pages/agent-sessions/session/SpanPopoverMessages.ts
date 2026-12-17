@@ -4,11 +4,10 @@
 import type { Html } from "effect/ui/html"
 import type { AiSessionSpan } from "@maple/domain/http"
 import { callMetaLine, type SpanMessage, type SpanMessagePart } from "@maple/agent-sessions"
-import { cn } from "@maple/ui/lib/utils"
 import { tryParseJson } from "@maple/views/lib/display-text"
 import { SubtleSeparator } from "@maple/views/kit/Display"
 import { EmptyMessage } from "@maple/views/kit/Empty"
-import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { Eyebrow, type EyebrowOptions } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
 import { Panel } from "@maple/views/kit/Panel"
 import { Pressable } from "@maple/views/kit/Pressable"
@@ -37,15 +36,14 @@ const PANEL_CLAMP = 24
 /** Every popover disclosure key starts here. */
 export const POPOVER_KEY = "popover"
 
-const ROLE_TEXT = new Map([
-	["system", "text-muted-foreground"],
-	["user", "text-primary"],
-	["assistant", "text-chart-2"],
-	["tool", "text-chart-4"],
-	["reasoning", "text-chart-5"],
-])
-
-const roleColor = (role: string): string => ROLE_TEXT.get(Str.toLowerCase(role)) ?? "text-muted-foreground"
+const ROLE_TONE = new Map<string, NonNullable<EyebrowOptions["tone"]>>([
+	["system", "muted"],
+	["user", "primary"],
+	["assistant", "chart-2"],
+	["tool", "chart-4"],
+	["reasoning", "chart-5"],
+] as const)
+const roleTone = (role: string) => ROLE_TONE.get(Str.toLowerCase(role)) ?? "muted"
 
 /** A message's parts as one preview body; reasoning is labelled rather than dropped. */
 const collapsedText = (parts: ReadonlyArray<SpanMessagePart>): string =>
@@ -152,7 +150,7 @@ const ReasoningPart = (
 	h.div
 		.class("min-w-0 border-chart-5/50 border-l-2 pl-2.5")
 		.children(
-			Eyebrow(h, { variant: "mono", className: roleColor("reasoning") }, ["Reasoning"]),
+			Eyebrow(h, { variant: "mono", tone: roleTone("reasoning") }, ["Reasoning"]),
 			part.redacted || part.text === undefined
 				? Typography(h, { size: "xs", tone: "muted", as: "p", className: "italic" }).children(
 						part.redacted
@@ -192,7 +190,7 @@ const MessageBlock = (h: H, host: BodyHost, message: SpanMessage, span: AiSessio
 		: "json"
 	return VStack(h, { gap: "1.5", shrink: true }).children(
 		HStack(h, { gap: "2.5" }).children(
-			Eyebrow(h, { variant: "mono", className: cn("shrink-0", roleColor(message.role)) }, [
+			Eyebrow(h, { variant: "mono", className: "shrink-0", tone: roleTone(message.role) }, [
 				message.role,
 			]),
 			message.origin === "output" &&

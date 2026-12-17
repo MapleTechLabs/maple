@@ -252,29 +252,29 @@ export const PhaseStrip = (h: H, phases: ReadonlyArray<Phase>) =>
 		})
 		.children(
 			...Arr.map(phases, (phase) =>
-				h.li
+				VStack(h, {
+					as: "li",
+					grow: true,
+					gap: "2",
+					className: cn("min-w-44 bg-card px-4 py-3", phase.state === "active" && "bg-muted"),
+				})
 					.key(phase.name)
-					.attrs({
-						"aria-label": `${phase.name}, ${PHASE_STATE_LABEL[phase.state]}`,
-						class: cn(
-							"flex min-w-44 flex-1 flex-col gap-2 bg-card px-4 py-3",
-							phase.state === "active" && "bg-muted",
-						),
-					})
+					.attrs({ "aria-label": `${phase.name}, ${PHASE_STATE_LABEL[phase.state]}` })
 					.children(
-						h.span
-							.class(
-								cn(
-									"flex min-w-0 items-center gap-2 text-sm",
-									phase.state === "pending" || phase.state === "skipped"
-										? "text-muted-foreground"
-										: "font-medium",
-								),
-							)
-							.children(
-								PhaseMark(h, phase.state),
-								Typography(h, { truncate: true }).children(phase.name),
+						HStack(h, {
+							as: "span",
+							shrink: true,
+							gap: "2",
+							className: cn(
+								"text-sm",
+								phase.state === "pending" || phase.state === "skipped"
+									? "text-muted-foreground"
+									: "font-medium",
 							),
+						}).children(
+							PhaseMark(h, phase.state),
+							Typography(h, { truncate: true }).children(phase.name),
+						),
 						h.span
 							.attrs({
 								"aria-hidden": "true",

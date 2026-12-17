@@ -176,14 +176,13 @@ export const headroomMeter = (
 					.attr("style", styleText({ left: `${Num.multiply(tick, 100)}%` })),
 			),
 		),
-		h.p
-			.class(
-				cn(
-					"truncate font-mono text-2xs",
-					meter.breached ? "text-severity-error" : "text-muted-foreground",
-				),
-			)
-			.children(formatSignalValue(rule.signalType, value), " · ", label),
+		Typography(h, {
+			as: "p",
+			truncate: true,
+			mono: true,
+			size: "2xs",
+			tone: meter.breached ? "error" : "muted",
+		}).children(formatSignalValue(rule.signalType, value), " · ", label),
 	)
 }
 
@@ -205,9 +204,7 @@ export const routesTo = (
 	warnWhenEmpty: boolean,
 ) => {
 	if (destinations.length === 0)
-		return h.span
-			.class(cn("text-xs", warnWhenEmpty ? "text-severity-warn" : "text-muted-foreground"))
-			.children("Nobody")
+		return Typography(h, { size: "xs", tone: warnWhenEmpty ? "warning" : "muted" }).children("Nobody")
 	const names = Arr.join(
 		Arr.map(destinations, (d) => d.name),
 		", ",

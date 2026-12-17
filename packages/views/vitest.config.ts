@@ -1,9 +1,11 @@
+import { uiRuntimeChecks } from "../../scripts/ui-runtime-plugin.mjs"
 import { playwright } from "@vitest/browser-playwright"
 import { configDefaults, defineConfig } from "vitest/config"
 
 const exclude = [...configDefaults.exclude, "**/.claude/**", "**/.context/**", "**/worktrees/**"]
 
 export default defineConfig({
+	plugins: [uiRuntimeChecks({ test: true })],
 	resolve: { tsconfigPaths: true },
 	test: {
 		projects: [
@@ -22,6 +24,7 @@ export default defineConfig({
 				// Code that reads layout or dispatches real DOM events runs in Chromium.
 				test: {
 					name: "browser",
+					setupFiles: ["./vitest-setup.ts"],
 					include: ["src/**/*.browser.test.ts"],
 					exclude,
 					browser: {

@@ -9,7 +9,12 @@
  * lease or never runs (the worker dies first) is sent again. That is deliberate: a duplicate
  * alert is better than a lost one, so nothing is written before the send.
  */
-import { AlertDeliveryEvents, AlertDeliverySends, type AlertDeliverySendRow } from "@maple/db/tables"
+import {
+	AlertDeliveryEvents,
+	AlertDeliverySends,
+	ErrorNotificationDeliveries,
+	type AlertDeliverySendRow,
+} from "@maple/db/tables"
 import type { AlertDestinationId, AlertPersistenceError, OrgId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Array as Arr, Duration, Effect, Number as Num } from "effect"
@@ -18,7 +23,8 @@ import type { DispatchResult } from "./context"
 
 /**
  * Far longer than any delivery's retries (minutes) or the late page repair (a day). A row whose
- * delivery is still queued or processing is kept past it, so a reclaim can always find it.
+ * delivery (an alert delivery or an error notice in the outbox) is still queued or processing is
+ * kept past it, so a reclaim can always find it.
  */
 export const SEND_LEDGER_RETENTION_MS = Duration.toMillis(Duration.days(7))
 const PRUNE_BATCH_LIMIT = 500
@@ -122,6 +128,18 @@ export const makeDeliverySendLedger = (dbExecute: DbExecute) => {
 									e.orgId.eq($.orgId),
 									e.destinationId.eq($.destinationId),
 									e.status.in_("queued", "processing"),
+								]),
+						),
+					),
+					PG.not(
+						PG.exists(
+							PG.from(ErrorNotificationDeliveries, "n")
+								.select(() => ({ one: PG.lit(1) }))
+								.where((n) => [
+									n.deliveryKey.eq($.deliveryKey),
+									n.orgId.eq($.orgId),
+									n.destinationId.eq($.destinationId),
+									n.status.in_("queued", "processing"),
 								]),
 						),
 					),

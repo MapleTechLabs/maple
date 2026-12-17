@@ -119,14 +119,14 @@ export interface ServiceNodeData {
 }
 
 const PLATFORM_COLORS: Record<ServicePlatform | "unknown", string> = {
-	kubernetes: "oklch(0.62 0.16 250)",
+	kubernetes: "var(--map-kubernetes)",
 	cloudflare: CLOUDFLARE_COLOR,
-	gcp: "oklch(0.63 0.2 27)",
+	gcp: "var(--map-gcp)",
 	// Vercel's mark is monochrome; a cool violet keeps it apart from "unknown"'s slate.
-	vercel: "oklch(0.6 0.16 300)",
-	lambda: "oklch(0.7 0.18 60)",
-	web: "oklch(0.65 0.15 145)",
-	unknown: "oklch(0.55 0.02 270)",
+	vercel: "var(--map-vercel)",
+	lambda: "var(--map-lambda)",
+	web: "var(--map-web)",
+	unknown: "var(--map-unknown)",
 } satisfies Record<ServicePlatform | "unknown", string>
 
 export function getPlatformColor(platform: ServicePlatform | undefined): string {
@@ -163,7 +163,7 @@ export function getServiceMapNodeColor(
 		// Match the dotted namespace box's hue so the collapsed node reads as
 		// "that box, folded up" — except in health mode, where health wins.
 		if (mode === "health") return getHealthColor(data.errorRate)
-		return `oklch(0.66 0.12 ${getValueHue(data.label) ?? 0})`
+		return `oklch(from var(--map-namespace) l c ${getValueHue(data.label) ?? 0})`
 	}
 	switch (mode) {
 		case "health":
@@ -211,8 +211,6 @@ export const dbNodeId = (system: string, namespace: string) =>
 	`${DB_NODE_PREFIX}${encodeIdComponent(system)}:${encodeIdComponent(namespace)}`
 export const edgeIdFor = (source: string, target: string) =>
 	`${EDGE_ID_PREFIX}${encodeIdComponent(source)}:${encodeIdComponent(target)}`
-
-export const isDbNodeId = (id: string) => Str.startsWith(DB_NODE_PREFIX)(id)
 
 /** Synthetic node id prefix for a collapsed namespace's aggregate node. */
 export const NS_AGGREGATE_PREFIX = "nsagg:"
@@ -665,7 +663,7 @@ function assignDbNamespaces(
 		const target = nodeById.get(edge.target)
 		if (target?.data.kind !== "database") continue
 		const source = nodeById.get(edge.source)
-		const ns = source === undefined ? undefined : nodeNamespace(source)
+		const ns = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(source), nodeNamespace))
 		const prior = shared.get(edge.target)
 		shared.set(edge.target, ns === undefined || (prior !== undefined && prior !== ns) ? null : ns)
 	}
@@ -845,7 +843,9 @@ function computeLayers(
 		// Left-to-right: order by neighbors in previous layer
 		for (let li = 1; li < layerIndices.length; li = Num.increment(li)) {
 			const layerIndex = layerIndices[li]
-			const group = layerIndex === undefined ? undefined : layerGroups.get(layerIndex)
+			const group = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(layerIndex), (layerIndex) => layerGroups.get(layerIndex)),
+			)
 			if (!group) continue
 			barySort(group, (id) => reverseAdj.get(id) ?? [])
 			updatePositions()
@@ -853,7 +853,9 @@ function computeLayers(
 		// Right-to-left: order by neighbors in next layer
 		for (let li = Num.subtract(layerIndices.length, 2); li >= 0; li = Num.decrement(li)) {
 			const layerIndex = layerIndices[li]
-			const group = layerIndex === undefined ? undefined : layerGroups.get(layerIndex)
+			const group = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(layerIndex), (layerIndex) => layerGroups.get(layerIndex)),
+			)
 			if (!group) continue
 			barySort(group, (id) => adjacency.get(id) ?? [])
 			updatePositions()

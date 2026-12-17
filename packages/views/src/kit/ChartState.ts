@@ -4,7 +4,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { TONE_BORDER, TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { ChartSkeleton, type ChartSkeletonVariant } from "./ChartSkeleton"
 import { styleText } from "./style-text"
 
@@ -18,7 +18,11 @@ type BoxOptions = Readonly<{ height?: number | undefined; className?: string | u
 const StateBox = <M>(h: Html.H<M>, options: BoxOptions) =>
 	h.div.attrs({
 		class: cn("w-full", options.height === undefined && "h-full", options.className),
-		style: options.height === undefined ? undefined : styleText({ height: `${options.height}px` }),
+		style: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(options.height), (height) =>
+				styleText({ height: `${height}px` }),
+			),
+		),
 	})
 
 /** Three gridlines and a dashed baseline, masked out behind the message. */
@@ -28,7 +32,7 @@ const EmptyAxes = <M>(h: Html.H<M>) =>
 			"aria-hidden": "true",
 			viewBox: "0 0 100 100",
 			preserveAspectRatio: "none",
-			class: "text-current pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_at_center,transparent_25%,black_75%)]",
+			class: "text-current pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_60%_55%_at_center,transparent_45%,black_90%)]",
 		})
 		.children(
 			Arr.map([20, 44, 68], (y) =>
@@ -64,7 +68,12 @@ export const ChartEmpty = <M, const C extends View.Children<M>>(
 ) =>
 	StateBox(h, {
 		height: options.height,
-		className: cn(MESSAGE_BASE, "relative text-muted-foreground", options.className),
+		className: cn(
+			MESSAGE_BASE,
+			"relative text-muted-foreground",
+			options.height === undefined && "min-h-[120px]",
+			options.className,
+		),
 	}).children(
 		EmptyAxes(h),
 		h.div

@@ -30,8 +30,15 @@ const element = <M>(h: Html.H<M>, as: NonNullable<StackOptions["as"]>) => {
 }
 
 /** A flex row, items centred unless `align` says otherwise. */
-export const HStack = <M>(h: Html.H<M>, options: StackOptions = {}) =>
-	element(h, options.as ?? "div").class(hstackClass(options))
+export function HStack<M, A extends NonNullable<StackOptions["as"]>>(
+	h: Html.H<M>,
+	options: StackOptions & { as: A },
+): Html.H<M>[A]
+export function HStack<M>(h: Html.H<M>, options?: StackOptions & { as?: "div" | undefined }): Html.H<M>["div"]
+export function HStack<M>(h: Html.H<M>, options?: StackOptions): ReturnType<typeof element<M>>
+export function HStack<M>(h: Html.H<M>, options: StackOptions = {}) {
+	return element(h, options.as ?? "div").class(hstackClass(options))
+}
 
 /** A flex column. */
 export const VStack = <M>(h: Html.H<M>, options: StackOptions = {}) =>

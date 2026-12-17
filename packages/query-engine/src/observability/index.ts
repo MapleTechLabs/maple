@@ -79,7 +79,6 @@ export {
 	searchSessions,
 	getSessionTranscript,
 	type SearchSessionsInput,
-	type SessionTranscriptOutput,
 	type SessionReplaysListOutput,
 } from "./session-events"
 export {

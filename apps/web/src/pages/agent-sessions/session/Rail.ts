@@ -13,7 +13,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Meter, SegmentedBar } from "@maple/views/kit/Meter"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { DetectedModel } from "../model/kit/detected-models"
 import { TOKEN_BUCKETS } from "../model/kit/token-buckets"
 import { SectionHeading } from "../../../kit/SectionHeading"
@@ -115,9 +115,11 @@ const CostSection = <M>(h: Html.H<M>, summary: SessionSummary, detect: (model: s
 	return RailSection(
 		h,
 		"Cost by model",
-		summary.cost === undefined
-			? undefined
-			: Typography(h, { size: "xs", tone: "primary", mono: true }).children(formatCost(summary.cost)),
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(summary.cost), (cost) =>
+				Typography(h, { size: "xs", tone: "primary", mono: true }).children(formatCost(cost)),
+			),
+		),
 		[
 			...(summary.models.length === 0
 				? [Typography(h, { size: "xs", tone: "muted", as: "p" }).children("no model calls")]

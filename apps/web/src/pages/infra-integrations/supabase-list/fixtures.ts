@@ -14,7 +14,7 @@ import {
 	RetrySupabaseInsights,
 	RetrySupabaseIssues,
 } from "../../../queries/supabase"
-import { fixtureInfraWindow, silentRequests } from "../../infra/hosts-list/fixtures"
+import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../railway-list/fixtures"
 import { NOW, type SupabaseAnswers, type SupabaseSearch } from "./fixture-data"
 
@@ -32,10 +32,6 @@ const supabaseData = (answers: SupabaseAnswers) =>
 		RetrySupabaseIssues.toLayer(() => Effect.void),
 		RetrySupabaseInsights.toLayer(() => Effect.void),
 	)
-
-/** Every service the Supabase list needs, app requests dropped. */
-export const supabaseFixtureLayer = (answers: SupabaseAnswers) =>
-	Layer.mergeAll(supabaseData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const supabaseIslandLayers = (answers: SupabaseAnswers) =>

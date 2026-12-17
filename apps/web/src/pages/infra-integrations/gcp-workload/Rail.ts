@@ -5,14 +5,19 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
 import type { GcpResource } from "@maple/domain/http"
-import { DetailRailField, DetailRailGroup, DetailRailMetaRow } from "@maple/views/kit/DetailRail"
+import {
+	DetailRailField,
+	DetailRailGroup,
+	DetailRailLink,
+	DetailRailMetaRow,
+} from "@maple/views/kit/DetailRail"
 import { Icon } from "@maple/views/kit/Icon"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import type { IconName } from "@maple/views/kit/icon.helpers"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import type { GcpConsoleLinks } from "../model/gcp/inventory"
 import { gcpStateLabel } from "../model/gcp/tabs"
 import type { GcpRailFact } from "../model/gcp/workload-signals"
@@ -35,9 +40,6 @@ const FACT_TONE = {
 	crit: "text-severity-error",
 } as const
 
-const RAIL_LINK =
-	"group -mx-2 flex h-8 items-center gap-2 rounded-md px-2 text-xs text-foreground-soft hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground"
-
 const Label = <M>(h: Html.H<M>, text: string) =>
 	Typography(h, { truncate: true, className: "min-w-0 flex-1" }).children(text)
 
@@ -53,17 +55,20 @@ const LinkBody = <M>(h: Html.H<M>, name: IconName, text: string): ReadonlyArray<
 	Chevron(h),
 ]
 
-const RailLink = <M>(h: Html.H<M>, href: string) => h.a.attrs({ class: RAIL_LINK, href })
-
 const ExternalLink = <M>(h: Html.H<M>, href: string, name: IconName, text: string) =>
-	h.a.attrs({ class: RAIL_LINK, href, rel: "noreferrer", target: "_blank" }).children(
-		Icon(h, name, { size: 14, className: "shrink-0 text-muted-foreground group-hover:text-foreground" }),
-		Label(h, text),
-		Icon(h, "ExternalLinkIcon", {
-			size: 12,
-			className: "shrink-0 text-foreground-faint group-hover:text-foreground",
-		}),
-	)
+	DetailRailLink(h, href)
+		.attrs({ rel: "noreferrer", target: "_blank" })
+		.children(
+			Icon(h, name, {
+				size: 14,
+				className: "shrink-0 text-muted-foreground group-hover:text-foreground",
+			}),
+			Label(h, text),
+			Icon(h, "ExternalLinkIcon", {
+				size: 12,
+				className: "shrink-0 text-foreground-faint group-hover:text-foreground",
+			}),
+		)
 
 /** Rail keys in sentence case; the signal modules keep lowercase keys for their own prose. */
 const railKey = (label: string): string => {
@@ -76,7 +81,9 @@ const FactRow = <M>(h: Html.H<M>, fact: GcpRailFact) =>
 	DetailRailMetaRow(h, {
 		label: railKey(fact.label),
 		value: fact.value,
-		valueClassName: fact.tone === undefined ? undefined : FACT_TONE[fact.tone],
+		valueClassName: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(fact.tone), (tone) => FACT_TONE[tone]),
+		),
 	})
 
 export type RailOptions = Readonly<{
@@ -149,7 +156,7 @@ export const WorkloadRail = <M>(h: Html.H<M>, options: RailOptions) => {
 							}).children(
 								`No service named ${options.traced.name} sent spans in this window, so Google Cloud's metrics are all there is.`,
 							)
-						: RailLink(
+						: DetailRailLink(
 								h,
 								hrefOf(
 									AppRoute.Service({
@@ -163,7 +170,7 @@ export const WorkloadRail = <M>(h: Html.H<M>, options: RailOptions) => {
 							),
 				),
 		DetailRailGroup(h, "Explore").children(
-			RailLink(
+			DetailRailLink(
 				h,
 				hrefOf(
 					AppRoute.Logs({
@@ -177,13 +184,13 @@ export const WorkloadRail = <M>(h: Html.H<M>, options: RailOptions) => {
 			).children(...LinkBody(h, "FileIcon", "Logs")),
 			tracedService === null
 				? null
-				: RailLink(
+				: DetailRailLink(
 						h,
 						hrefOf(AppRoute.Traces({ search: { ...timeSearch, services: [tracedService] } })),
 					).children(...LinkBody(h, "PulseIcon", "Traces")),
 			options.serviceMap === undefined && tracedService === null
 				? null
-				: RailLink(
+				: DetailRailLink(
 						h,
 						hrefOf(
 							AppRoute.ServiceMap({

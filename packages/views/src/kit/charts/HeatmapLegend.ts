@@ -49,7 +49,8 @@ export const HeatmapLegend = <M>(h: Html.H<M>, inputs: HeatmapLegendInputs) => {
 						h.div.attrs({
 							class: "flex-1 rounded-sm",
 							style: styleText({
-								"background-color": inputs.colorAt(
+								"background-color": "var(--series-color)",
+								"--series-color": inputs.colorAt(
 									valueAtRampPosition(
 										Num.divideUnsafe(Num.sum(index, 0.5), LEGEND_STEPS),
 										domain,

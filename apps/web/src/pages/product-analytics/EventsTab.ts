@@ -100,12 +100,15 @@ const Stats = (h: H, state: ViewState, rows: ReadonlyArray<EventRow>, isCapped: 
 			eyebrow: "Top custom event",
 			value: top?.eventName ?? "–",
 			valueClassName: "truncate font-mono text-lg",
-			subline:
-				top === undefined
-					? undefined
-					: `${formatNumber(top.persons)} ${pluralize(top.persons, "person", "people")}${
+			subline: Option.getOrUndefined(
+				Option.map(
+					Option.fromUndefinedOr(top),
+					(top) =>
+						`${formatNumber(top.persons)} ${pluralize(top.persons, "person", "people")}${
 							isCapped ? ` · of the top ${EVENTS_LIMIT} names` : ""
 						}`,
+				),
+			),
 		}),
 	)
 }

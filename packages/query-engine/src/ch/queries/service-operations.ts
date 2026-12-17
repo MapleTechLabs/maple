@@ -295,12 +295,6 @@ export interface ServiceOperationsTimeseriesOpts {
 	bucketSeconds?: number
 }
 
-export interface ServiceOperationsTimeseriesOutput {
-	readonly bucket: DateTime.Utc
-	readonly spanName: string
-	readonly count: number
-}
-
 export const serviceOperationsTimeseriesRowSchema = Schema.Struct({
 	bucket: DateTimeUtcFromWarehouse,
 	spanName: Schema.String,
