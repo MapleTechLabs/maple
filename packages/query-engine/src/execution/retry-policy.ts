@@ -48,8 +48,9 @@ export const retryRead = <A, E, R>(
 	attempt: Effect.Effect<A, E, R>,
 	pipe: string,
 	attemptMs: number | undefined,
+	probe = false,
 ) => {
-	if (attemptMs === undefined) return Effect.retry(attempt, transientRetry)
+	if (attemptMs === undefined) return probe ? attempt : Effect.retry(attempt, transientRetry)
 
 	const deadline = (ms: number, label: string) =>
 		Effect.timeoutOrElse({
@@ -62,8 +63,9 @@ export const retryRead = <A, E, R>(
 					}),
 				),
 		})
-	return attempt.pipe(
-		deadline(attemptMs, "client"),
+	const bounded = attempt.pipe(deadline(attemptMs, "client"))
+	if (probe) return bounded
+	return bounded.pipe(
 		Effect.retry(transientRetry),
 		deadline(
 			Num.sum(
