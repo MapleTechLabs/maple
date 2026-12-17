@@ -5,6 +5,7 @@ import { SmartAlertsShadowPersistenceError } from "@maple/domain/http"
 import type { AlertDestinationId, OrgId } from "@maple/primitives"
 import {
 	Array as Arr,
+	Cause,
 	Clock,
 	Context,
 	Duration,
@@ -18,6 +19,7 @@ import {
 	String as Str,
 } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { Env } from "@maple/backend/platform/Env"
 import { NotificationDispatcher, type NotificationRequest } from "./NotificationDispatcher"
@@ -156,7 +158,8 @@ export const sendOutcome = (
 	Option.match(answer, {
 		onNone: () => "timeout",
 		onSome: ({ delivered, failed, skipped = 0 }) => {
-			if (Num.subtract(delivered, skipped) > 0) return failed === 0 ? "delivered" : "partial"
+			if (Num.subtract(delivered, skipped) > 0)
+				return failed === 0 && skipped === 0 ? "delivered" : "partial"
 			if (failed > 0) return "failed"
 			return skipped > 0 ? "skipped" : "no_destination"
 		},
@@ -234,18 +237,19 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 					)
 				// No answer in time: the claim runs out and a later pass sends it again under the same key.
 				if (Option.isNone(answer)) return REFUSED
-				const { delivered, failed, skipped } = answer.value
+				const { delivered, failed, skipped = 0 } = answer.value
 				// A destination that chose to send nothing did not take it: with no other, it stays unsent.
-				if (Num.subtract(delivered, skipped ?? 0) === 0) return failed === 0 ? NOT_SENT : REFUSED
+				if (Num.subtract(delivered, skipped) === 0) return failed === 0 ? NOT_SENT : REFUSED
 				const now = yield* Clock.currentTimeMillis
-				// While a destination still refuses, the claim stays and a later pass tries that one
-				// again: the send ledger answers for the ones that already took it.
+				// While a destination still refuses or sends nothing, the claim stays and a later pass
+				// asks that one again: the send ledger answers for the ones that already took it.
+				const isSettled = failed === 0 && skipped === 0
 				yield* dbExecute((db) =>
 					db.run(
 						PG.update(SmartAlertsShadowDecisions)
 							.set({
 								notifiedAt: row.notifiedAt ?? now,
-								...(failed === 0 ? { notifyClaimedAt: null } : undefined),
+								...(isSettled ? { notifyClaimedAt: null } : undefined),
 							})
 							.where(($) => [
 								$.orgId.eq(orgId),
@@ -352,7 +356,16 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 							startedAt < stopAt && isNotifiedKind(row.decision)
 								? notifyOne(orgId, row, row.decision, pageMinuteOf(row), destinationIds).pipe(
 										// One decision's database error is its own: the sends beside it carry on.
-										Effect.orElseSucceed(() => REFUSED),
+										Effect.catch((error) =>
+											Effect.logWarning("Smart Alerts send could not be recorded").pipe(
+												Effect.annotateLogs({
+													orgId,
+													"maple.smart_alerts.decision": row.decision,
+													error: summarizeCause(Cause.fail(error)),
+												}),
+												Effect.as(REFUSED),
+											),
+										),
 									)
 								: Effect.succeed(NOT_SENT),
 						)
