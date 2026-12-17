@@ -25,7 +25,7 @@ export { MIN_SAMPLED_RATE, inspectTrace, isRedundantTreeAttribute } from "./insp
 export { locateTrace } from "./locate-trace"
 export { spanDetail, type SpanDetailInput, type SpanDetailResult } from "./span-detail"
 // The agent tools decode a span's flags the way the span panel does.
-export { spanFlagBits, spanFlagsHex } from "@maple/query-client"
+export { spanFidelity, spanFlagBits, spanFlagsHex } from "@maple/query-client"
 export { linkedFrom, type LinkedFromInput, type LinkedFromResult, type LinkingSpan } from "./linked-from"
 export {
 	traceIndexMeasures,

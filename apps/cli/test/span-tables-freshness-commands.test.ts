@@ -129,6 +129,47 @@ describeWithChdb("span and freshness reads on chDB", () => {
 		})
 	})
 
+	test("flags and dropped counts the row does not carry are left out, never printed as null", async () => {
+		const read = await onStore(spanDetail({ traceId: TRACE, spanId: SPAN }))
+		const unknown = toSpanInspectOutput(
+			{
+				...read,
+				flags: null,
+				droppedAttributesCount: null,
+				droppedEventsCount: null,
+				droppedLinksCount: null,
+			},
+			Option.none(),
+		)
+		const FIELDS = [
+			"flags",
+			"sampledFlag",
+			"parentIsRemote",
+			"droppedAttributesCount",
+			"droppedEventsCount",
+			"droppedLinksCount",
+		]
+		expect(Arr.filter(FIELDS, (field) => field in unknown)).toEqual([])
+		const known = toSpanInspectOutput(
+			{
+				...read,
+				flags: 0x301,
+				droppedAttributesCount: 12,
+				droppedEventsCount: 0,
+				droppedLinksCount: null,
+			},
+			Option.none(),
+		)
+		expect(known).toMatchObject({
+			flags: 0x301,
+			sampledFlag: true,
+			parentIsRemote: true,
+			droppedAttributesCount: 12,
+			droppedEventsCount: 0,
+		})
+		expect("droppedLinksCount" in known).toBe(false)
+	})
+
 	test("a hint far from the span still finds it, and says the read was widened", async () => {
 		const at = seconds(AT_MS - 48 * HOUR_MS)
 		const output = toSpanInspectOutput(

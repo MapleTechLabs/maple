@@ -46,6 +46,7 @@ import {
 	findSlowTraces as obsFindSlowTraces,
 	topOperations as obsTopOperations,
 	metricExemplars as obsMetricExemplars,
+	spanFidelity,
 	type MineLogPatternsOutput,
 	type SearchLogsOutput,
 	type SearchTracesOutput,
@@ -401,13 +402,27 @@ export const toSpanInspectOutput = (
 	result: SpanDetailResult,
 	at: Option.Option<string>,
 ): SpanInspectOutput => {
-	const { span, spanAttributes, resourceAttributes, widened, ...rest } = result
+	const {
+		span,
+		spanAttributes,
+		resourceAttributes,
+		widened,
+		flags,
+		droppedAttributesCount,
+		droppedEventsCount,
+		droppedLinksCount,
+		...rest
+	} = result
 	const platform = result.found
 		? Option.fromUndefinedOr(detectPlatform(spanAttributes, resourceAttributes))
 		: Option.none()
 	return {
 		...rest,
 		...span,
+		// Unknown is left out, as the hosted tool does: a null count must never read as 0.
+		...(result.found
+			? spanFidelity({ flags, droppedAttributesCount, droppedEventsCount, droppedLinksCount })
+			: undefined),
 		...Option.match(platform, { onNone: () => undefined, onSome: (platform) => ({ platform }) }),
 		attributes: spanAttributes,
 		resourceAttributes,

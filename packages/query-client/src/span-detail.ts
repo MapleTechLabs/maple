@@ -75,6 +75,45 @@ export const spanFlagBits = (flags: number | null | undefined): SpanFlagBits =>
 					: Option.none(),
 			}
 
+/**
+ * The span's flags and what its SDK dropped at its limits. A field the row does not carry is
+ * left out: an unknown count must never read as 0.
+ */
+export const spanFidelity = (result: {
+	readonly flags?: number | null | undefined
+	readonly droppedAttributesCount?: number | null | undefined
+	readonly droppedEventsCount?: number | null | undefined
+	readonly droppedLinksCount?: number | null | undefined
+}) => {
+	const bits = spanFlagBits(result.flags)
+	return {
+		...Option.match(Option.fromNullishOr(result.flags), {
+			onNone: () => undefined,
+			onSome: (flags) => ({ flags }),
+		}),
+		...Option.match(bits.sampled, {
+			onNone: () => undefined,
+			onSome: (sampledFlag) => ({ sampledFlag }),
+		}),
+		...Option.match(bits.parentIsRemote, {
+			onNone: () => undefined,
+			onSome: (parentIsRemote) => ({ parentIsRemote }),
+		}),
+		...Option.match(Option.fromNullishOr(result.droppedAttributesCount), {
+			onNone: () => undefined,
+			onSome: (droppedAttributesCount) => ({ droppedAttributesCount }),
+		}),
+		...Option.match(Option.fromNullishOr(result.droppedEventsCount), {
+			onNone: () => undefined,
+			onSome: (droppedEventsCount) => ({ droppedEventsCount }),
+		}),
+		...Option.match(Option.fromNullishOr(result.droppedLinksCount), {
+			onNone: () => undefined,
+			onSome: (droppedLinksCount) => ({ droppedLinksCount }),
+		}),
+	}
+}
+
 /** The flags as the wire spells them: `0x301`. */
 export const spanFlagsHex = (flags: number): string => `0x${Str.padStart(2, "0")(flags.toString(16))}`
 

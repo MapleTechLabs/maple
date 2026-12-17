@@ -31,7 +31,6 @@ import {
 	linkBlocks,
 	linkedFromBlocks,
 	oneIn,
-	spanFidelity,
 	spanInfraTargets,
 } from "../lib/span-detail-fields"
 import { InspectSpanOutput } from "@maple/domain/mcp-outputs"
@@ -41,6 +40,7 @@ import {
 	linkedFrom,
 	MIN_SAMPLED_RATE,
 	spanDetail,
+	spanFidelity,
 	type SpanDetailResult,
 } from "@maple/query-engine/observability"
 import { AI_SESSION_SPANS_MAX_SPANS, GetAiSessionSpansRequest, TraceIdHex } from "@maple/domain/http"
