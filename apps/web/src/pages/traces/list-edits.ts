@@ -97,6 +97,33 @@ export const withRootOnlyToggled = (search: Search): Search => {
 	return perSpan.sortBy === "spanCount" ? { ...perSpan, sortBy: undefined, sortDir: undefined } : perSpan
 }
 
+const some = (values: ReadonlyArray<unknown> | undefined) => values !== undefined && values.length > 0
+
+/** A filter on the root span is set: everything a search can narrow by but the services. */
+const filtersOnRootSpan = (search: Search): boolean =>
+	search.hasError !== undefined ||
+	search.minDurationMs !== undefined ||
+	search.maxDurationMs !== undefined ||
+	some(search.spanNames) ||
+	some(search.excludedSpanNames) ||
+	some(search.httpMethods) ||
+	some(search.excludedHttpMethods) ||
+	some(search.httpStatusCodes) ||
+	some(search.excludedHttpStatusCodes) ||
+	some(search.deploymentEnvs) ||
+	some(search.excludedDeploymentEnvs) ||
+	some(search.namespaces) ||
+	some(search.excludedNamespaces) ||
+	some(search.attributeFilters) ||
+	some(search.resourceAttributeFilters)
+
+/**
+ * A trace with no stored root has no root span to filter on, and the engine refuses such a filter
+ * beside `root`. The filter was asked for last, so it stays and the root filter goes.
+ */
+const leavingRootless = (search: Search): Search =>
+	search.root !== undefined && filtersOnRootSpan(search) ? { ...search, root: undefined } : search
+
 /** The toolbar search's text: one root span name matched by `contains`, else none. */
 export const spanSearchTextOf = (search: Search): string =>
 	search.spanNameMatchMode === "contains" && search.spanNames?.length === 1
@@ -105,18 +132,18 @@ export const spanSearchTextOf = (search: Search): string =>
 
 /**
  * The toolbar search replaces the root span filter with a `contains` match, and drops a where
- * clause, whose text would no longer say what the list shows.
+ * clause, whose text would no longer say what the list shows. Text leaves the rootless list.
  */
 export const withSpanSearch = (search: Search, text: string): Search => {
 	const trimmed = Str.trim(text)
 	if (trimmed === spanSearchTextOf(search)) return search
 	if (trimmed === "" && search.spanNameMatchMode !== "contains") return search
-	return {
+	return leavingRootless({
 		...search,
 		whereClause: undefined,
 		spanNames: trimmed === "" ? undefined : [trimmed],
 		spanNameMatchMode: trimmed === "" ? undefined : "contains",
-	}
+	})
 }
 
 const copy = (values: ReadonlyArray<string> | undefined) =>
@@ -142,7 +169,7 @@ const asSearchLike = (search: Search): TracesSearchLike => ({
 /** `applyWhereClause`: every param a clause can own is replaced by what this clause (and the rest) sets. */
 export const withClause = (search: Search, clause: string): Search => {
 	const next = applyWhereClause(asSearchLike(search), clause)
-	return {
+	return leavingRootless({
 		...clearedWhereClause(search),
 		whereClause: next.whereClause,
 		services: next.services,
@@ -167,5 +194,5 @@ export const withClause = (search: Search, clause: string): Search => {
 		excludedNamespaces: next.excludedNamespaces,
 		excludedHttpMethods: next.excludedHttpMethods,
 		excludedHttpStatusCodes: next.excludedHttpStatusCodes,
-	}
+	})
 }

@@ -26,6 +26,7 @@ import {
 	tracesListFixtureProps,
 } from "./fixtures"
 import type { Search } from "./list-derive"
+import { withClause, withSpanSearch } from "./list-edits"
 import {
 	CompleteReloadSpin,
 	TracesListMessage,
@@ -362,6 +363,23 @@ describe("traces list: span count and the root state", () => {
 				assert.strictEqual(sentSearchOf(plain).sortBy, "durationMs")
 			}),
 		))
+
+	it("a span search or a where clause over the missing-root list leaves it: no root span is there to match", () => {
+		const rootless: Search = { root: "missing", services: ["checkout"] }
+		const searched = withSpanSearch(rootless, "retry")
+		assert.isUndefined(searched.root)
+		assert.deepStrictEqual(searched.spanNames, ["retry"])
+		assert.deepStrictEqual(searched.services, ["checkout"])
+		// Clearing the text is no filter: the list stays where it is.
+		assert.strictEqual(withSpanSearch(rootless, "  ").root, "missing")
+
+		const filtered = withClause(rootless, "has_error = true")
+		assert.isUndefined(filtered.root)
+		assert.strictEqual(filtered.hasError, true)
+		// A clause that names services alone still applies to traces with no root.
+		assert.strictEqual(withClause(rootless, 'service.name = "checkout"').root, "missing")
+		assert.strictEqual(withClause(rootless, "").root, "missing")
+	})
 
 	it("leaving the root-only list drops the filters only the trace index answers", () =>
 		story(
