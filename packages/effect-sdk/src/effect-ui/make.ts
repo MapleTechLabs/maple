@@ -130,11 +130,12 @@ export const observe = (options: MapleEffectUiObserveOptions): Layer.Layer<never
  * Whether a pending child's name may go on a capped navigation. A `dropSpan` predicate needs the
  * finished span, so with one set no names are copied.
  */
-const exportableName =
-	(config: MapleEffectUiConfig) =>
-	(name: string): boolean =>
-		config.dropSpan === undefined &&
-		!Arr.some(config.dropSpanNames ?? [], (prefix) => Str.startsWith(prefix)(name))
+const exportableName = (config: MapleEffectUiConfig): ((name: string) => boolean) => {
+	// Snapshot the rules at startup, as the exporter does.
+	const hasPredicate = config.dropSpan !== undefined
+	const prefixes = Arr.fromIterable(config.dropSpanNames ?? [])
+	return (name) => !hasPredicate && !Arr.some(prefixes, (prefix) => Str.startsWith(prefix)(name))
+}
 
 export const make = (config: MapleEffectUiConfig): MapleEffectUi => {
 	const routeName = config.routeName
