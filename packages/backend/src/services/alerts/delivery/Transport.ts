@@ -142,6 +142,7 @@ export interface EffectTransport<Config> {
 
 /** One alert, addressed to a channel in one of the org's linked chat workspaces. */
 export interface ChatAlertPost {
+	readonly timeoutMs?: number
 	readonly orgId: OrgId
 	/** The `chat_workspaces` row id, not the platform's. */
 	readonly workspaceId: ChatWorkspaceId

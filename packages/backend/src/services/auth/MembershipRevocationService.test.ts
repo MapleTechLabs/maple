@@ -8,7 +8,13 @@ import { ConfigProvider, Effect, Layer, Option, Order, Schema, Array as Arr } fr
 import { Env } from "@maple/backend/platform/Env"
 import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
 import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	makeStatementRecorder,
+	queryFirstRow,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import type { AuditAction } from "@maple/backend/services/audit/audit-actions"
@@ -1115,12 +1121,7 @@ describe("MembershipRevocationService", () => {
 			const db = createTestDb(createdDbs)
 			const secondLeaver = Schema.decodeSync(UserId)("user_leaver_2")
 			const destId = "11111111-1111-4111-8111-111111111111"
-			const seenSql: Array<string> = []
-			const origQuery = db.pglite.query.bind(db.pglite)
-			db.pglite.query = ((sql: string, params?: Array<unknown>) => {
-				seenSql.push(sql)
-				return origQuery(sql, params)
-			}) as typeof db.pglite.query
+			const recorder = makeStatementRecorder()
 			return Effect.gen(function* () {
 				const revocation = yield* MembershipRevocationService
 				yield* seedEmailDestination(db, destId, orgId, [userId, secondLeaver, stayerId])
@@ -1131,7 +1132,7 @@ describe("MembershipRevocationService", () => {
 						revocation.revokeMembership(orgId, secondLeaver),
 					],
 					{ concurrency: 2 },
-				)
+				).pipe(Effect.withTracer(recorder.tracer))
 
 				const row = yield* Effect.promise(() =>
 					queryFirstRow<{ config_json: { memberUserIds: Array<string> }; enabled: boolean }>(
@@ -1145,7 +1146,7 @@ describe("MembershipRevocationService", () => {
 				// Pin that the per-destination read acquires a row-level FOR UPDATE lock so concurrent
 				// Postgres sessions cannot lose an update even outside single-connection PGlite.
 				expect(
-					Arr.some(seenSql, (sql) =>
+					Arr.some(recorder.statements(), (sql) =>
 						/from\s+"?alert_destinations"?[\s\S]*\bfor\s+update\b/iu.test(sql),
 					),
 				).toBe(true)

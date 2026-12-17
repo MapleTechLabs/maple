@@ -24,13 +24,10 @@ import { MobilePushService } from "@maple/backend/services/push/MobilePushServic
 import type { FlowComponentOutcome } from "@maple/backend/services/status-pages/auto-incidents"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { makeAlertFlowActions, type AlertFlowActInput, type AlertFlowAction } from "./alert-flow-actions"
-import { makeAlertIncidentNotifications } from "./alert-incident-notifications"
-import { makeAlertIncidentResolution } from "./alert-incident-resolution"
-import { makeAlertRuleClaims } from "./alert-rule-claims"
+import { makeAlertIncidentServices } from "./alert-incident-services"
 import type { AlertIncidentActor } from "./AlertIncidentAckService"
 import { makeAlertNotificationPayload } from "./AlertNotificationPayload"
 import { AlertReadModelsService } from "./AlertReadModelsService"
-import { makeAlertRulePersistence } from "./AlertRulesService"
 import { AlertRuntime } from "./AlertRuntime"
 
 export type { AlertFlowActInput, AlertFlowAction } from "./alert-flow-actions"
@@ -38,7 +35,7 @@ export type { AlertFlowActInput, AlertFlowAction } from "./alert-flow-actions"
 export interface AlertIncidentLifecycleApi {
 	/**
 	 * Resolves an open incident by hand: the all-clear goes to everyone it notified, and its rule
-	 * and group open nothing until one clean healthy check.
+	 * and group stay quiet until a healthy check or the 24-hour limit, whichever comes first.
 	 */
 	readonly resolveIncident: (
 		orgId: OrgId,
@@ -93,13 +90,11 @@ export class AlertIncidentLifecycle extends Context.Service<
 		const mobilePush = yield* MobilePushService
 		const orgProduct = yield* OrgProductService
 
-		const rulePersistence = makeAlertRulePersistence({ database, runtime })
-		const ruleClaims = makeAlertRuleClaims({ database, warehouse })
 		const notificationPayload = makeAlertNotificationPayload({
 			appBaseUrl: env.MAPLE_APP_BASE_URL,
 			orgProduct,
 		})
-		const notifications = makeAlertIncidentNotifications({
+		const { rulePersistence, notifications, incidentResolution } = makeAlertIncidentServices({
 			database,
 			env,
 			runtime,
@@ -107,13 +102,6 @@ export class AlertIncidentLifecycle extends Context.Service<
 			readModels,
 			mobilePush,
 			destinationDelivery: notificationPayload,
-		})
-		const incidentResolution = makeAlertIncidentResolution({
-			database,
-			runtime,
-			rulePersistence,
-			ruleClaims,
-			notifications,
 		})
 		const flowActions = makeAlertFlowActions({
 			database,

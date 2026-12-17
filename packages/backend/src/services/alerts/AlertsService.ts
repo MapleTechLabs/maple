@@ -33,13 +33,11 @@ import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngin
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import * as Policy from "@maple/domain/policy"
 import { withAlertEvaluationScope } from "@maple/query-engine/runtime"
-import { makeAlertIncidentResolution } from "./alert-incident-resolution"
-import { makeAlertRuleClaims } from "./alert-rule-claims"
+import { makeAlertIncidentServices } from "./alert-incident-services"
 import { isolate, type AlertDestinationStorageError } from "./alert-service-shared"
 import { AlertMemberNotifier } from "./AlertMemberNotifier"
 import { AlertReadModelsService } from "./AlertReadModelsService"
 import type { AlertSchedulerLane } from "./AlertRuleModel"
-import { makeAlertRulePersistence } from "./AlertRulesService"
 import { AlertRuntime } from "./AlertRuntime"
 import { AnomalyAlertSource } from "./anomaly/AnomalyAlertSource"
 import { ChatAlertPoster } from "./ChatAlertPoster"
@@ -133,34 +131,16 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 			const warehouse = yield* WarehouseQueryService
 			const runtime = yield* AlertRuntime
 			const now = runtime.now
-			const rulePersistence = makeAlertRulePersistence({ database, runtime })
-
-			const ruleClaims = makeAlertRuleClaims({ database, warehouse })
-
 			const deliveryFor = yield* AlertDelivery.make
-			const delivery = deliveryFor(database, runtime, warehouse, rulePersistence)
-			const { notifications, destinationDelivery, mobilePush, workerId } = delivery
-			const incidentResolution = makeAlertIncidentResolution({
+			const { env, readModels, mobilePush, destinationDelivery, workerId, makeWorkers } = deliveryFor(
 				database,
 				runtime,
-				rulePersistence,
-				ruleClaims,
-				notifications,
-			})
-
+			)
+			const shared = { database, runtime, warehouse, mobilePush, destinationDelivery }
+			const incidents = makeAlertIncidentServices({ ...shared, env, readModels })
+			const delivery = makeWorkers(incidents.rulePersistence, incidents.notifications)
 			const evaluationFor = yield* AlertEvaluation.make
-			const { scheduler, ruleOperations } = evaluationFor({
-				database,
-				runtime,
-				warehouse,
-				rulePersistence,
-				ruleClaims,
-				incidentResolution,
-				notifications,
-				destinationDelivery,
-				mobilePush,
-				workerId,
-			})
+			const { scheduler, ruleOperations } = evaluationFor({ ...shared, ...incidents, workerId })
 
 			// Deliveries drain even when evaluation fails, so a broken rule pass
 			// never holds back notifications already queued. The failure is raised

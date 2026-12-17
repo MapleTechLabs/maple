@@ -5,13 +5,11 @@ import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService
 import { MobilePushService } from "@maple/backend/services/push/MobilePushService"
 import { makeAlertDeliveryWorker } from "./alert-delivery-worker"
 import { makeAlertEscalationAdvancer } from "./alert-escalation-advancer"
-import { makeAlertIncidentNotifications } from "./alert-incident-notifications"
 import { AlertDestinationDelivery } from "./AlertDestinationDelivery"
 import { AlertMemberNotifier } from "./AlertMemberNotifier"
 import { AlertReadModelsService } from "./AlertReadModelsService"
 import { ChatAlertPoster } from "./ChatAlertPoster"
 import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
-import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import type { AlertRuntimeApi } from "./AlertRuntime"
 import type { AlertRulePersistenceApi } from "./alert-incident-resolution"
 import type { AlertIncidentNotifications } from "./alert-incident-notifications"
@@ -61,41 +59,27 @@ const make = Effect.gen(function* () {
 	const pagingFor = yield* AlertPaging.make
 
 	// The queue and scheduler must share the same worker id and runtime.
-	return (
-		database: DatabaseApi,
-		runtime: AlertRuntimeApi,
-		warehouse: WarehouseQueryServiceApi,
-		rulePersistence: AlertRulePersistenceApi,
-	) => {
+	return (database: DatabaseApi, runtime: AlertRuntimeApi) => {
 		const destinationDelivery = baseDestinationDelivery.withRuntime(runtime)
 		const workerId = runtime.makeUuid()
-		const notifications = makeAlertIncidentNotifications({
-			database,
-			env,
-			runtime,
-			warehouse,
-			readModels,
-			mobilePush,
-			destinationDelivery,
-		})
-		const deliveryWorker = makeAlertDeliveryWorker({
-			database,
-			runtime,
-			workerId,
-			destinationDelivery,
-			chatAlertPoster,
-			notifications,
-		})
-
-		const paging = pagingFor(database, runtime, rulePersistence, notifications)
-		return {
-			destinationDelivery,
-			notifications,
-			mobilePush,
-			workerId,
-			processQueuedDeliveries: deliveryWorker.processQueuedDeliveries,
-			...paging,
+		const makeWorkers = (
+			rulePersistence: AlertRulePersistenceApi,
+			notifications: AlertIncidentNotifications,
+		) => {
+			const deliveryWorker = makeAlertDeliveryWorker({
+				database,
+				runtime,
+				workerId,
+				destinationDelivery,
+				chatAlertPoster,
+				notifications,
+			})
+			return {
+				processQueuedDeliveries: deliveryWorker.processQueuedDeliveries,
+				...pagingFor(database, runtime, rulePersistence, notifications),
+			}
 		}
+		return { env, readModels, mobilePush, destinationDelivery, workerId, makeWorkers }
 	}
 })
 

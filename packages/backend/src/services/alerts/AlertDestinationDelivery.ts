@@ -181,21 +181,23 @@ export const makeAlertDestinationDelivery = (options: {
 		linkUrl: string,
 		chatUrl: string,
 		withinLease?: WithinLease,
-	): Effect.Effect<DispatchResult, AlertDeliveryFailure> =>
-		dispatchDeliveryImpl(
+	): Effect.Effect<DispatchResult, AlertDeliveryFailure> => {
+		const timeoutMs = options.runtime.deliveryTimeoutMs()
+		return dispatchDeliveryImpl(
 			context,
 			payloadJson,
-			options.runtime.deliveryTimeoutMs(),
+			timeoutMs,
 			linkUrl,
 			chatUrl,
 			{
 				sendEmail: emailDeliverySender(options.email, links.fromName),
 				brand: emailBrandOf(links),
-				postChatAlert: options.postChatAlert,
+				postChatAlert: (post) => options.postChatAlert({ ...post, timeoutMs }),
 				linear: options.linear,
 			},
 			withinLease,
 		).pipe(Effect.provideService(HttpClient.HttpClient, options.httpClient))
+	}
 
 	const dispatchDelivery: AlertDestinationDeliveryApi["dispatchDelivery"] = (
 		context,

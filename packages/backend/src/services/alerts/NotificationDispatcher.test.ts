@@ -17,9 +17,7 @@ import {
 } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
-import { AlertValidationError } from "@maple/domain/http"
-import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
-import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
+import { destinationTestKey, sealTestDestination } from "./alert-destination-test-support"
 import { makeErrorDatabaseExecute } from "@maple/backend/services/errors/error-persistence"
 import { makeErrorNotificationOutbox } from "@maple/backend/services/errors/error-notification-outbox"
 import { requestBodyText } from "@maple/backend/services/warehouse/warehouse-driver-test-support"
@@ -49,7 +47,7 @@ const testConfig = () =>
 			MAPLE_AUTH_MODE: "self_hosted",
 			MAPLE_ROOT_PASSWORD: "test-root-password",
 			MAPLE_DEFAULT_ORG_ID: "default",
-			MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
+			MAPLE_INGEST_KEY_ENCRYPTION_KEY: destinationTestKey,
 			MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
 			INTERNAL_SERVICE_TOKEN: "test-internal-token",
 		}),
@@ -85,6 +83,14 @@ const request: NotificationRequest = {
 	occurredAtMs: 1_710_000_000_000,
 }
 
+const defaultDelivery = Layer.effect(AlertDestinationDelivery, AlertDestinationDelivery.make).pipe(
+	Layer.provide(ChatAlertPoster.layer),
+	Layer.provide(LinearIssueTracker.layer),
+	Layer.provide(Layer.succeed(EmailService, emailStub)),
+	Layer.provide(FetchHttpClient.layer),
+	Layer.provide(OrgProductService.fixed()),
+)
+
 describe("NotificationDispatcher.dispatch", () => {
 	it.effect("reports a destination-lookup failure as failed, not missing", () => {
 		// A transient database error must keep the consumers' retry machinery in
@@ -93,15 +99,8 @@ describe("NotificationDispatcher.dispatch", () => {
 		const failingDb = Layer.succeed(Database, {
 			execute: () => Effect.fail(new DatabaseError({ message: "connection reset", cause: null })),
 		})
-		const delivery = Layer.effect(AlertDestinationDelivery, AlertDestinationDelivery.make).pipe(
-			Layer.provide(ChatAlertPoster.layer),
-			Layer.provide(LinearIssueTracker.layer),
-			Layer.provide(Layer.succeed(EmailService, emailStub)),
-			Layer.provide(FetchHttpClient.layer),
-			Layer.provide(OrgProductService.fixed()),
-		)
 		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
-			Layer.provide(delivery),
+			Layer.provide(defaultDelivery),
 			Layer.provideMerge(failingDb),
 			Layer.provideMerge(EnvTestLive),
 			Layer.provide(testConfig()),
@@ -119,15 +118,8 @@ describe("NotificationDispatcher.dispatch", () => {
 
 	it.effect("still reports a genuinely absent destination as missing", () => {
 		const testDb = createTestDb(createdDbs)
-		const delivery = Layer.effect(AlertDestinationDelivery, AlertDestinationDelivery.make).pipe(
-			Layer.provide(ChatAlertPoster.layer),
-			Layer.provide(LinearIssueTracker.layer),
-			Layer.provide(Layer.succeed(EmailService, emailStub)),
-			Layer.provide(FetchHttpClient.layer),
-			Layer.provide(OrgProductService.fixed()),
-		)
 		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
-			Layer.provide(delivery),
+			Layer.provide(defaultDelivery),
 			Layer.provideMerge(testDb.layer),
 			Layer.provideMerge(EnvTestLive),
 			Layer.provide(testConfig()),
@@ -147,47 +139,35 @@ describe("NotificationDispatcher.dispatch", () => {
 })
 
 describe("NotificationDispatcher behind the error notification outbox", () => {
-	const sealError = (message: string) => new AlertValidationError({ message, details: [] })
-
-	/** A webhook destination sealed with the key `testConfig` gives the dispatcher. */
-	const seedWebhook = Effect.gen(function* () {
-		const database = yield* Database
-		const keyring = yield* parseSecretKeyring(
-			{ primary: Buffer.alloc(32, 1).toString("base64"), decryptOnly: Option.none() },
-			sealError,
-		)
-		const sealed = yield* sealSecret(
-			keyring,
-			alertDestinationSecretSlot,
-			{ orgId: ORG, id: DESTINATION_ID },
-			JSON.stringify({
-				type: "webhook",
-				url: "https://receiver.example.com/hook",
-				signingSecret: null,
-			}),
-			sealError,
-		)
-		const now = yield* Clock.currentTimeMillis
-		yield* database.execute((db) =>
-			db.run(
-				PG.insertInto(AlertDestinations).values({
-					id: DESTINATION_ID,
-					orgId: ORG,
-					name: "Receiver",
-					type: "webhook",
-					enabled: true,
-					configJson: { summary: "POST receiver.example.com", channelLabel: null },
-					secretCiphertext: sealed.ciphertext,
-					secretIv: sealed.iv,
-					secretTag: sealed.tag,
-					createdAt: now,
-					updatedAt: now,
-					createdBy: "test",
-					updatedBy: "test",
-				}),
-			),
-		)
-	})
+	const seed = (
+		id: AlertDestinationId,
+		name: string,
+		type: string,
+		configJson: Record<string, unknown>,
+		secret: unknown,
+		corrupt = false,
+	) =>
+		Effect.gen(function* () {
+			const database = yield* Database
+			const now = yield* Clock.currentTimeMillis
+			const row = yield* sealTestDestination({ id, orgId: ORG, name, type, configJson }, secret)
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(AlertDestinations).values({
+						...row,
+						secretCiphertext: corrupt ? "not-valid-ciphertext" : row.secretCiphertext,
+						enabled: true,
+						createdAt: now,
+						updatedAt: now,
+						createdBy: "test",
+						updatedBy: "test",
+					}),
+				),
+			)
+		})
+	const webhookConfig = { summary: "POST receiver.example.com", channelLabel: null }
+	const webhookSecret = { type: "webhook", url: "https://receiver.example.com/hook", signingSecret: null }
+	const seedWebhook = seed(DESTINATION_ID, "Receiver", "webhook", webhookConfig, webhookSecret)
 
 	it.effect("resends the first body under the same idempotency key after a lost response", () => {
 		const testDb = createTestDb(createdDbs)
@@ -210,15 +190,8 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 				status: attempts.length === 1 ? 503 : 200,
 			})
 		}
-		const delivery = Layer.effect(AlertDestinationDelivery, AlertDestinationDelivery.make).pipe(
-			Layer.provide(ChatAlertPoster.layer),
-			Layer.provide(LinearIssueTracker.layer),
-			Layer.provide(Layer.succeed(EmailService, emailStub)),
-			Layer.provide(FetchHttpClient.layer),
-			Layer.provide(OrgProductService.fixed()),
-		)
 		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
-			Layer.provide(delivery),
+			Layer.provide(defaultDelivery),
 			Layer.provideMerge(testDb.layer),
 			Layer.provideMerge(EnvTestLive),
 			Layer.provide(testConfig()),
@@ -291,15 +264,8 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 				keys.push(new Headers(init?.headers).get("idempotency-key") ?? "")
 				return new Response("ok", { status: 200 })
 			}
-			const delivery = Layer.effect(AlertDestinationDelivery, AlertDestinationDelivery.make).pipe(
-				Layer.provide(ChatAlertPoster.layer),
-				Layer.provide(LinearIssueTracker.layer),
-				Layer.provide(Layer.succeed(EmailService, emailStub)),
-				Layer.provide(FetchHttpClient.layer),
-				Layer.provide(OrgProductService.fixed()),
-			)
 			const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
-				Layer.provide(delivery),
+				Layer.provide(defaultDelivery),
 				Layer.provideMerge(testDb.layer),
 				Layer.provideMerge(EnvTestLive),
 				Layer.provide(testConfig()),
@@ -340,15 +306,8 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 			calls += 1
 			return new Response("busy", { status: calls === 1 ? 503 : 200 })
 		}
-		const delivery = Layer.effect(AlertDestinationDelivery, AlertDestinationDelivery.make).pipe(
-			Layer.provide(ChatAlertPoster.layer),
-			Layer.provide(LinearIssueTracker.layer),
-			Layer.provide(Layer.succeed(EmailService, emailStub)),
-			Layer.provide(FetchHttpClient.layer),
-			Layer.provide(OrgProductService.fixed()),
-		)
 		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
-			Layer.provide(delivery),
+			Layer.provide(defaultDelivery),
 			Layer.provideMerge(testDb.layer),
 			Layer.provideMerge(EnvTestLive),
 			Layer.provide(testConfig()),
@@ -372,8 +331,9 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 		let posts = 0
 		// A chat workspace with alert notifications switched off posts nothing.
 		const poster = Layer.succeed(ChatAlertPoster, {
-			post: () =>
+			post: ({ timeoutMs }) =>
 				Effect.sync(() => {
+					assert.strictEqual(timeoutMs, 25)
 					posts += 1
 					return { connectorName: "Test Chat", messageId: null }
 				}),
@@ -388,48 +348,29 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 			Layer.provide(OrgProductService.fixed()),
 		)
 		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
-			Layer.provide(delivery),
+			Layer.provide(
+				delivery.pipe(Layer.provide(Layer.succeed(AlertRuntime, AlertRuntime.defaultValue()))),
+			),
+			Layer.provide(
+				Layer.succeed(AlertRuntime, { ...AlertRuntime.defaultValue(), deliveryTimeoutMs: () => 25 }),
+			),
 			Layer.provideMerge(testDb.layer),
 			Layer.provideMerge(EnvTestLive),
 			Layer.provide(testConfig()),
 		)
 		return Effect.gen(function* () {
 			const database = yield* Database
-			const keyring = yield* parseSecretKeyring(
-				{ primary: Buffer.alloc(32, 1).toString("base64"), decryptOnly: Option.none() },
-				sealError,
-			)
-			const sealed = yield* sealSecret(
-				keyring,
-				alertDestinationSecretSlot,
-				{ orgId: ORG, id: DESTINATION_ID },
-				JSON.stringify({ type: "chat", workspaceId, channelId: "C123", channelName: "alerts" }),
-				sealError,
-			)
-			const now = yield* Clock.currentTimeMillis
-			yield* database.execute((db) =>
-				db.run(
-					PG.insertInto(AlertDestinations).values({
-						id: DESTINATION_ID,
-						orgId: ORG,
-						name: "Alerts channel",
-						type: "chat",
-						enabled: true,
-						configJson: {
-							summary: "Acme",
-							channelLabel: "#alerts",
-							chatConnector: "testchat",
-							chatWorkspaceId: workspaceId,
-						},
-						secretCiphertext: sealed.ciphertext,
-						secretIv: sealed.iv,
-						secretTag: sealed.tag,
-						createdAt: now,
-						updatedAt: now,
-						createdBy: "test",
-						updatedBy: "test",
-					}),
-				),
+			yield* seed(
+				DESTINATION_ID,
+				"Alerts channel",
+				"chat",
+				{
+					summary: "Acme",
+					channelLabel: "#alerts",
+					chatConnector: "testchat",
+					chatWorkspaceId: workspaceId,
+				},
+				{ type: "chat", workspaceId, channelId: "C123", channelName: "alerts" },
 			)
 			const dispatcher = yield* NotificationDispatcher
 			const first = yield* dispatcher.dispatch(ORG, [DESTINATION_ID], request)
@@ -509,54 +450,7 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 				Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, receiver)),
 			)
 			return Effect.gen(function* () {
-				const database = yield* Database
-				const keyring = yield* parseSecretKeyring(
-					{ primary: Buffer.alloc(32, 1).toString("base64"), decryptOnly: Option.none() },
-					sealError,
-				)
-				const now = yield* Clock.currentTimeMillis
-				const seed = (
-					id: typeof webhookId,
-					name: string,
-					type: string,
-					publicConfig: Record<string, unknown>,
-					secretConfig: unknown,
-				) =>
-					Effect.gen(function* () {
-						const sealed = yield* sealSecret(
-							keyring,
-							alertDestinationSecretSlot,
-							{ orgId: ORG, id },
-							JSON.stringify(secretConfig),
-							sealError,
-						)
-						yield* database.execute((db) =>
-							db.run(
-								PG.insertInto(AlertDestinations).values({
-									id,
-									orgId: ORG,
-									name,
-									type,
-									enabled: true,
-									configJson: publicConfig,
-									secretCiphertext: sealed.ciphertext,
-									secretIv: sealed.iv,
-									secretTag: sealed.tag,
-									createdAt: now,
-									updatedAt: now,
-									createdBy: "test",
-									updatedBy: "test",
-								}),
-							),
-						)
-					})
-				yield* seed(
-					webhookId,
-					"Webhook",
-					"webhook",
-					{ summary: "POST receiver.example.com", channelLabel: null },
-					{ type: "webhook", url: "https://receiver.example.com/hook", signingSecret: null },
-				)
+				yield* seed(webhookId, "Webhook", "webhook", webhookConfig, webhookSecret)
 				yield* seed(
 					pagerDutyId,
 					"PagerDuty",
@@ -635,84 +529,14 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 				Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, slowFetch)),
 			)
 			return Effect.gen(function* () {
-				const database = yield* Database
-				const keyring = yield* parseSecretKeyring(
-					{ primary: Buffer.alloc(32, 1).toString("base64"), decryptOnly: Option.none() },
-					sealError,
-				)
-				const now = yield* Clock.currentTimeMillis
-				const sealedSlow = yield* sealSecret(
-					keyring,
-					alertDestinationSecretSlot,
-					{ orgId: ORG, id: slowWebhookId },
-					JSON.stringify({
-						type: "webhook",
-						url: "https://93.184.216.34/slow",
-						signingSecret: null,
-					}),
-					sealError,
-				)
-				const sealedBadConfig = yield* sealSecret(
-					keyring,
-					alertDestinationSecretSlot,
-					{ orgId: ORG, id: badConfigId },
-					JSON.stringify({
-						type: "webhook",
-						url: "https://receiver.example.com/hook",
-						signingSecret: null,
-					}),
-					sealError,
-				)
-				yield* database.execute((db) =>
-					db.run(
-						PG.insertInto(AlertDestinations).values([
-							{
-								id: badDecryptId,
-								orgId: ORG,
-								name: "Bad decrypt",
-								type: "webhook",
-								enabled: true,
-								configJson: { summary: "POST receiver.example.com", channelLabel: null },
-								secretCiphertext: "not-valid-ciphertext",
-								secretIv: sealedSlow.iv,
-								secretTag: sealedSlow.tag,
-								createdAt: now,
-								updatedAt: now,
-								createdBy: "test",
-								updatedBy: "test",
-							},
-							{
-								id: badConfigId,
-								orgId: ORG,
-								name: "Bad config",
-								type: "webhook",
-								enabled: true,
-								configJson: { missingSummary: true },
-								secretCiphertext: sealedBadConfig.ciphertext,
-								secretIv: sealedBadConfig.iv,
-								secretTag: sealedBadConfig.tag,
-								createdAt: now,
-								updatedAt: now,
-								createdBy: "test",
-								updatedBy: "test",
-							},
-							{
-								id: slowWebhookId,
-								orgId: ORG,
-								name: "Slow webhook",
-								type: "webhook",
-								enabled: true,
-								configJson: { summary: "POST 93.184.216.34", channelLabel: null },
-								secretCiphertext: sealedSlow.ciphertext,
-								secretIv: sealedSlow.iv,
-								secretTag: sealedSlow.tag,
-								createdAt: now,
-								updatedAt: now,
-								createdBy: "test",
-								updatedBy: "test",
-							},
-						]),
-					),
+				yield* seed(badDecryptId, "Bad decrypt", "webhook", webhookConfig, webhookSecret, true)
+				yield* seed(badConfigId, "Bad config", "webhook", { missingSummary: true }, webhookSecret)
+				yield* seed(
+					slowWebhookId,
+					"Slow webhook",
+					"webhook",
+					{ summary: "POST 93.184.216.34", channelLabel: null },
+					{ ...webhookSecret, url: "https://93.184.216.34/slow" },
 				)
 
 				const dispatcher = yield* NotificationDispatcher
