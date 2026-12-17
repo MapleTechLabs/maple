@@ -823,7 +823,7 @@ describe("SmartAlertsNotifier", () => {
 		assert.deepStrictEqual(page, smartAlertsNotification(ORG, row, "page", row.minute, base))
 		assert.strictEqual(page.detail, "Severe errors, http 5xx.")
 		assert.strictEqual(page.severity, "critical")
-		assert.strictEqual(page.linkUrl, "https://app.maple.test/alerts/smart")
+		assert.strictEqual(page.linkUrl, "https://app.maple.test/alerts")
 		assert.strictEqual(page.occurredAtMs, row.minute)
 		const update = smartAlertsNotification(
 			ORG,
