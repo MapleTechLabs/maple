@@ -8,6 +8,7 @@ import {
 } from "@maple/domain/smart-alerts-shadow"
 import { Env } from "@maple/backend/platform/Env"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
+import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { isValidInternalBearer } from "@maple/backend/services/auth/internal-auth"
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { shadowDirectory } from "@maple/backend/services/org/shadow-directory"
@@ -62,7 +63,6 @@ const decode = Schema.decodeUnknownEffect(
 )
 const actor = UserId.make("system-smart-alerts")
 const empty = (status: number) => HttpServerResponse.empty({ status })
-const errorName = (error: unknown) => (error instanceof Error ? error.name : typeof error)
 const headers = { "cache-control": "private, no-store" }
 
 export const shadowHandler =
@@ -128,11 +128,16 @@ export const shadowHandler =
 				// A defect is caught too: nothing in sending may turn a stored report into a 503.
 				const notified = yield* notify(OrgId.make(org)).pipe(
 					Effect.catchCause((cause) =>
-						// Only the error's name: its message may carry the org's data.
-						Effect.logWarning("Smart Alerts shadow request failed").pipe(
-							Effect.annotateLogs({ stage: "notify", error: errorName(Cause.squash(cause)) }),
-							Effect.as({ sent: 0, failed: 0, expired: 0 }),
-						),
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning("Smart Alerts shadow request failed").pipe(
+									Effect.annotateLogs({
+										orgId: org,
+										stage: "notify",
+										error: summarizeCause(cause),
+									}),
+									Effect.as({ sent: 0, failed: 0, expired: 0 }),
+								),
 					),
 				)
 				// Counts only: service names and reasons are the org's data.

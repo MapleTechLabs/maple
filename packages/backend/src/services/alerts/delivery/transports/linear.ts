@@ -334,6 +334,7 @@ const switchedOff = (what: string, reference: string | null = null): DispatchRes
 	providerMessage: `Skipped: ${what} is off in the Linear settings`,
 	providerReference: reference,
 	responseCode: null,
+	skipped: true,
 })
 
 const trigger = Effect.fn("LinearTransport.trigger")(function* (
@@ -355,6 +356,7 @@ const trigger = Effect.fn("LinearTransport.trigger")(function* (
 			providerMessage: "Skipped: the incident resolved before this trigger reached Linear",
 			providerReference: thread.linearUrl,
 			responseCode: null,
+			skipped: true,
 		} satisfies DispatchResult
 	}
 	const closedAt = issue !== null && isClosed(issue) ? closedAtMs(issue) : null
@@ -471,12 +473,14 @@ export const linearTransport: EffectTransport<Config> = {
 						providerMessage: "Skipped: Linear issues are not sent reminders",
 						providerReference: null,
 						responseCode: null,
+						skipped: true,
 					} satisfies DispatchResult
 				case "acknowledge":
 					return {
 						providerMessage: "Skipped: acknowledgements are only sent to PagerDuty",
 						providerReference: null,
 						responseCode: null,
+						skipped: true,
 					} satisfies DispatchResult
 				case "test": {
 					const team = yield* fetchTeam(deps.linear, input)

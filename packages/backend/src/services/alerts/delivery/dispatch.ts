@@ -43,6 +43,7 @@ export const dispatchDelivery = (
 			providerMessage: "Skipped: acknowledgements are only sent to PagerDuty",
 			providerReference: null,
 			responseCode: null,
+			skipped: true,
 		})
 	}
 	const runtime: TransportRuntime = { timeoutMs }

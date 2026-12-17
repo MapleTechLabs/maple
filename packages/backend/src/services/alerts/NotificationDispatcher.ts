@@ -91,6 +91,8 @@ export interface NotificationDispatcherApi {
 	) => Effect.Effect<{
 		readonly delivered: number
 		readonly failed: number
+		/** Of `delivered`, the destinations that chose to send nothing. Absent when none did. */
+		readonly skipped?: number
 		readonly destinations: ReadonlyArray<NotificationDestinationResult>
 	}>
 }
@@ -112,6 +114,8 @@ export interface NotificationDestinationResult {
 	readonly destinationName: string | null
 	readonly status: "delivered" | "failed" | "disabled" | "missing"
 	readonly error: string | null
+	/** A `delivered` destination that chose to send nothing: nobody received this one there. */
+	readonly skipped?: true
 }
 
 /*
@@ -253,6 +257,11 @@ const make: Effect.Effect<
 			Effect.provideService(HttpClient.HttpClient, httpClient),
 			Effect.tapError(() => Effect.annotateCurrentSpan({ "maple.delivery.outcome": "failed" })),
 		)
+		// Nothing was sent, so there is nothing a retry could repeat: it asks the destination again.
+		if (result.skipped === true) {
+			yield* Effect.annotateCurrentSpan({ "maple.delivery.outcome": "skipped" })
+			return result
+		}
 		// No all-clear follows these notices, so a late send needs none.
 		const sentAt = yield* runtime.now
 		yield* sendLedger.recordSent(ledgerTarget, { attemptedAt, sentAt, resolveIfLate: false }, result)
@@ -330,11 +339,12 @@ const make: Effect.Effect<
 						})
 					}
 					return dispatchOne(row, context).pipe(
-						Effect.map((): NotificationDestinationResult => ({
+						Effect.map((result): NotificationDestinationResult => ({
 							destinationId: row.id,
 							destinationName: row.name,
 							status: "delivered",
 							error: null,
+							...(result.skipped === true ? { skipped: true as const } : undefined),
 						})),
 						Effect.tapError((error) =>
 							Effect.logError("NotificationDispatcher: delivery failed").pipe(
@@ -354,9 +364,11 @@ const make: Effect.Effect<
 				{ concurrency: NOTIFICATION_DELIVERY_CONCURRENCY },
 			)
 
+			const skipped = Arr.filter(results, (result) => result.skipped === true).length
 			return {
 				delivered: Arr.filter(results, (result) => result.status === "delivered").length,
 				failed: Arr.filter(results, (result) => result.status === "failed").length,
+				...(skipped > 0 ? { skipped } : undefined),
 				destinations: results,
 			}
 		},
