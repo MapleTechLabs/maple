@@ -146,7 +146,7 @@ export class V2SmartAlertsApiGroup extends HttpApiGroup.make("smartAlerts")
 				identifier: "getSmartAlertsShadow",
 				summary: "Retrieve Smart Alerts shadow status",
 				description:
-					"Returns where Smart Alerts shadow mode stands for your organization and how many decisions of each kind are stored. An organization outside the pilot reads `waiting` with no decisions. Readable with a session or an unrestricted API key.",
+					"Returns where Smart Alerts shadow mode stands for your organization and how many decisions of each kind are stored. An organization the worker has never reported for reads `waiting` with no decisions. What was stored before an organization left the pilot stays readable until it expires, with status `stalled`. Readable with a session or an unrestricted API key.",
 			}),
 		),
 	)

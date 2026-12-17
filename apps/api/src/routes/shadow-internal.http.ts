@@ -24,8 +24,9 @@ const integer = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualT
 const orgField = Schema.String.check(Schema.isPattern(/^org_[A-Za-z0-9]{1,100}$/))
 const MAX_REPORT_EVENTS = 100
 const MAX_REPORT_TEXT = 200
-// A full report of three-byte characters is about 125 KB, so every valid one fits.
-const MAX_BODY_BYTES = 196608
+// A JSON escape (`\u0001`, or any non-ASCII character from an ASCII-only encoder) is six bytes
+// per code unit: a full report of them is about 245 KB, so every valid one fits.
+const MAX_BODY_BYTES = 262144
 /** The oldest minute the worker may read or report on: eight days back. */
 const MAX_AGE_SECONDS = 691200
 const decode = Schema.decodeUnknownEffect(

@@ -1,5 +1,6 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
+	OrgErasures,
 	SmartAlertsShadowDecisions,
 	SmartAlertsShadowState,
 	type SmartAlertsShadowDecisionRow,
@@ -57,7 +58,8 @@ export interface SmartAlertsShadowDecision {
 export interface SmartAlertsShadowServiceApi {
 	/**
 	 * Stores a report. A report sent twice stores its decisions once, and `stored` counts the new
-	 * ones. Decisions past retention are dropped for the org in the same call.
+	 * ones. Decisions past retention are dropped for the org in the same call. An org whose
+	 * deletion has started stores nothing.
 	 */
 	readonly recordReport: (
 		orgId: OrgId,
@@ -83,6 +85,11 @@ const makePersistenceError = makePersistenceErrorMapper(
 )
 
 const decodeDecision = Schema.decodeUnknownSync(SmartAlertsShadowDecisionKind)
+
+/** The oldest minute still kept. Reads apply it too: an org that stopped reporting is never pruned. */
+const oldestKeptMinute = Effect.map(Clock.currentTimeMillis, (now) =>
+	Num.subtract(now, SMART_ALERTS_SHADOW_RETENTION_MS),
+)
 
 const toDecision = (row: SmartAlertsShadowDecisionRow): SmartAlertsShadowDecision => ({
 	minuteMs: row.minute,
@@ -148,11 +155,31 @@ export class SmartAlertsShadowService extends Context.Service<
 					]),
 				),
 			)
+			// A deletion queues its erasures before its purge. Checked after the writes, so a report
+			// that lands behind the purge always sees them and takes its own rows back out.
+			const erasures = yield* dbExecute((db) =>
+				db.run(
+					PG.from(OrgErasures)
+						.select(($) => ({ id: $.id }))
+						.where(($) => [$.orgId.eq(orgId)])
+						.limit(1),
+				),
+			)
+			if (Arr.isReadonlyArrayNonEmpty(erasures)) {
+				yield* dbExecute((db) =>
+					db.run(PG.deleteFrom(SmartAlertsShadowDecisions).where(($) => [$.orgId.eq(orgId)])),
+				)
+				yield* dbExecute((db) =>
+					db.run(PG.deleteFrom(SmartAlertsShadowState).where(($) => [$.orgId.eq(orgId)])),
+				)
+				return { stored: 0 }
+			}
 			return { stored: inserted.length }
 		})
 
 		const status = Effect.fn("SmartAlertsShadowService.status")(function* (orgId: OrgId) {
 			yield* Effect.annotateCurrentSpan({ orgId })
+			const oldest = yield* oldestKeptMinute
 			const states = yield* dbExecute((db) =>
 				db.run(
 					PG.from(SmartAlertsShadowState)
@@ -173,7 +200,7 @@ export class SmartAlertsShadowService extends Context.Service<
 							recurrence_review: PG.countIf($.decision.eq("recurrence_review")),
 							diagnostic: PG.countIf($.decision.eq("diagnostic")),
 						}))
-						.where(($) => [$.orgId.eq(orgId)]),
+						.where(($) => [$.orgId.eq(orgId), $.minute.gte(oldest)]),
 				),
 			)
 			const row = states[0]
@@ -208,6 +235,7 @@ export class SmartAlertsShadowService extends Context.Service<
 			},
 		) {
 			yield* Effect.annotateCurrentSpan({ orgId })
+			const oldest = yield* oldestKeptMinute
 			const decision = Option.fromUndefinedOr(page.decision)
 			const rows = yield* dbExecute((db) =>
 				db.run(
@@ -215,6 +243,7 @@ export class SmartAlertsShadowService extends Context.Service<
 						.select()
 						.where(($) => [
 							$.orgId.eq(orgId),
+							$.minute.gte(oldest),
 							Option.getOrUndefined(Option.map(decision, (kind) => $.decision.eq(kind))),
 						])
 						.orderBy(

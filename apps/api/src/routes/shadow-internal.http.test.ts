@@ -265,6 +265,14 @@ describe("internal shadow aggregates", () => {
 		// So is a full report of the widest text: the body bound is above any valid report.
 		const full = Arr.makeBy(100, () => [end - 60, "warn", Str.repeat("€", 200), Str.repeat("€", 200)])
 		expect((await h.send({ ...report, events: full })).status).toBe(200)
-		expect(h.reports).toHaveLength(2)
+		// A control character is six bytes once JSON escapes it, the most a code unit can take.
+		const escaped = Arr.makeBy(100, () => [
+			end - 60,
+			"recurrence_review",
+			Str.repeat("\u0001", 200),
+			Str.repeat("\u0001", 200),
+		])
+		expect((await h.send({ ...report, events: escaped })).status).toBe(200)
+		expect(h.reports).toHaveLength(3)
 	})
 })

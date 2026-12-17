@@ -1,8 +1,12 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { SmartAlertsShadowDecisions } from "@maple/db/tables"
 import { OrgId } from "@maple/domain/http"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+import { queueOrgErasures } from "@maple/backend/services/org/org-erasure"
 import {
 	SMART_ALERTS_SHADOW_RETENTION_MS,
 	SmartAlertsShadowService,
@@ -19,9 +23,9 @@ const OTHER_ORG = Schema.decodeSync(OrgId)("org_other")
 const NOW_MS = 1797465600000
 const NOW = NOW_MS / 1000
 
-const provide = <A, E>(effect: Effect.Effect<A, E, SmartAlertsShadowService>) =>
+const provide = <A, E>(effect: Effect.Effect<A, E, SmartAlertsShadowService | Database>) =>
 	effect.pipe(
-		Effect.provide(SmartAlertsShadowService.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer))),
+		Effect.provide(Layer.provideMerge(SmartAlertsShadowService.layer, createTestDb(trackedDbs).layer)),
 	)
 
 const report = (overrides: Partial<SmartAlertsShadowReport> = {}): SmartAlertsShadowReport => ({
@@ -178,6 +182,75 @@ describe("SmartAlertsShadowService", () => {
 					Arr.map(kept, (row) => row.decision),
 					["update"],
 				)
+				// The other org's rows are past retention too, so it no longer reads them, but only
+				// its own report drops them.
+				const database = yield* Database
+				const stored = yield* database.execute((db) =>
+					db.run(
+						PG.from(SmartAlertsShadowDecisions)
+							.select(($) => ({ minute: $.minute }))
+							.where(($) => [$.orgId.eq(OTHER_ORG)]),
+					),
+				)
+				assert.strictEqual(stored.length, 3)
+				assert.deepStrictEqual(yield* service.listDecisions(OTHER_ORG, { limit: 10, offset: 0 }), [])
+			}),
+		),
+	)
+
+	it.effect("stops reading decisions past retention when no later report prunes them", () =>
+		provide(
+			Effect.gen(function* () {
+				yield* TestClock.setTime(NOW_MS)
+				const service = yield* SmartAlertsShadowService
+				yield* service.recordReport(ORG, report())
+
+				// The newest decision is 180 seconds old; just short of retention it is still read.
+				yield* TestClock.adjust(SMART_ALERTS_SHADOW_RETENTION_MS - 181_000)
+				assert.strictEqual((yield* service.listDecisions(ORG, { limit: 10, offset: 0 })).length, 1)
+				assert.strictEqual((yield* service.status(ORG)).counts.warn, 1)
+
+				yield* TestClock.adjust(2000)
+				assert.deepStrictEqual(yield* service.listDecisions(ORG, { limit: 10, offset: 0 }), [])
+				const status = yield* service.status(ORG)
+				assert.strictEqual(status.counts.warn, 0)
+				assert.strictEqual(status.counts.held, 0)
+				// The state is not a decision: it still says when the worker last reported.
+				assert.strictEqual(status.state?.reportedAtMs, NOW_MS)
+			}),
+		),
+	)
+
+	it.effect("stores nothing for an org whose deletion has started, and clears what it had", () =>
+		provide(
+			Effect.gen(function* () {
+				yield* TestClock.setTime(NOW_MS)
+				const service = yield* SmartAlertsShadowService
+				const database = yield* Database
+				yield* service.recordReport(ORG, report())
+				yield* service.recordReport(OTHER_ORG, report())
+
+				// A deletion queues its erasures before its purge; this report lands behind both.
+				yield* database.execute((db) => queueOrgErasures(db, ORG, NOW_MS))
+				assert.deepStrictEqual(
+					yield* service.recordReport(
+						ORG,
+						report({
+							events: [
+								{
+									minute: NOW - 300,
+									decision: "page",
+									service: "checkout",
+									reason: "outage",
+								},
+							],
+						}),
+					),
+					{ stored: 0 },
+				)
+
+				assert.strictEqual((yield* service.status(ORG)).state, null)
+				assert.deepStrictEqual(yield* service.listDecisions(ORG, { limit: 10, offset: 0 }), [])
 				assert.strictEqual(
 					(yield* service.listDecisions(OTHER_ORG, { limit: 10, offset: 0 })).length,
 					3,
