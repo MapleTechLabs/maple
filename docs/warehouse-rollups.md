@@ -210,6 +210,49 @@ the old key, as with `traces`; local stores re-sort at v40. Suite:
 
 ---
 
+### Fidelity columns on `traces` and `logs`
+
+Migration 0085 adds seven columns to the two raw tables. None is in a sorting key, an index or a
+materialized view, and none is backfilled.
+
+| Column                                                              | Table    | Meaning                                                                                    |
+| ------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------ |
+| `Flags`                                                             | `traces` | OTLP span flags: W3C trace flags in the low byte, bits 8 and 9 say if the parent is remote |
+| `DroppedAttributesCount`, `DroppedEventsCount`, `DroppedLinksCount` | `traces` | What the SDK left off the span at its limits                                               |
+| `DroppedAttributesCount`                                            | `logs`   | What the SDK left off the record                                                           |
+| `ObservedTimestamp`                                                 | `logs`   | When the collection pipeline first saw the record                                          |
+| `EventName`                                                         | `logs`   | The record's OTel event name, '' on an ordinary log                                        |
+
+- **NULL means unknown, 0 means none.** The numbers and the observed time are `Nullable`. A part
+  written before the column holds no file for it and reads NULL, at no storage cost; a default of
+  0 would say "nothing was dropped" about a span nobody counted. The gateway writes 0 for a span
+  or record that dropped nothing. Aggregates skip NULL, so `countIf(DroppedEventsCount > 0)` is
+  right over a window that spans the deploy.
+- **`Timestamp` is when the event happened; `ObservedTimestamp` is when it was first seen.** The
+  gateway stores the sender's observed time, or its own receive time where the sender gave none
+  (the gateway is then the first to observe the record). A record with no time of its own is stored
+  at `ObservedTimestamp`, so it no longer lands in 1970 and falls to the TTL. `Timestamp =
+  ObservedTimestamp` therefore means either "no event time was sent" or "the source stamped both
+  alike": the row does not say which.
+- **`EventName` is computed, not sent.** It is `DEFAULT LogAttributes['event.name']`, and the
+  gateway already writes the OTLP `EventName` field to that attribute (an `event.name` attribute the
+  emitter set itself wins). ClickHouse evaluates the default on every insert that leaves the column
+  out, which is every writer, and at read time for parts from before the column. The column and
+  the attribute can never disagree, so a reader may use either: `logEventNameSource` picks the
+  column where the capability probe saw it and the attribute elsewhere.
+- **The hosted gateway does not write the six stored columns to a self-managed ClickHouse.** Its
+  insert names its columns, so a cluster below migration 85 would fail every batch. The migration
+  is therefore outside the ingest gate (`requiredForIngest: false`) and the columns are listed in
+  `GATEWAY_SELF_MANAGED_OMITTED_COLUMNS`: on such a cluster they read NULL after the migration too,
+  and `EventName` still works. Writing them needs the ingest gate moved to 85, which un-readies
+  every cluster that has not applied it. Maple Local migrates its store before it ingests, so it
+  writes them all.
+- **A warehouse without the columns still answers.** `spanDetailQuery` and `getLogByKeyQuery`
+  select them only with `fidelity: true`. The callers that opt in (`Observability.spanDetail`, the
+  API's `spanDetail` and `getLog`) catch the schema drift that names one
+  (`isMissingSpanFidelityColumns`, `isMissingLogFidelityColumns`), log a warning, annotate
+  `query.rollup.fallback` and read again without them.
+
 ## Rules
 
 Each rule is here because its absence cost something measurable, found during the 2026-08

@@ -394,6 +394,8 @@ To add a new column, table, or materialized view:
 
     Set `requiredForIngest: false` on a performance-only migration (an index, a projection) so it does not un-ready BYO orgs for ingest.
 
+    A migration that adds a column the gateway writes changes the gateway's insert, so it belongs in the gate. To keep one outside it (migration 0085 does), list the column in `GATEWAY_SELF_MANAGED_OMITTED_COLUMNS` (`packages/domain/src/tinybird/ingest-token.ts`): the gateway then leaves it out of its self-managed insert, and it reads its default on those clusters until a later gated migration starts writing it.
+
 4. Append it to the `migrations` array in `packages/domain/src/clickhouse/migrations/index.ts`.
 
 The next Apply (UI or `clickhouse-cli apply`) picks it up and runs only the new migration.
