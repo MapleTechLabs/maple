@@ -728,12 +728,59 @@ describe("SmartAlertsNotifier", () => {
 				{ minute: NOW - 300, decision: "page", service: "checkout-api", reason: "severe_errors" },
 			])
 			const notifier = yield* SmartAlertsNotifier
-			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 10 })
-			const first = sentNames(sent)
-			assert.isTrue(first.includes("Smart Alerts page for checkout-api"))
-			assert.isFalse(first.includes("Smart Alerts update for checkout-api"))
-			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 1 })
-			assert.strictEqual(sent.at(-1)?.request.ruleName, "Smart Alerts update for checkout-api")
+			// The tenth decision picks the service, and the pass then takes both of its decisions.
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 11 })
+			const names = Arr.map(sent, ({ request }) => request.ruleName)
+			const pageAt = names.indexOf("Smart Alerts page for checkout-api")
+			assert.isTrue(pageAt >= 0 && pageAt < names.indexOf("Smart Alerts update for checkout-api"))
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("holds an update back behind a part-sent page that a full batch left out", () => {
+		const { sent, state, layer } = makeHarness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(PAGER, "Pager")
+			yield* addDestination(CHANNEL, "Channel")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, {
+				pageDestinationIds: [PAGER, CHANNEL],
+				warningDestinationIds: [],
+			})
+			yield* reportEvents([
+				{ minute: NOW - 600, decision: "page", service: "checkout-api", reason: "severe_errors" },
+			])
+			const notifier = yield* SmartAlertsNotifier
+			state.refusing = 1
+			yield* notifier.notifyPending(ORG)
+			state.refusing = 0
+			yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
+			// Ten unsent decisions fill the batch, so the part-sent page is not among those it picks.
+			yield* reportEvents([
+				{ minute: NOW - 540, decision: "update", service: "checkout-api", reason: "request_errors" },
+				...Arr.makeBy(9, (index) => ({
+					minute: NOW - 300,
+					decision: "page" as const,
+					service: `service-${index}`,
+					reason: "severe_errors",
+				})),
+			])
+			state.hanging = true
+			const slow = yield* Effect.forkChild(notifier.notifyPending(ORG))
+			yield* until(() => sent.length === 4)
+			assert.strictEqual(sent[1]?.request.ruleName, "Smart Alerts page for checkout-api")
+			// The page's retry is in flight: a second pass must not send its update past it.
+			state.hanging = false
+			yield* notifier.notifyPending(ORG)
+			assert.notInclude(sentNames(sent), "Smart Alerts update for checkout-api")
+			yield* TestClock.adjust("20 seconds")
+			yield* Fiber.join(slow)
+			yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
+			const before = sent.length
+			yield* notifier.notifyPending(ORG)
+			const names = Arr.map(Arr.drop(sent, before), ({ request }) => request.ruleName)
+			const pageAt = names.indexOf("Smart Alerts page for checkout-api")
+			assert.isTrue(pageAt >= 0 && pageAt < names.indexOf("Smart Alerts update for checkout-api"))
 		}).pipe(Effect.provide(layer))
 	})
 
