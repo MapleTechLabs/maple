@@ -14,7 +14,7 @@ export interface TraceIndexMeasuresInput {
 export interface TraceIndexMeasure {
 	/** Spans stored for the trace within an hour of the window. */
 	readonly spanCount: number
-	/** No root span is stored for the trace. */
+	/** No root span is stored for the trace within an hour of the window; one further out is not seen. */
 	readonly rootless: boolean
 }
 

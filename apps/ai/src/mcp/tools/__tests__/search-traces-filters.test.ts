@@ -459,6 +459,8 @@ describe("search_traces any_span_filters", () => {
 
 const tracesOf = (result: McpToolResult) =>
 	Schema.decodeUnknownSync(SearchTracesOutput)(result.structuredContent).traces
+const paginationOf = (result: McpToolResult) =>
+	Schema.decodeUnknownSync(SearchTracesOutput)(result.structuredContent).pagination
 
 describe("search_traces span count and root state on rows", () => {
 	it("a trace row carries the span count the index holds, and no marker when its root is stored", async () => {
@@ -472,13 +474,19 @@ describe("search_traces span count and root state on rows", () => {
 		expect(text).not.toContain("(no root)")
 	})
 
-	it("a trace whose root span was never received is marked, in the row and under the table", async () => {
+	it("a trace with no root in the index's reach is marked, and the notice says what the row and the reach are", async () => {
 		sizeRows = sized(7, 0)
 		const result = await search({ service: "rows-rootless" })
 		expect(tracesOf(result)).toMatchObject([{ spanCount: 7, rootless: true }])
 		const text = markdown(result)
 		expect(text).toContain("GET /orders (no root)")
-		expect(text).toContain("root span was never received")
+		// Not a fact of the whole trace: the index is read an hour around the search.
+		expect(text).toContain("holds no root span for within 1 hour of the searched window")
+		expect(text).toContain("or the trace reaches further out")
+		// An ordinary search returns the entry span that matched, not the trace's earliest span.
+		expect(text).toContain("Such a row shows the entry span that matched")
+		expect(text).not.toContain("earliest span stored")
+		expect(text).not.toContain("never received:")
 	})
 
 	it("a trace the index has no count for shows no span count, not 0", async () => {
@@ -547,8 +555,45 @@ describe("search_traces by span count and root state", () => {
 		expect(filtersOf(result)).toMatchObject({ root: "missing" })
 		expect(tracesOf(result)).toMatchObject([{ spanCount: 3, rootless: true }])
 		const text = markdown(result)
-		expect(text).toContain("Root span: never received")
+		expect(text).toContain("Root span: none stored within 1 hour of the searched window")
 		expect(text).toContain("orders.process (no root)")
+		// The index-backed list does return the earliest span it holds for the trace.
+		expect(text).toContain("Such a row shows the earliest span stored there")
+		expect(text).not.toContain("entry span that matched")
+	})
+
+	it("offers a next page only at an offset the search accepts, and says to narrow at the last one", async () => {
+		wholeTraces = [wholeTrace(40, 0)]
+		const below = await search({ service: "size-page-below", min_span_count: 2, limit: 1, offset: 1_999 })
+		expect(paginationOf(below)).toMatchObject({ hasMore: true, nextOffset: 2_000 })
+		expect(markdown(below)).toContain("limit=1 offset=2000")
+		expect(markdown(below)).not.toContain("More traces match than the pages reach")
+
+		const last = await search({ service: "size-page-last", min_span_count: 2, limit: 1, offset: 2_000 })
+		expect(last.isError).not.toBe(true)
+		expect(paginationOf(last)).toMatchObject({ hasMore: true })
+		expect(paginationOf(last)).not.toHaveProperty("nextOffset")
+		const text = markdown(last)
+		expect(text).not.toContain("offset=2001")
+		expect(text).toContain("More traces match than the pages reach")
+		expect(text).toContain("Narrow start_time/end_time or raise min_span_count")
+
+		// The offset the old result suggested is the one the search refuses.
+		const past = await search({ service: "size-page-past", min_span_count: 2, limit: 1, offset: 2_001 })
+		expect(past.isError).toBe(true)
+	})
+
+	it("a page that straddles the deepest offset offers no next page either", async () => {
+		wholeTraces = Arr.makeBy(20, () => wholeTrace(40, 0))
+		const result = await search({
+			service: "size-page-straddle",
+			min_span_count: 2,
+			limit: 20,
+			offset: 1_990,
+		})
+		expect(paginationOf(result)).toMatchObject({ hasMore: true })
+		expect(paginationOf(result)).not.toHaveProperty("nextOffset")
+		expect(markdown(result)).not.toContain("offset=2010")
 	})
 
 	it("refuses a filter on a span, naming each one set, before any read", async () => {

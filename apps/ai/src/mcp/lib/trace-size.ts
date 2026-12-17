@@ -6,14 +6,23 @@ import {
 	QueryEngineExecuteRequest,
 	QuerySpec,
 } from "@maple/domain/query-engine"
-import { traceIndexMeasures, type TraceIndexMeasure } from "@maple/query-engine/observability"
+import {
+	TRACE_WINDOW_PAD_HOURS,
+	traceIndexMeasures,
+	type TraceIndexMeasure,
+} from "@maple/query-engine/observability"
 import { McpInvalidInputError, McpQueryBudgetError } from "../tools/types"
 import { CurrentMcpTenant } from "../tenant"
 import { warehouseReadToMcpHandlers } from "./map-warehouse-error"
 import { withTenantExecutor } from "./query-warehouse"
 
 // What the trace index knows about a trace without reading its spans: how many it stores and
-// whether its root is one of them. Rows written before the index measured this carry neither.
+// whether its root is one of them, read only as far as `TRACE_SIZE_REACH` around the search.
+// Rows written before the index measured this carry neither.
+
+const PAD = `${TRACE_WINDOW_PAD_HOURS} hour${TRACE_WINDOW_PAD_HOURS === 1 ? "" : "s"}`
+/** How far the index is read: a span count or root state is a fact of this reach, not of the whole trace. */
+export const TRACE_SIZE_REACH = `within ${PAD} of the searched window`
 
 /** The trace index is read a day at a time: the query engine refuses a longer window. */
 export const TRACE_SIZE_MAX_HOURS = 24
@@ -46,7 +55,7 @@ export const traceSizes = Effect.fn("McpTool.traceSizes")(function* (
 	)
 })
 
-/** The row with its trace's span count, and `rootless` when no root is stored; as it was when unknown. */
+/** The row with the span count the index holds in reach, and `rootless` when no root is among them; as it was when unknown. */
 export const withTraceSize = <Row extends { readonly traceId: string }>(row: Row, sizes: Sizes) =>
 	Option.match(Option.fromUndefinedOr(sizes[row.traceId]), {
 		onNone: () => row,
@@ -72,6 +81,10 @@ export const isSizeSearch = (params: TraceSizeParams): boolean =>
 	params.sort === "span_count"
 
 const isCount = (value: number | undefined) => value === undefined || (Number.isInteger(value) && value >= 0)
+
+const SIZE_PAGE_LIMIT = `A span count or root search pages ${MAX_TRACES_LIST_OFFSET} rows deep at most. Narrow start_time/end_time or raise min_span_count instead of paging further.`
+/** Under a full page with no next page to offer: the rest lies past the deepest offset. */
+export const SIZE_PAGE_END_NOTICE = `More traces match than the pages reach. ${SIZE_PAGE_LIMIT}`
 
 /**
  * Why a size search cannot run as asked, if it cannot. `others` are the filters the caller set
@@ -108,10 +121,7 @@ export const sizeSearchRefusal = (
 			parameter: others[0] ?? "root",
 		})
 	if (params.offset > MAX_TRACES_LIST_OFFSET)
-		return Option.some({
-			message: `A span count or root search pages ${MAX_TRACES_LIST_OFFSET} rows deep at most. Narrow start_time/end_time or raise min_span_count instead of paging further.`,
-			parameter: "offset",
-		})
+		return Option.some({ message: SIZE_PAGE_LIMIT, parameter: "offset" })
 	return Option.none()
 }
 
@@ -137,7 +147,8 @@ export interface TraceSizeSearch extends TraceSizeParams {
 
 /**
  * One page of traces by span count or root state: the query engine's list of whole traces, which
- * pages over the trace index. A trace with no stored root comes back as its earliest span.
+ * pages over the trace index. A trace with no root stored in reach comes back as its earliest span
+ * there. A full page whose next offset would be refused has more and names no next offset.
  */
 export const traceSizeSearch = Effect.fn("McpTool.traceSizeSearch")(function* (search: TraceSizeSearch) {
 	const bySpanCount = search.sort === "span_count"
@@ -193,9 +204,10 @@ export const traceSizeSearch = Effect.fn("McpTool.traceSizeSearch")(function* (s
 			? Arr.getSomes(Arr.map(response.result.data, (row) => decodeSizedRow(row)))
 			: []
 	const hasMore = rows.length === search.limit
+	const nextOffset = Num.sum(search.offset, rows.length)
 	return {
 		rows,
 		hasMore,
-		...(hasMore ? { nextOffset: Num.sum(search.offset, rows.length) } : undefined),
+		...(hasMore && nextOffset <= MAX_TRACES_LIST_OFFSET ? { nextOffset } : undefined),
 	}
 })

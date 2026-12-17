@@ -24,9 +24,11 @@ import {
 import { stringifyJson } from "../lib/json"
 import {
 	isSizeSearch,
+	SIZE_PAGE_END_NOTICE,
 	sizeSearchRefusal,
 	TRACE_ROOTS,
 	TRACE_SIZE_MAX_HOURS,
+	TRACE_SIZE_REACH,
 	TRACE_SORTS,
 	traceSizes,
 	traceSizeSearch,
@@ -50,7 +52,16 @@ const hintOf = (startTime: string | undefined) =>
 const startCell = (startTime: string | undefined) => hintOf(startTime) ?? ""
 
 export const ROOTLESS_MARK = "(no root)"
-export const ROOTLESS_NOTICE = `Rows marked ${ROOTLESS_MARK} are traces whose root span was never received: the row shows the earliest span stored, and inspect_trace lists that trace's spans as orphans.`
+const ROOTLESS_ROWS = {
+	index: "the earliest span stored there",
+	entry: "the entry span that matched (a Server or Consumer span), which may start after an earlier span of the trace",
+} as const
+/**
+ * Under a table with a marked row. The index is read only so far around the search, and which
+ * span a marked row shows depends on the search: the index's earliest, or the matching entry span.
+ */
+export const rootlessNotice = (rows: keyof typeof ROOTLESS_ROWS) =>
+	`Rows marked ${ROOTLESS_MARK} are traces the trace index holds no root span for ${TRACE_SIZE_REACH}: the root was never received, or the trace reaches further out, where its root and the rest of its span count are not read. Such a row shows ${ROOTLESS_ROWS[rows]}. inspect_trace shows the trace's spans and marks each one whose parent is not stored as an orphan.`
 
 const SPAN_FILTER_PARAMS = [
 	"environment",
@@ -109,7 +120,23 @@ const spanCountScope = (min: number | undefined, max: number | undefined) => {
 	return bounds.length === 0 ? undefined : Arr.join(bounds, ", ")
 }
 
-const ROOT_SCOPES = { missing: "never received", any: "stored or never received" } as const
+const ROOT_SCOPES = {
+	missing: `none stored ${TRACE_SIZE_REACH}`,
+	any: `stored or not, ${TRACE_SIZE_REACH}`,
+} as const
+
+/** The echoed filters as the size parameters they came from: which kind of search answered. */
+const sizeParamsOf = (filters: {
+	readonly minSpanCount?: number | undefined
+	readonly maxSpanCount?: number | undefined
+	readonly root?: (typeof TRACE_ROOTS)[number] | undefined
+	readonly sort?: (typeof TRACE_SORTS)[number] | undefined
+}) => ({
+	min_span_count: filters.minSpanCount,
+	max_span_count: filters.maxSpanCount,
+	root: filters.root,
+	sort: filters.sort,
+})
 
 /** The filters a caller set that describe one span, by parameter name: a size search has none to apply them to. */
 const spanFiltersSet = (params: { readonly [name: string]: unknown }): ReadonlyArray<string> =>
@@ -126,7 +153,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 	server.define({
 		name: "search_traces",
 		title: "Search Traces",
-		description: `Find traces, newest first, by service, duration, error status, span kind, status, HTTP method, span name, or attributes. Without \`span_name\` one row per trace comes back and every filter but \`any_span_filters\` applies to the trace's entry span (its root, or a Server or Consumer span): service, environment, duration, has_error, span_kind, status_code, status_message, http_method, attribute_key and attribute_filters. \`any_span_filters\` matches on any span of the trace, each condition on its own, so two conditions may hold on different spans. With \`span_name\` every span is searched, each row is a matching span, and those filters apply to that span; \`any_span_filters\` is not available there. Each row has the full trace id, span id and start time; pass the start as inspect_trace \`timestamp\`. There is no free-text search: log text is search_logs. Each trace row has \`spanCount\`, the spans stored for the whole trace, when the trace index holds a count for it, and \`rootless: true\` when its root span was never received (the row then describes the earliest span stored). \`min_span_count\`, \`max_span_count\`, \`root\` and \`sort=span_count\` search by those: they cover at most ${TRACE_SIZE_MAX_HOURS} hours and combine with \`service\` only. For the slowest traces ranked by duration with percentiles, use find_slow_traces. explore_attributes lists attribute keys and values.`,
+		description: `Find traces, newest first, by service, duration, error status, span kind, status, HTTP method, span name, or attributes. Without \`span_name\` one row per trace comes back and every filter but \`any_span_filters\` applies to the trace's entry span (its root, or a Server or Consumer span): service, environment, duration, has_error, span_kind, status_code, status_message, http_method, attribute_key and attribute_filters. \`any_span_filters\` matches on any span of the trace, each condition on its own, so two conditions may hold on different spans. With \`span_name\` every span is searched, each row is a matching span, and those filters apply to that span; \`any_span_filters\` is not available there. Each row has the full trace id, span id and start time; pass the start as inspect_trace \`timestamp\`. There is no free-text search: log text is search_logs. Each trace row has \`spanCount\`, and \`rootless: true\` when no root span is among them: what the trace index holds for the trace ${TRACE_SIZE_REACH}, not the whole trace, so a trace that reaches further out can read short or without its root, and a trace the index holds no count for has neither. \`min_span_count\`, \`max_span_count\`, \`root\` and \`sort=span_count\` search by those: they cover at most ${TRACE_SIZE_MAX_HOURS} hours and combine with \`service\` only. A rootless row of such a search describes the earliest span stored in that reach; in any other search it is the matching entry span, which may start after an earlier span of the trace. For the slowest traces ranked by duration with percentiles, use find_slow_traces. explore_attributes lists attribute keys and values.`,
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(
@@ -172,14 +199,14 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			),
 			root_only: P.optionalFlag("With `span_name`, still match entry spans only instead of every span"),
 			min_span_count: P.optionalNumber(
-				`Only traces with at least this many spans. Read from the trace index: at most ${TRACE_SIZE_MAX_HOURS} hours, and only \`service\` combines with it`,
+				`Only traces with at least this many spans stored ${TRACE_SIZE_REACH}. Read from the trace index: at most ${TRACE_SIZE_MAX_HOURS} hours, and only \`service\` combines with it`,
 			),
 			max_span_count: P.optionalNumber(
-				"Only traces with at most this many spans. Same limits as `min_span_count`",
+				`Only traces with at most this many spans stored ${TRACE_SIZE_REACH}. Same limits as \`min_span_count\``,
 			),
 			root: P.optionalOneOf(
 				TRACE_ROOTS,
-				"`missing`: only traces whose root span was never received, each shown as its earliest stored span. `any`: those and the traces with a root. Default: traces with a stored root. Same limits as `min_span_count`; `service` then matches any span of the trace",
+				`\`missing\`: only traces with no root span stored ${TRACE_SIZE_REACH} (never received, or further out than that), each shown as its earliest span stored there. \`any\`: those and the traces with a root. Default: traces with a stored root. Same limits as \`min_span_count\`; \`service\` then matches any span of the trace`,
 			),
 			sort: P.optionalOneOf(
 				TRACE_SORTS,
@@ -601,7 +628,13 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 					: [
 							`Only ${output.coveredFrom} to ${output.timeRange.end} was searched: the earlier part did not finish within the query limits. Set \`service\` or query the earlier part with its own end_time.`,
 						]),
-				...(Arr.some(output.traces, (t) => t.rootless === true) ? [ROOTLESS_NOTICE] : []),
+				...(Arr.some(output.traces, (t) => t.rootless === true)
+					? [rootlessNotice(isSizeSearch(sizeParamsOf(filters)) ? "index" : "entry")]
+					: []),
+				// A full page of a size search at its deepest offset: there is no next page to name.
+				...(pagination?.hasMore === true && pagination.nextOffset === undefined
+					? [SIZE_PAGE_END_NOTICE]
+					: []),
 			]
 			const partial = notices.length === 0 ? undefined : { notices }
 			const nextOffset = pagination?.nextOffset

@@ -12,9 +12,15 @@ export const TraceSummaryRow = Schema.Struct({
 	spanId: Schema.optionalKey(Schema.String),
 	rootSpanName: Schema.String,
 	durationMs: Schema.Number,
-	/** Spans stored for the whole trace; absent when the trace index holds no count for it. */
+	/**
+	 * Spans the trace index holds for the trace within an hour of the searched window: short for
+	 * a trace that reaches further out. Absent when the index holds no count for it.
+	 */
 	spanCount: Schema.optionalKey(Schema.Number),
-	/** True when the trace's root span was never received: the row describes the earliest span stored. */
+	/**
+	 * True when no root span is among those spans: never received, or further out than that. The row
+	 * is then the earliest of them (a span count or root search), else the matching entry span.
+	 */
 	rootless: Schema.optionalKey(Schema.Boolean),
 	services: Schema.Array(Schema.String),
 	hasError: Schema.Boolean,
@@ -60,7 +66,7 @@ export const SearchTracesFilters = Schema.Struct({
 	/** Bounds on the trace's span count, read from the trace index. */
 	minSpanCount: Schema.optionalKey(Schema.Number),
 	maxSpanCount: Schema.optionalKey(Schema.Number),
-	/** `missing`: only traces with no stored root span. `any`: those and the rest. */
+	/** `missing`: only traces with no root span stored within an hour of the window. `any`: those and the rest. */
 	root: Schema.optionalKey(Schema.Literals(["missing", "any"])),
 	/** `span_count`: largest traces first, in place of newest first. */
 	sort: Schema.optionalKey(Schema.Literals(["start_time", "span_count"])),

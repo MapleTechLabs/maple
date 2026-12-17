@@ -5,7 +5,7 @@ import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { formatDurationFromMs, formatNumber, toSecondTimestamp, truncate } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { traceSizes } from "../lib/trace-size"
+import { TRACE_SIZE_REACH, traceSizes } from "../lib/trace-size"
 import { Effect, Option, Schema, Array as Arr } from "effect"
 import { findSlowTraces } from "@maple/query-engine/observability"
 import {
@@ -22,8 +22,7 @@ export function registerFindSlowTracesTool(server: McpToolRegistrar) {
 	server.define({
 		name: "find_slow_traces",
 		title: "Find Slow Traces",
-		description:
-			"Find the slowest traces with percentile context (p50, p95, min, max). Every filter (service, environment, span_kind, status_code) matches the trace's root span only, and narrows the percentiles with the list. Each row has `spanCount`, the spans stored for the whole trace, when the trace index holds a count for it; to search by span count use search_traces `min_span_count`. Use inspect_trace on slow trace_ids, with the row's Start as `timestamp`, to find bottleneck spans.",
+		description: `Find the slowest traces with percentile context (p50, p95, min, max). Every filter (service, environment, span_kind, status_code) matches the trace's root span only, and narrows the percentiles with the list. Each row has \`spanCount\` when the trace index holds a count for it: the spans it holds for the trace ${TRACE_SIZE_REACH}, not the whole trace, so a trace that reaches further out reads short. To search by span count use search_traces \`min_span_count\`. Use inspect_trace on slow trace_ids, with the row's Start as \`timestamp\`, to find bottleneck spans.`,
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(),
