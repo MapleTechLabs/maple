@@ -8,7 +8,18 @@ import {
 import { SmartAlertsShadowPersistenceError } from "@maple/domain/http"
 import { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
 import type { OrgId } from "@maple/primitives"
-import { Array as Arr, Clock, Context, Duration, Effect, Layer, Option, Schema, Number as Num } from "effect"
+import {
+	Array as Arr,
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	Number as Num,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 
@@ -86,6 +97,9 @@ const makePersistenceError = makePersistenceErrorMapper(
 
 const decodeDecision = Schema.decodeUnknownSync(SmartAlertsShadowDecisionKind)
 
+/** Postgres text cannot hold NUL, and one such name must not fail every retry of its report. */
+const storable = Str.replaceAll("\u0000", "")
+
 /** The oldest minute still kept. Reads apply it too: an org that stopped reporting is never pruned. */
 const oldestKeptMinute = Effect.map(Clock.currentTimeMillis, (now) =>
 	Num.subtract(now, SMART_ALERTS_SHADOW_RETENTION_MS),
@@ -123,8 +137,8 @@ export class SmartAlertsShadowService extends Context.Service<
 										orgId,
 										minute: Num.multiply(event.minute, 1000),
 										decision: event.decision,
-										service: event.service,
-										reason: event.reason,
+										service: storable(event.service),
+										reason: storable(event.reason),
 										version: report.version,
 										recordedAt: now,
 									})),
@@ -180,14 +194,8 @@ export class SmartAlertsShadowService extends Context.Service<
 		const status = Effect.fn("SmartAlertsShadowService.status")(function* (orgId: OrgId) {
 			yield* Effect.annotateCurrentSpan({ orgId })
 			const oldest = yield* oldestKeptMinute
-			const states = yield* dbExecute((db) =>
-				db.run(
-					PG.from(SmartAlertsShadowState)
-						.select()
-						.where(($) => [$.orgId.eq(orgId)])
-						.limit(1),
-				),
-			)
+			// Counts before state: a first report landing in between reads as progress with counts a
+			// moment behind, never as `waiting` with decisions.
 			const [counted] = yield* dbExecute((db) =>
 				db.run(
 					PG.from(SmartAlertsShadowDecisions)
@@ -201,6 +209,14 @@ export class SmartAlertsShadowService extends Context.Service<
 							diagnostic: PG.countIf($.decision.eq("diagnostic")),
 						}))
 						.where(($) => [$.orgId.eq(orgId), $.minute.gte(oldest)]),
+				),
+			)
+			const states = yield* dbExecute((db) =>
+				db.run(
+					PG.from(SmartAlertsShadowState)
+						.select()
+						.where(($) => [$.orgId.eq(orgId)])
+						.limit(1),
 				),
 			)
 			const row = states[0]

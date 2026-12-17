@@ -259,6 +259,24 @@ describe("SmartAlertsShadowService", () => {
 		),
 	)
 
+	it.effect("stores text that carries a NUL without it", () =>
+		provide(
+			Effect.gen(function* () {
+				yield* TestClock.setTime(NOW_MS)
+				const service = yield* SmartAlertsShadowService
+				const events: SmartAlertsShadowReport["events"] = [
+					{ minute: NOW - 180, decision: "warn", service: "api\u0000", reason: "a\u0000b" },
+				]
+				assert.deepStrictEqual(yield* service.recordReport(ORG, report({ events })), { stored: 1 })
+				const [stored] = yield* service.listDecisions(ORG, { limit: 10, offset: 0 })
+				assert.strictEqual(stored?.service, "api")
+				assert.strictEqual(stored?.reason, "ab")
+				// The resend is still the same decision.
+				assert.deepStrictEqual(yield* service.recordReport(ORG, report({ events })), { stored: 0 })
+			}),
+		),
+	)
+
 	it.effect("keeps one org's state and decisions out of another's", () =>
 		provide(
 			Effect.gen(function* () {
