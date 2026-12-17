@@ -181,6 +181,20 @@ await test("Maple MCP App", async (t) => {
 	await frame.getByText("Full span details").waitFor()
 	assert.deepEqual(await lastSearch(), { ...searchArgs, offset: 0, end_time: start })
 
+	await show({ ...search, pagination: { offset: 9980, limit: 20, hasMore: true, nextOffset: 10000 } })
+	await frame.getByText("Next page →").click()
+	await frame.getByText("Full span details").waitFor()
+	assert.deepEqual(await lastSearch(), { ...searchArgs, offset: 10000 })
+
+	const finalPage = { offset: 10000, limit: 20, hasMore: true }
+	const checkPageLimit = async (pagination) => {
+		await show({ ...search, pagination })
+		await frame.getByText(/Narrow the time range/).waitFor()
+		assert.equal(await frame.getByText("Next page →").count(), 0)
+		assert.equal(await frame.getByText(/Ask for the next page/).count(), 0)
+	}
+	await checkPageLimit(finalPage)
+
 	await show({
 		...search,
 		spanLevel: false,
@@ -420,6 +434,8 @@ await test("Maple MCP App", async (t) => {
 	await frame.getByText(/Partial results/).waitFor()
 	assert.equal(await frame.getByText("Search earlier interval →").count(), 0)
 	assert.equal(await frame.getByText("Next page →").count(), 0)
+	// Older tool results can still supply an offset beyond the input cap.
+	await checkPageLimit({ ...finalPage, nextOffset: 10020 })
 	await page.goto(new URL("../dist/maple-demo.html", import.meta.url).href)
 	await page.getByLabel("Toggle children of Create order").click()
 	assert.equal(await page.locator(".spanRow:visible").count(), 4)

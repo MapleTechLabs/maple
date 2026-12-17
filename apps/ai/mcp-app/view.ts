@@ -1,5 +1,9 @@
 import { normalizeLayout } from "@maple/grid-engine"
-import { traceSearchArgs } from "../src/mcp/tools/trace-search-args"
+import {
+	MAX_TRACE_SEARCH_OFFSET,
+	TRACE_PAGE_LIMIT_NOTICE,
+	traceSearchArgs,
+} from "../src/mcp/tools/trace-search-args"
 import {
 	required,
 	button,
@@ -83,7 +87,7 @@ function traces(data: Output<"find_slow_traces"> | Output<"search_traces">, acti
 		list.append(row)
 	}
 	box.append(list)
-	if (search && nextOffset !== undefined)
+	if (search && nextOffset !== undefined && nextOffset <= MAX_TRACE_SEARCH_OFFSET)
 		box.append(
 			actions.open
 				? button("Next page →", () =>
@@ -91,6 +95,7 @@ function traces(data: Output<"find_slow_traces"> | Output<"search_traces">, acti
 					)
 				: label(`More results available. Ask for the next page with offset ${nextOffset}.`, "muted"),
 		)
+	else if (search?.pagination?.hasMore) box.append(warning(TRACE_PAGE_LIMIT_NOTICE))
 	return box
 }
 

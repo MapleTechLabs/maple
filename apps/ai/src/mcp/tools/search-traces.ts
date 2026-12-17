@@ -21,7 +21,7 @@ import {
 	MAX_ATTRIBUTE_FILTERS,
 	type EngineAttributeFilter,
 } from "../lib/attribute-filters"
-import { traceSearchArgs } from "./trace-search-args"
+import { MAX_TRACE_SEARCH_OFFSET, TRACE_PAGE_LIMIT_NOTICE, traceSearchArgs } from "./trace-search-args"
 import {
 	anySpanFilterRefusal,
 	describeFilter,
@@ -111,7 +111,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			root_only: P.optionalFlag(
 				"Match entry spans only, overriding span_name’s default scope and span_level",
 			),
-			offset: P.offset({ max: 10_000 }),
+			offset: P.offset({ max: MAX_TRACE_SEARCH_OFFSET }),
 			limit: P.limit({ default: 20, max: 200, noun: "traces" }),
 		}),
 		aliases: P.SERVICE_ALIASES,
@@ -297,6 +297,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			const spans = result.spans
 			yield* Effect.annotateCurrentSpan("result.rowCount", spans.length)
 			const hasMore = result.pagination.hasMore
+			const nextOffset = result.pagination.nextOffset ?? Num.sum(params.offset, spans.length)
 			const emptyHints =
 				spans.length === 0 && !hasMore && params.offset === 0
 					? yield* emptyResultHints(
@@ -317,9 +318,8 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 					offset: params.offset,
 					limit: params.limit,
 					hasMore,
-					...(hasMore
-						? { nextOffset: result.pagination.nextOffset ?? Num.sum(params.offset, spans.length) }
-						: undefined),
+					// Keep hasMore truthful, but never offer an offset the decoder would clamp.
+					...(hasMore && nextOffset <= MAX_TRACE_SEARCH_OFFSET ? { nextOffset } : undefined),
 				},
 				// No spanCount: these rows read one span per trace and cannot count the rest.
 				traces: Arr.map(spans, (s) => ({
@@ -418,39 +418,34 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				],
 			]
 			const title = output.spanLevel ? "Matching Spans" : "Traces"
-			const partial =
-				output.coveredFrom === undefined
-					? undefined
-					: {
-							notices: [
-								`Only ${output.coveredFrom} to ${output.timeRange.end} was searched: the earlier part did not finish within the query limits. Set \`service\` or query the earlier part with its own end_time.`,
-							],
-						}
 			const nextOffset = pagination?.nextOffset
+			const notices: string[] = []
+			if (output.coveredFrom !== undefined)
+				notices.push(
+					`Only ${output.coveredFrom} to ${output.timeRange.end} was searched: the earlier part did not finish within the query limits. Set \`service\` or query the earlier part with its own end_time.`,
+				)
+			if (pagination?.hasMore && nextOffset === undefined) notices.push(TRACE_PAGE_LIMIT_NOTICE)
 			const nextPage =
 				nextOffset === undefined
 					? undefined
 					: doc.next("search_traces", traceSearchArgs(output, nextOffset), "the next page")
 			if (output.traces.length === 0) {
-				if (pagination?.hasMore && nextPage !== undefined) {
+				if (pagination?.hasMore) {
 					return {
 						title,
 						scope,
 						blocks: [],
-						...partial,
-						truncation: {
-							shown: 0,
-							noun,
-							next: nextPage,
-						},
-						next: [nextPage],
+						notices,
+						...(nextPage === undefined
+							? undefined
+							: { truncation: { shown: 0, noun, next: nextPage }, next: [nextPage] }),
 					}
 				}
 				return {
 					title,
 					scope,
 					blocks: [],
-					...partial,
+					notices,
 					empty: {
 						message: `No ${noun} found matching the filters in this window.`,
 						hints: [
@@ -464,7 +459,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			return {
 				title,
 				scope,
-				...partial,
+				notices,
 				blocks: [
 					output.spanLevel
 						? doc.table(

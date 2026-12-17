@@ -2,6 +2,9 @@ import type { McpToolOutputs } from "@maple/domain/mcp-outputs"
 
 type TraceSearch = (typeof McpToolOutputs)["search_traces"]["Type"]
 
+export const MAX_TRACE_SEARCH_OFFSET = 10_000
+export const TRACE_PAGE_LIMIT_NOTICE = "Paging limit reached. Narrow the time range to see more results."
+
 const filterListArg = (filters: ReadonlyArray<unknown> | undefined) =>
 	filters === undefined || filters.length === 0 ? undefined : JSON.stringify(filters)
 
