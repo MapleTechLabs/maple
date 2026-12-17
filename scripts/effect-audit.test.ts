@@ -1411,6 +1411,7 @@ test("CLI --score, --score --json, --limit and --baseline work end-to-end and pr
 			`
 			import * as PG from "@maple-dev/effect-orm/postgres"
 			export const Items = PG.table("items", {})
+			export const Orders = PG.table("orders", {})
 		`,
 		)
 		write(
@@ -1418,10 +1419,11 @@ test("CLI --score, --score --json, --limit and --baseline work end-to-end and pr
 			`
 			import { Context, Effect } from "effect"
 			import * as PG from "@maple-dev/effect-orm/postgres"
-			import { Items } from "../../../../db/src/tables/items"
+			import { Items, Orders } from "../../../../db/src/tables/items"
 			export class ItemsService extends Context.Service<ItemsService>()("items", {
 				make: Effect.gen(function* () {
 					PG.insertInto(Items)
+					PG.insertInto(Orders)
 					return {}
 				}),
 			}) {}
@@ -1432,10 +1434,11 @@ test("CLI --score, --score --json, --limit and --baseline work end-to-end and pr
 			`
 			import { Context, Effect } from "effect"
 			import * as PG from "@maple-dev/effect-orm/postgres"
-			import { Items } from "../../../../db/src/tables/items"
+			import { Items, Orders } from "../../../../db/src/tables/items"
 			export class BillingItemsService extends Context.Service<BillingItemsService>()("billing-items", {
 				make: Effect.gen(function* () {
 					PG.update(Items)
+					PG.update(Orders)
 					return {}
 				}),
 			}) {}
@@ -1446,14 +1449,30 @@ test("CLI --score, --score --json, --limit and --baseline work end-to-end and pr
 		const rawScoreJson = fixture.run("--score", "--json")
 		const scoreBefore: ScoreReport = JSON.parse(rawScoreJson)
 		expect(scoreBefore.hard.passed).toBe(true)
-		expect(scoreBefore.advisory.categories.directCrossDomainWrites.count).toBe(1)
-		expect(scoreBefore.reasons).toHaveLength(1)
-		expect(scoreBefore.reasons[0]?.subject).toBe("Items")
+		expect(scoreBefore.advisory.categories.directCrossDomainWrites.count).toBe(2)
+		expect(scoreBefore.totalReasons).toBe(2)
+		expect(scoreBefore.reasons.map((r) => r.subject)).toEqual(["Items", "Orders"])
 
 		const scoreText = fixture.run("--score")
-		expect(scoreText).toContain("Action:")
-		expect(scoreText).toContain("Stopping rule")
-		expect(scoreText).toContain("Items")
+		expect(scoreText).toContain(
+			"Action: STOP  |  Overall: 99/100  |  Hard guardrails: 100/100 (0 violations)  |  Advisory: 98/100  |  Coverage: high",
+		)
+		expect(scoreText).toContain("Stopping rule (AUTO-STOP MET):")
+		expect(scoreText).toContain("Ranked reasons (2 of 2):")
+		expect(scoreText).toContain("[advisory/low] Items")
+		expect(scoreText).toContain("[advisory/low] Orders")
+
+		// Positive --limit caps both JSON and formatted text output while preserving totalReasons.
+		const limitedJson: ScoreReport = JSON.parse(fixture.run("--score", "--json", "--limit", "1"))
+		expect(limitedJson.totalReasons).toBe(2)
+		expect(limitedJson.reasons).toHaveLength(1)
+		expect(limitedJson.reasons[0]?.subject).toBe("Items")
+
+		const limitedText = fixture.run("--score", "--limit", "1")
+		expect(limitedText).toContain("Ranked reasons (1 of 2):")
+		expect(limitedText).toContain("[advisory/low] Items")
+		expect(limitedText).not.toContain("[advisory/low] Orders")
+		expect(limitedText).toContain("… and 1 more")
 
 		// Save both --score --json and full --json baselines.
 		const scoreBaselinePath = join(fixture.cwd, "baseline-score.json")
@@ -1479,7 +1498,7 @@ test("CLI --score, --score --json, --limit and --baseline work end-to-end and pr
 			"Invalid --score --json baseline",
 		)
 
-		// Fix the direct cross-domain write by routing BillingItemsService through ItemsService instead.
+		// Fix the direct cross-domain writes by routing BillingItemsService through ItemsService instead.
 		writeFileSync(
 			join(fixture.cwd, "packages/backend/src/services/billing/BillingItemsService.ts"),
 			`
@@ -1499,7 +1518,7 @@ test("CLI --score, --score --json, --limit and --baseline work end-to-end and pr
 		)
 		expect(afterFromScore.action).toBe("stop")
 		expect(afterFromScore.comparison?.verdict).toBe("improved")
-		expect(afterFromScore.comparison?.deltas.directCrossDomainTables).toBe(-1)
+		expect(afterFromScore.comparison?.deltas.directCrossDomainTables).toBe(-2)
 		expect(afterFromScore.comparison?.regressions).toEqual([])
 
 		// Raw --json baseline is also accepted seamlessly.
