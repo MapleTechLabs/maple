@@ -131,9 +131,9 @@ export const observe = (options: MapleEffectUiObserveOptions): Layer.Layer<never
  * finished span, so with one set no names are copied.
  */
 const exportableName = (config: MapleEffectUiConfig): ((name: string) => boolean) => {
-	// Snapshot the rules at startup, as the exporter does.
+	// Snapshot the rules at startup, as the exporter does (Array.from always copies).
 	const hasPredicate = config.dropSpan !== undefined
-	const prefixes = Arr.fromIterable(config.dropSpanNames ?? [])
+	const prefixes = Array.from(config.dropSpanNames ?? [])
 	return (name) => !hasPredicate && !Arr.some(prefixes, (prefix) => Str.startsWith(prefix)(name))
 }
 
