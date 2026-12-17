@@ -5,7 +5,7 @@
  */
 import type { InspectSpanOutput } from "@maple/domain/mcp-outputs"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
-import type { SpanDetailResult } from "@maple/query-engine/observability"
+import type { LinkedFromResult, SpanDetailResult } from "@maple/query-engine/observability"
 import { Array as Arr, Number as Num, Option, Order, Record as Rec, String as Str } from "effect"
 import { formatDurationFromMs, untrustedText } from "./format"
 import { doc, type DocBlock, type NextCall } from "./tool-doc"
@@ -206,6 +206,45 @@ export const eventBlocks = (output: Output): Array<DocBlock> => {
 }
 
 /** The links as one telemetry block: the linked span context, then the link's attributes. */
+/** How many linking spans `inspect_span` lists; the lookup says whether more exist. */
+export const MAX_LINKED_FROM = 20
+
+/** The linking spans as the output carries them: names clipped, newest first as read. */
+export const boundLinkedFrom = (result: LinkedFromResult) => ({
+	linkedFrom: Arr.map(result.links, (link) => ({
+		traceId: clipText(link.traceId, MAX_NAME_CHARS),
+		spanId: clipText(link.spanId, MAX_NAME_CHARS),
+		serviceName: clipText(link.serviceName, MAX_NAME_CHARS),
+		spanName: clipText(link.spanName, MAX_NAME_CHARS),
+		spanKind: clipText(link.spanKind, MAX_NAME_CHARS),
+		startTime: link.timestamp,
+	})),
+	...(result.truncated ? { linkedFromTruncated: true } : undefined),
+})
+
+/** Nothing for a span no span links to: an empty section would read as a finding. */
+export const linkedFromBlocks = (output: Output): Array<DocBlock> => {
+	const linking = output.linkedFrom ?? []
+	if (linking.length === 0) return []
+	const count = output.linkedFromTruncated === true ? `first ${linking.length}` : `${linking.length}`
+	return [
+		doc.heading(`Linked from (${count})`),
+		doc.untrusted(
+			Arr.join(
+				Arr.map(
+					linking,
+					(link) =>
+						`trace=${untrustedText(link.traceId, 64)} span=${untrustedText(link.spanId, 32)}${link.traceId === output.traceId ? " (same trace)" : ""} started=${link.startTime} service=${untrustedText(link.serviceName, 100)} kind=${untrustedText(link.spanKind, 20)} name=${untrustedText(link.spanName, 120)}`,
+				),
+				"\n",
+			),
+		),
+		doc.text(
+			"These spans carry a link to this one: work it caused without being their parent (the consumer of a message it produced, a batch it was part of). Only links stored in the span links table are found, and a span contributes at most its first 128.",
+		),
+	]
+}
+
 export const linkBlocks = (output: Output): Array<DocBlock> => {
 	const links = output.links ?? []
 	if (links.length === 0) return []

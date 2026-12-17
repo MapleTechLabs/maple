@@ -27,6 +27,38 @@ const isSpanSearch = (sql: string) => Str.includes("AS spanAttributes")(sql)
 const isSlowList = (sql: string) =>
 	Str.includes("FROM trace_list_mv")(sql) && Str.includes("ORDER BY durationMs DESC")(sql)
 const isDurationStats = (sql: string) => Str.includes("quantilesTDigestState")(sql)
+/** The page's span counts and root state, read off `trace_index` by trace id. */
+const isSizeRead = (sql: string) => Str.includes(" AS counted")(sql)
+/** The query engine's list of whole traces, which pages over `trace_index`. */
+const isSizeList = (sql: string) => Str.includes(" AS rootless")(sql)
+
+/** What the index holds for the fake trace; nothing unless a case sets it. */
+let sizeRows: ReadonlyArray<Record<string, unknown>> = []
+let sizeReadFails = false
+const sized = (spanCount: number, hasRoot: 0 | 1, counted: 0 | 1 = 1) => [
+	{ traceId: TRACE_ID, spanCount, hasRoot, counted },
+]
+/** A whole-trace row as the grouped list returns it. */
+let wholeTraces: ReadonlyArray<Record<string, unknown>> = []
+const wholeTrace = (spanCount: number, rootless: 0 | 1) => ({
+	traceId: TRACE_ID,
+	startTime,
+	startSecond: chTime(TRACE_MS),
+	endTime: startTime,
+	durationMicros: 2_400_000,
+	rootDurationMicros: 2_400_000,
+	spanCount,
+	services: ["worker", "api"],
+	rootSpanName: "orders.process",
+	rootSpanKind: "Consumer",
+	rootSpanStatusCode: "Ok",
+	rootHttpMethod: "",
+	rootHttpRoute: "",
+	rootHttpStatusCode: "",
+	rootSpanAttributes: "{}",
+	hasError: 0,
+	rootless,
+})
 
 /** How often `needle` occurs in `text`. */
 const occurrences = (text: string, needle: string) => Str.split(needle)(text).length - 1
@@ -51,6 +83,15 @@ beforeAll(() => {
 						(attributeKey) => ({ attributeKey, usageCount: 1 }),
 					),
 			},
+			{
+				match: (sql) => isSizeRead(sql) && sizeReadFails,
+				failure: {
+					message: "Unknown table expression identifier 'trace_index'",
+					type: "UNKNOWN_TABLE",
+				},
+			},
+			{ match: isSizeRead, rows: () => sizeRows },
+			{ match: isSizeList, rows: () => wholeTraces },
 			// The warehouse gives up on the searches of these two services.
 			{
 				match: (sql) => isRootList(sql) && Str.includes("'over-budget")(sql),
@@ -109,6 +150,9 @@ beforeEach(() => {
 	seen = []
 	spanKeys = []
 	resourceKeys = []
+	sizeRows = []
+	sizeReadFails = false
+	wholeTraces = []
 })
 
 afterAll(async () => {
@@ -410,6 +454,152 @@ describe("search_traces any_span_filters", () => {
 		})
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain("Valid values: Ok, Error, Unset")
+	})
+})
+
+const tracesOf = (result: McpToolResult) =>
+	Schema.decodeUnknownSync(SearchTracesOutput)(result.structuredContent).traces
+
+describe("search_traces span count and root state on rows", () => {
+	it("a trace row carries the span count the index holds, and no marker when its root is stored", async () => {
+		sizeRows = sized(412, 1)
+		const result = await search({ service: "rows-counted" })
+		expect(tracesOf(result)).toMatchObject([{ traceId: TRACE_ID, spanCount: 412 }])
+		expect(tracesOf(result)[0]).not.toHaveProperty("rootless")
+		expect(only(Arr.filter(seen, isSizeRead))).toContain(`'${TRACE_ID}'`)
+		const text = markdown(result)
+		expect(text).toContain("| GET /orders | 12.0ms | 412 | api |")
+		expect(text).not.toContain("(no root)")
+	})
+
+	it("a trace whose root span was never received is marked, in the row and under the table", async () => {
+		sizeRows = sized(7, 0)
+		const result = await search({ service: "rows-rootless" })
+		expect(tracesOf(result)).toMatchObject([{ spanCount: 7, rootless: true }])
+		const text = markdown(result)
+		expect(text).toContain("GET /orders (no root)")
+		expect(text).toContain("root span was never received")
+	})
+
+	it("a trace the index has no count for shows no span count, not 0", async () => {
+		sizeRows = sized(0, 0, 0)
+		const result = await search({ service: "rows-uncounted" })
+		expect(tracesOf(result)[0]).not.toHaveProperty("spanCount")
+		expect(tracesOf(result)[0]).not.toHaveProperty("rootless")
+		expect(markdown(result)).toContain("| GET /orders | 12.0ms |  | api |")
+	})
+
+	it("a store whose index cannot be read still answers the search, without counts", async () => {
+		sizeReadFails = true
+		const result = await search({ service: "rows-no-index" })
+		expect(result.isError).not.toBe(true)
+		expect(tracesOf(result)).toMatchObject([{ traceId: TRACE_ID }])
+		expect(tracesOf(result)[0]).not.toHaveProperty("spanCount")
+	})
+
+	it("a span-level search reads no span counts: its rows are spans", async () => {
+		await search({ service: "rows-span-level", span_name: "db.query", span_name_match: "exact" })
+		expect(Arr.filter(seen, isSizeRead)).toHaveLength(0)
+	})
+})
+
+describe("search_traces by span count and root state", () => {
+	it("bounds and the span count sort page over the trace index, and the next page repeats them", async () => {
+		wholeTraces = [wholeTrace(5_120, 0)]
+		const result = await search({
+			service: "size-bounds",
+			min_span_count: 100,
+			max_span_count: 9000,
+			sort: "span_count",
+			limit: 1,
+		})
+		expect(result.isError).not.toBe(true)
+		const sql = only(Arr.filter(seen, isSizeList))
+		expect(sql).toContain("sum(trace_index.SpanCount) >= 100")
+		expect(sql).toContain("sum(trace_index.SpanCount) <= 9000")
+		expect(sql).toContain("max(trace_index.HasRoot) = 1")
+		expect(sql).toContain("ORDER BY spans DESC")
+		expect(sql).toContain("'size-bounds'")
+		// The whole-trace list answers alone: no entry-span search, no second index read.
+		expect(Arr.filter(seen, isRootList)).toHaveLength(0)
+		expect(Arr.filter(seen, isSizeRead)).toHaveLength(0)
+		expect(filtersOf(result)).toMatchObject({
+			service: "size-bounds",
+			minSpanCount: 100,
+			maxSpanCount: 9000,
+			sort: "span_count",
+		})
+		expect(tracesOf(result)).toMatchObject([
+			{ traceId: TRACE_ID, spanCount: 5_120, rootSpanName: "orders.process", durationMs: 2_400 },
+		])
+		const text = markdown(result)
+		expect(text).toContain("Span count: at least 100, at most 9,000")
+		expect(text).toContain("Sort: most spans first")
+		expect(text).toContain("| 5,120 |")
+		expect(text).toContain('min_span_count=100 max_span_count=9000 sort="span_count" limit=1 offset=1')
+	})
+
+	it("root=missing lists the traces with no stored root, each marked", async () => {
+		wholeTraces = [wholeTrace(3, 1)]
+		const result = await search({ service: "size-rootless", root: "missing" })
+		const sql = only(Arr.filter(seen, isSizeList))
+		expect(sql).toContain("max(trace_index.HasRoot) = 0")
+		expect(filtersOf(result)).toMatchObject({ root: "missing" })
+		expect(tracesOf(result)).toMatchObject([{ spanCount: 3, rootless: true }])
+		const text = markdown(result)
+		expect(text).toContain("Root span: never received")
+		expect(text).toContain("orders.process (no root)")
+	})
+
+	it("refuses a filter on a span, naming each one set, before any read", async () => {
+		const result = await search({
+			service: "size-refused",
+			min_span_count: 10,
+			has_error: true,
+			span_name: "db.query",
+		})
+		expect(result.isError).toBe(true)
+		expect(markdown(result)).toContain("Drop has_error, span_name")
+		expect(Arr.filter(seen, isSizeList)).toHaveLength(0)
+	})
+
+	it("refuses a reversed range and a count that is not a whole number", async () => {
+		const reversed = await search({ service: "size-reversed", min_span_count: 50, max_span_count: 5 })
+		expect(reversed.isError).toBe(true)
+		expect(markdown(reversed)).toContain("above max_span_count=5")
+		const fraction = await search({ service: "size-fraction", max_span_count: 1.5 })
+		expect(fraction.isError).toBe(true)
+		expect(markdown(fraction)).toContain("whole number")
+		expect(Arr.filter(seen, isSizeList)).toHaveLength(0)
+	})
+
+	it("narrows a window past a day to the day before its end", async () => {
+		const end = TRACE_MS + 1_800_000
+		await call("search_traces", {
+			start_time: chTime(end - 3 * 86_400_000),
+			end_time: chTime(end),
+			service: "size-wide",
+			min_span_count: 2,
+		})
+		const sql = only(Arr.filter(seen, isSizeList))
+		expect(sql).toContain(`'${chTime(end - 86_400_000)}'`)
+		expect(sql).not.toContain(`'${chTime(end - 3 * 86_400_000)}'`)
+	})
+})
+
+describe("find_slow_traces span count", () => {
+	it("each row carries the span count the index holds, blank when it holds none", async () => {
+		sizeRows = sized(88, 1)
+		const counted = await call("find_slow_traces", { ...window, service: "slow-counted" })
+		const output = Schema.decodeUnknownSync(FindSlowTracesOutput)(counted.structuredContent)
+		expect(output.traces).toMatchObject([{ traceId: TRACE_ID, spanCount: 88 }])
+		expect(markdown(counted)).toContain("| 812.0ms | 88 | api |")
+
+		sizeRows = []
+		const uncounted = await call("find_slow_traces", { ...window, service: "slow-uncounted" })
+		const bare = Schema.decodeUnknownSync(FindSlowTracesOutput)(uncounted.structuredContent)
+		expect(bare.traces[0]).not.toHaveProperty("spanCount")
+		expect(markdown(uncounted)).toContain("| 812.0ms |  | api |")
 	})
 })
 
