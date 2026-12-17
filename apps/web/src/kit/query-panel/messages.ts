@@ -24,6 +24,8 @@ const MetricOption = Schema.Struct({
 	value: Schema.String,
 	label: Schema.String,
 	isMonotonic: Schema.Boolean,
+	/** What the metric reported with, when the host read it: marks `sum` on a cumulative counter. */
+	temporalities: Schema.optional(Schema.Array(Schema.Literals(["delta", "cumulative"]))),
 })
 
 export const QueryPanelProps = Schema.Struct({

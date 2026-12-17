@@ -29,6 +29,8 @@ export interface CatalogSummary {
 	readonly firstSeen: string
 	readonly lastSeen: string
 	readonly isMonotonic: boolean
+	/** Every temporality a service reported the metric with in range; none when unknown. */
+	readonly temporalities: MetricRow["temporalities"]
 }
 
 export const summarizeCatalogRows = (
@@ -79,6 +81,7 @@ export const summarizeCatalogRows = (
 			row.lastSeen > max ? row.lastSeen : max,
 		),
 		isMonotonic: Arr.some(matches, (row) => row.isMonotonic),
+		temporalities: Arr.dedupe(Arr.flatMap(matches, (row) => row.temporalities)),
 	}
 }
 

@@ -12,12 +12,13 @@ import { AppRoute } from "../../route"
 import type { MetricSearch } from "../../route/search"
 import { nativeShellLab } from "../native-shell-lab"
 
-// `/lab/metric-units?item=<state>`: the metric page in the real shell. A `{message}` counter whose
-// top values rank by rate (`counter`), a `MiBy` gauge grouped by a resource attribute (`memory`),
+// `/lab/metric-units?item=<state>`: the metric page in the real shell. A `{message}` counter that
+// reports running totals and whose top values rank by rate (`counter`), the same counter on a link
+// saved with `sum` (`counter-sum`), a `MiBy` gauge grouped by a resource attribute (`memory`),
 // a `By/s` gauge beside its previous period (`compare`), and the same when that period's read
 // failed (`compare-failed`).
 
-const ITEMS = ["counter", "memory", "compare", "compare-failed"] as const
+const ITEMS = ["counter", "counter-sum", "memory", "compare", "compare-failed"] as const
 type Item = (typeof ITEMS)[number]
 
 const NOW = Date.UTC(2026, 10, 22, 15, 0)
@@ -52,6 +53,7 @@ const row = (metricName: string, metricType: string, overrides: Partial<MetricRo
 	firstSeen: "2026-11-21 09:12:00",
 	lastSeen: "2026-11-22 15:00:00",
 	isMonotonic: false,
+	temporalities: [],
 	...overrides,
 })
 
@@ -60,12 +62,16 @@ const GATEWAY_RATE = row("gateway.network.receive.rate", "gauge", {
 	metricDescription: "Bytes received per second on the gateway's public interface.",
 })
 
+const SENT_MESSAGES = row("messaging.client.sent.messages", "sum", {
+	metricUnit: "{message}",
+	metricDescription: "Number of messages a producer attempted to send to the broker.",
+	isMonotonic: true,
+	temporalities: ["cumulative"],
+})
+
 const METRIC = {
-	counter: row("messaging.client.sent.messages", "sum", {
-		metricUnit: "{message}",
-		metricDescription: "Number of messages a producer attempted to send to the broker.",
-		isMonotonic: true,
-	}),
+	counter: SENT_MESSAGES,
+	"counter-sum": SENT_MESSAGES,
 	memory: row("process.runtime.memory.heap", "gauge", {
 		metricUnit: "MiBy",
 		metricDescription: "Heap in use, as the runtime reports it.",
@@ -76,6 +82,7 @@ const METRIC = {
 
 const SEARCH = {
 	counter: {},
+	"counter-sum": { agg: "sum" },
 	memory: { groupBy: "resource.host.name", bd: "resource.host.name" },
 	compare: { compare: "previous_period" },
 	"compare-failed": { compare: "previous_period" },
@@ -92,6 +99,7 @@ const line = (level: number, salt: number) =>
 
 const TIMESERIES = {
 	counter: line(48, 1),
+	"counter-sum": line(172_800, 1),
 	memory: Arr.makeBy(MINUTES, (index) => ({
 		bucket: bucketAt(index),
 		"web-1": Num.multiply(512, wobble(index, 2)),

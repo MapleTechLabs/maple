@@ -12,11 +12,16 @@ import type { MetricKeys } from "./metrics-body"
 // The metric picker's reads, shared by every host of a metrics `QueryPanel`: one page of the
 // org's metrics for what was searched, and each picked metric's own keys.
 
-/** One metric picker entry: `name::type`, its label, whether a sum is monotonic, and its declared unit. */
+/** The temporalities a metric reported with; none when the catalog names none. */
+export const MetricTemporalitiesSchema = Schema.Array(Schema.Literals(["delta", "cumulative"]))
+
+/** One metric picker entry: `name::type`, its label, whether a sum is monotonic, its temporalities and its declared unit. */
 export const MetricOptionSchema = Schema.Struct({
 	value: Schema.String,
 	label: Schema.String,
 	isMonotonic: Schema.Boolean,
+	/** Every temporality a service reported the metric with over the last 24 h; absent when not read. */
+	temporalities: Schema.optional(MetricTemporalitiesSchema),
 	/** The OTel unit the metric reports (`By`, `s`, `{request}`); empty when it reports none. */
 	unit: Schema.String,
 })
@@ -38,6 +43,25 @@ export const metricValueOf = (metric: MetricRef): string => `${metric.metricName
 
 type CatalogRow = Readonly<{ metricName: string; metricType: string; metricUnit: string }>
 
+type TemporalityRow = Readonly<{
+	metricName: string
+	metricType: string
+	temporalities: typeof MetricTemporalitiesSchema.Type
+}>
+
+/**
+ * Every temporality each metric reported with, by `name::type`: the catalog holds one row per
+ * service, and two services may report one metric differently.
+ */
+export const reportedTemporalities = (
+	rows: ReadonlyArray<TemporalityRow>,
+): Readonly<Record<string, typeof MetricTemporalitiesSchema.Type>> =>
+	Arr.reduce(rows, Rec.empty<string, typeof MetricTemporalitiesSchema.Type>(), (byMetric, row) => {
+		const value = `${row.metricName}::${row.metricType}`
+		const known = Option.getOrElse(Rec.get(byMetric, value), () => [])
+		return Rec.set(byMetric, value, Arr.dedupe([...known, ...row.temporalities]))
+	})
+
 /**
  * The unit each metric declares, by `name::type`. The catalog holds one row per service and a
  * service may report none, so the first row that names a unit speaks for the metric.
@@ -56,6 +80,7 @@ export const listMetricOptions = (search: string) =>
 		Effect.mapBoth({
 			onSuccess: (response): MetricPage => {
 				const units = declaredUnits(response.data)
+				const temporalities = reportedTemporalities(response.data)
 				return {
 					options: Arr.dedupeWith(
 						Arr.map(
@@ -69,6 +94,7 @@ export const listMetricOptions = (search: string) =>
 									value,
 									label: `${row.metricName} (${row.metricType})`,
 									isMonotonic: row.isMonotonic,
+									temporalities: Option.getOrElse(Rec.get(temporalities, value), () => []),
 									unit: Option.getOrElse(Rec.get(units, value), () => ""),
 								}
 							},
@@ -139,9 +165,13 @@ export const pickedMetric = (value: string, options: ReadonlyArray<MetricOption>
 	const foundType = Arr.findFirst(QUERY_BUILDER_METRIC_TYPES, (type) => type === rawType)
 	if (metricName === "" || Option.isNone(foundType)) return null
 	const metricType = foundType.value
-	const isMonotonic = Arr.findFirst(options, (option) => option.value === value).pipe(
+	const picked = Arr.findFirst(options, (option) => option.value === value)
+	const isMonotonic = picked.pipe(
 		Option.flatMapNullishOr((found) => found.isMonotonic),
 		Option.getOrElse(() => metricType === "sum"),
 	)
-	return QueryChange.SetMetric({ metricName, metricType, isMonotonic })
+	const temporalities = Option.getOrUndefined(
+		Option.flatMapNullishOr(picked, (found) => found.temporalities),
+	)
+	return QueryChange.SetMetric({ metricName, metricType, isMonotonic, temporalities })
 }

@@ -162,6 +162,7 @@ const summaryOf = (metricType: "sum" | "gauge" | "histogram", isMonotonic: boole
 	firstSeen: MINUTE_A,
 	lastSeen: MINUTE_B,
 	isMonotonic,
+	temporalities: [],
 })
 
 describe("top values", () => {
