@@ -18,9 +18,11 @@ const keyOf = (row: { readonly traceId: string; readonly spanId: string }) =>
 const carriesContent = (events: ReadonlyArray<Integrations.AiContentEvent> | undefined): boolean =>
 	events !== undefined && !Rec.isEmptyRecord(Integrations.contentAttributesOf(events))
 
+// Span ids are not deduped: the events read returns at most one row per id listed, and two traces
+// of a page may hold the same span id.
 const idsOf = (rows: ReadonlyArray<SpanRow>): Integrations.AiContentEventsOpts => ({
 	traceIds: Arr.dedupe(Arr.map(rows, (row) => row.traceId)),
-	spanIds: Arr.dedupe(Arr.map(rows, (row) => row.spanId)),
+	spanIds: Arr.map(rows, (row) => row.spanId),
 })
 
 const readEvents = Effect.fn("AiSessionReads.contentEvents")(function* (
@@ -54,22 +56,38 @@ const readEvents = Effect.fn("AiSessionReads.contentEvents")(function* (
 		"maple.ai.content_events.log_lookups": remaining.length,
 	})
 	if (remaining.length === 0) return fromSpans
-	const logRows = yield* warehouse.compiledQueryBounded(
-		tenant,
-		CH.compile(
-			Integrations.aiLogContentEventsQuery(idsOf(remaining)),
-			{ orgId: tenant.orgId, ...windows.logs },
-			{ rowSchema: Integrations.aiLogContentEventsRowSchema },
-		),
-		{
-			profile: "list",
-			context: "aiLogContentEvents",
-			responseLimits: {
-				maxRows: Integrations.AI_CONTENT_LOG_MAX_ROWS,
-				maxBytes: MAX_AI_SESSION_SPANS_RESPONSE_BYTES,
+	// A failed or oversized log read costs the log-backed content only, never what the span events held.
+	const noLogRows: ReadonlyArray<Integrations.AiLogContentEventsOutput> = []
+	const logRows = yield* warehouse
+		.compiledQueryBounded(
+			tenant,
+			CH.compile(
+				Integrations.aiLogContentEventsQuery(idsOf(remaining)),
+				{ orgId: tenant.orgId, ...windows.logs },
+				{ rowSchema: Integrations.aiLogContentEventsRowSchema },
+			),
+			{
+				profile: "list",
+				context: "aiLogContentEvents",
+				responseLimits: {
+					maxRows: Integrations.AI_CONTENT_LOG_MAX_ROWS,
+					maxBytes: MAX_AI_SESSION_SPANS_RESPONSE_BYTES,
+				},
 			},
-		},
-	)
+		)
+		.pipe(
+			Effect.catch((error) =>
+				Effect.logWarning(
+					"GenAI content log read failed; spans keep their span events' content",
+				).pipe(
+					Effect.annotateLogs({ orgId: tenant.orgId, error: error._tag }),
+					Effect.andThen(
+						Effect.annotateCurrentSpan("maple.ai.content_events.log_read_failed", true),
+					),
+					Effect.as(noLogRows),
+				),
+			),
+		)
 	const fromLogs: Events = Rec.map(Arr.groupBy(logRows, keyOf), (rows) =>
 		Arr.map(rows, Integrations.logContentEvent),
 	)

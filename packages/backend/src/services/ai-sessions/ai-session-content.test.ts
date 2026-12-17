@@ -139,6 +139,46 @@ describe("mapAiSpansWithEventContent", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("keeps what the span events held when the log read fails", () => {
+		const { layer, statements } = layerWith((sql) =>
+			Str.includes("FROM logs")(sql)
+				? Effect.fail(
+						new WarehouseConfigError({
+							message: "budget exceeded",
+							pipeName: "aiLogContentEvents",
+							clickhouseType: "TIMEOUT_EXCEEDED",
+						}),
+					)
+				: Effect.succeed([detailsEvent("e1")]),
+		)
+		return Effect.gen(function* () {
+			const spans = yield* mapAiSpansWithEventContent(tenant, [row("e1", CALL), row("e2", CALL)])
+			expect(reads(statements)).toEqual(["traces", "logs"])
+			expect(spans[0]?.genAi.inputMessages).toEqual(JSON.parse(INPUT))
+			expect(spans[1]?.genAi.inputMessages).toBeUndefined()
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("asks for a row per span when two traces of the page share a span id", () => {
+		const OTHER = "1bf7651916cd43dd8448eb211c80319d"
+		const { layer, statements } = layerWith((sql) =>
+			Effect.succeed(
+				Str.includes("FROM logs")(sql)
+					? []
+					: [detailsEvent("f1"), { ...detailsEvent("f1"), traceId: OTHER }],
+			),
+		)
+		return Effect.gen(function* () {
+			const spans = yield* mapAiSpansWithEventContent(tenant, [
+				row("f1", CALL),
+				{ ...row("f1", CALL), traceId: OTHER },
+			])
+			expect(statements[0]).toContain("LIMIT 2")
+			expect(spans[0]?.genAi.inputMessages).toEqual(JSON.parse(INPUT))
+			expect(spans[1]?.genAi.inputMessages).toEqual(JSON.parse(INPUT))
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("keeps the spans as their attributes describe them when the events read fails", () => {
 		const { layer } = layerWith(() =>
 			Effect.fail(

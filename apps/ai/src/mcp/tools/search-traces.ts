@@ -6,7 +6,7 @@ import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { formatDurationFromMs, formatNumber, toSecondTimestamp, truncate } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { genAiCell, traceGenAi, withTraceGenAi } from "../lib/trace-genai"
+import { genAiCell, rowsExtent, traceGenAi, withTraceGenAi } from "../lib/trace-genai"
 import { Number as Num, Effect, Option, Schema, Array as Arr } from "effect"
 import {
 	MAX_ANY_SPAN_FILTERS,
@@ -504,7 +504,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				? {}
 				: yield* traceGenAi(
 						Arr.map(spans, (s) => s.traceId),
-						window,
+						rowsExtent(window, spans),
 					)
 			const hasMore = result.pagination.hasMore
 			const nextOffset = result.pagination.nextOffset ?? Num.sum(params.offset, spans.length)

@@ -1,10 +1,6 @@
 import { assert, describe, expect, it } from "vitest"
 import { Effect, Array as Arr, String as Str, Option } from "effect"
-import {
-	compileUnsafe,
-	QueryBuilderDefect,
-	type CompiledQuery,
-} from "@maple-dev/effect-orm/clickhouse"
+import { compileUnsafe, QueryBuilderDefect, type CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import {
 	aiSessionDetailsQuery,
 	aiSessionDetailsSlices,
@@ -185,6 +181,17 @@ describe("aiSessionPageQuery", () => {
 		expect(sql).toContain("AND countIf(ai_trace_index.VendorId IN ('eve')) > 0")
 		expect(sql).toContain("AND countIf(ai_trace_index.ServiceName IN ('maple-slack-agent')) > 0")
 		expect(sql).not.toContain("WHERE VendorId IN")
+	})
+
+	it("reads a blank provider or operation as no filter", () => {
+		const named = compileUnsafe(
+			aiSessionPageQuery({ providers: ["", "openai"], operations: [" "] }),
+			params,
+		)
+		expect(named.sql).toContain("countIf(ai_trace_index.Provider IN ('openai')) > 0")
+		expect(named.sql).not.toContain("Operation IN")
+		const blank = compileUnsafe(aiSessionPageQuery({ providers: [""] }), params)
+		expect(blank.sql).not.toContain("Provider IN")
 	})
 
 	it("tests each filter dimension separately, not one row against both", () => {
@@ -899,7 +906,9 @@ describe("aiSessionFacetsQuery", () => {
 		}
 		expect(sql).toContain("arrayJoin(arrayConcat(")
 		expect(sql).toContain("GROUP BY facetType, name")
-		expect(sql).toContain("row_number() OVER (PARTITION BY facet_counts.facetType ORDER BY facet_counts.count DESC, facet_counts.name ASC)")
+		expect(sql).toContain(
+			"row_number() OVER (PARTITION BY facet_counts.facetType ORDER BY facet_counts.count DESC, facet_counts.name ASC)",
+		)
 		expect(sql).toContain("WHERE facet_ranked.facetRank <= 50")
 		expect(sql).toContain("ORDER BY facetType ASC, count DESC, name ASC")
 	})

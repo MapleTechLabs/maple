@@ -175,15 +175,21 @@ export const lacksCapturedContent = (span: AiAgentSpan): boolean =>
 	span.genAi.outputMessages === undefined &&
 	span.genAi.mapleToolCall !== 1
 
-/** The row with the content its events carry, under the keys it does not already hold. */
+/**
+ * The row with the content its events carry, under the keys it does not already hold. A key the
+ * span holds blank counts as not held: `mapAiSpan` reads a blank value as absent.
+ */
 export const withContentEvents = (
 	row: AiSessionSpansOutput,
 	events: ReadonlyArray<AiContentEvent>,
 ): AiSessionSpansOutput => {
-	const content = contentAttributesOf(events)
+	const content = Rec.filter(
+		contentAttributesOf(events),
+		(_, key) => Str.trim(row.spanAttributes[key] ?? "") === "",
+	)
 	return Rec.isEmptyRecord(content)
 		? row
-		: { ...row, spanAttributes: { ...content, ...row.spanAttributes } }
+		: { ...row, spanAttributes: { ...row.spanAttributes, ...content } }
 }
 
 // --- the reads ---------------------------------------------------------------------------------

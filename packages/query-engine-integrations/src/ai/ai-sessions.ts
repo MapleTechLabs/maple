@@ -559,6 +559,9 @@ const indexTracesOf = <Bounds extends IndexBounds, Row extends { readonly traceI
 ) => {
 	const values = (list: readonly string[] | undefined) =>
 		list !== undefined && list.length > 0 ? list : undefined
+	// A blank names no provider or operation, and would match every row from before the columns.
+	const named = (list: readonly string[] | undefined) =>
+		values(Arr.filter(list ?? [], (value) => Str.trim(value) !== ""))
 	const search = opts.search === undefined ? undefined : Str.trim(opts.search) || undefined
 	const carries = (cond: CH.Condition) => CH.countIf(cond).gt(0)
 	return from(Datasources.aiTraceIndex)
@@ -584,8 +587,8 @@ const indexTracesOf = <Bounds extends IndexBounds, Row extends { readonly traceI
 			CH.when(values(opts.models), (v) => carries(CH.inList($.Model, v))),
 			CH.when(values(opts.agentNames), (v) => carries(CH.inList($.AgentName, v))),
 			CH.when(values(opts.toolNames), (v) => carries(CH.inList($.ToolName, v))),
-			CH.when(values(opts.providers), (v) => carries(CH.inList($.Provider, v))),
-			CH.when(values(opts.operations), (v) => carries(CH.inList($.Operation, v))),
+			CH.when(named(opts.providers), (v) => carries(CH.inList($.Provider, v))),
+			CH.when(named(opts.operations), (v) => carries(CH.inList($.Operation, v))),
 			CH.when(search, (needle) => {
 				// Session ids embed their key mid-string (`agent:pr-<sha>-...`), so they match anywhere.
 				const pattern = idSearchPattern(needle)

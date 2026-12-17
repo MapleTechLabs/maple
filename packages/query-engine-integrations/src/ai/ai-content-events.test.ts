@@ -169,6 +169,14 @@ describe("withContentEvents", () => {
 		expect(kept.spanAttributes["gen_ai.output.messages"]).toBe(OUTPUT)
 	})
 
+	it("fills a key the span holds blank, which the mapper reads as absent", () => {
+		const blank = row({ "gen_ai.input.messages": "", "gen_ai.output.messages": " " })
+		expect(lacksCapturedContent(mapAiSpan(blank))).toBe(true)
+		const after = mapAiSpan(withContentEvents(blank, details))
+		expect(after.genAi.inputMessages).toEqual(JSON.parse(INPUT))
+		expect(after.genAi.outputMessages).toEqual(JSON.parse(OUTPUT))
+	})
+
 	it("leaves a row whose events hold nothing exactly as it was", () => {
 		const untouched = row()
 		expect(withContentEvents(untouched, [event("exception")])).toBe(untouched)

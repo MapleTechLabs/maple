@@ -4,6 +4,7 @@ import {
 	traceGenAiMeasures,
 	type TraceGenAiMeasure,
 } from "@maple/query-engine/observability"
+import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { formatNumber } from "./format"
 import { withTenantExecutor } from "./query-warehouse"
 
@@ -27,6 +28,32 @@ export const traceGenAi = Effect.fn("McpTool.traceGenAi")(function* (
 		Effect.orElseSucceed(() => NO_MEASURES),
 	)
 })
+
+/**
+ * The window widened to where the rows start and end. A matched span is found by its start, so a
+ * long one runs past the window, and its model calls with it.
+ */
+export const rowsExtent = (
+	window: { readonly startTime: string; readonly endTime: string },
+	rows: ReadonlyArray<{ readonly timestamp: string; readonly durationMs: number }>,
+): { readonly startTime: string; readonly endTime: string } => {
+	const starts = Arr.filter(
+		Arr.map(rows, (row) => parseWarehouseDateTime(row.timestamp)),
+		(ms) => !Number.isNaN(ms),
+	)
+	const ends = Arr.filter(
+		Arr.map(rows, (row) => Num.sum(parseWarehouseDateTime(row.timestamp), Math.ceil(row.durationMs))),
+		(ms) => !Number.isNaN(ms),
+	)
+	return {
+		startTime: formatWarehouseDateTime(
+			Num.min(parseWarehouseDateTime(window.startTime), Num.ReducerMin.combineAll(starts)),
+		),
+		endTime: formatWarehouseDateTime(
+			Num.max(parseWarehouseDateTime(window.endTime), Num.ReducerMax.combineAll(ends)),
+		),
+	}
+}
 
 /** The row with `genAi` when the trace holds a GenAI span; as it was when it holds none. */
 export const withTraceGenAi = <Row extends { readonly traceId: string }>(row: Row, measures: Measures) =>
