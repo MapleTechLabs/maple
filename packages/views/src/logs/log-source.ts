@@ -72,12 +72,17 @@ export type LogFiltersRequest = typeof LogFiltersRequest.Type
 
 const FacetCount = Schema.Struct({ name: Schema.String, count: Schema.Number })
 
-/** The rail's four facets with their counts, empty names dropped. */
+/**
+ * The rail's facets with their counts, empty names dropped. `eventNames` comes from the hourly
+ * attribute rollup: most used first, counted over the whole hours the window touches and not
+ * narrowed by the request's filters.
+ */
 export const LogFacets = Schema.Struct({
 	services: Schema.Array(FacetCount),
 	severities: Schema.Array(FacetCount),
 	deploymentEnvs: Schema.Array(FacetCount),
 	namespaces: Schema.Array(FacetCount),
+	eventNames: Schema.Array(FacetCount),
 })
 export type LogFacets = typeof LogFacets.Type
 

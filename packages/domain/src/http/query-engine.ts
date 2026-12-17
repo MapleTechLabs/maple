@@ -2394,6 +2394,8 @@ export class ListLogsRequest extends Schema.Class<ListLogsRequest>("ListLogsRequ
 	 */
 	cursor: Schema.optional(TinybirdDateTime),
 	search: Schema.optional(Schema.String),
+	/** Exact OTel event names: only records whose event name is one of these. */
+	eventNames: Schema.optional(Schema.Array(Schema.String)),
 	deploymentEnv: Schema.optional(DeploymentEnvironment),
 	deploymentEnvMatchMode: Schema.optional(Schema.Literal("contains")),
 	deploymentEnvs: Schema.optional(Schema.Array(DeploymentEnvironment)),
