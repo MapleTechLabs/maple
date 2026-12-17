@@ -227,6 +227,15 @@ describe("dashboard tools", () => {
 		expect(Arr.map(missing, (t) => t.id)).toEqual([])
 	})
 
+	it("says which metric names each runtime template reads, current and older", async () => {
+		const result = await call("describe_dashboard_schema", { section: "templates" })
+		const text = markdown(result)
+		expect(text).toContain("| `go-runtime` |")
+		expect(text).toContain("`go.*` or `process.runtime.go.*`")
+		expect(text).toContain("`nodejs.*` or `v8js.*` or `process.runtime.nodejs.*`")
+		expect(text).toContain("`dotnet.*` or `process.runtime.dotnet.*`")
+	})
+
 	it("inspects an unsupported widget by showing its stored data source", async () => {
 		const result = await call("inspect_chart_data", { dashboard_id: dashboardId, widget_id: "w2" })
 		expect(result.isError).toBeUndefined()
