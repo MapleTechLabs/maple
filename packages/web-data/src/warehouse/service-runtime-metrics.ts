@@ -52,7 +52,9 @@ export interface ServiceRuntimePanel {
 	readonly runtime: RuntimeId
 	/** "" when the spans name no version, or more than one. */
 	readonly version: string
-	/** Empty when the service sends no runtime metrics: the card shows how to send them. */
+	/** The catalog lists a runtime metric for the service, with or without points in the window. */
+	readonly reports: boolean
+	/** Empty when the service sends no runtime metrics, or none has a point in the window. */
 	readonly series: ReadonlyArray<ServiceRuntimeSeries>
 }
 
@@ -128,13 +130,13 @@ export const getServiceRuntimePanel = Effect.fn("QueryEngine.getServiceRuntimePa
 	if (identity === null) return null
 
 	// One request each, sent in the same tick: the executor batches them into one round trip.
-	const series = yield* Effect.forEach(
-		runtimePanelSeries(identity.runtime, metrics.data),
-		(candidate) => readSeries(candidate, input),
-		{ concurrency: "unbounded" },
-	)
+	const candidates = runtimePanelSeries(identity.runtime, metrics.data)
+	const series = yield* Effect.forEach(candidates, (candidate) => readSeries(candidate, input), {
+		concurrency: "unbounded",
+	})
 	const panel: ServiceRuntimePanel = {
 		...identity,
+		reports: candidates.length > 0,
 		// A name the catalog lists but whose points fall outside the window draws nothing.
 		series: Arr.filter(series, (entry) => entry.points.length > 0),
 	}

@@ -21,6 +21,7 @@ const read = (
 ): RuntimeMetrics => ({
 	runtime,
 	version,
+	reports: entries.length > 0,
 	series: entries,
 })
 
@@ -46,11 +47,15 @@ describe("runtimeCardOf", () => {
 			templateId: "go-runtime",
 			onRamp: "go.opentelemetry.io/contrib/instrumentation/runtime sends them once the service calls runtime.Start().",
 		})
-		// A series with no points in the window is no series.
+	})
+
+	it("does not tell a service that reports runtime metrics to install them", () => {
+		// The catalog lists the metric; it has no point in the window.
 		expect(
-			runtimeCardOf(read("python", "", series({ id: "memory", unit: "bytes", aggregation: "avg" }, [])))
-				?.kind,
-		).toBe("on-ramp")
+			runtimeCardOf(
+				read("python", "", series({ id: "memory", unit: "bytes", aggregation: "avg" }, [])),
+			),
+		).toEqual({ kind: "quiet", scope: "Python", templateId: "python-runtime" })
 	})
 
 	it("leads a level with where it stands now, and notes its peak", () => {

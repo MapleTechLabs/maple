@@ -322,6 +322,7 @@ const runtimePoints = (value: (index: number) => number) =>
 export const RUNTIMES_RUNTIME_METRICS: RuntimeMetrics = {
 	runtime: "go",
 	version: "1.25.4",
+	reports: true,
 	series: [
 		{
 			id: "memory",
@@ -375,4 +376,9 @@ export const RUNTIMES_RUNTIME_METRICS: RuntimeMetrics = {
 }
 
 /** The same service before its runtime instrumentation is started: spans name Go, no `go.*` metric arrives. */
-export const RUNTIMES_RUNTIME_ONRAMP: RuntimeMetrics = { runtime: "go", version: "1.25.4", series: [] }
+export const RUNTIMES_RUNTIME_ONRAMP: RuntimeMetrics = {
+	runtime: "go",
+	version: "1.25.4",
+	reports: false,
+	series: [],
+}

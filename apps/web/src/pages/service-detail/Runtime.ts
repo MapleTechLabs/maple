@@ -22,7 +22,8 @@ const columnsFor = (tiles: number): StatRailColumns => (tiles >= 3 ? 3 : 2)
 
 /**
  * Nothing until the read answers and nothing for a service whose runtime is unknown. A known
- * runtime that sends no runtime metrics gets one line saying what would send them.
+ * runtime that sends no runtime metrics gets one line saying what would send them; one that sends
+ * them with no point in the window gets a line saying so.
  */
 export const runtimePanel = (h: H, model: Detail) => {
 	const card = runtimeCardOf(Option.getOrUndefined(AsyncData.getData(model.runtimeMetrics)))
@@ -35,12 +36,14 @@ export const runtimePanel = (h: H, model: Detail) => {
 			href: hrefOf(AppRoute.DashboardsTemplates({ search: { template: card.templateId } })),
 		}).children("Runtime dashboard"),
 	})
-	if (card.kind === "on-ramp") {
+	if (card.kind !== "series") {
 		return Panel(h).children(
 			header,
 			PanelBody(h, "px-4 py-3").children(
 				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-					`No runtime metrics from ${model.serviceName} in this window. ${card.onRamp}`,
+					card.kind === "on-ramp"
+						? `No runtime metrics from ${model.serviceName} in this window. ${card.onRamp}`
+						: `${model.serviceName} sends runtime metrics, but none has a point in this window.`,
 				),
 			),
 		)

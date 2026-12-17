@@ -26,6 +26,8 @@ export type RuntimeCard =
 	| (RuntimeCardBase & { readonly kind: "series"; readonly tiles: ReadonlyArray<RuntimeTile> })
 	/** A known runtime that sends no runtime metrics: one line saying what would send them. */
 	| (RuntimeCardBase & { readonly kind: "on-ramp"; readonly onRamp: string })
+	/** The service sends runtime metrics, and none has a point in this window. */
+	| (RuntimeCardBase & { readonly kind: "quiet" })
 
 const FORMAT = {
 	bytes: formatBytes,
@@ -70,7 +72,7 @@ export const runtimeCardOf = (read: RuntimeMetrics | undefined): RuntimeCard | n
 		templateId: info.templateId,
 	}
 	const series = Arr.filter(read.series, (entry) => entry.points.length > 0)
-	return series.length === 0
-		? { ...base, kind: "on-ramp", onRamp: info.onRamp }
-		: { ...base, kind: "series", tiles: Arr.map(series, tileOf) }
+	if (series.length > 0) return { ...base, kind: "series", tiles: Arr.map(series, tileOf) }
+	// Telling a service that already reports to install the instrumentation would be wrong.
+	return read.reports ? { ...base, kind: "quiet" } : { ...base, kind: "on-ramp", onRamp: info.onRamp }
 }

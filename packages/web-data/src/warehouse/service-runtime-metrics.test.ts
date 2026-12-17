@@ -126,8 +126,16 @@ describe("getServiceRuntimePanel", () => {
 			runtimes: [spans("go", "go1.25.4", "go")],
 			metrics: [metric("http.server.request.duration", "histogram")],
 		})
-		expect(await panel()).toEqual({ runtime: "go", version: "1.25.4", series: [] })
+		expect(await panel()).toEqual({ runtime: "go", version: "1.25.4", reports: false, series: [] })
 		expect(executeQueryEngineMock).not.toHaveBeenCalled()
+	})
+
+	it("says the service reports when the catalog lists a runtime metric with no point in the window", async () => {
+		given({
+			runtimes: [spans("go", "go1.25.4", "go")],
+			metrics: [metric("go.memory.used", "sum")],
+		})
+		expect(await panel()).toEqual({ runtime: "go", version: "1.25.4", reports: true, series: [] })
 	})
 
 	it("drops a series whose metric has no points in the window", async () => {

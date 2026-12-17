@@ -256,6 +256,8 @@ export const RuntimeMetrics = Schema.NullOr(
 	Schema.Struct({
 		runtime: Schema.Literals(RUNTIME_IDS),
 		version: Schema.String,
+		/** The service has a runtime metric in the catalog, with or without points in the window. */
+		reports: Schema.Boolean,
 		series: Schema.Array(RuntimeSeries),
 	}),
 )
