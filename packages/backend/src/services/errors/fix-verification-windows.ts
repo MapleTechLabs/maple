@@ -323,7 +323,7 @@ export const makeFixVerificationWindows = (
 
 	const refuteOnPostMergeOccurrence: IssueFixVerificationServiceApi["refuteOnPostMergeOccurrence"] =
 		Effect.fn("IssueFixVerificationService.refuteOnPostMergeOccurrence")(
-			function* (orgId, issueId, observedVersions, nowMs) {
+			function* (orgId, issueId, observed, nowMs) {
 				const rows = yield* dbExecute((db) =>
 					db.run(
 						PG.from(ErrorIssueVerifications)
@@ -338,7 +338,12 @@ export const makeFixVerificationWindows = (
 				)
 				const verification = rows[0]
 				if (verification === undefined) return false
-				if (!hasPostMergeVersion(verification.baselineVersionsJson, observedVersions)) return false
+				// A deferred scan may predate this verification. Builds are aggregated
+				// per fingerprint without individual timestamps. For a window spanning
+				// the merge, leave the decision to the version scan from mergedAt.
+				if (observed.firstSeenMs < verification.mergedAt) return false
+				if (!hasPostMergeVersion(verification.baselineVersionsJson, observed.serviceVersions))
+					return false
 
 				yield* applyVerdict(
 					verification,

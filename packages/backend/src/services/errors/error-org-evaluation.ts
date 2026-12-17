@@ -317,17 +317,14 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 		}
 	})
 
-	const clearTickClaim = (orgId: OrgId, claimToken: string, nowMs: number) =>
+	const releaseTickClaim = (orgId: OrgId, claimToken: string, nowMs: number) =>
 		dbExecute((db) =>
 			db.run(
 				PG.update(ErrorTickStates)
 					.set({ claimToken: null, claimExpiresAt: null, updatedAt: nowMs })
 					.where(($) => [$.orgId.eq(orgId), $.claimToken.eq(claimToken)]),
 			),
-		)
-
-	const releaseTickClaim = (orgId: OrgId, claimToken: string, nowMs: number) =>
-		clearTickClaim(orgId, claimToken, nowMs).pipe(Effect.ignore)
+		).pipe(Effect.ignore)
 
 	const processOrg = Effect.fn("ErrorsService.processOrg")(function* (
 		orgId: OrgId,
@@ -448,26 +445,37 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 			Num.subtract(scanAtMs, nowMs) < TICK_MINUTE_MS &&
 			Num.subtract(tickWindow.windowEndMs, windowStartMs) < TICK_MAX_WINDOW_MS
 		) {
-			// Check only for work due. The apply transaction still decides resolution
-			// after processing any late occurrences returned by the real scan.
+			// A later tick may clear a finite snooze before reading this window.
+			// Scan now while suppression still applies. Also scan before resolving
+			// an incident, since a late occurrence can keep it open.
+			const finiteSnooze = PG.from(ErrorIssues)
+				.select("id")
+				.where(($) => [
+					$.orgId.eq(orgId),
+					$.workflowState.in_(...SYSTEM_WORKFLOW_MOVES.wake.from),
+					$.snoozeUntil.isNotNull(),
+				])
 			const staleBefore = Num.subtract(
 				tickWindow.windowEndMs,
 				Num.multiply(ERROR_INCIDENT_AUTO_RESOLVE_MINUTES, TICK_MINUTE_MS),
 			)
-			const due = yield* dbExecute((db) =>
+			const due = PG.from(ErrorIncidents)
+				.select("id")
+				.where(($) => [$.orgId.eq(orgId), $.status.eq("open"), $.lastTriggeredAt.lt(staleBefore)])
+			const deferred = yield* dbExecute((db) =>
 				db.run(
-					PG.from(ErrorIncidents)
-						.select("id")
+					PG.update(ErrorTickStates)
+						.set({ claimToken: null, claimExpiresAt: null, updatedAt: nowMs })
 						.where(($) => [
 							$.orgId.eq(orgId),
-							$.status.eq("open"),
-							$.lastTriggeredAt.lt(staleBefore),
+							$.claimToken.eq(tickWindow.claimToken),
+							PG.not(PG.exists(finiteSnooze)),
+							PG.not(PG.exists(due)),
 						])
-						.limit(1),
+						.returning("orgId"),
 				),
 			).pipe(Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
-			if (due.length === 0) {
-				yield* clearTickClaim(orgId, tickWindow.claimToken, nowMs)
+			if (deferred.length > 0) {
 				yield* Effect.annotateCurrentSpan("maple.errors.scan_deferred", true)
 				return {
 					issuesTouched: 0,
@@ -687,13 +695,11 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 				),
 			)
 			if (verifyingIssues.length > 0) {
-				const versionsByFingerprint = new Map(
-					Arr.map(rows, (row) => [row.fingerprintHash, row.serviceVersions]),
-				)
+				const observationsByFingerprint = new Map(Arr.map(rows, (row) => [row.fingerprintHash, row]))
 				yield* Effect.forEach(
 					verifyingIssues,
 					(issue) => {
-						const observed = versionsByFingerprint.get(issue.fingerprintHash)
+						const observed = observationsByFingerprint.get(issue.fingerprintHash)
 						if (observed === undefined) return Effect.void
 						return fixVerification
 							.refuteOnPostMergeOccurrence(orgId, issue.id, observed, nowMs)

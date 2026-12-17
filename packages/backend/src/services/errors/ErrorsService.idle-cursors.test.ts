@@ -33,6 +33,7 @@ import {
 	asIssueId,
 	ORG,
 	seedIssue,
+	loadIncidentsForIssue,
 	seedIngestKeys,
 	DAY_MS,
 	TICK_MS,
@@ -777,6 +778,34 @@ describe("ErrorsService.runTick idle cursors", () => {
 			yield* tickAt(T + MINUTE_MS)
 			assert.lengthOf(h.callsTo(SCAN), 2)
 			assert.lengthOf(yield* candidatesOf(ORG), 1)
+		}).pipe(Effect.provide(h.layer))
+	})
+
+	it.effect("scans through a finite snooze before a later wake can replay a suppressed occurrence", () => {
+		let active = false
+		const start = cutoffAt(T) - MINUTE_MS
+		const h = makeIdleTickHarness({
+			activeOrgs: () => (active ? [ORG] : []),
+			errors: [{ orgId: ORG, atMs: start, count: 3 }],
+		})
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(T)
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(issueId, {
+				fingerprintHash: SCAN_FINGERPRINT,
+				workflowState: "wontfix",
+				snoozeUntil: T + 30_000,
+				occurrenceCount: 5,
+			})
+			yield* seedIdleOrgs([{ orgId: ORG, cursorMs: start }])
+			yield* tickAt(T)
+			assert.lengthOf(h.callsTo(SCAN), 1)
+			assert.strictEqual(yield* cursorOf(ORG), cutoffAt(T))
+			active = true
+			const next = yield* tickAt(T + MINUTE_MS)
+			assert.strictEqual(next.issuesReopened, 1)
+			assert.strictEqual((yield* issuesOf(ORG))[0]?.occurrenceCount, 5)
+			assert.lengthOf(yield* loadIncidentsForIssue(issueId), 0)
 		}).pipe(Effect.provide(h.layer))
 	})
 
