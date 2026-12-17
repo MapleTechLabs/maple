@@ -18,11 +18,14 @@ on the result a host sends. It includes neither the sample records nor the tabs.
 
 1. Edit the view modules or stylesheet here. Keep telemetry in text nodes and use
    the host for reads. The browser bundle has no network dependencies.
-2. Run `bun run --cwd apps/ai mcp:app` and include the regenerated
-   `src/mcp/resources/maple-app.generated.ts` with the source changes.
-3. Run `bun run --cwd apps/ai mcp:app:test` with Node 24 and Playwright Chromium.
-   Set `CHROMIUM_PATH` to use an existing Chromium executable. This checks bundle
-   freshness, exercises the sandbox with a simulated host and runs the demo flows.
+2. Run `mise exec -- bun run --cwd apps/ai mcp:app` and include the regenerated
+   `src/mcp/resources/maple-app.generated.ts` with the source changes. Use the
+   repository's pinned Bun version because minification can change across releases.
+3. Install Chromium with `mise exec -- bun run playwright install chromium` or set
+   `CHROMIUM_PATH` to use an existing executable. Run
+   `mise exec -- bun run --cwd apps/ai mcp:app:test`. The Browser e2e job runs this
+   same check when the app or its build inputs change. It checks bundle freshness,
+   exercises the sandbox with a simulated host and runs the demo flows.
 
 ## Host capabilities
 

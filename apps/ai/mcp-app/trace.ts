@@ -18,15 +18,16 @@ import {
 	type Output,
 } from "./ui"
 
+// Both inspection tools can skip the trace index when given a time near the span.
+function timeHint(timestamp?: string) {
+	const time = epoch(timestamp)
+	return Number.isFinite(time) ? { timestamp: stamp(time) } : undefined
+}
+
 export function viewTrace(actions: Actions, traceId: string, timestamp?: string) {
-	return button("View trace →", () => {
-		// A time hint lets inspect_trace skip the trace index when the trace is nearby.
-		const time = epoch(timestamp)
-		actions.open?.("inspect_trace", {
-			trace_id: traceId,
-			...(Number.isFinite(time) ? { timestamp: stamp(time) } : undefined),
-		})
-	})
+	return button("View trace →", () =>
+		actions.open?.("inspect_trace", { trace_id: traceId, ...timeHint(timestamp) }),
+	)
 }
 
 export function waterfall(trace: Output<"inspect_trace">, actions: Actions) {
@@ -108,7 +109,11 @@ export function waterfall(trace: Output<"inspect_trace">, actions: Actions) {
 		if (actions.open)
 			controls.append(
 				button("Full span →", () =>
-					actions.open?.("inspect_span", { trace_id: traceId, span_id: span.spanId }),
+					actions.open?.("inspect_span", {
+						trace_id: traceId,
+						span_id: span.spanId,
+						...timeHint(span.startTime),
+					}),
 				),
 			)
 		if (actions.select) {

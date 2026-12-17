@@ -71,7 +71,7 @@ await test("Maple MCP App", async (t) => {
 	await frame.getByText("Full span details").waitFor()
 	assert.deepEqual(await page.evaluate(() => window.sent.find((m) => m.method === "tools/call").params), {
 		name: "inspect_span",
-		arguments: { trace_id: traceId, span_id: spanId },
+		arguments: { trace_id: traceId, span_id: spanId, timestamp: "2026-12-17 10:42:00" },
 	})
 	await frame.getByText("← Back").click()
 	await frame.getByText("Full span →").waitFor()
