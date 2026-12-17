@@ -59,6 +59,16 @@ export { compareLogPatterns, diffLogPatterns } from "./compare-log-patterns"
 export { compareOperations, diffOperations } from "./compare-operations"
 export { exploreAttributeKeys, exploreAttributeValues } from "./explore-attributes"
 export { serviceMap } from "./service-map"
+export {
+	foldServiceDependencies,
+	serviceDependencies,
+	type DependencyDirection,
+	type DependencyEdgeRows,
+	type DependencyKind,
+	type ServiceDependenciesInput,
+	type ServiceDependenciesResult,
+	type ServiceDependency,
+} from "./service-dependencies"
 export { findSlowTraces } from "./find-slow-traces"
 export {
 	metricDistribution,

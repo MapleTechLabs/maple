@@ -758,8 +758,70 @@ describe("logsListQuery", () => {
 	})
 })
 
+describe("logs event name filter", () => {
+	const names = ["checkout.failed", "cart.add"]
+	const fromAttribute = "LogAttributes['event.name'] IN ('checkout.failed', 'cart.add')"
+	const fromColumn = "EventName IN ('checkout.failed', 'cart.add')"
+
+	it("reads the attribute unless the warehouse is known to have the column", () => {
+		const { sql } = compileUnsafe(logsListQuery({ eventNames: names }), baseParams)
+		expect(sql).toContain(fromAttribute)
+		// A cluster below migration 0085 has no such column to name.
+		expect(sql).not.toContain("EventName")
+	})
+
+	it("reads the column where the warehouse has it", () => {
+		const { sql } = compileUnsafe(
+			logsListQuery({ eventNames: names, eventNameSource: "column" }),
+			baseParams,
+		)
+		expect(sql).toContain(fromColumn)
+		expect(sql).not.toContain("event.name")
+	})
+
+	it("leaves a query with no event names as it was", () => {
+		const plain = compileUnsafe(logsListQuery({ serviceName: "api" }), baseParams).sql
+		const empty = compileUnsafe(
+			logsListQuery({ serviceName: "api", eventNames: [], eventNameSource: "column" }),
+			baseParams,
+		).sql
+		expect(empty).toBe(plain)
+		expect(plain).not.toContain("EventName")
+	})
+
+	// The hourly rollup carries no event name: every shape that could read it reads raw `logs`.
+	it("filters the count, the series, the breakdown and the facets on raw logs", () => {
+		const opts = { eventNames: names, eventNameSource: "column" } as const
+		const statements = [
+			compileUnsafe(logsCountQuery(opts), baseParams).sql,
+			compileUnsafe(logsTimeseriesQuery({ ...opts, groupBy: ["service"] }), baseParams).sql,
+			compileUnsafe(logsBreakdownQuery({ ...opts, groupBy: "service" }), baseParams).sql,
+			compileUnionUnsafe(logsFacetsQuery(opts), baseParams).sql,
+		]
+		for (const sql of statements) {
+			expect(sql).toContain(fromColumn)
+			expect(sql).not.toContain("logs_aggregates_hourly")
+		}
+		expect(canUseLogsAggregatesHourly(opts, 3600)).toBe(false)
+	})
+})
+
 describe("getLogByKeyQuery", () => {
 	const keyParams = { ...baseParams, timestamp: "2024-01-01 12:00:00.123456" }
+
+	it("reads the observed time, event name column and dropped count only when asked", () => {
+		const plain = compileUnsafe(getLogByKeyQuery({ serviceName: "api" }), keyParams).sql
+		// What a warehouse below migration 0085 can answer: no new column is named.
+		expect(plain).toContain("NULL AS observedTimestamp")
+		expect(plain).toContain("LogAttributes['event.name'] AS eventName")
+		expect(plain).toContain("NULL AS droppedAttributesCount")
+		expect(plain).not.toMatch(/ObservedTimestamp|EventName|DroppedAttributesCount/)
+
+		const full = compileUnsafe(getLogByKeyQuery({ serviceName: "api", fidelity: true }), keyParams).sql
+		expect(full).toContain("toString(logs.ObservedTimestamp) AS observedTimestamp")
+		expect(full).toContain("logs.EventName AS eventName")
+		expect(full).toContain("logs.DroppedAttributesCount AS droppedAttributesCount")
+	})
 
 	it("omits traceId and spanId filters when not provided", () => {
 		const q = getLogByKeyQuery({ serviceName: "api" })

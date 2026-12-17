@@ -28,7 +28,13 @@ import { SLO_BUDGET_GROUP_KEY } from "@maple/domain/slo"
 import type { AnomalyAlertSourceApi } from "./anomaly/AnomalyAlertSource"
 import type { AlertRuntimeApi } from "./AlertRuntime"
 import { makePersistenceError } from "./alert-persistence"
-import { planEvaluateSource, toStorageGroupKey, type NormalizedRule } from "./AlertRuleModel"
+import {
+	planEvaluateSource,
+	toStorageGroupKey,
+	type NormalizedRule,
+	type StoredAlertRuleRow,
+} from "./AlertRuleModel"
+import { batchLogCounts, type LogCountRead } from "./alert-log-counts"
 import {
 	applyEvaluationLogic,
 	EMPTY_OBSERVATION,
@@ -70,6 +76,7 @@ export const makeAlertRuleEvaluator = (options: {
 		orgId: OrgId,
 		rule: NormalizedRule,
 		windowEndMs?: number,
+		logCount?: LogCountRead,
 	): Effect.fn.Return<
 		ReadonlyArray<{ evaluation: EvaluatedRule; groupKey: string }>,
 		| AlertValidationError
@@ -229,16 +236,17 @@ export const makeAlertRuleEvaluator = (options: {
 		}
 		const plan = rule.compiledPlan
 		const source = yield* planEvaluateSource(plan, rule)
-		const observations: ReadonlyArray<GroupedAlertObservation> = yield* queryEngine.evaluate(
-			systemTenant(orgId, ALERTING_SYSTEM_USER_ID),
-			{
-				startTime: formatWarehouseDateTime(startMs),
-				endTime: formatWarehouseDateTime(endMs),
-				source,
-				reducer: plan.reducer,
-				sampleCountStrategy: plan.sampleCountStrategy,
-			},
-		)
+		const counts = logCount === undefined ? undefined : yield* logCount
+		const observations: ReadonlyArray<GroupedAlertObservation> =
+			counts !== undefined
+				? counts
+				: yield* queryEngine.evaluate(systemTenant(orgId, ALERTING_SYSTEM_USER_ID), {
+						startTime: formatWarehouseDateTime(startMs),
+						endTime: formatWarehouseDateTime(endMs),
+						source,
+						reducer: plan.reducer,
+						sampleCountStrategy: plan.sampleCountStrategy,
+					})
 
 		return Arr.map(observations, (obs) => ({
 			evaluation: applyEvaluationLogic(rule, obs),
@@ -246,7 +254,11 @@ export const makeAlertRuleEvaluator = (options: {
 		}))
 	})
 
-	return { evaluateRule } as const
+	return {
+		evaluateRule,
+		prepareLogCounts: (rows: ReadonlyArray<StoredAlertRuleRow>, endMs: number) =>
+			batchLogCounts(rows, endMs, queryEngine),
+	} as const
 }
 
 export type AlertRuleEvaluator = ReturnType<typeof makeAlertRuleEvaluator>

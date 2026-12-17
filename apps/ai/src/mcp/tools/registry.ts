@@ -73,6 +73,7 @@ import { registerSearchConsoleQueriesTool } from "./search-console-queries"
 import { registerSearchConsolePagesTool } from "./search-console-pages"
 import { registerIngestFreshnessTool } from "./ingest-freshness"
 import { registerDbQueryVolumeTool } from "./db-query-volume"
+import { registerServiceDependenciesTool } from "./service-dependencies"
 import { registerListInfraTool } from "./list-infra"
 import { registerInspectInfraTool } from "./inspect-infra"
 import { registerIngestUsageTool } from "./ingest-usage"
@@ -248,6 +249,7 @@ const MAPLE_TOOL_REGISTERS: ReadonlyArray<McpToolRegister> = [
 	registerRouteUsageTool,
 	registerIngestFreshnessTool,
 	registerDbQueryVolumeTool,
+	registerServiceDependenciesTool,
 	registerListInfraTool,
 	registerInspectInfraTool,
 	registerIngestUsageTool,

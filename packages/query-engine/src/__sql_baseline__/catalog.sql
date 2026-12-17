@@ -2338,7 +2338,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:errors:spanDetailQuery:default  [c73c0002]
+-- builder:errors:spanDetailQuery:default  [e7917bd1]
 SELECT
           traces.TraceId AS traceId,
           traces.SpanId AS spanId,
@@ -2367,7 +2367,11 @@ SELECT
           toJSONString(traces.LinksTraceId) AS linksTraceId,
           toJSONString(traces.LinksSpanId) AS linksSpanId,
           toJSONString(traces.LinksTraceState) AS linksTraceState,
-          toJSONString(traces.LinksAttributes) AS linksAttributes
+          toJSONString(traces.LinksAttributes) AS linksAttributes,
+          NULL AS flags,
+          NULL AS droppedAttributesCount,
+          NULL AS droppedEventsCount,
+          NULL AS droppedLinksCount
         FROM traces
         WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
           AND traces.SpanId = 'b7ad6b7169203331'
@@ -2382,7 +2386,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:errors:spanDetailQuery:narrowByTime  [097c9142]
+-- builder:errors:spanDetailQuery:narrowByTime  [113a23b8]
 SELECT
           traces.TraceId AS traceId,
           traces.SpanId AS spanId,
@@ -2411,7 +2415,11 @@ SELECT
           toJSONString(traces.LinksTraceId) AS linksTraceId,
           toJSONString(traces.LinksSpanId) AS linksSpanId,
           toJSONString(traces.LinksTraceState) AS linksTraceState,
-          toJSONString(traces.LinksAttributes) AS linksAttributes
+          toJSONString(traces.LinksAttributes) AS linksAttributes,
+          traces.Flags AS flags,
+          traces.DroppedAttributesCount AS droppedAttributesCount,
+          traces.DroppedEventsCount AS droppedEventsCount,
+          traces.DroppedLinksCount AS droppedLinksCount
         FROM traces
         WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
           AND traces.SpanId = 'b7ad6b7169203331'
@@ -6814,7 +6822,7 @@ SELECT
           AND service_operations_minutely.DeploymentEnv = 'production'
         FORMAT JSON
 
--- builder:logs:getLogByKeyQuery:byRecordIdentity  [e7f4f22c]
+-- builder:logs:getLogByKeyQuery:byRecordIdentity  [294915dc]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -6828,7 +6836,10 @@ SELECT
           logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
-          toJSONString(logs.ResourceAttributes) AS resourceAttributes
+          toJSONString(logs.ResourceAttributes) AS resourceAttributes,
+          NULL AS observedTimestamp,
+          logs.LogAttributes['event.name'] AS eventName,
+          NULL AS droppedAttributesCount
         FROM logs
         WHERE logs.OrgId = 'org_sql_catalog'
           AND logs.TimestampTime >= '2026-01-01 10:30:00'
@@ -6838,7 +6849,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:logs:getLogByKeyQuery:bySpan  [f5ef3ca1]
+-- builder:logs:getLogByKeyQuery:bySpan  [9d589b29]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -6852,7 +6863,39 @@ SELECT
           logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
-          toJSONString(logs.ResourceAttributes) AS resourceAttributes
+          toJSONString(logs.ResourceAttributes) AS resourceAttributes,
+          toString(logs.ObservedTimestamp) AS observedTimestamp,
+          logs.EventName AS eventName,
+          logs.DroppedAttributesCount AS droppedAttributesCount
+        FROM logs
+        WHERE logs.OrgId = 'org_sql_catalog'
+          AND logs.TimestampTime >= '2026-01-01 10:30:00'
+          AND logs.TimestampTime <= '2026-01-03 14:15:00'
+          AND logs.Timestamp = '2026-01-01 10:30:00'
+          AND logs.ServiceName = 'api'
+          AND logs.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND logs.SpanId = 'b7ad6b7169203331'
+        LIMIT 1
+        FORMAT JSON
+
+-- builder:logs:getLogByKeyQuery:bySpanWithoutFidelity  [1b486ed1]
+SELECT
+          logs.Timestamp AS timestamp,
+          toString(logs.Timestamp) AS exactTimestamp,
+          logs.SeverityText AS severityText,
+          logs.SeverityNumber AS severityNumber,
+          logs.ServiceName AS serviceName,
+          logs.Body AS body,
+          logs.TraceId AS traceId,
+          logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
+          hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
+          toJSONString(logs.LogAttributes) AS logAttributes,
+          toJSONString(logs.ResourceAttributes) AS resourceAttributes,
+          NULL AS observedTimestamp,
+          logs.LogAttributes['event.name'] AS eventName,
+          NULL AS droppedAttributesCount
         FROM logs
         WHERE logs.OrgId = 'org_sql_catalog'
           AND logs.TimestampTime >= '2026-01-01 10:30:00'
@@ -13552,6 +13595,75 @@ SELECT
         GROUP BY queryKey) AS shape
         ORDER BY estimatedQueryCount DESC
         LIMIT 10
+        FORMAT JSON
+
+-- builder:service-map:serviceDependenciesCallingServiceQuery:default  [d5c47f34]
+SELECT
+          edges.sourceService AS sourceService,
+          edges.targetService AS targetService,
+          sum(edges.bucketCallCount) AS callCount,
+          sum(edges.bucketErrorCount) AS errorCount,
+          ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
+          max(edges.bucketMaxDurationMs) AS maxDurationMs,
+          sum(edges.bucketEstimatedSpanCount) AS estimatedSpanCount
+        FROM (
+SELECT
+          service_map_edges_hourly.SourceService AS sourceService,
+          service_map_edges_hourly.TargetService AS targetService,
+          sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
+          sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
+          sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
+          max(service_map_edges_hourly.MaxDurationMs) AS bucketMaxDurationMs,
+          sum(if(service_map_edges_hourly.SampleRateSum > 0, service_map_edges_hourly.SampleRateSum, toFloat64(service_map_edges_hourly.CallCount))) AS bucketEstimatedSpanCount
+        FROM service_map_edges_hourly
+        WHERE service_map_edges_hourly.OrgId = 'org_sql_catalog'
+          AND service_map_edges_hourly.SourceService NOT IN ('maple-uptime')
+          AND service_map_edges_hourly.TargetService = 'web'
+          AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
+          AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+        GROUP BY sourceService, targetService
+UNION ALL
+SELECT
+          p.ServiceName AS sourceService,
+          c.ServiceName AS targetService,
+          count() AS bucketCallCount,
+          countIf(c.StatusCode = 'Error') AS bucketErrorCount,
+          sum(c.Duration / 1000000) AS bucketDurationSumMs,
+          max(c.Duration / 1000000) AS bucketMaxDurationMs,
+          sum(multiIf(match(c.TraceState, 'th:[0-9a-f]+'), 1.0 / greatest(1.0 - reinterpretAsUInt64(reverse(unhex(rightPad(extract(c.TraceState, 'th:([0-9a-f]+)'), 16, '0')))) / pow(2.0, 64), 0.0001), 1.0)) AS bucketEstimatedSpanCount
+        FROM (SELECT
+          service_map_spans.OrgId AS OrgId,
+          service_map_spans.Timestamp AS Timestamp,
+          service_map_spans.TraceId AS TraceId,
+          service_map_spans.SpanId AS SpanId,
+          service_map_spans.ServiceName AS ServiceName,
+          service_map_spans.DeploymentEnv AS DeploymentEnv
+        FROM service_map_spans
+        WHERE (service_map_spans.SpanKind IN ('Client', 'Producer') OR (service_map_spans.SpanKind = 'Server' AND service_map_spans.ServiceName IN ('vercel.edge-network')))
+          AND service_map_spans.Timestamp >= toDateTime('2026-01-01 10:30:00')
+          AND service_map_spans.Timestamp < toDateTime('2026-01-03 14:15:00')
+          AND service_map_spans.OrgId = 'org_sql_catalog'
+          AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND service_map_spans.ServiceName NOT IN ('maple-uptime')) AS p
+        INNER JOIN (SELECT
+          service_map_children.TraceId AS TraceId,
+          service_map_children.ParentSpanId AS ParentSpanId,
+          service_map_children.ServiceName AS ServiceName,
+          service_map_children.Duration AS Duration,
+          service_map_children.StatusCode AS StatusCode,
+          service_map_children.TraceState AS TraceState
+        FROM service_map_children
+        WHERE service_map_children.Timestamp >= toDateTime('2026-01-01 10:30:00')
+          AND service_map_children.Timestamp < toDateTime('2026-01-03 14:15:00')
+          AND service_map_children.OrgId = 'org_sql_catalog'
+          AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
+        WHERE p.ServiceName != c.ServiceName
+          AND c.ServiceName = 'web'
+        GROUP BY sourceService, targetService
+) AS edges
+        GROUP BY sourceService, targetService
+        ORDER BY callCount DESC
+        LIMIT 200
         FORMAT JSON
 
 -- builder:service-map:serviceDependenciesForServiceQuery:default  [752efbf9]
@@ -32376,6 +32488,18 @@ SELECT
         GROUP BY name
         ORDER BY count DESC
         LIMIT 10
+        FORMAT JSON
+
+-- spec:logs-count-by-event-name:baseline  [9548e7a3]
+SELECT
+          count() AS total
+        FROM logs
+        WHERE logs.OrgId = 'org_sql_catalog'
+          AND logs.TimestampTime >= '2026-01-01 10:30:00'
+          AND logs.TimestampTime <= '2026-01-03 14:15:00'
+          AND logs.Timestamp >= '2026-01-01 10:30:00'
+          AND logs.Timestamp <= '2026-01-03 14:15:00'
+          AND LogAttributes['event.name'] IN ('checkout.failed', 'cart.add')
         FORMAT JSON
 
 -- spec:logs-count:baseline  [e13a81fc]

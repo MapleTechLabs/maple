@@ -1,4 +1,5 @@
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { Env, managedReadsAreTinybird } from "@maple/backend/platform/Env"
 import { type OrgId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIssues, ErrorIssueStates, OrgClickHouseSettings, OrgIngestKeys } from "@maple/db/tables"
@@ -56,6 +57,11 @@ const make = Effect.gen(function* () {
 	const dbExecute = makeErrorDatabaseExecute(database, "ErrorsService")
 	const { processNotificationOutbox } = yield* ErrorIssueNotifications
 	const warehouse = yield* WarehouseQueryService
+	const env = yield* Env
+	// A separately configured gateway can point at a different workspace.
+	const sharedRollup =
+		managedReadsAreTinybird(env) &&
+		(Option.isNone(env.CLICKHOUSE_URL) || Option.isNone(env.CLICKHOUSE_PASSWORD))
 	const orgChSettings = yield* OrgClickHouseSettingsService
 	const edgeCache = yield* EdgeCacheService
 	const processOrg = yield* makeErrorOrgEvaluation
@@ -76,7 +82,7 @@ const make = Effect.gen(function* () {
 
 	const resolveActiveOrgs = Effect.fn("ErrorsService.resolveActiveOrgs")(function* (
 		knownOrgs: ReadonlyArray<OrgId>,
-		nowMs: number,
+		discoveryStartMs: number,
 	) {
 		yield* Effect.annotateCurrentSpan("maple.errors.known_orgs", knownOrgs.length)
 		const byoRows = yield* dbExecute((db) =>
@@ -102,7 +108,7 @@ const make = Effect.gen(function* () {
 		}
 
 		const compiled = CH.compile(CH.activeOrgsByErrorEventsQuery(), {
-			startTime: DateTime.makeUnsafe(Num.subtract(nowMs, ERROR_ACTIVE_DISCOVERY_WINDOW_MS)),
+			startTime: DateTime.makeUnsafe(discoveryStartMs),
 		})
 		return yield* warehouse
 			.crossOrgQuery(systemTenant(routingOrg, SYSTEM_USER_ID), compiled, {
@@ -178,10 +184,9 @@ const make = Effect.gen(function* () {
 	// incident, audit-event, and notification-outbox writes.
 	const runTick: ErrorsServiceApi["runTick"] = Effect.gen(function* () {
 		const nowMs = yield* Clock.currentTimeMillis
-		const cutoffMs = Num.subtract(
-			Num.subtract(nowMs, Num.remainder(nowMs, TICK_MINUTE_MS)),
-			TICK_INGESTION_LAG_MS,
-		)
+		const minuteMs = Num.subtract(nowMs, Num.remainder(nowMs, TICK_MINUTE_MS))
+		const cutoffMs = Num.subtract(minuteMs, TICK_INGESTION_LAG_MS)
+		const discoveryStartMs = Num.subtract(minuteMs, ERROR_ACTIVE_DISCOVERY_WINDOW_MS)
 
 		const retentionRan =
 			Num.remainder(nowMs, Num.multiply(RETENTION_PHASE_PERIOD_MS, RETENTION_PHASE_EVERY_N_TICKS)) <
@@ -202,12 +207,15 @@ const make = Effect.gen(function* () {
 		)
 		const knownOrgs = new Set<OrgId>([...stateOrgs, ...issueOrgs, ...Arr.map(ingestOrgs, (r) => r.orgId)])
 
-		const { active: activeOrgs, discovered } = yield* resolveActiveOrgs([...knownOrgs], nowMs)
-		// Orgs that hold issue/incident state must be scanned even with no recent
-		// errors: the scan returning empty is what drives auto-resolution and
-		// aging. Only pure ingest-key-only orgs with neither recent errors nor
-		// existing state are skipped.
+		const { active: activeOrgs, discovered } = yield* resolveActiveOrgs([...knownOrgs], discoveryStartMs)
+		// Stateful orgs still need an evaluation to age issues and resolve incidents,
+		// even when discovery suggests a quiet window.
 		const withState = new Set<OrgId>([...stateOrgs, ...issueOrgs])
+		// Only fresh Tinybird discovery with a known BYO set can defer a read.
+		// BYO orgs are in activeOrgs. Idle recovery has its own positive lookup,
+		// which may have seen a row that arrived after discovery.
+		const quietSince = (org: OrgId) =>
+			sharedRollup && discovered && withState.has(org) && !activeOrgs.has(org) ? discoveryStartMs : null
 		const isActive = (org: OrgId) => activeOrgs.has(org) || withState.has(org)
 		// Everything `processOrg` does for an inactive org is a no-op read: lease
 		// expiry, snooze wake-up and stale-incident resolution can only match rows
@@ -257,12 +265,18 @@ const make = Effect.gen(function* () {
 		const results = yield* Effect.forEach(
 			scanOrgs,
 			(org) =>
-				runWarehouseOrgTurn(edgeCache, org, nowMs, processOrg(org, cutoffMs, nowMs, retentionRan), {
-					skipped: emptyResult,
-					skipMessage: "Skipping org with quarantined warehouse",
-					failureMessage: "Error tick failed for org",
-					failed: Ref.update(orgFailures, Num.increment).pipe(Effect.as(emptyResult)),
-				}),
+				runWarehouseOrgTurn(
+					edgeCache,
+					org,
+					nowMs,
+					processOrg(org, cutoffMs, nowMs, retentionRan, quietSince(org)),
+					{
+						skipped: emptyResult,
+						skipMessage: "Skipping org with quarantined warehouse",
+						failureMessage: "Error tick failed for org",
+						failed: Ref.update(orgFailures, Num.increment).pipe(Effect.as(emptyResult)),
+					},
+				),
 			{ concurrency: 4 },
 		)
 

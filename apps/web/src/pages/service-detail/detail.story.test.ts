@@ -753,6 +753,119 @@ describe("service detail tabs", () => {
 			}),
 		))
 
+	const DEPENDENCY_EDGE = {
+		callCount: 10,
+		estimatedCallCount: 10,
+		errorCount: 0,
+		errorRate: 0,
+		avgDurationMs: 2,
+		maxDurationMs: 4,
+		hasSampling: false,
+		samplingWeight: 1,
+	}
+	const DEPENDENCIES = {
+		serviceEdges: [{ sourceService: "payment-svc", targetService: "ledger-svc", ...DEPENDENCY_EDGE }],
+		dbEdges: [
+			{
+				sourceService: "payment-svc",
+				dbSystem: "postgresql",
+				dbNamespace: "orders",
+				p95DurationMs: 3,
+				...DEPENDENCY_EDGE,
+				callCount: 40,
+				estimatedCallCount: 40,
+			},
+		],
+		externalEdges: [],
+	}
+
+	it("a service row links to that service over the same window and environments", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* drawn({
+					tab: "dependencies",
+					timePreset: "6h",
+					environments: ["production"],
+				})
+				s.loaded("dependencies", DEPENDENCIES)
+				// The tab, an open drawer and the Profiles filters stay behind.
+				s.expect(HtmlLocator.role("link", { name: "ledger-svc" })).toHaveAttribute(
+					"href",
+					"/services/ledger-svc?environments=%5B%22production%22%5D&timePreset=6h",
+				)
+				// A database is no page of its own: its row opens the spans behind the edge.
+				s.expect(HtmlLocator.role("link", { name: /orders/ })).toBeAbsent()
+			}),
+		))
+
+	it("a row of any other kind opens the spans behind its edge", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* drawn({ tab: "dependencies" })
+				s.loaded("dependencies", DEPENDENCIES)
+				s.click(Locator.attr("title", "postgresql · orders"))
+				const [asked] = navigated(s)
+				assert.include(asked?.url, '/traces?services=["payment-svc"]')
+				assert.include(asked?.url, "db.system.name")
+				assert.include(asked?.url, "postgresql")
+			}),
+		))
+
+	it("a service edge shows no p95: its rollup holds an average and a max", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* drawn({ tab: "dependencies" })
+				s.loaded("dependencies", DEPENDENCIES)
+				// The dash of a service row is a link to that service: a click on it must not go nowhere.
+				s.expect(
+					Locator.attr("title", "No p95 is stored for this edge. Slowest call: 4.0ms"),
+				).toHaveAttribute("href", "/services/ledger-svc")
+				s.expect(
+					Locator.attr("title", "No p95 is stored for this edge. Slowest call: 4.0ms"),
+				).toHaveAttribute("aria-label", "Open ledger-svc")
+				// The database edge holds one, and shows it.
+				s.expect(Locator.text("0µs")).toBeAbsent()
+			}),
+		))
+
+	it("the summary names a slowest p95 only when a row holds one", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* drawn({ tab: "dependencies" })
+				s.loaded("dependencies", DEPENDENCIES)
+				s.expect(Locator.text("Slowest p95")).toExist()
+				// A service that calls only services: no edge stores a p95, so there is none to name.
+				s.loaded("dependencies", { ...DEPENDENCIES, dbEdges: [] })
+				s.expect(Locator.text("Busiest")).toExist()
+				s.expect(Locator.text("Slowest p95")).toBeAbsent()
+				s.expect(Locator.text("0µs")).toBeAbsent()
+			}),
+		))
+
+	it("the empty Dependencies tab names the attributes a dependency is read from and links the docs", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* drawn({ tab: "dependencies" })
+				s.loaded("dependencies", { serviceEdges: [], dbEdges: [], externalEdges: [] })
+				Arr.forEach(
+					[
+						"peer.service",
+						"db.system.name",
+						"server.address",
+						"rpc.system.name",
+						"messaging.system",
+					],
+					(attribute) => {
+						s.expect(Locator.text(attribute)).toExist()
+					},
+				)
+				s.expect(HtmlLocator.role("link", { name: /Read the docs/ })).toHaveAttribute(
+					"href",
+					"https://maple.dev/docs/concepts/otel-conventions#service-map",
+				)
+			}),
+		))
+
 	it("unrouted paths stay collapsed until Show anyway", () =>
 		ok(
 			Effect.gen(function* () {

@@ -14,6 +14,7 @@ import {
 	ListMetricsOutput,
 	ListServicesOutput,
 	QueryDataOutput,
+	ServiceDependenciesOutput,
 	ServiceMapOutput,
 } from "@maple/domain/mcp-outputs"
 import { makeEvalRuntime, runToolDirect, markdown, type EvalRuntime } from "./eval-runtime"
@@ -55,6 +56,7 @@ const cases: ReadonlyArray<readonly [string, Record<string, unknown>, Schema.Cod
 	["diagnose_service", { ...WINDOW, service: "checkout" }, DiagnoseServiceOutput],
 	["get_service_top_operations", { ...WINDOW, service: "checkout" }, GetServiceTopOperationsOutput],
 	["service_map", WINDOW, ServiceMapOutput],
+	["service_dependencies", { ...WINDOW, service: "checkout" }, ServiceDependenciesOutput],
 	["list_metrics", WINDOW, ListMetricsOutput],
 	["explore_attributes", { ...WINDOW, source: "traces" }, ExploreAttributesOutput],
 	["explore_attributes", { ...WINDOW, source: "services" }, ExploreAttributesOutput],

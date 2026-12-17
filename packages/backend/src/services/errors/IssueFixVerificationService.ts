@@ -36,6 +36,7 @@ import { ErrorIssueWorkflowService } from "./ErrorIssueWorkflowService"
 import { PullRequestLookup } from "./PullRequestLookup"
 import { PullRequestLookupLive } from "./pull-request-lookup-live"
 import { makeErrorDatabaseExecute } from "./error-persistence"
+import type { ErrorTickScanRow } from "./error-tick-persistence"
 import { makeFixVerificationWindows } from "./fix-verification-windows"
 
 export { occurrenceRatePerHour, hasPostMergeVersion } from "./fix-verification-windows"
@@ -110,7 +111,7 @@ export interface IssueFixVerificationServiceApi {
 	readonly refuteOnPostMergeOccurrence: (
 		orgId: OrgId,
 		issueId: ErrorIssueId,
-		observedVersions: ReadonlyArray<string>,
+		observed: Pick<ErrorTickScanRow, "serviceVersions" | "firstSeenMs">,
 		nowMs: number,
 	) => Effect.Effect<boolean, ErrorPersistenceError>
 	/**

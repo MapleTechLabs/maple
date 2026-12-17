@@ -67,6 +67,64 @@ describe("prepareRawSql", () => {
 		}),
 	)
 
+	it.effect("prunes only spans outside every rolling quantile and sample predicate", () =>
+		Effect.gen(function* () {
+			const sql = `SELECT if(prev >= 1, cur / prev, 0) AS value, samples FROM (
+				SELECT quantileIf(0.95)(Duration / 1000000, Timestamp >= now() - INTERVAL 1 HOUR) AS cur,
+				quantileIf(0.95)(Duration / 1000000, Timestamp >= now() - INTERVAL 2 HOUR AND Timestamp < now() - INTERVAL 1 HOUR) AS prev,
+				countIf(Timestamp >= now() - INTERVAL 1 HOUR) AS samples
+				FROM traces WHERE ServiceName = 'api' AND SpanName = 'get'
+				AND (Timestamp >= now() - INTERVAL 2 HOUR OR $__timeFilter(Timestamp)) AND $__orgFilter)`
+			const prepare = (query: string, wholeRange = true) =>
+				prepareRawSql({
+					...baseInput,
+					granularitySeconds: 21600,
+					sql: query,
+					workload: "alert",
+					wholeRange,
+				})
+			const optimized = yield* prepare(sql)
+			assert.include(optimized.sql, "INTERVAL 2 HOUR) AND (OrgId = 'org_abc')")
+			assert.include(optimized.sql, "quantileIf(0.95)(Duration / 1000000")
+			assert.notInclude(optimized.sql, " OR ")
+			const padding = Str.repeat(MAX_RAW_SQL_LENGTH - sql.length)(" ")
+			const padded = yield* prepare(Str.replace("SELECT", "SELECT" + padding)(sql))
+			assert.strictEqual(Str.replace(padding, "")(padded.sql), optimized.sql)
+			const literal = "'get  /api?id=1 HOUR OR $__timeFilter(Timestamp)'"
+			const quoted = Str.replace("'get'", literal)(sql)
+			const withLiteral = yield* prepare(quoted)
+			assert.include(withLiteral.sql, literal)
+			assert.include(withLiteral.sql, "INTERVAL 2 HOUR) AND (OrgId = 'org_abc')")
+			const spaced = yield* prepare(
+				Str.replace("OR $__timeFilter(Timestamp))", "OR $__timeFilter( Timestamp ))")(quoted),
+			)
+			assert.include(spaced.sql, literal)
+			assert.include(spaced.sql, "HOUR OR (Timestamp >=")
+			assert.notInclude(
+				(yield* prepare(Str.replace("1 HOUR) AS prev", "3 HOUR) AS prev")(sql))).sql,
+				" OR ",
+			)
+			assert.include((yield* prepare(sql, false)).sql, " OR ")
+			assert.include(
+				(yield* prepareRawSql({ ...baseInput, sql, workload: "alert", wholeRange: true })).sql,
+				" OR ",
+			)
+			yield* Effect.forEach(
+				[
+					Str.replace("2 HOUR OR", "1 HOUR OR")(sql),
+					Str.replace("1 HOUR) AS samples", "3 HOUR) AS samples")(sql),
+					Str.replace("1 HOUR) AS cur", "7 HOUR) AS cur")(sql),
+					Str.replace("2 HOUR AND", "3 HOUR AND")(sql),
+					Str.replace("2 HOUR AND", "1.5 HOUR AND")(sql),
+					Str.replace("2 HOUR OR", "00002 HOUR OR")(sql),
+					Str.replace("AS cur", "AS cur /* keep */")(sql),
+					Str.replace("AS samples", "AS samples, count() AS total")(sql),
+				],
+				(query) => Effect.map(prepare(query), (prepared) => assert.include(prepared.sql, " OR ")),
+			)
+		}),
+	)
+
 	it.effect("requires a time filter for alerts only", () =>
 		Effect.gen(function* () {
 			yield* prepareOk("SELECT 1 FROM Logs WHERE $__orgFilter")
