@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect, Exit } from "effect"
+import { Array as Arr, Cause, Effect, Exit } from "effect"
 import {
 	OrgId,
+	QueryEngineTimeoutError,
 	WarehouseQuotaExceededError,
+	WarehouseQueryError,
 	WarehouseInvalidSqlError,
 	WarehouseUpstreamError,
 } from "@maple/domain/http"
@@ -218,6 +220,45 @@ describe("claimed log count batches", () => {
 			}),
 		)
 	}
+	it.effect("a batch hitting the query engine deadline also requests standalone reads", () =>
+		Effect.gen(function* () {
+			const reads = yield* batchLogCounts([api, jobs], endMs, {
+				evaluate: () => Effect.fail(new QueryEngineTimeoutError({ message: "engine timeout" })),
+			})
+			assert.deepStrictEqual(yield* Effect.all([...reads.values()]), [undefined, undefined])
+		}),
+	)
+	it.effect("only a typed client deadline requests individual reads for a query error", () =>
+		Effect.gen(function* () {
+			const fields = {
+				pipeName: "rawSqlQuery",
+				message: "Warehouse query rawSqlQuery exceeded 10000ms client timeout",
+			}
+			const readsFor = (error: WarehouseQueryError) =>
+				batchLogCounts([api, jobs], endMs, {
+					evaluate: () => Effect.fail(error),
+				})
+			const timedOut = yield* readsFor(
+				new WarehouseQueryError({ ...fields, cause: new Cause.TimeoutError() }),
+			)
+			const { tracer, spans } = makeRecordingTracer()
+			assert.deepStrictEqual(
+				yield* Effect.all([...timedOut.values()], { concurrency: "unbounded" }).pipe(
+					Effect.withTracer(tracer),
+				),
+				[undefined, undefined],
+			)
+			assert.deepStrictEqual(
+				Arr.map(spansNamed(spans, "AlertsService.readLogCounts"), (span) =>
+					span.attributes.get("maple.alert.log_count_fallback"),
+				),
+				["client_timeout"],
+			)
+			const other = new WarehouseQueryError(fields)
+			const failed = yield* readsFor(other)
+			assert.deepStrictEqual(yield* Effect.forEach([...failed.values()], Effect.flip), [other, other])
+		}),
+	)
 	it.effect("falls back on rejected SQL but shares an outage without retrying each rule", () =>
 		Effect.gen(function* () {
 			const rejected = yield* batchLogCounts([api, jobs], endMs, {

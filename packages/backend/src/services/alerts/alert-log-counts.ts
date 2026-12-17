@@ -6,7 +6,7 @@ import {
 	formatWarehouseDateTime,
 } from "@maple/query-engine"
 import type { GroupedAlertObservation, QueryEngineEvaluationError } from "@maple/query-engine/runtime"
-import { Array as Arr, Effect, Number as Num, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Cause, Effect, Number as Num, Record as Rec, String as Str } from "effect"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
 import type { QueryEngineServiceApi } from "@maple/backend/services/warehouse/QueryEngineService"
 import { evaluationErrorKind, isQueryLimitFailure } from "./alert-evaluation-errors"
@@ -218,6 +218,15 @@ export const batchLogCounts = Effect.fnUntraced(function* (
 						"@maple/http/errors/QueryEngineValidationError": () => fallback("validation"),
 						"@maple/http/errors/WarehouseInvalidSqlError": () => fallback("invalid_sql"),
 						"@maple/http/errors/WarehouseMalformedQueryError": () => fallback("malformed_sql"),
+						// The engine's 30s cap can win the race with a long query's client
+						// timeout. The scheduler still bounds the entire evaluation.
+						"@maple/http/errors/QueryEngineTimeoutError": () => fallback("engine_timeout"),
+						// Only the executor's own deadline qualifies. A generic warehouse
+						// failure must not fan out into a retry for every rule.
+						"@maple/http/errors/WarehouseQueryError": (error) =>
+							Cause.isTimeoutError(error.cause)
+								? fallback("client_timeout")
+								: Effect.fail(error),
 						"@maple/http/errors/WarehouseQuotaExceededError": (error) =>
 							isQueryLimitFailure(evaluationErrorKind(error))
 								? fallback(error.setting)
