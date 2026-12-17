@@ -19,7 +19,12 @@ import {
 	type WarehouseSqlClient,
 	WarehouseDriverError,
 } from "@maple/query-engine/execution"
-import { linkedFrom, WarehouseExecutor, type LinkedFromInput } from "@maple/query-engine/observability"
+import {
+	linkedFrom,
+	traceIndexMeasures,
+	WarehouseExecutor,
+	type LinkedFromInput,
+} from "@maple/query-engine/observability"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = Schema.decodeSync(OrgId)("org_trace_index_reads")
@@ -358,9 +363,9 @@ describeWithChdb("trace index reads on chDB", () => {
 		insert: () => Effect.fail(new WarehouseDriverError({ reason: "config", message: "read-only test" })),
 	})
 
-	const linked = (input: LinkedFromInput) =>
+	const onStore = <A, E>(read: Effect.Effect<A, E, WarehouseExecutor>) =>
 		Effect.runPromise(
-			linkedFrom(input).pipe(
+			read.pipe(
 				Effect.provideService(
 					WarehouseExecutor,
 					makeWarehouseExecutor({
@@ -385,6 +390,26 @@ describeWithChdb("trace index reads on chDB", () => {
 				),
 			),
 		)
+	const linked = (input: LinkedFromInput) => onStore(linkedFrom(input))
+
+	test("a page of trace ids reads its span counts and root state from the index alone", async () => {
+		const measures = await onStore(
+			traceIndexMeasures({ traceIds: [BIG, ROOTLESS, ROOTED, BIG, OLD, "absent"], timeRange: window }),
+		)
+		// OLD's index rows predate the measures: it is left out, not counted as 0 or as rootless.
+		expect(measures).toEqual({
+			[BIG]: { spanCount: 6, rootless: false },
+			[ROOTLESS]: { spanCount: 2, rootless: true },
+			[ROOTED]: { spanCount: 3, rootless: false },
+		})
+		expect(await onStore(traceIndexMeasures({ traceIds: [], timeRange: window }))).toEqual({})
+		// Another tenant's rootless trace is not this org's to read.
+		expect(
+			await onStore(
+				traceIndexMeasures({ traceIds: ["c1a000000000000000000000000000ee"], timeRange: window }),
+			),
+		).toEqual({})
+	})
 
 	test("linkedFrom returns the spans that link to a trace, newest first, for this org only", async () => {
 		const result = await linked({ traceId: ROOTED })
@@ -452,5 +477,49 @@ describeWithChdb("trace index reads on chDB", () => {
 			),
 		)
 		expect(rows).toEqual([{ links: 128 }])
+	})
+
+	// Two links of one span to the same target are two rows of `span_links` and one linking span.
+	test("a span that links twice to the same target is listed once and leaves the limit alone", async () => {
+		const target = "c1a000000000000000000000000000e0"
+		const targetSpan = "c1a000000000e0aa"
+		const twice = "c1a000000000e001"
+		db.exec(
+			`INSERT INTO traces (${COLUMNS}) VALUES ${row({
+				traceId: "c1a000000000000000000000000000e1",
+				spanId: twice,
+				parentSpanId: "",
+				service: "retry",
+				offsetMs: 250_000,
+				linksTraceId: [target, target, target],
+				linksSpanId: [targetSpan, targetSpan, "c1a000000000e0bb"],
+			})}, ${row({
+				traceId: "c1a000000000000000000000000000e2",
+				spanId: "c1a000000000e002",
+				parentSpanId: "",
+				service: "retry",
+				offsetMs: 251_000,
+				linksTraceId: [target],
+				linksSpanId: [targetSpan],
+			})}`,
+		)
+		const stored = rowsOf(
+			db.query(
+				`SELECT toUInt32(count()) AS links FROM span_links WHERE LinkedTraceId = '${target}' AND SpanId = '${twice}' FORMAT JSONEachRow`,
+			),
+		)
+		expect(stored).toEqual([{ links: 3 }])
+
+		const toSpan = await linked({ traceId: target, spanId: targetSpan, limit: 2 })
+		expect(Arr.map(toSpan.links, (link) => link.spanId)).toEqual(["c1a000000000e002", twice])
+		expect(toSpan.truncated).toBe(false)
+
+		// To the trace: its three links are still one row, naming the lowest span id they point at.
+		const toTrace = await linked({ traceId: target, limit: 2 })
+		expect(Arr.map(toTrace.links, (link) => [link.spanId, link.linkedSpanId])).toEqual([
+			["c1a000000000e002", targetSpan],
+			[twice, targetSpan],
+		])
+		expect(toTrace.truncated).toBe(false)
 	})
 })

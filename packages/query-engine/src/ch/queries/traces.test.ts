@@ -8,6 +8,7 @@ import {
 	traceListQuery,
 	traceListReadsIndex,
 	traceListRootOnlyFilters,
+	traceIndexMeasuresQuery,
 	traceRootFacetQuery,
 	traceServicesByTraceIdsQuery,
 	traceSpanStatsByTraceIdsQuery,
@@ -945,5 +946,26 @@ describe("spanLinkedFromQuery", () => {
 		).sql
 		expect(bySpan).toContain("span_links.LinkedSpanId = 's1'")
 		expect(bySpan).toContain("LIMIT 5")
+	})
+
+	it("returns one row per linking span, grouped before the limit", () => {
+		const { sql } = compileUnsafe(spanLinkedFromQuery({ traceId: "t1", limit: 5 }), baseParams)
+		expect(sql).toContain("min(span_links.LinkedSpanId) AS linkedSpanId")
+		expect(sql).toMatch(/GROUP BY traceId, spanId\s+ORDER BY timestamp DESC[^]*LIMIT 5/)
+	})
+})
+
+describe("traceIndexMeasuresQuery", () => {
+	it("sums the page's traces from the index alone, with the marker that says a count is known", () => {
+		const { sql } = compileUnsafe(traceIndexMeasuresQuery({ traceIds: ["t1", "t2"] }), baseParams)
+		expect(sql).toContain("FROM trace_index")
+		expect(sql).not.toContain("FROM traces")
+		expect(sql).toContain("sum(trace_index.SpanCount) AS spanCount")
+		expect(sql).toContain("max(trace_index.HasRoot) AS hasRoot")
+		expect(sql).toContain("min(trace_index.AllSpansCounted) AS counted")
+		expect(sql).toContain("trace_index.OrgId = 'org_1'")
+		expect(sql).toContain("trace_index.TraceId IN ('t1', 't2')")
+		expect(sql).toContain("GROUP BY traceId")
+		expect(sql).toContain("LIMIT 2")
 	})
 })

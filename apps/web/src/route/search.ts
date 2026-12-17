@@ -900,6 +900,9 @@ export const TracesSearch = Schema.Struct({
 	rootOnly: Schema.optional(Schema.Union([Schema.Boolean, BooleanFromStringParam])),
 	hideNoise: Schema.optional(Schema.Union([Schema.Boolean, BooleanFromStringParam])),
 	minSpanCount: Schema.optional(Schema.Union([Schema.Number, Schema.NumberFromString])),
+	maxSpanCount: Schema.optional(Schema.Union([Schema.Number, Schema.NumberFromString])),
+	/** `missing`: only traces whose root span was never stored. `any`: those beside the rest. */
+	root: Schema.optional(Schema.Literals(["missing", "any"])),
 	whereClause: StringParam,
 	attributeFilters: Schema.optional(Schema.Array(AttributeFilterParam)),
 	resourceAttributeFilters: Schema.optional(Schema.Array(AttributeFilterParam)),
@@ -917,7 +920,7 @@ export const TracesSearch = Schema.Struct({
 	excludedNamespaces: OptionalStringArrayParam,
 	excludedHttpMethods: OptionalStringArrayParam,
 	excludedHttpStatusCodes: OptionalStringArrayParam,
-	sortBy: Schema.optional(Schema.Literals(["timestamp", "durationMs"])),
+	sortBy: Schema.optional(Schema.Literals(["timestamp", "durationMs", "spanCount"])),
 	sortDir: SortDirParam,
 	...TimeRangeSearchFields,
 })

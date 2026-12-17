@@ -2324,6 +2324,33 @@ export function traceRootFacetQuery(opts: TraceRootFacetOpts) {
 		.format("JSON")
 }
 
+export interface TraceIndexMeasuresOpts {
+	readonly traceIds: readonly string[]
+}
+
+/**
+ * Span count and root state of an already-paged set of traces, from `trace_index` alone: a
+ * key seek per trace, no span read. `counted` is 0 when one of the trace's index rows predates
+ * the measures, and `spanCount` and `hasRoot` then say nothing (see `traceIndexPage`).
+ */
+export function traceIndexMeasuresQuery(opts: TraceIndexMeasuresOpts) {
+	return from(Datasources.traceIndex)
+		.select(($) => ({
+			traceId: $.TraceId,
+			spanCount: CH.sum($.SpanCount),
+			hasRoot: CH.max_($.HasRoot),
+			counted: CH.min_($.AllSpansCounted),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.TraceId.in_(...opts.traceIds),
+			...traceIndexBucketBounds($.Bucket, paddedTraceWindow),
+		])
+		.groupBy("traceId")
+		.limit(opts.traceIds.length)
+		.format("JSON")
+}
+
 export interface SpanLinkedFromOpts {
 	/** The trace the links point at. */
 	readonly traceId: string
@@ -2336,27 +2363,32 @@ export interface SpanLinkedFromOpts {
  * The spans whose links point at a trace (optionally one span of it), newest first. Reads
  * `span_links`, sorted `(OrgId, LinkedTraceId, LinkedSpanId, Timestamp)`, so it seeks instead
  * of scanning link arrays. `startTime`/`endTime` bound the linking span's start, not the
- * linked trace's. `linkedSpanId` is empty when the link names the trace and no span of it.
+ * linked trace's. One row per linking span, however many of its links point here: `linkedSpanId`
+ * is the lowest span id they name, empty when one names the trace and no span of it.
  */
 export function spanLinkedFromQuery(opts: SpanLinkedFromOpts) {
-	return from(Datasources.spanLinks)
-		.select(($) => ({
-			traceId: $.TraceId,
-			spanId: $.SpanId,
-			serviceName: $.ServiceName,
-			spanName: $.SpanName,
-			spanKind: $.SpanKind,
-			timestamp: $.Timestamp,
-			linkedSpanId: $.LinkedSpanId,
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.LinkedTraceId.eq(opts.traceId),
-			CH.when(opts.spanId, (spanId: string) => $.LinkedSpanId.eq(spanId)),
-			$.Timestamp.gte(T.param.dateTime("startTime")),
-			$.Timestamp.lte(T.param.dateTime("endTime")),
-		])
-		.orderBy(["timestamp", "desc"], ["traceId", "asc"], ["spanId", "asc"])
-		.limit(opts.limit ?? 50)
-		.format("JSON")
+	return (
+		from(Datasources.spanLinks)
+			.select(($) => ({
+				traceId: $.TraceId,
+				spanId: $.SpanId,
+				serviceName: CH.any_($.ServiceName),
+				spanName: CH.any_($.SpanName),
+				spanKind: CH.any_($.SpanKind),
+				timestamp: CH.min_($.Timestamp),
+				linkedSpanId: CH.min_($.LinkedSpanId),
+			}))
+			.where(($) => [
+				$.OrgId.eq(orgIdParam),
+				$.LinkedTraceId.eq(opts.traceId),
+				CH.when(opts.spanId, (spanId: string) => $.LinkedSpanId.eq(spanId)),
+				$.Timestamp.gte(T.param.dateTime("startTime")),
+				$.Timestamp.lte(T.param.dateTime("endTime")),
+			])
+			// Grouped before the limit: a span with two links here is one row of the page, not two.
+			.groupBy("traceId", "spanId")
+			.orderBy(["timestamp", "desc"], ["traceId", "asc"], ["spanId", "asc"])
+			.limit(opts.limit ?? 50)
+			.format("JSON")
+	)
 }

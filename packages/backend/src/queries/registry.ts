@@ -35,6 +35,7 @@ import type {
 	RailwayInfraServiceTimeseriesRequest,
 	ServiceCloudflareStatsRequest,
 	SpanDetailRequest,
+	SpanLinkedFromRequest,
 	VercelInfraBreakdownRequest,
 	VercelInfraFunctionTimeseriesRequest,
 	VercelInfraProjectDetailRequest,
@@ -57,6 +58,7 @@ import {
 	toCloudflareFilters,
 	workloadMetricSpec,
 } from "./query-helpers"
+import { SPAN_LINKED_FROM_LIMIT } from "@maple/domain/http"
 import { traceCacheTtlSeconds } from "@maple/backend/services/warehouse/trace-detail-cache"
 import type { OrgId } from "@maple/domain"
 
@@ -1211,6 +1213,25 @@ export const Queries = {
 		profile: "discovery",
 		cache: (payload: SpanDetailRequest, nowMs: number) => traceCacheTtlSeconds(payload.endTime, nowMs),
 		compile: (payload: SpanDetailRequest, orgId: OrgId) => compileSpanDetail(payload, orgId, false),
+	}),
+
+	/**
+	 * The spans whose links name one span, newest first, one past the limit so the answer can say
+	 * more exist. A link can land long after the span it names ended, so the cache stays short.
+	 */
+	spanLinkedFrom: defineQuery({
+		id: "spanLinkedFrom",
+		profile: "discovery",
+		cache: 30,
+		compile: (payload: SpanLinkedFromRequest, orgId: OrgId) =>
+			CH.compile(
+				CH.spanLinkedFromQuery({
+					traceId: payload.traceId,
+					spanId: payload.spanId,
+					limit: Num.increment(SPAN_LINKED_FROM_LIMIT),
+				}),
+				{ orgId, startTime: payload.startTime, endTime: payload.endTime },
+			),
 	}),
 
 	/** Event times and names for every span of a trace, for the timeline markers. */

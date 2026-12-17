@@ -39,6 +39,10 @@ export function traceSearchArgs(output: TraceSearch, offset: number, end = outpu
 		any_span_filters: filterListArg(filters.anySpanFilters),
 		span_level: output.spanLevel && filters.spanName === undefined ? true : undefined,
 		root_only: filters.rootOnly ? true : undefined,
+		min_span_count: filters.minSpanCount,
+		max_span_count: filters.maxSpanCount,
+		root: filters.root,
+		sort: filters.sort,
 		limit: output.pagination?.limit,
 		offset,
 	}

@@ -13,10 +13,11 @@ import { getServiceColor } from "@maple/ui/lib/colors"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
-import { LinkButton } from "@maple/views/kit/Button"
+import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Dialog } from "@maple/views/kit/Dialog"
 import { DialogFooter, DialogPortal } from "@maple/views/kit/DialogView"
 import { Kbd } from "@maple/views/kit/Display"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { ActiveFilterChips } from "@maple/views/kit/filters/ActiveFilterChips"
 import { FilterSection, SingleCheckboxFilter } from "@maple/views/kit/filters/FilterSection"
@@ -90,23 +91,29 @@ import { WhereFieldEvents, WhereFieldNoDeps } from "../../kit/WhereField"
 import { ReadCorrelationSeries, ResolveCorrelationWindow } from "../../queries/infra-correlation"
 import { ReadResourceAttributeKeys } from "../../queries/logs-list"
 import {
+	fitsTraceIndex,
 	ListTraces,
 	PAGE_SIZE,
 	ReadSpanAttributeKeys,
+	ReadTraceRootCounts,
 	ReadTracesFacets,
+	readsTraceIndex,
 	RefreshTraces,
 	ResolveTracesWindow,
 	traceDataLayers,
+	type TraceRootCounts,
 	type TraceRow,
 	type TracesFacets,
 } from "../../queries/traces"
 import { ReadSignalPresence } from "../../queries/users"
 import { ReadWhereKeyValues } from "../../queries/where-values"
 import {
+	canSortByDuration,
 	excludedOf,
 	type Facet,
 	hasSidebarFilters,
 	isFiltered,
+	listsRootless,
 	peekSearchFor,
 	removeTraceFilterChips,
 	type Search,
@@ -117,7 +124,18 @@ import {
 	tracesHref,
 	withoutPeek,
 } from "./list-derive"
-import { clearedWhereClause, durationDraftOf, withClause, withDuration, withSpanSearch } from "./list-edits"
+import {
+	clearedWhereClause,
+	durationDraftOf,
+	spanCountDraftOf,
+	withClause,
+	withDuration,
+	withMissingRoot,
+	withoutMissingRoot,
+	withRootOnlyToggled,
+	withSpanCount,
+	withSpanSearch,
+} from "./list-edits"
 import { TraceView as TraceViewName } from "./trace-route"
 import { SpanSearchBox, SpanSearchBoxEvents } from "./SpanSearchBox"
 import { ExclusionsHint, LoadingTable, TracesTable, TracesTableEvents, VirtualRow } from "./traces-table"
@@ -147,6 +165,10 @@ export const TracesListModel = Schema.Struct({
 	durationDraft: DurationDraft,
 	durationFor: Schema.String,
 	durationVersion: Schema.Number,
+	/** The span count inputs' text while typing, kept as the duration's is. */
+	spanCountDraft: DurationDraft,
+	spanCountFor: Schema.String,
+	spanCountVersion: Schema.Number,
 	/** The table's window before its virtualizer reports one (a seed: tests and lab stills). */
 	initialWindow: Schema.Array(VirtualRow),
 	/** The keyboard-focused row, by index (the list is append-only per query). */
@@ -190,6 +212,13 @@ export const TracesListMessage = UiSchema.TaggedEnum({
 	CompletedDurationDebounce: { version: Schema.Number },
 	CommittedDurationDraft: {},
 	AppliedDurationRange: { min: Schema.UndefinedOr(Schema.Number), max: Schema.UndefinedOr(Schema.Number) },
+	ChangedSpanCountDraft: { min: Schema.String, max: Schema.String },
+	CompletedSpanCountDebounce: { version: Schema.Number },
+	CommittedSpanCountDraft: {},
+	AppliedSpanCountRange: { min: Schema.UndefinedOr(Schema.Number), max: Schema.UndefinedOr(Schema.Number) },
+	ToggledMissingRoot: {},
+	/** The trace index reads a day at most: the window becomes the last 24 hours. */
+	ClickedNarrowToDay: {},
 	CommittedSpanSearch: { text: Schema.String },
 	RemovedFilterChip: { id: Schema.String },
 	ClickedClearAllChips: {},
@@ -235,6 +264,14 @@ export const WaitDurationDebounce = Command.make(
 		Effect.as(Effect.sleep("400 millis"), TracesListMessage.CompletedDurationDebounce({ version })),
 )
 
+/** The span count filter's 400 ms pause before typed values commit. */
+export const WaitSpanCountDebounce = Command.make(
+	"traces/WaitSpanCountDebounce",
+	{ args: { version: Schema.Number } },
+	({ version }) =>
+		Effect.as(Effect.sleep("400 millis"), TracesListMessage.CompletedSpanCountDebounce({ version })),
+)
+
 const viewHref = memoHref((state) =>
 	hrefOf(AppRoute.Traces({ search: readSearch(TracesSearch, state.search, {}) })),
 )
@@ -247,8 +284,31 @@ const windowArgs = (props: TracesListProps, refreshVersion: number) => ({
 	refreshVersion,
 })
 
-/** The search without the peek params: only these re-query the list. */
-const listSearchOf = (search: Search): Search => withoutPeek(search)
+/**
+ * The search without the peek params: only these re-query the list. A duration sort the trace
+ * index cannot answer (a pasted URL can hold one beside a span count bound) is not sent.
+ */
+const listSearchOf = (search: Search): Search => {
+	const sent = withoutPeek(search)
+	return sent.sortBy === "durationMs" && !canSortByDuration(sent)
+		? { ...sent, sortBy: undefined, sortDir: undefined }
+		: sent
+}
+
+type WindowResult = AsyncResult.AsyncResult<
+	Readonly<{ window: Readonly<{ startTime: string; endTime: string }>; nowMs: number }>
+>
+
+/** The search reads the trace index and the window is longer than it reads: nothing is asked. */
+const isTooWide = (search: Search, window: WindowResult): boolean =>
+	AsyncResult.isSuccess(window) && readsTraceIndex(search) && !fitsTraceIndex(window.value.window)
+
+/**
+ * The org pin filters on the root span's namespace, which a trace with no stored root lacks. The
+ * engine refuses the two together, so nothing is asked until one of them goes.
+ */
+const isPinConflict = (search: Search, pinnedNamespace: string | null): boolean =>
+	pinnedNamespace !== null && listsRootless(search)
 
 const TracesListDef = Html.component({
 	name: "TracesListPage",
@@ -267,10 +327,27 @@ const TracesListDef = Html.component({
 					? { orgId: props.context.orgId, window: queries.window.value.window }
 					: undefined,
 		},
+		// Over the window alone, as the facets are. It groups every trace of the window, so an
+		// ordinary view does not ask: only a root filter, or facets that found no rooted trace.
+		// Left unread where it would be refused too: past a day, the per-span list, a namespace pin.
+		rootCounts: {
+			query: ReadTraceRootCounts,
+			args: ({ props, queries }) =>
+				AsyncResult.isSuccess(queries.window) &&
+				fitsTraceIndex(queries.window.value.window) &&
+				(props.search.rootOnly ?? true) &&
+				props.context.pinnedNamespace === null &&
+				(props.search.root !== undefined ||
+					(AsyncResult.isSuccess(queries.facets) && queries.facets.value.services.length === 0))
+					? { orgId: props.context.orgId, window: queries.window.value.window }
+					: undefined,
+		},
 		list: {
 			query: ListTraces,
 			args: ({ props, queries }) =>
-				AsyncResult.isSuccess(queries.window)
+				AsyncResult.isSuccess(queries.window) &&
+				!isTooWide(props.search, queries.window) &&
+				!isPinConflict(props.search, props.context.pinnedNamespace)
 					? {
 							orgId: props.context.orgId,
 							search: listSearchOf(props.search),
@@ -317,10 +394,9 @@ type ListResult = AsyncResult.AsyncResult<
 
 /** What the list reads, by query name. */
 export type TracesListQueries = Readonly<{
-	window: AsyncResult.AsyncResult<
-		Readonly<{ window: Readonly<{ startTime: string; endTime: string }>; nowMs: number }>
-	>
+	window: WindowResult
 	facets: AsyncResult.AsyncResult<TracesFacets, LoadFailure>
+	rootCounts: AsyncResult.AsyncResult<TraceRootCounts, LoadFailure>
 	list: ListResult
 	presence: AsyncResult.AsyncResult<SignalPresences, LoadFailure>
 	attributeKeys: AsyncResult.AsyncResult<Readonly<Record<string, ReadonlyArray<string>>>, LoadFailure>
@@ -413,7 +489,11 @@ const FacetFilter = (
 	title: string,
 	facet: Facet,
 	options: TracesFacets[Facet],
-	extra: Readonly<{ isSearchable?: boolean; colorOf?: (name: string) => string }> = {},
+	extra: Readonly<{
+		isSearchable?: boolean
+		colorOf?: (name: string) => string
+		showCounts?: boolean
+	}> = {},
 ) =>
 	FilterSection(h, {
 		title,
@@ -424,6 +504,7 @@ const FacetFilter = (
 		excluded: search[excludedOf(facet)] ?? [],
 		isSearchable: extra.isSearchable ?? false,
 		colorOf: extra.colorOf,
+		showCounts: extra.showCounts,
 		sections: model.sections,
 		toSectionsMessage: toSections,
 		onToggle: (name) => TracesListMessage.ToggledFacetOption({ facet, name }),
@@ -452,19 +533,93 @@ const durationKey = (search: Search) => `${search.minDurationMs ?? ""}:${search.
 const durationDraftShown = (model: TracesListModel, search: Search) =>
 	model.durationFor === durationKey(search) ? model.durationDraft : durationDraftOf(search)
 
+const spanCountKey = (search: Search) => `${search.minSpanCount ?? ""}:${search.maxSpanCount ?? ""}`
+
+const spanCountDraftShown = (model: TracesListModel, search: Search) =>
+	model.spanCountFor === spanCountKey(search) ? model.spanCountDraft : spanCountDraftOf(search)
+
+const SPAN_COUNT_PRESETS: ReadonlyArray<RangePreset> = [
+	{ key: "100", label: "> 100", min: 100 },
+	{ key: "1k", label: "> 1k", min: 1000 },
+]
+
+const SpanCountFilter = (h: H, model: TracesListModel, search: Search) =>
+	RangeFilterSection(h, {
+		title: "Spans",
+		description: "Traces by how many spans they hold. Reads at most 24 hours at a time.",
+		unit: "count",
+		minValue: search.minSpanCount,
+		maxValue: search.maxSpanCount,
+		draft: spanCountDraftShown(model, search),
+		presets: SPAN_COUNT_PRESETS,
+		ids: { panel: "traces-spans-panel", min: "traces-spans-min", max: "traces-spans-max" },
+		sections: model.sections,
+		toSectionsMessage: toSections,
+		onDraftChange: (min, max) => TracesListMessage.ChangedSpanCountDraft({ min, max }),
+		onCommitDraft: TracesListMessage.CommittedSpanCountDraft(),
+		onApply: (min, max) => TracesListMessage.AppliedSpanCountRange({ min, max }),
+	})
+
 const LoadedRail = (
 	h: H,
 	model: TracesListModel,
 	search: Search,
 	facets: TracesFacets,
+	rootCounts: Option.Option<TraceRootCounts>,
 	pinnedNamespace: string | null,
 	isWaiting: boolean,
 ) => {
 	const hasFilters = hasSidebarFilters(search)
-	if (!hasFilters && facets.services.length === 0) return FilterSidebarEmpty(h)
 	const isRootOnly = search.rootOnly ?? true
+	const isRootless = listsRootless(search)
+	// A namespace pin filters on the root span, which these traces do not have.
+	const offersMissingRoot = isRootOnly && (pinnedNamespace === null || isRootless)
+	const missingCount = Option.match(rootCounts, { onNone: () => 0, onSome: (counts) => counts.missing })
+	// The facets read stored roots: a window that holds only rootless traces has none of them.
+	const hasNothing = !hasFilters && facets.services.length === 0
+	if (hasNothing && !(offersMissingRoot && missingCount > 0)) return FilterSidebarEmpty(h)
+	const serviceFilter = FacetFilter(h, model, search, "Service", "services", facets.services, {
+		isSearchable: true,
+		colorOf: getServiceColor,
+		// The facets count traces with a stored root: beside rootless traces they would be wrong.
+		showCounts: !isRootless,
+	})
+	const missingRootFilter = offersMissingRoot
+		? SingleCheckboxFilter(h, {
+				title: "Missing root span",
+				isChecked: search.root === "missing",
+				onToggle: TracesListMessage.ToggledMissingRoot(),
+				count: Option.getOrUndefined(Option.map(rootCounts, (counts) => counts.missing)),
+			})
+		: null
+	const rootOnlyFilter = SingleCheckboxFilter(h, {
+		title: "Root traces only",
+		isChecked: isRootOnly,
+		onToggle: TracesListMessage.ToggledRootOnly(),
+	})
+	const header = FilterSidebarHeader(
+		h,
+		hasFilters ? { onClear: TracesListMessage.ClickedClearSidebarFilters() } : {},
+	)
+	// Nothing else to offer yet: the one filter that reaches the traces this window does hold.
+	if (hasNothing)
+		return FilterSidebarFrame(h, { isWaiting }).children(
+			header,
+			...FilterSidebarBody(h, "traces-filters", [missingRootFilter]),
+		)
+	// A trace with no stored root has no root span to filter on: only what the index knows stays.
+	if (isRootless)
+		return FilterSidebarFrame(h, { isWaiting }).children(
+			header,
+			...FilterSidebarBody(h, "traces-filters", [
+				missingRootFilter,
+				rootOnlyFilter,
+				serviceFilter,
+				SpanCountFilter(h, model, search),
+			]),
+		)
 	return FilterSidebarFrame(h, { isWaiting }).children(
-		FilterSidebarHeader(h, hasFilters ? { onClear: TracesListMessage.ClickedClearSidebarFilters() } : {}),
+		header,
 		...FilterSidebarBody(h, "traces-filters", [
 			SingleCheckboxFilter(h, {
 				title: "Has error",
@@ -472,11 +627,8 @@ const LoadedRail = (
 				onToggle: TracesListMessage.ToggledHasError(),
 				count: facets.errorCount,
 			}),
-			SingleCheckboxFilter(h, {
-				title: "Root traces only",
-				isChecked: isRootOnly,
-				onToggle: TracesListMessage.ToggledRootOnly(),
-			}),
+			missingRootFilter,
+			rootOnlyFilter,
 			isRootOnly
 				? SingleCheckboxFilter(h, {
 						title: "Hide single-span noise",
@@ -490,10 +642,7 @@ const LoadedRail = (
 				: FacetFilter(h, model, search, "Namespace", "namespaces", facets.namespaces, {
 						isSearchable: true,
 					}),
-			FacetFilter(h, model, search, "Service", "services", facets.services, {
-				isSearchable: true,
-				colorOf: getServiceColor,
-			}),
+			serviceFilter,
 			FacetFilter(h, model, search, "Root span", "spanNames", facets.spanNames, { isSearchable: true }),
 			RangeFilterSection(h, {
 				title: "Duration",
@@ -513,6 +662,7 @@ const LoadedRail = (
 				onCommitDraft: TracesListMessage.CommittedDurationDraft(),
 				onApply: (min, max) => TracesListMessage.AppliedDurationRange({ min, max }),
 			}),
+			isRootOnly ? SpanCountFilter(h, model, search) : null,
 			FacetFilter(h, model, search, "HTTP method", "httpMethods", facets.httpMethods),
 			FacetFilter(h, model, search, "Status code", "httpStatusCodes", facets.httpStatusCodes),
 		]),
@@ -525,7 +675,18 @@ const Rail = (h: H, model: TracesListModel, props: TracesListProps, queries: Que
 		onDefect: () => FilterSidebarLoading(h, 5),
 		onError: (failure) => FilterSidebarError(h, failure, undefined, failureOf(queries.list)),
 		onSuccess: ({ value, waiting }) =>
-			LoadedRail(h, model, props.search, value, props.context.pinnedNamespace, waiting),
+			LoadedRail(
+				h,
+				model,
+				props.search,
+				value,
+				// No count while it loads, or where the read was refused: the checkbox still works.
+				AsyncResult.isSuccess(queries.rootCounts)
+					? Option.some(queries.rootCounts.value)
+					: Option.none(),
+				props.context.pinnedNamespace,
+				waiting,
+			),
 	})
 
 // --- the header ----------------------------------------------------------------------------------
@@ -669,7 +830,62 @@ const shownNowOf = (queries: Queries): number => {
 	return now
 }
 
-const TableArea = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) =>
+/** In place of the table when the search reads the trace index over more than it covers. */
+const TooWideNotice = (h: H) =>
+	VStack(h, { gap: "4", grow: true, className: "min-h-0" }).children(
+		h.div
+			.class("rounded-md border")
+			.children(
+				Empty(h).children(
+					EmptyHeader(h).children(
+						EmptyTitle(h).children("Narrow the time range to one day"),
+						EmptyDescription(h).children(
+							"Sorting or filtering by span count, and listing traces with no root span, read at most 24 hours at a time.",
+						),
+					),
+					EmptyContent(h).children(
+						Button(h, { size: "sm" }, ["Show the last 24 hours"]).on(
+							"click",
+							TracesListMessage.ClickedNarrowToDay(),
+						),
+					),
+				),
+			),
+	)
+
+/** In place of the table when the list of traces with no root meets the org's namespace pin. */
+const PinConflictNotice = (h: H, namespace: string) =>
+	VStack(h, { gap: "4", grow: true, className: "min-h-0" }).children(
+		h.div
+			.class("rounded-md border")
+			.children(
+				Empty(h).children(
+					EmptyHeader(h).children(
+						EmptyTitle(h).children("This list can't be narrowed to a pinned namespace"),
+						EmptyDescription(h).children(
+							`A trace with no root span has no root to read a namespace from, so the pin on "${namespace}" can't apply here. Clear the pin to list these traces.`,
+						),
+					),
+					EmptyContent(h).children(
+						Button(h, { size: "sm" }, ["Clear namespace pin"]).on(
+							"click",
+							TracesListMessage.ClickedClearNamespacePin(),
+						),
+					),
+				),
+			),
+	)
+
+const TableArea = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) => {
+	const pinnedNamespace = props.context.pinnedNamespace
+	if (pinnedNamespace !== null && isPinConflict(props.search, pinnedNamespace))
+		return PinConflictNotice(h, pinnedNamespace)
+	return isTooWide(props.search, queries.window)
+		? TooWideNotice(h)
+		: LoadedTableArea(h, model, props, queries)
+}
+
+const LoadedTableArea = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) =>
 	AsyncResult.matchWithError(queries.list, {
 		// A workspace that never sent traces gets its setup state without waiting on the list.
 		onInitial: () =>
@@ -905,6 +1121,9 @@ export const initialTracesListModel = (search: Search): TracesListModel => ({
 	durationDraft: durationDraftOf(search),
 	durationFor: durationKey(search),
 	durationVersion: 0,
+	spanCountDraft: spanCountDraftOf(search),
+	spanCountFor: spanCountKey(search),
+	spanCountVersion: 0,
 	initialWindow: [],
 	focusedIndex: null,
 	isAdvancedOpen: false,
@@ -981,13 +1200,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 					hasError: $.props.search.hasError === true ? undefined : true,
 				}),
 			),
-		ToggledRootOnly: ($) =>
-			$.run(
-				navigate({
-					...$.props.search,
-					rootOnly: ($.props.search.rootOnly ?? true) ? false : undefined,
-				}),
-			),
+		ToggledRootOnly: ($) => $.run(navigate(withRootOnlyToggled($.props.search))),
 		ToggledHideNoise: ($) =>
 			$.run(
 				navigate({
@@ -1049,6 +1262,57 @@ export const TracesListPageNoDeps = TracesListDef.make({
 				durationVersion: Num.increment($.model.durationVersion),
 			}).run(navigate(next, true))
 		},
+		ChangedSpanCountDraft: ($, { min, max }) => {
+			const spanCountVersion = Num.increment($.model.spanCountVersion)
+			return $.evolve({
+				spanCountDraft: { min, max },
+				spanCountFor: spanCountKey($.props.search),
+				spanCountVersion,
+			}).run(WaitSpanCountDebounce.make({ version: spanCountVersion }))
+		},
+		CompletedSpanCountDebounce: ($, { version }) => {
+			if (version !== $.model.spanCountVersion || $.model.spanCountFor !== spanCountKey($.props.search))
+				return $.model
+			const next = withSpanCount(
+				$.props.search,
+				parseRange($.model.spanCountDraft.min, "count"),
+				parseRange($.model.spanCountDraft.max, "count"),
+			)
+			return $.evolve({ spanCountFor: spanCountKey(next) }).run(navigate(next, true))
+		},
+		CommittedSpanCountDraft: ($) => {
+			const shown = spanCountDraftShown($.model, $.props.search)
+			const next = withSpanCount(
+				$.props.search,
+				parseRange(shown.min, "count"),
+				parseRange(shown.max, "count"),
+			)
+			return $.evolve({
+				spanCountDraft: shown,
+				spanCountFor: spanCountKey(next),
+				spanCountVersion: Num.increment($.model.spanCountVersion),
+			}).run(navigate(next, true))
+		},
+		AppliedSpanCountRange: ($, { min, max }) => {
+			const next = withSpanCount($.props.search, min, max)
+			return $.evolve({
+				spanCountDraft: spanCountDraftOf(next),
+				spanCountFor: spanCountKey(next),
+				spanCountVersion: Num.increment($.model.spanCountVersion),
+			}).run(navigate(next, true))
+		},
+		ToggledMissingRoot: ($) =>
+			$.run(
+				navigate(
+					$.props.search.root === "missing"
+						? withoutMissingRoot($.props.search)
+						: withMissingRoot($.props.search),
+				),
+			),
+		ClickedNarrowToDay: ($) =>
+			$.run(
+				navigate({ ...$.props.search, startTime: undefined, endTime: undefined, timePreset: "24h" }),
+			),
 		CommittedSpanSearch: ($, { text }) => {
 			const next = withSpanSearch($.props.search, text)
 			return next === $.props.search ? $.model : $.run(navigate(next, true))
@@ -1067,6 +1331,8 @@ export const TracesListPageNoDeps = TracesListDef.make({
 		ClickedClearWhereClause: ($) => $.run(navigate(clearedWhereClause($.props.search))),
 		// Same column toggles direction; a new column starts at desc.
 		ClickedSort: ($, { key }) => {
+			// The header offers no duration sort over an index search: the engine would refuse it.
+			if (key === "durationMs" && !canSortByDuration($.props.search)) return $.model
 			const sortBy = $.props.search.sortBy ?? "timestamp"
 			const sortDir = $.props.search.sortDir ?? "desc"
 			return $.run(
@@ -1096,6 +1362,8 @@ export const TracesListPageNoDeps = TracesListDef.make({
 					minDurationMs: undefined,
 					maxDurationMs: undefined,
 					minSpanCount: undefined,
+					maxSpanCount: undefined,
+					root: undefined,
 				}),
 			),
 		ClickedWidenRange: ($) =>
@@ -1256,6 +1524,7 @@ export const tracesListProbe = (model: TracesListModel) =>
 export const tracesListDataLayers = [
 	ResolveTracesWindow.layer,
 	ReadTracesFacets.layer,
+	ReadTraceRootCounts.layer,
 	ListTraces.layer,
 	ReadSignalPresence.layer,
 	ReadSpanAttributeKeys.layer,

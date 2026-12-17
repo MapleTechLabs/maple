@@ -8,9 +8,23 @@ import { Locator, Scene } from "effect/ui/testing"
 import { Array as Arr, Effect, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { RefreshTraces } from "../../queries/traces"
-import { FIXTURE_FACETS, FIXTURE_NOW, FIXTURE_PAGE, FIXTURE_WINDOW, tracesListFixtureProps } from "./fixtures"
+import {
+	FIXTURE_FACETS,
+	FIXTURE_NOW,
+	FIXTURE_PAGE,
+	FIXTURE_WINDOW,
+	fixtureRow,
+	tracesListFixtureProps,
+} from "./fixtures"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { TrackPeekClicks, TracesTable, TracesTableProps, VirtualizeTraces } from "./traces-table"
+import {
+	ROOTLESS_HINT,
+	TrackPeekClicks,
+	TracesTable,
+	TracesTableEvents,
+	TracesTableProps,
+	VirtualizeTraces,
+} from "./traces-table"
 import { CompleteReloadSpin, TracesListMessage, TracesListPageNoDeps } from "./TracesListPage"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -95,6 +109,73 @@ describe("traces list reload", () => {
 					s.expect(Locator.attr("aria-busy", "true")).toExist()
 					assert.deepStrictEqual(rowTexts(s), shown)
 					s.expectLazyReused()
+				}),
+			),
+		).resolves.toBeUndefined())
+})
+
+const tableProps = (
+	rows: TracesTableProps["rows"],
+	search: TracesTableProps["search"],
+): TracesTableProps => ({
+	rows,
+	search,
+	timeZone: "UTC",
+	nowMs: FIXTURE_NOW,
+	focusedIndex: null,
+	activeIndex: null,
+	isMobile: false,
+	isWaiting: false,
+	isFetchingMore: false,
+	isNextFailed: false,
+	isCapped: false,
+	hasMore: false,
+	hiddenCount: 0,
+	initialWindow: Arr.take(WINDOW, rows.length),
+})
+
+describe("traces table: span count and the root marker", () => {
+	it("only a trace with no stored root carries the marker, with the reason as its tooltip", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const rows = [fixtureRow(1), fixtureRow(2, { rootless: true }), fixtureRow(3)]
+					const s = yield* HtmlScene.make(TracesTable, tableProps(rows, {}))
+					s.expectMount(VirtualizeTraces()).expectMount(TrackPeekClicks())
+					const marks = s.all(Locator.attr("title", ROOTLESS_HINT))
+					assert.deepStrictEqual(Arr.map(marks, Locator.textOf), ["no root"])
+					const texts = rowTexts(s)
+					assert.notInclude(texts[0] ?? "", "no root")
+					assert.include(texts[1] ?? "", "no root")
+					// The count stays beside the marker: a rootless trace still has spans.
+					assert.include(texts[1] ?? "", String(rows[1]?.spanCount))
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("the Spans header sorts the list of traces", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(TracesTable, tableProps(FIXTURE_PAGE.rows, {}))
+					s.expectMount(VirtualizeTraces()).expectMount(TrackPeekClicks())
+					s.click(HtmlLocator.role("button", { name: "Spans" }))
+					s.emitted(TracesTableEvents.ClickedSort({ key: "spanCount" }))
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("the per-span list has no trace to count, so its Spans header is not a button", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(
+						TracesTable,
+						tableProps(FIXTURE_PAGE.rows, { rootOnly: false }),
+					)
+					s.expectMount(VirtualizeTraces()).expectMount(TrackPeekClicks())
+					assert.lengthOf(s.all(HtmlLocator.role("button", { name: "Spans" })), 0)
+					s.expect(HtmlLocator.role("button", { name: "Duration" })).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())
