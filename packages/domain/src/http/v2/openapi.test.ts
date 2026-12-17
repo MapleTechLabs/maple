@@ -230,6 +230,8 @@ describe("MapleApiV2 OpenAPI", () => {
 			"GET /v2/slos/{id}",
 			"GET /v2/slos/{id}/history",
 			"GET /v2/slos/{id}/status",
+			"GET /v2/smart_alerts/shadow",
+			"GET /v2/smart_alerts/shadow/decisions",
 			"GET /v2/source_maps",
 			"GET /v2/sources",
 			"GET /v2/sources/usage",

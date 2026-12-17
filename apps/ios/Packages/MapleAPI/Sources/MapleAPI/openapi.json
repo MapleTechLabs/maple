@@ -15702,6 +15702,10 @@
       "name": "Agent Feedback"
     },
     {
+      "description": "Smart Alerts shadow mode: what the model would have paged, warned about or held back, recorded without notifying anyone.",
+      "name": "Smart Alerts"
+    },
+    {
       "description": "Recorded browser sessions — search them, retrieve detail, stream rrweb event chunks, read the distilled transcript, and reverse-correlate from a trace.",
       "name": "Session Replays"
     },
