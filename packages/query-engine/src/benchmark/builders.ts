@@ -1557,6 +1557,14 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 			CH.compileUnsafe(CH.traceIndexMeasuresQuery({ traceIds: [TRACE_ID, "trace-b"] }), window),
 	},
 	{
+		// The trace list's GenAI columns: the page's ids against the GenAI span index.
+		module: "trace-genai",
+		name: "traceGenAiMeasuresQuery",
+		label: "page-enrichment",
+		compile: () =>
+			CH.compileUnsafe(CH.traceGenAiMeasuresQuery({ traceIds: [TRACE_ID, "trace-b"] }), window),
+	},
+	{
 		module: "traces",
 		name: "spanLinkedFromQuery",
 		label: "one-span",

@@ -32,6 +32,8 @@ export {
 	type TraceIndexMeasure,
 	type TraceIndexMeasuresInput,
 } from "./trace-index-measures"
+export { traceGenAiMeasures, type TraceGenAiMeasuresInput } from "./trace-genai-measures"
+export type { TraceGenAiMeasure } from "../ch/queries/trace-genai"
 export {
 	freshnessRow,
 	INGEST_FRESHNESS_MAX_HOURS,

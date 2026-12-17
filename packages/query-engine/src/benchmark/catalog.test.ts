@@ -25,6 +25,7 @@ import * as EffectOrmClickhouse from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "../ch"
 import * as activityQueries from "../ch/queries/activity"
 import * as aiEvaluationQueries from "../ch/queries/ai-evaluations"
+import * as traceGenAiQueries from "../ch/queries/trace-genai"
 import * as alertCheckQueries from "../ch/queries/alert-checks"
 import * as ciRunsQueries from "../ch/queries/ci-runs"
 import * as auditLogQueries from "../ch/queries/audit-log"
@@ -337,6 +338,7 @@ const QUERY_MODULES: Record<string, Record<string, unknown>> = {
 	"product-events-retention": productEventRetentionQueries,
 	"product-events-cohort": productEventCohortQueries,
 	"product-events-explore": productEventExploreQueries,
+	"trace-genai": traceGenAiQueries,
 	traces: traceQueries,
 	uptime: uptimeQueries,
 	users: userQueries,

@@ -28,6 +28,20 @@ function pageTimeWindow(
 	}
 }
 
+/** First start to last end of a grouped page's traces. */
+function pageExtent(
+	rows: ReadonlyArray<{ readonly startTime: DateTime.Utc; readonly endTime: DateTime.Utc }>,
+): { readonly startTime: string; readonly endTime: string } {
+	return {
+		startTime: formatWarehouseDateTime(
+			Num.ReducerMin.combineAll(Arr.map(rows, (row) => DateTime.toEpochMillis(row.startTime))),
+		),
+		endTime: formatWarehouseDateTime(
+			Num.ReducerMax.combineAll(Arr.map(rows, (row) => DateTime.toEpochMillis(row.endTime))),
+		),
+	}
+}
+
 function servicesForTraceRow(
 	rowServiceName: string,
 	enrichedServices: readonly string[] | undefined,
@@ -101,12 +115,41 @@ export const executeTraceList = Effect.fnUntraced(function* <T extends QueryTena
 			"list",
 		)
 
+		// Models, tokens and cost of the page's traces that hold GenAI spans. Read for the ids
+		// already in hand; best effort, so a store or a role that cannot read the index lists as before.
+		const genAiRows: ReadonlyArray<CH.TraceGenAiMeasuresOutput> =
+			rows.length === 0
+				? []
+				: yield* executeCHQuery(
+						warehouse,
+						tenant,
+						CH.traceGenAiMeasuresQuery({ traceIds: Arr.map(rows, (row) => row.traceId) }),
+						{ orgId: tenant.orgId, ...CH.paddedGenAiWindow(pageExtent(rows)) },
+						"traceListGenAi",
+						"list",
+					).pipe(
+						Effect.catch((error) =>
+							Effect.logWarning("Trace-list GenAI enrichment failed; listing without it").pipe(
+								Effect.annotateLogs({
+									"maple.query_engine.error_tag": error._tag,
+									"error.message": error.message,
+								}),
+								Effect.as([] as ReadonlyArray<CH.TraceGenAiMeasuresOutput>),
+							),
+						),
+					)
+		const genAiByTraceId = CH.toTraceGenAiMeasures(genAiRows)
+
 		return new QueryEngineExecuteResponse({
 			result: {
 				kind: "list",
 				source: "traces",
 				data: Arr.map(rows, (row) => ({
 					traceId: row.traceId,
+					// Present only on a trace that holds GenAI spans.
+					...(genAiByTraceId[row.traceId] === undefined
+						? undefined
+						: { genAi: genAiByTraceId[row.traceId] }),
 					startTime: DateTime.formatIso(row.startTime),
 					endTime: DateTime.formatIso(row.endTime),
 					durationMs: Num.divideUnsafe(row.durationMicros, 1000),
