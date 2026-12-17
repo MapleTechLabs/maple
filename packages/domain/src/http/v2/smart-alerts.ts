@@ -169,7 +169,7 @@ export const V2SmartAlertsSettings = Schema.Struct({
 	examples: [
 		wireExample({
 			object: "smart_alerts_settings",
-			page_destination_ids: ["dest_5hJ2kVtQm8nXcR3yLpWz9A"],
+			page_destination_ids: ["dest_oybbpTBhtSFGShMjjLiCrh"],
 			warning_destination_ids: [],
 			updated_at: "2026-12-17T10:30:00.000Z",
 		}),
@@ -248,7 +248,7 @@ export class V2SmartAlertsApiGroup extends HttpApiGroup.make("smartAlerts")
 					identifier: "updateSmartAlertsSettings",
 					summary: "Update Smart Alerts settings",
 					description:
-						"Replaces where Smart Alerts sends pages and warnings. Every id must be a destination of your organization. A decision made in the fifteen minutes before a destination is added is sent to it, unless every destination set before had already taken it. Requires `alerts:manage`.",
+						"Replaces where Smart Alerts sends pages and warnings. Every id must be a destination of your organization. A decision made in the fifteen minutes before a destination is added is sent to it, unless every destination set before had already taken it or was being sent it at that moment. Requires `alerts:manage`.",
 				}),
 			),
 	)

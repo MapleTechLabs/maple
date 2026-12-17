@@ -144,9 +144,19 @@ export const smartAlertsNotification = (
 }
 
 /** One decision's part of a pass's counts. */
-type Outcome = Pick<SmartAlertsNotifyResult, "sent" | "failed">
+type Outcome = Pick<SmartAlertsNotifyResult, "sent" | "failed"> & {
+	/** Another pass holds the decision: the service's later ones wait behind it. */
+	readonly held?: true
+}
 const NOT_SENT: Outcome = { sent: 0, failed: 0 }
 const REFUSED: Outcome = { sent: 0, failed: 1 }
+const HELD: Outcome = { sent: 0, failed: 0, held: true }
+
+/** A service's decisions as one pass sends them, until one is held. */
+interface ServiceRun {
+	readonly isHeld: boolean
+	readonly outcomes: ReadonlyArray<Outcome>
+}
 
 /**
  * How a send ended, for its span. `no_destination` is a destination deleted or switched off after
@@ -215,7 +225,7 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 							.returning("minute"),
 					),
 				)
-				if (!Arr.isReadonlyArrayNonEmpty(claimed)) return NOT_SENT
+				if (!Arr.isReadonlyArrayNonEmpty(claimed)) return HELD
 				const answer = yield* dispatcher
 					.dispatch(
 						orgId,
@@ -266,8 +276,8 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 				} satisfies Outcome
 			})
 
-			/** The recent pages of `services`, oldest first: the ones their updates may belong to. */
-			const recentPages = (orgId: OrgId, services: ReadonlyArray<string>, now: number) =>
+			/** The pages of `services` since `since`, oldest first: the ones their updates may belong to. */
+			const recentPages = (orgId: OrgId, services: ReadonlyArray<string>, since: number) =>
 				Arr.isReadonlyArrayNonEmpty(services)
 					? dbExecute((db) =>
 							db.run(
@@ -277,7 +287,7 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 										$.orgId.eq(orgId),
 										$.decision.eq("page"),
 										$.service.in_(...services),
-										$.minute.gte(Num.subtract(now, PAGE_LOOKBACK_MS)),
+										$.minute.gte(since),
 									])
 									.orderBy(["minute", "asc"]),
 							),
@@ -294,8 +304,9 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 				Effect.gen(function* () {
 					if (!Arr.isReadonlyArrayNonEmpty(destinationIds)) return NO_RESULT
 					const oldest = Num.subtract(now, SMART_ALERTS_NOTIFY_WINDOW_MS)
-					// Unsent before part sent, then newest first: what nobody has seen yet goes out
-					// ahead of another try at a destination that refused.
+					// Unsent before part sent, so what nobody has seen yet goes out ahead of another try at
+					// a destination that refused. Oldest first, so a page is read no later than its update.
+					// A decision another pass holds is read too: it keeps its service's later ones back.
 					const pending = yield* dbExecute((db) =>
 						db.run(
 							PG.from(SmartAlertsShadowDecisions)
@@ -305,12 +316,8 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 									$.minute.gte(oldest),
 									$.decision.in_(...kinds),
 									PG.or($.notifiedAt.isNull(), $.notifyClaimedAt.isNotNull()),
-									PG.or(
-										$.notifyClaimedAt.isNull(),
-										$.notifyClaimedAt.lt(Num.subtract(now, SMART_ALERTS_NOTIFY_LEASE_MS)),
-									),
 								])
-								.orderBy(["notifiedAt", "desc"], ["minute", "desc"])
+								.orderBy(["notifiedAt", "desc"], ["minute", "asc"])
 								.limit(NOTIFY_BATCH),
 						),
 					)
@@ -328,20 +335,26 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 								]),
 						),
 					)
+					const updates = Arr.filter(pending, (row) => row.decision === "update")
+					// Measured from the updates' own minutes, so a retry finds the page the first try did.
 					const pages = yield* recentPages(
 						orgId,
-						Arr.dedupe(
-							Arr.flatMap(pending, (row) => (row.decision === "update" ? [row.service] : [])),
+						Arr.dedupe(Arr.map(updates, (row) => row.service)),
+						Num.subtract(
+							Arr.reduce(updates, now, (earliest, row) => Num.min(earliest, row.minute)),
+							PAGE_LOOKBACK_MS,
 						),
-						now,
 					)
-					/** The page an update belongs to: the service's latest one before it, else its day. */
+					/** The page an update belongs to: the service's latest one in the day before it, else its day. */
 					const pageMinuteOf = (row: SmartAlertsShadowDecisionRow) =>
 						row.decision === "update"
 							? Option.match(
 									Arr.findLast(
 										pages,
-										(page) => page.service === row.service && page.minute <= row.minute,
+										(page) =>
+											page.service === row.service &&
+											page.minute <= row.minute &&
+											page.minute >= Num.subtract(row.minute, PAGE_LOOKBACK_MS),
 									),
 									{
 										onNone: () =>
@@ -370,9 +383,25 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 								: Effect.succeed(NOT_SENT),
 						)
 					// A service's decisions go out in order, so a pager hears the page before its update.
+					// One that another pass is still sending stops the ones after it for this pass.
+					const notifyService = (rows: Arr.NonEmptyReadonlyArray<SmartAlertsShadowDecisionRow>) =>
+						Effect.map(
+							Effect.reduce(
+								inOrder(rows),
+								(): ServiceRun => ({ isHeld: false, outcomes: [] }),
+								(run, row: SmartAlertsShadowDecisionRow) =>
+									run.isHeld
+										? Effect.succeed(run)
+										: Effect.map(notifyRow(row), (outcome): ServiceRun => ({
+												isHeld: outcome.held === true,
+												outcomes: Arr.append(run.outcomes, outcome),
+											})),
+							),
+							(run) => run.outcomes,
+						)
 					const outcomes = yield* Effect.forEach(
 						Record.values(Arr.groupBy(pending, (row) => row.service)),
-						(rows) => Effect.forEach(inOrder(rows), notifyRow),
+						notifyService,
 						{ concurrency: NOTIFY_CONCURRENCY },
 					)
 					return {

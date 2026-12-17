@@ -653,6 +653,95 @@ describe("SmartAlertsNotifier", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("keeps an update on its page's key when a retry comes after the page turned a day old", () => {
+		const { sent, state, layer } = makeHarness()
+		const DAY = 86_400
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(PAGER, "Pager")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, { pageDestinationIds: [PAGER], warningDestinationIds: [] })
+			yield* reportEvents([
+				{
+					minute: NOW - DAY + 300,
+					decision: "page",
+					service: "checkout-api",
+					reason: "severe_errors",
+				},
+				{ minute: NOW - 300, decision: "update", service: "checkout-api", reason: "request_errors" },
+			])
+			const notifier = yield* SmartAlertsNotifier
+			state.refusing = "all"
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, failed: 1 })
+			// Ten minutes on the page is more than a day old, and the update is still in the window.
+			state.refusing = 0
+			yield* TestClock.adjust("10 minutes")
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 1 })
+			assert.strictEqual(sent.length, 2)
+			assert.deepStrictEqual(Arr.dedupe(Arr.map(sent, ({ request }) => request.dedupeKey)).length, 1)
+			assert.deepStrictEqual(sent[0]?.request, sent[1]?.request)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("reads a page no later than its update when more is pending than one pass takes", () => {
+		const { sent, layer } = makeHarness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(PAGER, "Pager")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, { pageDestinationIds: [PAGER], warningDestinationIds: [] })
+			yield* reportEvents([
+				{ minute: NOW - 600, decision: "page", service: "checkout-api", reason: "severe_errors" },
+				{ minute: NOW - 540, decision: "update", service: "checkout-api", reason: "request_errors" },
+				...Arr.makeBy(9, (index) => ({
+					minute: NOW - 300,
+					decision: "page" as const,
+					service: `service-${index}`,
+					reason: "severe_errors",
+				})),
+			])
+			const notifier = yield* SmartAlertsNotifier
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 10 })
+			const names = Arr.map(sent, ({ request }) => request.ruleName)
+			const pageAt = names.indexOf("Smart Alerts page for checkout-api")
+			const updateAt = names.indexOf("Smart Alerts update for checkout-api")
+			assert.isTrue(pageAt >= 0 && pageAt < updateAt)
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 1 })
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("holds an update back while another pass is still sending its page", () => {
+		const { sent, state, layer } = makeHarness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(PAGER, "Pager")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, { pageDestinationIds: [PAGER], warningDestinationIds: [] })
+			yield* reportEvents()
+			const notifier = yield* SmartAlertsNotifier
+			state.hanging = true
+			const slow = yield* Effect.forkChild(notifier.notifyPending(ORG))
+			yield* until(() => sent.length === 1)
+			// A second report lands while the page is in flight: its update must not overtake it.
+			state.hanging = false
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
+			assert.deepStrictEqual(sentNames(sent), ["Smart Alerts page for checkout-api"])
+			yield* TestClock.adjust("20 seconds")
+			assert.deepStrictEqual(yield* Fiber.join(slow), { ...NOTHING, failed: 1 })
+			// Once the claim has run out the page goes first, then its update.
+			yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 2 })
+			assert.deepStrictEqual(
+				Arr.map(sent, ({ request }) => request.ruleName),
+				[
+					"Smart Alerts page for checkout-api",
+					"Smart Alerts page for checkout-api",
+					"Smart Alerts update for checkout-api",
+				],
+			)
+		}).pipe(Effect.provide(layer))
+	})
+
 	it("words a decision from its stored row, so every attempt sends the same body", () => {
 		const row = { minute: NOW_MS - 300000, service: "checkout-api", reason: "severe_errors, http_5xx" }
 		const base = "https://app.maple.test"

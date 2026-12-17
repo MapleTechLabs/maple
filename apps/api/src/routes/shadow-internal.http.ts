@@ -29,6 +29,11 @@ const MAX_REPORT_TEXT = 200
 // A JSON escape (`\u0001`, or any non-ASCII character from an ASCII-only encoder) is six bytes
 // per code unit: a full report of them is about 245 KB, so every valid one fits.
 const MAX_BODY_BYTES = 262144
+/**
+ * How long a stored report waits on its sends. The worker gives a request 45 seconds, and one
+ * that answers later is sent again; a pass that ran this long is picked up by the next report.
+ */
+export const SHADOW_NOTIFY_TIMEOUT = Duration.seconds(38)
 /** The oldest minute the worker may read or report on: eight days back. */
 const MAX_AGE_SECONDS = 691200
 const decode = Schema.decodeUnknownEffect(
@@ -127,6 +132,17 @@ export const shadowHandler =
 				// The report itself is stored either way: a failed send must not make the worker resend it.
 				// A defect is caught too: nothing in sending may turn a stored report into a 503.
 				const notified = yield* notify(OrgId.make(org)).pipe(
+					Effect.timeoutOption(SHADOW_NOTIFY_TIMEOUT),
+					Effect.flatMap(
+						Option.match({
+							onNone: () =>
+								Effect.logWarning("Smart Alerts shadow request failed").pipe(
+									Effect.annotateLogs({ orgId: org, stage: "notify", error: "timed out" }),
+									Effect.as({ sent: 0, failed: 0, expired: 0 }),
+								),
+							onSome: (result) => Effect.succeed(result),
+						}),
+					),
 					Effect.catchCause((cause) =>
 						Cause.hasInterruptsOnly(cause)
 							? Effect.interrupt
