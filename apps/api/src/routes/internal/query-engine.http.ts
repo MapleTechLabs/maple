@@ -158,10 +158,12 @@ import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngin
 import {
 	isMissingAwsMetricsHourly,
 	isMissingInfraMetricsHourly,
+	isMissingLogFidelityColumns,
 	isMissingProductEvents,
 	isMissingServiceEndpointDetails,
 	isMissingServiceIdentityColumns,
 	isMissingServiceMapDbEdgesMinutely,
+	isMissingSpanFidelityColumns,
 } from "@maple/backend/services/warehouse/missing-table"
 import type { QueryEngineDirectError } from "@maple/query-engine/runtime"
 import { makeRunAuditedRawSql } from "@maple/backend/services/warehouse/audited-raw-sql"
@@ -229,6 +231,16 @@ const withInfraMetricsHourlyFallback = makeRollupFallback(
 const withServiceIdentityFallback = makeRollupFallback(
 	isMissingServiceIdentityColumns,
 	"service_platforms_hourly predates its service-identity columns on this cluster; the map shows platforms without identities. Apply ClickHouse schema to restore them.",
+)
+
+const withSpanFidelityFallback = makeRollupFallback(
+	isMissingSpanFidelityColumns,
+	"traces predates its flags and dropped-count columns on this cluster; the span reads them as unknown. Apply ClickHouse schema to restore them.",
+)
+
+const withLogFidelityFallback = makeRollupFallback(
+	isMissingLogFidelityColumns,
+	"logs predates its observed time, event name and dropped-count columns on this cluster; the log reads its event name from the attribute and the rest as unknown. Apply ClickHouse schema to restore them.",
 )
 
 const withDbEdgesMinutelyFallback = makeRollupFallback(
@@ -475,7 +487,14 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				.handle("spanDetail", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						const row = yield* runQueryFirst(Queries.spanDetail, tenant, payload)
+						// A cluster below migration 0085 answers the same span without flags or dropped counts.
+						const row = yield* withSpanFidelityFallback(
+							(t, pl: typeof payload) => runQueryFirst(Queries.spanDetail, t, pl),
+							(t, pl: typeof payload) =>
+								runQueryFirst(Queries.spanDetailWithoutFidelity, t, pl),
+							tenant,
+							payload,
+						)
 						if (!row) return new SpanDetailResponse({ data: null })
 						return new SpanDetailResponse({
 							data: {
@@ -1562,7 +1581,15 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 					}),
 				)
 				.handle("listLogs", serve.rows(Queries.listLogs, ListLogsResponse))
-				.handle("getLog", serve.rows(Queries.getLog, GetLogResponse))
+				.handle(
+					"getLog",
+					serve.fallbackRows(
+						withLogFidelityFallback,
+						Queries.getLog,
+						Queries.getLogWithoutFidelity,
+						GetLogResponse,
+					),
+				)
 				.handle("listMetrics", serve.rows(Queries.listMetrics, ListMetricsResponse))
 				.handle("metricsSummary", serve.rows(Queries.metricsSummary, MetricsSummaryResponse))
 				.handle(

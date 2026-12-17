@@ -4,9 +4,12 @@ import {
 	baselineWarehouseCapabilities,
 	deriveWarehouseCapabilities,
 	hasWarehouseTable,
+	isMissingLogFidelityColumns,
+	isMissingSpanFidelityColumns,
 	isMissingWarehouseColumn,
 	isMissingWarehouseTable,
 	logBodySearchMode,
+	logEventNameSource,
 } from "./capabilities"
 import { Array as Arr } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
@@ -95,6 +98,33 @@ describe("warehouse capabilities", () => {
 				}),
 			),
 		).toBe(false)
+	})
+
+	it("names the columns migration 0085 added, and no column that only contains one", () => {
+		const drift = (message: string) => new WarehouseSchemaDriftError({ message, pipeName: "spanDetail" })
+		expect(isMissingSpanFidelityColumns(drift("Missing columns: 'Flags' while processing query"))).toBe(
+			true,
+		)
+		expect(isMissingSpanFidelityColumns(drift("Unknown expression identifier `DroppedLinksCount`"))).toBe(
+			true,
+		)
+		// `logs.TraceFlags` and `traces.TraceState` are older columns: their drift surfaces.
+		expect(isMissingSpanFidelityColumns(drift("Missing columns: 'TraceFlags'"))).toBe(false)
+		expect(isMissingSpanFidelityColumns(drift("Missing columns: 'TraceState'"))).toBe(false)
+		expect(isMissingLogFidelityColumns(drift("Missing columns: 'ObservedTimestamp'"))).toBe(true)
+		expect(isMissingLogFidelityColumns(drift("Missing columns: 'EventName'"))).toBe(true)
+		expect(isMissingLogFidelityColumns(drift("Missing columns: 'EventsName'"))).toBe(false)
+		expect(isMissingLogFidelityColumns(drift("Missing columns: 'ScopeName'"))).toBe(false)
+	})
+
+	it("reads a log's event name from the column only where the probe saw it", () => {
+		const probe = (columns: ReadonlyArray<{ table: string; name: string }>) =>
+			deriveWarehouseCapabilities({ indexes: [], columns })
+		expect(logEventNameSource(probe([{ table: "logs", name: "EventName" }]))).toBe("column")
+		// A cluster below migration 0085, another table's column, and a probe that proved nothing.
+		expect(logEventNameSource(probe([{ table: "logs", name: "Body" }]))).toBe("attribute")
+		expect(logEventNameSource(probe([{ table: "session_events", name: "EventName" }]))).toBe("attribute")
+		expect(logEventNameSource(baselineWarehouseCapabilities())).toBe("attribute")
 	})
 
 	it("uses the conservative scan baseline when metadata is unavailable", () => {

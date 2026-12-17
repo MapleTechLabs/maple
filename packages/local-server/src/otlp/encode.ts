@@ -203,8 +203,10 @@ const MAX_DATETIME64_9_NANOS = 9_223_372_036_854_775_807n
  * string) → UTC `"YYYY-MM-DD HH:MM:SS.nnnnnnnnn"` with exactly 9 fractional
  * digits. `"0"`/empty/out of DateTime64(9) range → epoch. Uses BigInt.
  */
+const EPOCH_TIMESTAMP = "1970-01-01 00:00:00.000000000"
+
 export function formatTimestampNano(nanos: string | number | undefined): string {
-	const epoch = "1970-01-01 00:00:00.000000000"
+	const epoch = EPOCH_TIMESTAMP
 	if (nanos === undefined || nanos === null || nanos === "" || nanos === 0 || nanos === "0") {
 		return epoch
 	}
@@ -542,6 +544,10 @@ export interface Span {
 	events?: SpanEvent[]
 	links?: SpanLink[]
 	status?: { code?: number; message?: string }
+	flags?: number | string
+	droppedAttributesCount?: number | string
+	droppedEventsCount?: number | string
+	droppedLinksCount?: number | string
 }
 
 export function encodeTraces(req: unknown): EncodedBatch[] {
@@ -600,6 +606,10 @@ export function encodeTraces(req: unknown): EncodedBatch[] {
 					),
 					links_trace_state: Arr.map(links, (link) => link.traceState ?? ""),
 					links_attributes: Arr.map(links, (link) => attrMap(link.attributes)),
+					flags: asUint32(span.flags),
+					dropped_attributes_count: asUint32(span.droppedAttributesCount),
+					dropped_events_count: asUint32(span.droppedEventsCount),
+					dropped_links_count: asUint32(span.droppedLinksCount),
 				})
 			}
 		}
@@ -634,6 +644,7 @@ export interface LogRecord {
 	traceId?: string
 	spanId?: string
 	eventName?: string
+	droppedAttributesCount?: number | string
 }
 
 /** A record's attributes, plus its OTLP `eventName` as `event.name` unless it set that itself:
@@ -646,7 +657,15 @@ function logAttributes(log: LogRecord): AttrMap {
 	return attributes
 }
 
-export function encodeLogs(req: unknown): EncodedBatch[] {
+/** Now, as OTLP writes a time: nanoseconds since the epoch, in decimal. */
+const currentUnixNano = (): string =>
+	String(Big.multiply(BigInt(DateTime.nowUnsafe().epochMilliseconds), 1_000_000n))
+
+/** A time the sender set and `DateTime64(9)` holds: the gateway's `sent_time`. */
+const sentTime = (nanos: string | number | undefined): string | number | undefined =>
+	formatTimestampNano(nanos) === EPOCH_TIMESTAMP ? undefined : nanos
+
+export function encodeLogs(req: unknown, receivedUnixNano: string = currentUnixNano()): EncodedBatch[] {
 	const request = (req ?? {}) as LogsRequest
 	const rows: Record<string, unknown>[] = []
 
@@ -661,7 +680,10 @@ export function encodeLogs(req: unknown): EncodedBatch[] {
 			const scopeVersion = scope?.version ?? ""
 
 			for (const log of scopeLogs.logRecords ?? []) {
-				const timeNano = isNonZeroNano(log.timeUnixNano) ? log.timeUnixNano : log.observedTimeUnixNano
+				// As the gateway stores them: observed by the sender, else on receipt; and the
+				// record's own time, else the observed one, so no record lands in 1970.
+				const observedNano = sentTime(log.observedTimeUnixNano) ?? receivedUnixNano
+				const timeNano = sentTime(log.timeUnixNano) ?? observedNano
 				const severityText =
 					log.severityText && log.severityText.length > 0
 						? log.severityText
@@ -683,6 +705,8 @@ export function encodeLogs(req: unknown): EncodedBatch[] {
 					scope_version: scopeVersion,
 					scope_attributes: scopeAttrs,
 					log_attributes: logAttributes(log),
+					observed_timestamp: formatTimestampNano(observedNano),
+					dropped_attributes_count: asUint32(log.droppedAttributesCount),
 				})
 			}
 		}
@@ -691,13 +715,6 @@ export function encodeLogs(req: unknown): EncodedBatch[] {
 	const byDatasource = new Map<string, Record<string, unknown>[]>()
 	byDatasource.set("logs", rows)
 	return toBatches(byDatasource)
-}
-
-function isNonZeroNano(value: string | number | undefined): boolean {
-	if (value === undefined || value === null || value === "" || value === 0 || value === "0") {
-		return false
-	}
-	return true
 }
 
 export interface MetricsRequest {

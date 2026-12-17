@@ -58,6 +58,7 @@ describe("a dashboard app's redirect under role checks", () => {
 						llmEvals: false,
 						securityAudit: false,
 						securityPosture: true,
+						smartAlertsShadow: false,
 					},
 				}),
 				memberships: [],

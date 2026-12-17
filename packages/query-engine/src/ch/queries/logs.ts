@@ -19,7 +19,7 @@ import { finalizeTimeseries } from "./series-cap"
 import type { AttributeFilter, AttributeFilterLeaf } from "@maple/domain/query-engine"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { buildAttrFilterCondition, valueCondition } from "../../traces-shared"
-import type { AttributeIndexMode, LogBodySearchMode } from "../../capabilities"
+import type { AttributeIndexMode, LogBodySearchMode, LogEventNameSource } from "../../capabilities"
 import { edgeCondition, utcInteriorConditions } from "./rollup-splice"
 import {
 	inclusionCondition,
@@ -47,6 +47,8 @@ interface LogsQueryOpts {
 	traceId?: string | undefined
 	spanId?: string | undefined
 	search?: string | undefined
+	/** Exact event names, compiled to `IN (...)` on the source `eventNameSource` names. */
+	eventNames?: readonly string[] | undefined
 	environments?: readonly string[] | undefined
 	namespaces?: readonly string[] | undefined
 	attributeFilters?: readonly AttributeFilter[] | undefined
@@ -59,6 +61,24 @@ interface LogsQueryOpts {
 		| undefined
 	attributeIndexMode?: AttributeIndexMode
 	bodySearchMode?: LogBodySearchMode
+	/**
+	 * `column` reads `logs.EventName` (migration 0085). The default reads the `event.name`
+	 * attribute the column is computed from, which every warehouse can answer.
+	 */
+	eventNameSource?: LogEventNameSource
+}
+
+const hasEventNames = (opts: LogsQueryOpts): boolean =>
+	opts.eventNames !== undefined && opts.eventNames.length > 0
+
+/** The event name filter. Both sources hold the same value, so the choice never changes the rows. */
+const eventNameConditions = (opts: LogsQueryOpts): CH.Condition[] => {
+	if (opts.eventNames === undefined || opts.eventNames.length === 0) return []
+	const name =
+		opts.eventNameSource === "column"
+			? CH.dynamicColumn("EventName")
+			: CH.mapGet(CH.dynamicColumn<Record<string, string>>("LogAttributes"), "event.name")
+	return [CH.inList(name, opts.eventNames)]
 }
 
 /** The OpenTelemetry attribute spelling of the instrumentation scope, which `logs` keeps as columns. */
@@ -97,6 +117,7 @@ const logAttributeCondition = (filter: AttributeFilter, indexMode: AttributeInde
 
 function logAttributeConditions(opts: LogsQueryOpts): CH.Condition[] {
 	return [
+		...eventNameConditions(opts),
 		...Arr.map(opts.attributeFilters ?? [], (filter) =>
 			logAttributeCondition(filter, opts.attributeIndexMode),
 		),
@@ -295,6 +316,8 @@ function canUseLogsAggregateInterior(opts: LogsQueryOpts): boolean {
 	if (opts.spanId) return false
 	if (opts.search) return false
 	if (opts.minSeverity !== undefined) return false
+	// The hourly rollup carries no event name.
+	if (hasEventNames(opts)) return false
 	if (opts.attributeFilters !== undefined && opts.attributeFilters.length > 0) return false
 	if (opts.resourceAttributeFilters !== undefined && opts.resourceAttributeFilters.length > 0) return false
 	if (opts.matchModes?.deploymentEnv === "contains") return false
@@ -898,7 +921,17 @@ export interface LogByKeyOpts {
 	traceId?: string
 	spanId?: string
 	recordIdentity?: string
+	/**
+	 * Reads the record's observed time, event name column and dropped attribute count (migration
+	 * 0085). Off, the times and count read NULL and the name comes from the `event.name` attribute
+	 * the column is computed from: the row a warehouse without the columns can answer.
+	 */
+	fidelity?: boolean
 }
+
+/** `logs.EventName` as a warehouse without the column holds it: in the attribute. */
+const logEventNameAttribute = ($: ColumnAccessor<typeof Datasources.logs.columns>) =>
+	$.LogAttributes.get("event.name")
 
 export function getLogByKeyQuery(opts: LogByKeyOpts) {
 	return from(Datasources.logs)
@@ -916,6 +949,15 @@ export function getLogByKeyQuery(opts: LogByKeyOpts) {
 			recordIdentity: logRecordIdentity($),
 			logAttributes: CH.toJSONString($.LogAttributes),
 			resourceAttributes: CH.toJSONString($.ResourceAttributes),
+			// UTC with every nanosecond, like `exactTimestamp`; NULL on a row from before the column.
+			observedTimestamp: CH.rawExpr(
+				opts.fidelity ? "toString(logs.ObservedTimestamp)" : "NULL",
+				T.nullable(T.string),
+			),
+			eventName: opts.fidelity ? $.EventName : logEventNameAttribute($),
+			droppedAttributesCount: opts.fidelity
+				? $.DroppedAttributesCount
+				: CH.rawExpr("NULL", T.nullable(T.uint32)),
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
@@ -989,6 +1031,7 @@ export function logsFacetsQuery(
 	if (
 		opts.matchModes?.deploymentEnv === "contains" ||
 		opts.matchModes?.serviceNamespace === "contains" ||
+		hasEventNames(opts) ||
 		(opts.attributeFilters !== undefined && opts.attributeFilters.length > 0) ||
 		(opts.resourceAttributeFilters !== undefined && opts.resourceAttributeFilters.length > 0)
 	) {

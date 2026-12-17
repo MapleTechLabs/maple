@@ -447,6 +447,10 @@ pub(crate) fn metric_routing_key(org_id: &str, request: &ExportMetricsServiceReq
 /// order rows have always been written in; shared strings are borrowed, not copied.
 #[derive(Serialize)]
 struct TraceRow<'a> {
+    /// What the SDK dropped at its limits, as the span reports it.
+    dropped_attributes_count: u32,
+    dropped_events_count: u32,
+    dropped_links_count: u32,
     duration: u64,
     events_attributes: Vec<Map<String, Value>>,
     events_name: Vec<&'a str>,
@@ -454,6 +458,8 @@ struct TraceRow<'a> {
     /// what `product_events` rows the views derive from the span are kept for.
     events_retention_days: u16,
     events_timestamp: Vec<String>,
+    /// OTLP span flags: the W3C trace flags, then whether the parent is remote.
+    flags: u32,
     links_attributes: Vec<Map<String, Value>>,
     links_span_id: Vec<String>,
     links_trace_id: Vec<String>,
@@ -487,6 +493,9 @@ fn trace_row<'a>(
 ) -> TraceRow<'a> {
     let status = span.status.as_ref();
     TraceRow {
+        dropped_attributes_count: span.dropped_attributes_count,
+        dropped_events_count: span.dropped_events_count,
+        dropped_links_count: span.dropped_links_count,
         duration: span
             .end_time_unix_nano
             .saturating_sub(span.start_time_unix_nano),
@@ -506,6 +515,7 @@ fn trace_row<'a>(
             .iter()
             .map(|event| format_timestamp_nano(event.time_unix_nano))
             .collect(),
+        flags: span.flags,
         links_attributes: span
             .links
             .iter()
@@ -649,8 +659,12 @@ pub(super) fn encode_traces(
 #[derive(Serialize)]
 struct LogRow<'a> {
     body: Cow<'a, str>,
+    /// Attributes the SDK dropped from the record.
+    dropped_attributes_count: u32,
     flags: u32,
     log_attributes: Map<String, Value>,
+    /// When an OpenTelemetry component first saw the record (`log_observed_unix_nano`).
+    observed_timestamp: String,
     resource_attributes: &'a Map<String, Value>,
     resource_schema_url: &'a str,
     retention_days: u16,
@@ -704,14 +718,24 @@ pub(crate) fn lift_log_event_name(record: &mut LogRecord) {
     });
 }
 
-/// The time a record is stored at: when it happened, else when it was observed, else when the
-/// gateway received it. A time DateTime64 cannot hold counts as missing: stored as the epoch,
-/// the record would be past its retention and deleted unseen.
+/// A time a sender set and DateTime64 can hold. Zero is OTLP's "not set", and one past
+/// `i64::MAX` counts as missing too: stored as the epoch, the record would be past its
+/// retention and deleted unseen.
+fn sent_time(unix_nano: u64) -> Option<u64> {
+    (unix_nano != 0 && i64::try_from(unix_nano).is_ok()).then_some(unix_nano)
+}
+
+/// When an OpenTelemetry component first saw a record: the sender's observed time, else the
+/// gateway's receive time. The gateway is then the first to observe it, and the data model
+/// has the field set from that point on.
+fn log_observed_unix_nano(log: &LogRecord, received_unix_nano: u64) -> u64 {
+    sent_time(log.observed_time_unix_nano).unwrap_or(received_unix_nano)
+}
+
+/// The time a record is stored at: when it happened, else when it was observed.
 fn log_time_unix_nano(log: &LogRecord, received_unix_nano: u64) -> u64 {
-    [log.time_unix_nano, log.observed_time_unix_nano]
-        .into_iter()
-        .find(|time| *time != 0 && i64::try_from(*time).is_ok())
-        .unwrap_or(received_unix_nano)
+    sent_time(log.time_unix_nano)
+        .unwrap_or_else(|| log_observed_unix_nano(log, received_unix_nano))
 }
 
 fn log_row<'a>(
@@ -722,8 +746,10 @@ fn log_row<'a>(
 ) -> LogRow<'a> {
     LogRow {
         body: log.body.as_ref().map(any_value_text).unwrap_or_default(),
+        dropped_attributes_count: log.dropped_attributes_count,
         flags: log.flags,
         log_attributes: log_attributes(log),
+        observed_timestamp: format_timestamp_nano(log_observed_unix_nano(log, received_unix_nano)),
         resource_attributes: context.resource_attrs,
         resource_schema_url: context.resource_schema_url,
         retention_days: context.retention_days,

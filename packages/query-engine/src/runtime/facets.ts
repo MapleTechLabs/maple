@@ -131,6 +131,7 @@ export const executeFacets = Effect.fnUntraced(function* <T extends QueryTenant>
 				{
 					serviceName: options.serviceName,
 					severity: options.severity,
+					eventNames: options.eventNames,
 					environments: options.environments,
 					namespaces: options.namespaces,
 					matchModes: options.matchModes,

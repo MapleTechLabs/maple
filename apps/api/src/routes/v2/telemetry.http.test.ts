@@ -109,6 +109,10 @@ const logRow = {
 	recordIdentity: "00112233445566778899AABBCCDDEEFF",
 	logAttributes: JSON.stringify({ "error.type": "Timeout" }),
 	resourceAttributes: JSON.stringify({ "service.namespace": "checkout" }),
+	// This read does not ask for the columns migration 0085 added.
+	observedTimestamp: null,
+	eventName: "",
+	droppedAttributesCount: null,
 }
 
 const hierarchyRow = {
@@ -182,6 +186,10 @@ const rowsForSql = (sql: string): ReadonlyArray<Record<string, unknown>> => {
 				scopeName: "",
 				scopeVersion: "",
 				scopeAttributes: "{}",
+				flags: null,
+				droppedAttributesCount: null,
+				droppedEventsCount: null,
+				droppedLinksCount: null,
 				spanStart: "2026-07-15 12:00:00.000000000",
 				eventsTimestamp: "[]",
 				eventsName: "[]",
