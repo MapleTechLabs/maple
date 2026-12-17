@@ -306,6 +306,12 @@ const securityTelemetryFixtures: ReadonlyArray<BuilderFixture> = [
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.runtimeVersionsQuery(), window),
 	},
+	{
+		module: "security-telemetry",
+		name: "serviceProcessRuntimesQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.serviceProcessRuntimesQuery(), { ...window, serviceName: "api" }),
+	},
 ]
 
 // Security hub's Cloud tab: services carrying a finding's resource id (apps/api cloud-security.http.ts).

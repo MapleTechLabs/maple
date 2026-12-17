@@ -59,6 +59,7 @@ import type {
 	WebAnalyticsAiCrawlersRequest,
 	SecurityExposureRequest,
 	SecurityRuntimesRequest,
+	ServiceProcessRuntimesRequest,
 } from "@maple/domain/http/query-engine"
 import { Number as Num, DateTime, Match } from "effect"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
@@ -730,6 +731,17 @@ export const serviceRuntimes = defineQuery({
 	cache: timeRangeCache,
 	compile: (payload: ServiceRuntimesRequest, orgId: OrgId) =>
 		CH.serviceRuntimesSQL({ services: payload.services }, windowParams(payload, orgId)),
+})
+
+export const serviceProcessRuntimes = defineQuery({
+	id: "serviceProcessRuntimes",
+	profile: "aggregation",
+	cache: timeRangeCache,
+	compile: (payload: ServiceProcessRuntimesRequest, orgId: OrgId) =>
+		CH.compile(CH.serviceProcessRuntimesQuery(), {
+			...windowParams(payload, orgId),
+			serviceName: payload.serviceName,
+		}),
 })
 
 /** A profile read's scope as the queries bind it: a service's window or the spans of one trace. */
