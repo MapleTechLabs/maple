@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { scrubUrl } from "@maple/browser-session"
-import { Duration, Effect, Layer, Tracer } from "effect"
+import { Array as Arr, Duration, Effect, Layer, String as Str, Tracer } from "effect"
 import { MessageLog, Renderer } from "effect/ui"
 import { withIntegration } from "../client/flushable-integration.js"
 import {
@@ -126,9 +126,20 @@ export const observe = (options: MapleEffectUiObserveOptions): Layer.Layer<never
  * Effect.runFork(Layer.launch(BrowserHost.mount(App, {}, root).pipe(Layer.provide(maple.layer))))
  * ```
  */
+/**
+ * Whether a pending child's name may go on a capped navigation. A `dropSpan` predicate needs the
+ * finished span, so with one set no names are copied.
+ */
+const exportableName =
+	(config: MapleEffectUiConfig) =>
+	(name: string): boolean =>
+		config.dropSpan === undefined &&
+		!Arr.some(config.dropSpanNames ?? [], (prefix) => Str.startsWith(prefix)(name))
+
 export const make = (config: MapleEffectUiConfig): MapleEffectUi => {
 	const routeName = config.routeName
-	const navigations = routeName === undefined ? undefined : makeNavigations()
+	const navigations =
+		routeName === undefined ? undefined : makeNavigations({ isNameExportable: exportableName(config) })
 	const telemetry = makeFlushable(
 		withIntegration(
 			{ ...config },

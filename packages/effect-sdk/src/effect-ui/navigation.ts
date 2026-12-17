@@ -30,6 +30,7 @@ const MAX_PENDING_NAMES = 10
 interface PendingChild {
 	readonly name: string
 	readonly hasWork: boolean
+	readonly sampled: boolean
 }
 
 interface Navigation {
@@ -83,6 +84,8 @@ const isDocumentHidden = (): boolean =>
 export interface NavigationsOptions {
 	/** Whether the page is hidden now. Defaults to `document.visibilityState`. */
 	readonly isHidden?: (() => boolean) | undefined
+	/** Whether a child's name may be copied onto the navigation; the app's drop rules decide. */
+	readonly isNameExportable?: ((name: string) => boolean) | undefined
 }
 
 /**
@@ -91,6 +94,7 @@ export interface NavigationsOptions {
  */
 export const makeNavigations = (options: NavigationsOptions = {}) => {
 	const isHidden = options.isHidden ?? isDocumentHidden
+	const isNameExportable = options.isNameExportable ?? (() => true)
 	let inner: Tracer.Tracer | undefined
 	let current: Navigation | undefined
 	let pageload: Navigation | undefined
@@ -113,6 +117,9 @@ export const makeNavigations = (options: NavigationsOptions = {}) => {
 		return span
 	}
 
+	/** A child that holds the navigation open now: any while the page shows, only working ones while hidden. */
+	const holds = (child: PendingChild, hidden: boolean): boolean => !hidden || child.hasWork
+
 	const close = (navigation: Navigation, endTime: bigint, interrupted: boolean): void => {
 		if (!navigation.isOpen) return
 		navigation.isOpen = false
@@ -124,7 +131,13 @@ export const makeNavigations = (options: NavigationsOptions = {}) => {
 		if (interrupted || endTime > cap) {
 			navigation.span.attribute("maple.navigation.interrupted", true)
 			// What it still waited on, so a capped navigation names its holder.
-			const names = Arr.dedupe(Arr.map(Array.from(navigation.pending), (child) => child.name))
+			// Only children that held it, and only names the app would have exported itself.
+			const hidden = isHidden()
+			const holders = Arr.filter(
+				Array.from(navigation.pending),
+				(child) => holds(child, hidden) && child.sampled && isNameExportable(child.name),
+			)
+			const names = Arr.dedupe(Arr.map(holders, (child) => child.name))
 			if (names.length > 0)
 				navigation.span.attribute(
 					"maple.navigation.pending",
@@ -140,9 +153,6 @@ export const makeNavigations = (options: NavigationsOptions = {}) => {
 		clearTimeout(navigation.quietTimer)
 		navigation.quietTimer = setTimeout(() => close(navigation, navigation.lastEnd, false), delayMs)
 	}
-
-	/** A child that holds the navigation open now: any while the page shows, only working ones while hidden. */
-	const holds = (child: PendingChild, hidden: boolean): boolean => !hidden || child.hasWork
 
 	/** Ends the navigation after a quiet period once nothing holds it; waits while something does. */
 	const recheck = (navigation: Navigation): void => {

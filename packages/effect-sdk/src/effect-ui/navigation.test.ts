@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from "@effect/vitest"
-import { Array as Arr, Context, Effect, Exit, Option } from "effect"
+import { Array as Arr, Context, Effect, Exit, Option, String as Str } from "effect"
 import { makeSpanBuffer } from "../shared/flushable-tracer.js"
 import { nowNanos } from "../shared/time.js"
 import { markCommandSpan, markSpanWorking, releaseSpan, makeNavigations } from "./navigation.js"
 
-const setup = (isHidden: () => boolean = () => false) => {
+const setup = (
+	isHidden: () => boolean = () => false,
+	isNameExportable: (name: string) => boolean = () => true,
+) => {
 	const buffer = makeSpanBuffer()
-	const navigations = makeNavigations({ isHidden })
+	const navigations = makeNavigations({ isHidden, isNameExportable })
 	const tracer = Effect.runSync(
 		Effect.map(Effect.provide(Effect.tracer, buffer.tracerLayer), navigations.wrap),
 	)
@@ -89,6 +92,27 @@ describe("Effect UI navigation spans", () => {
 				["maple.navigation.interrupted", { boolValue: true }],
 				["maple.navigation.pending", { stringValue: "ToastWork,maple/ReadAlertDestinations" }],
 			]),
+		)
+		vi.useRealTimers()
+	})
+
+	it("a capped navigation names only the children that held it and the app would export", () => {
+		vi.useFakeTimers()
+		const { buffer, navigations, start } = setup(
+			() => true,
+			(name) => !Str.startsWith("internal/")(name),
+		)
+		navigations.start({ ...pageload, startTime: nowNanos() })
+		start("maple/ReadServices")
+		start("internal/Poll")
+		markCommandSpan(start("ToastWork"))
+		vi.advanceTimersByTime(30_000)
+		const pending = Option.flatMap(
+			Arr.findFirst(buffer.drain(), (span) => span.name === "pageload Services"),
+			(span) => Arr.findFirst(span.attributes, (kv) => kv.key === "maple.navigation.pending"),
+		)
+		expect(Option.map(pending, (kv) => kv.value)).toEqual(
+			Option.some({ stringValue: "maple/ReadServices" }),
 		)
 		vi.useRealTimers()
 	})
