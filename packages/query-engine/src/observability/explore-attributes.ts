@@ -39,13 +39,15 @@ const metricScopeParams = Effect.fnUntraced(function* (input: ExploreAttributesI
 })
 
 /**
- * The signal whose own resource scope answers: a log's, or a metric's when no one metric is named
- * (a named metric reads its raw table). Trace resources keep their pipe, which a service can scope.
+ * The signal whose own resource scope answers: a log's, or a metric's when neither a metric nor a
+ * service is named. The rollup holds no service, so a metrics read that names one keeps its pipe,
+ * which filters on it; a named metric reads its raw table. Trace resources keep their pipe too.
  */
 const signalResourceScope = (input: ExploreAttributesInput): "logs" | "metrics" | undefined => {
 	if (input.scope !== "resource") return undefined
 	if (input.source === "logs") return "logs"
-	return input.source === "metrics" && input.metricName === undefined ? "metrics" : undefined
+	if (input.source !== "metrics") return undefined
+	return input.metricName === undefined && input.service === undefined ? "metrics" : undefined
 }
 
 /** The window as compile params for the hourly attribute rollups, which hold no service. */

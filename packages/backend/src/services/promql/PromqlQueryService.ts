@@ -118,6 +118,9 @@ const MAX_RESPONSE_BYTES = Num.multiply(Num.multiply(24, 1024), 1024)
 /** Stored metrics one selector may read; `{__name__=~".+"}` would otherwise read them all. */
 const MAX_METRICS_PER_SELECTOR = 100
 
+const METRIC_RESOURCES_FALLBACK_WARNING =
+	"metric_resources is absent on this cluster; target_info reads raw metric points. Apply ClickHouse schema to restore the fast path."
+
 /** Catalog rows read to resolve names; one more comes back when the org has more. */
 const CATALOG_LIMIT = 50_000
 
@@ -416,7 +419,13 @@ const make = Effect.gen(function* () {
 							? read(plan.compiled)
 							: // A cluster without `metric_resources` reads raw points, to the same result.
 								Effect.catchIf(read(plan.compiled), isMissingMetricResources, () =>
-									read(withoutRollup),
+									Effect.gen(function* () {
+										yield* Effect.logWarning(METRIC_RESOURCES_FALLBACK_WARNING).pipe(
+											Effect.annotateLogs({ orgId: tenant.orgId }),
+										)
+										yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
+										return yield* read(withoutRollup)
+									}),
 								),
 						(rows) => ({ plan, rows }),
 					)

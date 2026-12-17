@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer } from "effect"
+import { Array as Arr, Effect, Layer } from "effect"
 import { exploreAttributeKeys, exploreAttributeValues } from "./explore-attributes"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { WarehouseExecutorApi } from "./WarehouseExecutor"
@@ -201,6 +201,27 @@ describe("exploreAttributeKeys", () => {
 			)
 
 			assert.strictEqual(captured.pipeCalls[0]?.pipe, "metric_attribute_keys")
+		}),
+	)
+
+	// The resource rollup holds no service: a metrics read that names one would list every service's keys.
+	it.effect("keeps a service-scoped metrics resource read on the pipe that filters by service", () =>
+		Effect.gen(function* () {
+			const captured: CapturedCalls = { pipeCalls: [] }
+			const input = { source: "metrics", scope: "resource", service: "checkout", timeRange } as const
+
+			yield* exploreAttributeKeys(input).pipe(Effect.provide(makeLayer(makeMockExecutor(captured))))
+			yield* exploreAttributeValues({ ...input, key: "host.name" }).pipe(
+				Effect.provide(makeLayer(makeMockExecutor(captured))),
+			)
+
+			assert.deepStrictEqual(
+				Arr.map(captured.pipeCalls, (call) => [call.pipe, call.params["service_name"]]),
+				[
+					["metric_attribute_keys", "checkout"],
+					["metric_attribute_values", "checkout"],
+				],
+			)
 		}),
 	)
 
