@@ -140,7 +140,7 @@ export const smartAlertsNotification = (
 		value: null,
 		sampleCount: null,
 		detail: reasonSentence(row.reason, fallback),
-		linkUrl: `${appBaseUrl}/alerts/smart`,
+		linkUrl: `${appBaseUrl}/alerts`,
 		occurredAtMs: row.minute,
 	}
 }
