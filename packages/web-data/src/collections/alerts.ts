@@ -123,8 +123,9 @@ export const AlertRuleStateRowSchema = Schema.Struct({
 	last_value: Schema.NullOr(Schema.Number),
 	last_sample_count: Schema.NullOr(Schema.Number),
 	last_evaluated_at: Schema.NullOr(Schema.String),
-	// When the group last had data, refreshed with the row so up to one state heartbeat stale.
-	// Null on a row from before the column, and on a group that has never reported.
+	// The time of the last check whose window held data for the group, not of a data point, so it
+	// can be later than the last point by the rule's window. Written with the row: up to one state
+	// heartbeat stale. Null on a row from before the column and on a group that never reported.
 	last_reported_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	last_error: Schema.NullOr(Schema.String),
 	last_error_kind: Schema.optionalKey(Schema.NullOr(Schema.String)),
