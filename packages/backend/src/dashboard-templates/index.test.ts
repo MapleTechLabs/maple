@@ -184,7 +184,11 @@ describe("dashboard template requirements", () => {
 		for (const template of DASHBOARD_TEMPLATES) {
 			const requirement = template.requirement
 			if (!requirement) continue
-			const prefixes = template.requiredMetricPrefixes ?? []
+			// Either gate makes the template reachable: every prefix, or one of a renamed family's.
+			const prefixes = [
+				...(template.requiredMetricPrefixes ?? []),
+				...(template.anyOfMetricPrefixes ?? []),
+			]
 
 			if (requirement.kind === "telemetry") {
 				// Never gated, so it needs no short label and no call to action.

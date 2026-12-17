@@ -2,13 +2,16 @@ import { chartFamilyForChartId, widgetTypeByVisualization } from "@maple/domain/
 import type { DashboardTemplatePreviewKind } from "@maple/domain/http"
 import { memoize } from "effect/Function"
 import { blankTemplate } from "./application/blank"
+import { dotnetRuntimeTemplate } from "./application/dotnet-runtime"
 import { errorTrackingTemplate } from "./application/error-tracking"
+import { goRuntimeTemplate } from "./application/go-runtime"
 import { grpcServiceTemplate } from "./application/grpc-service"
 import { httpEndpointsTemplate } from "./application/http-endpoints"
 import { jvmRuntimeTemplate } from "./application/jvm-runtime"
 import { metricOverviewTemplate } from "./application/metric-overview"
 import { nodejsRuntimeTemplate } from "./application/nodejs-runtime"
 import { platformOverviewTemplate } from "./application/platform-overview"
+import { pythonRuntimeTemplate } from "./application/python-runtime"
 import { serviceHealthTemplate } from "./application/service-health"
 import { topErrorsTemplate } from "./application/top-errors"
 import { mongodbTemplate } from "./database/mongodb"
@@ -38,6 +41,9 @@ export const DASHBOARD_TEMPLATES: ReadonlyArray<TemplateDefinition> = [
 	metricOverviewTemplate,
 	jvmRuntimeTemplate,
 	nodejsRuntimeTemplate,
+	goRuntimeTemplate,
+	dotnetRuntimeTemplate,
+	pythonRuntimeTemplate,
 	grpcServiceTemplate,
 	blankTemplate,
 	postgresTemplate,
@@ -122,6 +128,7 @@ export function listTemplateMetadata(): TemplateMetadata[] {
 		requirements: t.requirement ? [t.requirement.label] : [],
 		requirement: t.requirement ?? null,
 		requiredMetricPrefixes: t.requiredMetricPrefixes ?? [],
+		anyOfMetricPrefixes: t.anyOfMetricPrefixes ?? [],
 		parameters: t.parameters,
 		preview: templatePreview(t),
 	}))

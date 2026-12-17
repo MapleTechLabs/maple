@@ -21,9 +21,9 @@ describe("generateDemoRows metrics", () => {
 		// The demo dashboards chart these by name.
 		expect(Arr.map(rows.metricGaugeRows, (r) => r.metric_name)).toEqual(
 			expect.arrayContaining([
-				"process.runtime.nodejs.memory.heap.used",
-				"process.runtime.nodejs.handles",
-				"process.runtime.nodejs.eventloop.lag",
+				"v8js.memory.heap.used",
+				"v8js.resource.active",
+				"nodejs.eventloop.delay.max",
 			]),
 		)
 		expect(Arr.map(rows.metricSumRows, (r) => r.metric_name)).toContain("process.runtime.nodejs.gc.count")
