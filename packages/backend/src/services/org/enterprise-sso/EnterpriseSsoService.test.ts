@@ -47,6 +47,7 @@ interface FakeClerk {
 	deprovisionLookups: number
 	/** Runs while Clerk rotates a key, to change the world mid-request. */
 	onRotate: (() => Promise<void>) | null
+	onDirectoryCreated: (() => Promise<void>) | null
 	emailDomains: Map<string, Array<string>>
 	nextId: number
 	domainSeq: number
@@ -80,6 +81,7 @@ const fakeClerk = (): FakeClerk => ({
 	deprovisioned: "yes",
 	deprovisionLookups: 0,
 	onRotate: null,
+	onDirectoryCreated: null,
 	members: new Set(["user_admin", "user_breakglass", "user_contractor", "user_dual"]),
 	emailDomains: new Map([
 		["user_breakglass", ["acme.com"]],
@@ -208,7 +210,7 @@ const gatewayLayer = (clerk: FakeClerk) =>
 				return Effect.void
 			}),
 		createDirectory: (connectionId, provider) =>
-			Effect.sync(() => {
+			Effect.suspend(() => {
 				const id = `dir_${clerk.nextId++}`
 				const d = {
 					id,
@@ -221,7 +223,8 @@ const gatewayLayer = (clerk: FakeClerk) =>
 					api_key: `scim_${clerk.nextId++}`,
 				}
 				clerk.directories.set(id, d)
-				return d
+				const hook = clerk.onDirectoryCreated
+				return hook === null ? Effect.succeed(d) : Effect.promise(hook).pipe(Effect.as(d))
 			}),
 		getDirectory: (id) => {
 			const d = clerk.directories.get(id)
@@ -776,6 +779,77 @@ describe("EnterpriseSsoService", () => {
 			}),
 		)
 	})
+
+	it.effect("removes a newly created directory if its connection was replaced before the claim", () => {
+		const testDb = createTestDb(trackedDbs)
+		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
+		return run(
+			testDb,
+			world,
+			Effect.gen(function* () {
+				const sso = yield* EnterpriseSsoService
+				yield* verifiedDomain(world.dns, "acme.com")
+				yield* sso.createConnection(ORG, ADMIN, samlRequest(["acme.com"]))
+				world.clerk.onDirectoryCreated = () =>
+					executeSql(
+						testDb,
+						"UPDATE org_sso_connections SET clerk_connection_id = 'replacement' WHERE org_id = $1",
+						[ORG],
+					)
+				const failure = yield* Effect.flip(sso.createDirectory(ORG))
+				assert.strictEqual(failure._tag, "@maple/http/enterprise-sso/EnterpriseSsoConflictError")
+				assert.strictEqual(world.clerk.directories.size, 0)
+				const row = yield* Effect.promise(() =>
+					queryFirstRow<{ clerk_connection_id: string; clerk_directory_id: string | null }>(
+						testDb,
+						"SELECT clerk_connection_id, clerk_directory_id FROM org_sso_connections WHERE org_id = $1",
+						[ORG],
+					),
+				)
+				assert.deepStrictEqual(row, { clerk_connection_id: "replacement", clerk_directory_id: null })
+			}),
+		)
+	})
+
+	it.effect(
+		"undoes a failed directory claim but returns a rotated token even if its timestamp cannot be saved",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
+			return run(
+				testDb,
+				world,
+				Effect.gen(function* () {
+					const sso = yield* EnterpriseSsoService
+					yield* verifiedDomain(world.dns, "acme.com")
+					yield* sso.createConnection(ORG, ADMIN, samlRequest(["acme.com"]))
+					const sql = (statement: string) => Effect.promise(() => executeSql(testDb, statement))
+					yield* sql(`CREATE FUNCTION refuse_sso_update() RETURNS trigger AS $$
+				BEGIN RAISE EXCEPTION 'SSO write unavailable'; END; $$ LANGUAGE plpgsql`)
+					const refuseUpdate = sql(
+						"CREATE TRIGGER block_sso_update BEFORE UPDATE ON org_sso_connections FOR EACH ROW EXECUTE FUNCTION refuse_sso_update()",
+					)
+					yield* refuseUpdate
+					const failed = yield* Effect.flip(sso.createDirectory(ORG))
+					assert.strictEqual(
+						failed._tag,
+						"@maple/http/enterprise-sso/EnterpriseSsoUnavailableError",
+					)
+					assert.strictEqual(world.clerk.directories.size, 0)
+					yield* sql("DROP TRIGGER block_sso_update ON org_sso_connections")
+					const first = yield* sso.createDirectory(ORG)
+					yield* refuseUpdate
+					const rotated = yield* sso.rotateDirectoryToken(ORG)
+					assert.notStrictEqual(rotated.token, first.token)
+					assert.strictEqual(rotated.token, [...world.clerk.directories.values()][0]?.api_key)
+					assert.strictEqual(
+						rotated.document.directory?.endpointUrl,
+						first.document.directory?.endpointUrl,
+					)
+				}),
+			)
+		},
+	)
 
 	it.effect("reads a connection deleted in Clerk as not set up, and never revives a deleted group", () => {
 		const testDb = createTestDb(trackedDbs)
