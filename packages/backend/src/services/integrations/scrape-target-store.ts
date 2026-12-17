@@ -45,10 +45,9 @@ export const encryptScrapeTargetCredentials = (
 /** Shared tenant-scoped lookup helpers for scrape target management and runtime services. */
 export const makeScrapeTargetLookup = (database: DatabaseApi) => {
 	// Management and runtime share the existing telemetry names for saved queries.
-	const serviceName = "ScrapeTargetsService"
-	const dbExecute = makeDbExecute(database, serviceName, toPersistenceError)
+	const dbExecute = makeDbExecute(database, "ScrapeTargetsService", toPersistenceError)
 
-	const selectById = Effect.fn(`${serviceName}.selectById`)(function* (
+	const selectById = Effect.fn("ScrapeTargetsService.selectById")(function* (
 		orgId: OrgId,
 		targetId: ScrapeTargetId,
 	) {
@@ -64,7 +63,7 @@ export const makeScrapeTargetLookup = (database: DatabaseApi) => {
 		return Option.fromNullishOr(rows[0])
 	})
 
-	const requireTarget = Effect.fn(`${serviceName}.requireTarget`)(function* (
+	const requireTarget = Effect.fn("ScrapeTargetsService.requireTarget")(function* (
 		orgId: OrgId,
 		targetId: ScrapeTargetId,
 	) {
