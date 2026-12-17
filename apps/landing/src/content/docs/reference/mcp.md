@@ -65,6 +65,7 @@ Tools that take an alert rule, alert destination, dashboard or error issue ID ac
 | `get_service_top_operations` | read   | A service's top operations (endpoints or spans), ranked by a chosen metric                            |
 | `profile_hotspots`           | read   | Where a service spent CPU or memory: top functions, callers, stacks and diffs from profiling          |
 | `service_map`                | read   | Service-to-service dependencies with call counts, error rates and latency per edge                    |
+| `service_dependencies`       | read   | What one service calls (services, databases, hosts, RPC, messaging) and which services call it        |
 | `compare_periods`            | read   | Error rate, throughput and P95 across two periods, overall and per service, with regressions flagged  |
 | `explore_attributes`         | read   | Attribute keys and their values for filtering; `source=services` lists environments and commit SHAs   |
 | `list_metrics`               | read   | Custom metrics with type, unit, monotonicity and data volume                                          |

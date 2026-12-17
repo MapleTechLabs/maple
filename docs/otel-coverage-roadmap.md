@@ -400,17 +400,29 @@ means unknown, and computes its event name from the attribute it already holds. 
 does not write the new columns to a self-managed ClickHouse yet; see "Fidelity columns on `traces`
 and `logs`" in `docs/warehouse-rollups.md`.
 
+Lane d consumers, built 2026-12-17: the Dependencies tab already existed on the service page (a
+bundle of the three service-scoped edge reads), so the lane extended it instead of adding one. A
+service row links to that service, a service edge shows no p95 (its rollup stores an average and a
+max), and the empty state names all five naming attributes. `Observability.serviceDependencies`
+folds the same three reads into one list per direction (what a service calls, who calls it) and the
+`service_dependencies` tool returns it; `service_map` now says it holds traced service-to-service
+edges only. The tab and the tool read the same edges but do not group them alike: the tab folds an
+HTTP host that names a traced service into that service's row and sums their calls, the tool lists
+the host and the service as two edges. No warehouse change. Still open: callers on the tab (the tool and `maple service-map -s`
+have them), a p95 for service edges (needs the edge rollup off its JSON bridge), and an internal
+gRPC call with a traced callee is still listed twice, as a service and as an RPC target.
+
 #### Wave 2 status (2026-12-17)
 
 Three of the six migrations are merged and live in both production regions (local schema v76,
-ClickHouse migration 0084). No consumer lane has started.
+ClickHouse migration 0084). The first consumer lane (d: Dependencies tab and tool) is in review.
 
 | Migration                        | PRs   | State       | Still open after these PRs                                                                                          |
 | -------------------------------- | ----- | ----------- | ------------------------------------------------------------------------------------------------------------------- |
 | a Span and log fidelity          | #3519 | in review   | the hosted gateway does not write the six stored columns to a self-managed ClickHouse; the consumers named above    |
 | b Metric catalog and key rollups | #3478 | merged      | M12; `timestamp(target_info)` is exact to the 5-minute bucket; the consumers named above                            |
 | c Trace index                    | #3479 | merged      | a Maple Local store with a raised retention floor reads its index for 30 days only; the consumers named above       |
-| d Edges and endpoints            | #3469 | merged      | S6, S9, R3 and T3; the agent tool half of S5; the Dependencies tab and the dependencies tool                        |
+| d Edges and endpoints            | #3469 | merged      | S6, S9, R3 and T3; the Dependencies tab and the `service_dependencies` tool are in the lane d consumer PR           |
 | e Infra rollup                   |       | not started | #3492 and #3493 fixed host CPU and memory state and the Kubernetes semconv names; cut the lane's scope against them |
 | f Runtime and GenAI              |       | not started |                                                                                                                     |
 
