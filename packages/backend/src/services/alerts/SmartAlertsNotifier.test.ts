@@ -406,6 +406,10 @@ describe("SmartAlertsNotifier", () => {
 				Arr.map(spans, (span) => span.attributes.get("maple.smart_alerts.decision")),
 				["page", "update"],
 			)
+			assert.deepStrictEqual(
+				Arr.map(spans, (span) => span.attributes.get("maple.delivery.outcome")),
+				["delivered", "delivered"],
+			)
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -466,6 +470,7 @@ describe("SmartAlertsNotifier", () => {
 
 	it.effect("gives up on a send that never answers, and counts it as failed", () => {
 		const { sent, state, layer } = makeHarness()
+		const { spans, tracer } = makeRecordingTracer()
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW_MS)
 			yield* addDestination(PAGER, "Pager")
@@ -474,10 +479,18 @@ describe("SmartAlertsNotifier", () => {
 			yield* reportEvents()
 			const notifier = yield* SmartAlertsNotifier
 			state.hanging = true
-			const pass = yield* Effect.forkChild(notifier.notifyPending(ORG))
+			const pass = yield* Effect.forkChild(notifier.notifyPending(ORG).pipe(Effect.withTracer(tracer)))
 			yield* until(() => sent.length === 1)
 			yield* TestClock.adjust("20 seconds")
 			assert.deepStrictEqual(yield* Fiber.join(pass), { ...NOTHING, failed: 1 })
+			// Its span says so: a send nobody answered must not read as a healthy one.
+			assert.deepStrictEqual(
+				Arr.map(
+					Arr.filter(spans, (span) => span.name === "SmartAlertsNotifier.send"),
+					(span) => span.attributes.get("maple.delivery.outcome"),
+				),
+				["timeout"],
+			)
 			assert.deepStrictEqual(yield* notifiedKinds, [])
 		}).pipe(Effect.provide(layer))
 	})

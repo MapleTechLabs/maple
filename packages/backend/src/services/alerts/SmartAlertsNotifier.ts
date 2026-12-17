@@ -146,6 +146,22 @@ type Outcome = Pick<SmartAlertsNotifyResult, "sent" | "failed">
 const NOT_SENT: Outcome = { sent: 0, failed: 0 }
 const REFUSED: Outcome = { sent: 0, failed: 1 }
 
+/** How a send ended, for its span: who took it, if anyone. */
+const sendOutcome = (
+	answer: Option.Option<{ readonly delivered: number; readonly failed: number; readonly skipped?: number }>,
+): "timeout" | "delivered" | "partial" | "failed" | "skipped" =>
+	Option.match(answer, {
+		onNone: () => "timeout",
+		onSome: ({ delivered, failed, skipped }) =>
+			Num.subtract(delivered, skipped ?? 0) === 0
+				? failed === 0
+					? "skipped"
+					: "failed"
+				: failed === 0
+					? "delivered"
+					: "partial",
+	})
+
 /** A service's decisions in the order they happened, a page ahead of an update of the same minute. */
 const inOrder = Arr.sortBy(
 	Order.mapInput(Order.Number, (row: SmartAlertsShadowDecisionRow) => row.minute),
@@ -205,6 +221,10 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 					)
 					.pipe(
 						Effect.timeoutOption(NOTIFY_SEND_TIMEOUT),
+						// The span closes clean either way, so it says how the send ended.
+						Effect.tap((answer) =>
+							Effect.annotateCurrentSpan({ "maple.delivery.outcome": sendOutcome(answer) }),
+						),
 						Effect.withSpan("SmartAlertsNotifier.send", {
 							attributes: { orgId, "maple.smart_alerts.decision": kind },
 						}),
