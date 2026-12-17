@@ -130,12 +130,7 @@ export const overviewTab = (h: H, model: Detail) => {
 	const deploys = deployChecksOf(model)
 	// The optional cards share one two-column row; alone, a card takes the full width.
 	const sideCards = Arr.filter(
-		[
-			uptimePanel(h, model),
-			SourceMapsPanel(h, model, clock),
-			runtimePanel(h, model),
-			footprintPanel(h, model, envFilterActive),
-		],
+		[uptimePanel(h, model), SourceMapsPanel(h, model, clock), footprintPanel(h, model, envFilterActive)],
 		(card) => card !== null,
 	)
 	return VStack(h, { gap: "3" }).children(
@@ -178,6 +173,8 @@ export const overviewTab = (h: H, model: Detail) => {
 			deploysPanel(h, model, clock),
 		),
 		topOperationsPanel(h, model, model.themeColors),
+		// A row of its own: at half width a tile is too narrow for the rail to draw its trend.
+		runtimePanel(h, model),
 		sideCards.length <= 1 ? (sideCards[0] ?? null) : Grid(h, { lg: 2, gap: "3" }).children(sideCards),
 		DeployPeek(h, model, deploys),
 	)
