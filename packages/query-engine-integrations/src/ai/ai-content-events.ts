@@ -205,9 +205,21 @@ export const contentEventKey = (traceId: string, spanId: string): string => `${t
 const GENAI_EVENT_NAME = "startsWith(n, 'gen_ai.')"
 
 export interface AiContentEventsOpts {
-	readonly traceIds: ReadonlyArray<string>
-	readonly spanIds: ReadonlyArray<string>
+	/** The spans whose events are read. A span is named by its trace id and span id together. */
+	readonly spans: ReadonlyArray<{ readonly traceId: string; readonly spanId: string }>
 }
+
+const traceIdsOf = (opts: AiContentEventsOpts) => Arr.dedupe(Arr.map(opts.spans, (span) => span.traceId))
+const spanIdsOf = (opts: AiContentEventsOpts) => Arr.dedupe(Arr.map(opts.spans, (span) => span.spanId))
+/**
+ * Exactly the listed spans. The two id lists alone would also take span Y of trace A when the
+ * page holds (A, X) and (B, Y); they stay in the read because they are what the indexes seek on.
+ */
+const isListedSpan = (traceId: CH.Expr<string>, spanId: CH.Expr<string>, opts: AiContentEventsOpts) =>
+	CH.inList(
+		CH.concat(traceId, CH.lit(":"), spanId),
+		Arr.dedupe(Arr.map(opts.spans, (span) => contentEventKey(span.traceId, span.spanId))),
+	)
 
 export const aiSpanContentEventsRowSchema = Schema.Struct({
 	traceId: Schema.String,
@@ -238,11 +250,12 @@ export function aiSpanContentEventsQuery(opts: AiContentEventsOpts) {
 			$.OrgId.eq(orgIdParam),
 			$.Timestamp.gte(param.dateTime("startTime")),
 			$.Timestamp.lte(param.dateTime("endTime")),
-			inTraces((id) => CH.inList(id, opts.traceIds), paramTraceWindow()),
-			CH.inList($.SpanId, opts.spanIds),
+			inTraces((id) => CH.inList(id, traceIdsOf(opts)), paramTraceWindow()),
+			CH.inList($.SpanId, spanIdsOf(opts)),
+			isListedSpan($.TraceId, $.SpanId, opts),
 			CH.rawCond(`arrayExists(n -> ${GENAI_EVENT_NAME}, EventsName)`),
 		])
-		.limit(opts.spanIds.length)
+		.limit(opts.spans.length)
 		.format("JSON")
 }
 
@@ -278,8 +291,9 @@ export function aiLogContentEventsQuery(opts: AiContentEventsOpts) {
 			$.OrgId.eq(orgIdParam),
 			$.Timestamp.gte(param.dateTime("startTime")),
 			$.Timestamp.lte(param.dateTime("endTime")),
-			CH.inList($.TraceId, opts.traceIds),
-			CH.inList($.SpanId, opts.spanIds),
+			CH.inList($.TraceId, traceIdsOf(opts)),
+			CH.inList($.SpanId, spanIdsOf(opts)),
+			isListedSpan($.TraceId, $.SpanId, opts),
 			$.LogAttributes.get("event.name").like("gen_ai.%"),
 		])
 		.orderBy(["timestamp", "asc"])

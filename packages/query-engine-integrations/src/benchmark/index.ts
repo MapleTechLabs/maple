@@ -571,7 +571,9 @@ export const integrationFixtures: ReadonlyArray<BuilderFixture> = [
 		label: "default",
 		compile: () =>
 			compileUnsafe(
-				CH.aiSpanContentEventsQuery({ traceIds: [AI_TRACE_ID], spanIds: ["00000000000007d0"] }),
+				CH.aiSpanContentEventsQuery({
+					spans: [{ traceId: AI_TRACE_ID, spanId: "00000000000007d0" }],
+				}),
 				window,
 				{ rowSchema: CH.aiSpanContentEventsRowSchema },
 			),
@@ -583,7 +585,7 @@ export const integrationFixtures: ReadonlyArray<BuilderFixture> = [
 		label: "default",
 		compile: () =>
 			compileUnsafe(
-				CH.aiLogContentEventsQuery({ traceIds: [AI_TRACE_ID], spanIds: ["00000000000007d0"] }),
+				CH.aiLogContentEventsQuery({ spans: [{ traceId: AI_TRACE_ID, spanId: "00000000000007d0" }] }),
 				window,
 				{ rowSchema: CH.aiLogContentEventsRowSchema },
 			),

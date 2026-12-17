@@ -381,8 +381,7 @@ describeWithChdb("GenAI trace list, provider and operation, and content events",
 	})
 	const lacking = [spanRow("4000000000000001", AT_MS), spanRow("4000000000000002", Num.sum(AT_MS, 3000))]
 	const ids = {
-		traceIds: [EVENT_TRACE],
-		spanIds: Arr.map(lacking, (row) => row.spanId),
+		spans: Arr.map(lacking, (row) => ({ traceId: EVENT_TRACE, spanId: row.spanId })),
 	}
 	const windows = Integrations.contentEventWindows(lacking)
 
@@ -414,6 +413,25 @@ describeWithChdb("GenAI trace list, provider and operation, and content events",
 			},
 		])
 		expect(span.genAi.systemInstructions).toEqual([{ type: "text", content: "Be brief." }])
+	})
+
+	test("a span that shares its trace id with one listed span and its span id with another is not read", () => {
+		// Listed: the event trace's second span, and the first span's id under another trace. The
+		// event trace's first span holds events and matches both id lists, but is neither pair.
+		const crossed = {
+			spans: [
+				{ traceId: EVENT_TRACE, spanId: "4000000000000002" },
+				{ traceId: PLAIN_TRACE, spanId: "4000000000000001" },
+			],
+		}
+		const rows = run(
+			Compile.compileUnsafe(Integrations.aiSpanContentEventsQuery(crossed), {
+				orgId: params.orgId,
+				...Option.getOrThrow(windows).spans,
+			}),
+			Integrations.aiSpanContentEventsRowSchema,
+		)
+		expect(rows).toEqual([])
 	})
 
 	test("correlated log records give the rest, bounded by the spans' ids and window", () => {

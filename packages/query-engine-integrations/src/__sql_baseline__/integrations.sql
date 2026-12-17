@@ -12,6 +12,7 @@ SELECT
           AND logs.Timestamp <= '2026-01-03 14:15:00'
           AND logs.TraceId IN ('7f3a4b5c6d7e8f901234567890abcdef')
           AND logs.SpanId IN ('00000000000007d0')
+          AND concat(logs.TraceId, ':', logs.SpanId) IN ('7f3a4b5c6d7e8f901234567890abcdef:00000000000007d0')
           AND logs.LogAttributes['event.name'] LIKE 'gen_ai.%'
         ORDER BY timestamp ASC
         LIMIT 4000
@@ -37,6 +38,7 @@ SELECT
           AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64('2026-01-01 10:30:00', 9))
           AND trace_index.Bucket <= toDateTime64('2026-01-03 14:15:00', 9))
           AND traces.SpanId IN ('00000000000007d0')
+          AND concat(traces.TraceId, ':', traces.SpanId) IN ('7f3a4b5c6d7e8f901234567890abcdef:00000000000007d0')
           AND arrayExists(n -> startsWith(n, 'gen_ai.'), EventsName)
         LIMIT 1
         FORMAT JSON

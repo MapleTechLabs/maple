@@ -18,11 +18,8 @@ const keyOf = (row: { readonly traceId: string; readonly spanId: string }) =>
 const carriesContent = (events: ReadonlyArray<Integrations.AiContentEvent> | undefined): boolean =>
 	events !== undefined && !Rec.isEmptyRecord(Integrations.contentAttributesOf(events))
 
-// Span ids are not deduped: the events read returns at most one row per id listed, and two traces
-// of a page may hold the same span id.
 const idsOf = (rows: ReadonlyArray<SpanRow>): Integrations.AiContentEventsOpts => ({
-	traceIds: Arr.dedupe(Arr.map(rows, (row) => row.traceId)),
-	spanIds: Arr.map(rows, (row) => row.spanId),
+	spans: Arr.map(rows, (row) => ({ traceId: row.traceId, spanId: row.spanId })),
 })
 
 const readEvents = Effect.fn("AiSessionReads.contentEvents")(function* (

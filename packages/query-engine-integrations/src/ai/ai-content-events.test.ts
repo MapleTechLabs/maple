@@ -195,7 +195,7 @@ describe("the content event reads", () => {
 		startTime: "2026-08-18 09:59:59",
 		endTime: "2026-08-18 10:01:02",
 	}
-	const ids = { traceIds: ["7f3a4b5c6d7e8f901234567890abcdef"], spanIds: ["b7ad6b7169203331"] }
+	const ids = { spans: [{ traceId: "7f3a4b5c6d7e8f901234567890abcdef", spanId: "b7ad6b7169203331" }] }
 
 	it("bounds the span events read by org, window, trace and span ids", () => {
 		const { sql } = compileUnsafe(aiSpanContentEventsQuery(ids), params)
@@ -208,6 +208,22 @@ describe("the content event reads", () => {
 		expect(sql).toContain("SpanId IN ('b7ad6b7169203331')")
 		expect(sql).toContain("arrayExists(n -> startsWith(n, 'gen_ai.'), EventsName)")
 		expect(sql).toContain("LIMIT 1")
+	})
+
+	it("takes the listed spans only, never another span that shares a trace id and a span id with two of them", () => {
+		const pairs = {
+			spans: [
+				{ traceId: "aaaa", spanId: "x1" },
+				{ traceId: "bbbb", spanId: "y1" },
+			],
+		}
+		const listed = "IN ('aaaa:x1', 'bbbb:y1')"
+		const events = compileUnsafe(aiSpanContentEventsQuery(pairs), params).sql
+		expect(events).toContain(`concat(traces.TraceId, ':', traces.SpanId) ${listed}`)
+		expect(events).toContain("LIMIT 2")
+		expect(compileUnsafe(aiLogContentEventsQuery(pairs), params).sql).toContain(
+			`concat(logs.TraceId, ':', logs.SpanId) ${listed}`,
+		)
 	})
 
 	it("never scans logs open: org, window, trace ids, span ids, event name and a row cap", () => {
