@@ -451,6 +451,7 @@ const serveDashboard = Effect.fn("EffectAudit.serveDashboard")(function* (
 			)
 		}),
 	)
+	yield* Console.log("All local users can read this dashboard. Use --html on shared hosts.")
 	yield* Console.log("Effect dashboard running at " + url)
 	return yield* Effect.never
 }, Effect.scoped)
@@ -494,7 +495,9 @@ const command = Command.make(
 		),
 		serve: Flag.Boolean("serve").pipe(
 			Flag.withDefault(false),
-			Flag.withDescription("Start the local Effect dashboard"),
+			Flag.withDescription(
+				"Serve the dashboard on loopback for all local users. Use --html on shared hosts",
+			),
 		),
 		port: Flag.Int("port").pipe(
 			Flag.withDescription("Dashboard port (default 4545, 0 for an available port)"),

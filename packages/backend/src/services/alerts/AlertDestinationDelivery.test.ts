@@ -22,6 +22,7 @@ import { AlertDestinationDelivery, type DeliverableDestination } from "./AlertDe
 import { makeAlertNotificationPayload } from "./AlertNotificationPayload"
 import { AlertRuntime, type AlertRuntimeApi } from "./AlertRuntime"
 import { ChatAlertPoster } from "./ChatAlertPoster"
+import type { WithinLease } from "./delivery/Transport"
 import { LinearIssueTracker } from "./LinearIssueTracker"
 
 const createdDbs: TestDb[] = []
@@ -439,33 +440,46 @@ describe("AlertDestinationDelivery service", () => {
 		)
 		return Effect.gen(function* () {
 			const delivery = yield* AlertDestinationDelivery
-			let leaseChecks = 0
-			yield* delivery.dispatchEmailDigest(
-				{ orgId: ORG },
-				[{ email: "ops@acme.test" }, { email: "lead@acme.test" }],
-				RULE_ID,
-				"Checkout error rate",
-				false,
-				[
-					{
-						ruleName: "Checkout error rate",
-						groupKey: "us-east",
-						eventType: "trigger",
-						severity: "critical",
-						linkUrl: `${APP_BASE_URL}/alerts/incidents/${INCIDENT_ID}`,
-					},
-				],
-				(effect) =>
-					Effect.suspend(() => {
-						leaseChecks += 1
-						return effect
-					}),
-			)
-			assert.strictEqual(leaseChecks, 2)
+			const sendDigest = (withinLease: WithinLease) =>
+				delivery.dispatchEmailDigest(
+					{ orgId: ORG },
+					[{ email: "ops@acme.test" }, { email: "lead@acme.test" }],
+					RULE_ID,
+					"Checkout error rate",
+					false,
+					[
+						{
+							ruleName: "Checkout error rate",
+							groupKey: "us-east",
+							eventType: "trigger",
+							severity: "critical",
+							linkUrl: `${APP_BASE_URL}/alerts/incidents/${INCIDENT_ID}`,
+						},
+					],
+					withinLease,
+				)
+			yield* sendDigest((effect) => effect)
 			assert.lengthOf(sentEmails, 2)
 			assert.strictEqual(sentEmails[0]?.fromName, "Acme Cloud Alerts")
 			assert.include(sentEmails[0]?.html ?? "", `${BRANDED_BASE_URL}/alerts/${RULE_ID}`)
 			assert.include(sentEmails[0]?.html ?? "", "Acme Cloud")
+
+			sentEmails.length = 0
+			let leaseChecks = 0
+			const partial = yield* sendDigest((effect) =>
+				Effect.suspend(() => {
+					leaseChecks += 1
+					return leaseChecks === 2
+						? Effect.fail(
+								new AlertDeliveryError({ message: "lease lost", destinationType: "email" }),
+							)
+						: effect
+				}),
+			)
+			assert.strictEqual(leaseChecks, 2)
+			assert.include(partial.providerMessage, "lead@acme.test")
+			assert.lengthOf(sentEmails, 1)
+			assert.strictEqual(sentEmails[0]?.to, "ops@acme.test")
 		}).pipe(Effect.provide(layer))
 	})
 })

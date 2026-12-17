@@ -1,3 +1,4 @@
+import { vi } from "vitest"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { OrgId, UserId } from "@maple/domain/http"
 import { Array as Arr, ConfigProvider, Effect, Layer, Option, Order, Schema } from "effect"
@@ -5,13 +6,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
 import { openSecret, parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
 import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	makeStatementRecorder,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { emailPublicConfig, emailSecretConfig, type EmailDestinationMember } from "./AlertDestinationConfig"
 import { SecretConfigFromJson } from "./AlertDestinationHydration"
 import {
@@ -434,7 +429,6 @@ describe("AlertDestinationRevocation", () => {
 		() => {
 			const db = createTestDb(createdDbs)
 			const destId = "00000000-0000-4000-8000-000000000041"
-			const recorder = makeStatementRecorder()
 			return Effect.gen(function* () {
 				const revocation = yield* AlertDestinationRevocation
 				yield* seedEmailDestination(db, destId, orgId, [
@@ -443,13 +437,14 @@ describe("AlertDestinationRevocation", () => {
 					{ userId: stayerId, email: "stayer@example.com", name: "Stayer" },
 				])
 
+				const queries = vi.spyOn(db.pglite, "query")
 				yield* Effect.all(
 					[
 						revocation.stripFromEmailDestinations(orgId, leaverId),
 						revocation.stripFromEmailDestinations(orgId, thirdId),
 					],
 					{ concurrency: 2 },
-				).pipe(Effect.withTracer(recorder.tracer))
+				)
 
 				const row = yield* Effect.promise(() =>
 					queryFirstRow<{
@@ -477,11 +472,17 @@ describe("AlertDestinationRevocation", () => {
 					type: "email",
 					members: [{ userId: stayerId, email: "stayer@example.com", name: "Stayer" }],
 				})
-				expect(
-					Arr.some(recorder.statements(), (sql) =>
-						/from\s+"?alert_destinations"?[\s\S]*\bfor\s+update\b/iu.test(sql),
-					),
-				).toBe(true)
+				const steps = Arr.flatMap(queries.mock.calls, ([sql]) => {
+					if (/^\s*begin\b/iu.test(sql)) return ["begin"]
+					if (/\bfrom\s+"?alert_destinations"?[\s\S]*\bfor\s+update\b/iu.test(sql)) return ["lock"]
+					if (/^\s*update\s+"?alert_destinations"?/iu.test(sql)) return ["update"]
+					if (/^\s*commit\b/iu.test(sql)) return ["commit"]
+					if (/^\s*rollback\b/iu.test(sql)) return ["rollback"]
+					return []
+				})
+				queries.mockRestore()
+				const transaction = ["begin", "lock", "update", "commit"]
+				expect(steps).toEqual([...transaction, ...transaction])
 			}).pipe(Effect.provide(makeLayer(db)))
 		},
 	)

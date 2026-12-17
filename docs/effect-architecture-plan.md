@@ -10,6 +10,16 @@ After the three alerting changes, ten services meet the exploratory thresholds. 
 
 Run these from the repository root with dependencies installed. Each command scans the checkout directly. The dashboard and CLI use the same graph queries.
 
+On a trusted workstation, run `bun run audit:effect --serve` and open the [node graph](http://127.0.0.1:4545/#nodes). Stop the server with Ctrl+C. Other local users and processes can read the checkout inventory and service relationships while the server is running.
+
+On a shared host, use a private HTML snapshot instead. The following command creates a new file readable only by your account and prints its path. Open it in your browser and regenerate it after edits.
+
+```bash
+(umask 077 && report=$(mktemp -d)/effect-audit.html && bun run audit:effect --html > "$report" && printf '%s\n' "$report")
+```
+
+For the CLI review, run the queries below.
+
 ```bash
 bun run audit:effect --graph split --json
 bun run audit:effect --graph writes --search ScrapeTargets --json

@@ -46,8 +46,8 @@ export interface AlertIncidentLifecycleApi {
 		AlertIncidentNotFoundError | AlertIncidentResolvedError | AlertPersistenceError
 	>
 	/**
-	 * An alert flow's action: opens the run's incident if it has none (one per run), then queues
-	 * the notification or starts the chain. Idempotent per run, so a retried tick acts once.
+	 * Actions in a run share one incident. Each node can act independently. A retried action
+	 * is deduplicated by its phase-specific idempotencyKey, falling back to nodeId.
 	 */
 	readonly flowAct: (
 		input: AlertFlowActInput,

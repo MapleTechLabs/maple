@@ -488,6 +488,7 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 				const pd = Schema.decodeSync(PagerDutyLinksSchema)(pdBody.value.body)
 				assert.strictEqual(pd.payload.custom_details.linkUrl, expectedUrl)
 				assert.strictEqual(pd.payload.custom_details.chatUrl, expectedUrl)
+				assert.strictEqual(pd.links[0]?.href, expectedUrl)
 				assert.strictEqual(pd.links[0]?.text, "Open in Acme Cloud")
 
 				assert.lengthOf(sentEmails, 1)
