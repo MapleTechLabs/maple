@@ -187,6 +187,8 @@
 				"**/bench-harness.ts",
 				"**/tools/**",
 				"**/*.config.ts",
+				// Self-contained browser document served over MCP. No Effect runtime in the iframe.
+				"apps/ai/mcp-app/**",
 				"apps/ingest/**",
 				"apps/landing/**",
 				"packages/browser/**",

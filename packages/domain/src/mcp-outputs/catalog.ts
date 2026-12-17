@@ -88,6 +88,7 @@ import {
 import {
 	AddDashboardWidgetOutput,
 	CreateDashboardOutput,
+	PreviewDashboardOutput,
 	DescribeDashboardSchemaOutput,
 	GetDashboardOutput,
 	InspectChartDataOutput,
@@ -313,6 +314,7 @@ export const McpToolOutputs = {
 	list_evaluations: ListEvaluationsOutput,
 	list_ingest_rules: ListIngestRulesOutput,
 	preview_alert_rule: PreviewAlertRuleOutput,
+	preview_dashboard: PreviewDashboardOutput,
 	list_alert_destinations: ListAlertDestinationsOutput,
 	list_alert_incidents: ListAlertIncidentsOutput,
 	list_alert_rules: ListAlertRulesOutput,

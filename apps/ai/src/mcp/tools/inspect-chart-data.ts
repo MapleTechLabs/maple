@@ -90,6 +90,9 @@ export function registerInspectChartDataTool(server: McpToolRegistrar) {
 		parameters: Schema.Struct({
 			dashboard_id: P.resourceId("dashboard", "Dashboard ID"),
 			widget_id: P.text("Widget ID (get_dashboard lists them)"),
+			include_points: P.optionalFlag(
+				"Return full series for interactive charts when they fit the 2,000-value preview budget. Larger queries keep their summary samples.",
+			),
 			start_time: P.optionalWindowBound(
 				"Start of an override window (pass with end_time; omit both for the widget's pinned timeRange, else the dashboard's)",
 			),
@@ -106,6 +109,7 @@ export function registerInspectChartDataTool(server: McpToolRegistrar) {
 		handler: Effect.fn("McpTool.inspectChartData")(function* ({
 			dashboard_id,
 			widget_id,
+			include_points,
 			start_time,
 			end_time,
 			variables,
@@ -174,6 +178,7 @@ export function registerInspectChartDataTool(server: McpToolRegistrar) {
 
 			const outcome = yield* inspectWidget({
 				tenant,
+				includePoints: include_points === true,
 				dashboardName: dashboard.name,
 				widget,
 				timeRange,

@@ -45,6 +45,51 @@ const call = (name: string, params: unknown) =>
 const updatePolicy = { min_occurrence_count: 2 }
 
 describe("read-only API key over MCP", () => {
+	it.effect("previews a dashboard with no persistence or warehouse services", () =>
+		Effect.gen(function* () {
+			const result = yield* call("preview_dashboard", {
+				name: "Checkout",
+				widgets: JSON.stringify([{ title: "Requests", source: "traces", metric: "count" }]),
+			})
+			expect(Result.isSuccess(result)).toBe(true)
+			if (Result.isSuccess(result)) {
+				expect(result.success.structuredContent).toMatchObject({
+					draft: { name: "Checkout", widgets: [{ display: { title: "Requests" } }] },
+				})
+				expect(result.success.content[0]?.text).toContain("nothing was saved")
+			}
+		}).pipe(Effect.provideService(CurrentMcpTenant, tenant(true))),
+	)
+
+	it.effect("defaults missing tab membership to the first tab on dashboard previews", () =>
+		Effect.gen(function* () {
+			const sections = [{ id: "s1", title: "Checkout", tabs: [{ id: "t1", title: "API" }] }]
+			const result = yield* call("preview_dashboard", {
+				name: "Services",
+				dashboard_json: JSON.stringify({
+					name: "Services",
+					timeRange: { type: "relative", value: "12h" },
+					sections,
+					widgets: [
+						{
+							id: "w1",
+							sectionId: "s1",
+							visualization: "stat",
+							dataSource: { kind: "raw_sql", sql: "SELECT 1" },
+							display: {},
+							layout: { x: 0, y: 0, w: 3, h: 4 },
+						},
+					],
+				}),
+			})
+			expect(Result.isSuccess(result)).toBe(true)
+			if (Result.isSuccess(result))
+				expect(result.success.structuredContent).toMatchObject({
+					draft: { sections, widgets: [{ sectionId: "s1", tabId: "t1" }] },
+				})
+		}).pipe(Effect.provideService(CurrentMcpTenant, tenant(true))),
+	)
+
 	it.effect("runs read tools", () =>
 		Effect.gen(function* () {
 			const result = yield* call("get_error_notification_policy", {})

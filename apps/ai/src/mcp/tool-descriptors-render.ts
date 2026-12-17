@@ -2,6 +2,7 @@ import type { McpToolDescriptor } from "@maple/domain/mcp-tool-contract"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import { codeUnitAt, replaceWith } from "@maple/strings"
 import { loadRegistry } from "./tool-catalog"
+import { appToolMetadata } from "./resources/maple-app"
 import type { McpToolAudience, McpToolPhrases } from "./tools/types"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
@@ -36,6 +37,7 @@ const toolDescriptors = ({
 }: typeof import("./tools/registry")): ReadonlyArray<McpToolDescriptor> =>
 	Arr.map(mapleToolCatalogFor("mcp"), (definition) => ({
 		name: definition.name,
+		...appToolMetadata(definition.name),
 		// Current spec reads the top-level `title`; Claude's directory and older clients read `annotations.title`.
 		title: definition.title,
 		description: definition.description,

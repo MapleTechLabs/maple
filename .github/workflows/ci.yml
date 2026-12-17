@@ -42,6 +42,7 @@ jobs:
             ingest: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.ingest == 'true' }}
             collector: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.collector == 'true' }}
             browser-sdk: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.browser-sdk == 'true' }}
+            mcp-app: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.mcp-app == 'true' }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
               with:
@@ -252,6 +253,16 @@ jobs:
                         - 'packages/browser-session/**'
                         - 'packages/sdk-core/**'
                         - 'packages/tsconfig.browser.dts.json'
+                      mcp-app:
+                        - *base
+                        - 'apps/ai/mcp-app/**'
+                        - 'apps/ai/package.json'
+                        - 'apps/ai/tsconfig.json'
+                        - 'apps/ai/scripts/build-mcp-app.ts'
+                        - 'apps/ai/src/mcp/resources/**'
+                        - 'apps/ai/src/mcp/tools/trace-search-args.ts'
+                        - 'apps/landing/public/brand/logo/maple-mark-fired.svg'
+                        - 'lib/grid-engine/**'
 
             - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
               with:
@@ -1046,12 +1057,11 @@ jobs:
             - name: go test
               run: go test -race -count=1 ./...
 
-    # The built @maple-dev/browser in a real Chromium against a fake ingest: replay
-    # playback, privacy across every channel, unload delivery and consent.
-    browser-sdk-e2e:
-        name: Browser SDK e2e
+    # Share Chromium setup between the SDK's fake ingest and the MCP app's simulated host.
+    browser-e2e:
+        name: Browser e2e
         needs: changes
-        if: ${{ needs.changes.outputs.browser-sdk == 'true' }}
+        if: ${{ needs.changes.outputs.browser-sdk == 'true' || needs.changes.outputs.mcp-app == 'true' }}
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
@@ -1059,7 +1069,7 @@ jobs:
 
             - uses: ./.github/actions/setup
               with:
-                  install-filters: "@maple-dev/browser"
+                  install-filters: "@maple-dev/browser ${{ needs.changes.outputs.mcp-app == 'true' && '@maple/ai' || '' }}"
 
             - name: Read Playwright version
               id: playwright
@@ -1078,7 +1088,12 @@ jobs:
               working-directory: packages/browser
               run: bun run playwright install chromium
 
+            - name: Check the embedded MCP app bundle and exercise it in Chromium
+              if: ${{ needs.changes.outputs.mcp-app == 'true' }}
+              run: bun run --cwd apps/ai mcp:app:test
+
             - name: Build the SDK and run the e2e suite
+              if: ${{ needs.changes.outputs.browser-sdk == 'true' }}
               run: bun run --cwd packages/browser test:e2e
 
     # The single required check, and branch protection must require only this one:
@@ -1101,7 +1116,7 @@ jobs:
             - local-archive-native
             - ingest-rust
             - otel-collector
-            - browser-sdk-e2e
+            - browser-e2e
         steps:
             - name: Fail if any job failed or was cancelled
               if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
