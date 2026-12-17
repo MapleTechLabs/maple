@@ -22,8 +22,9 @@ For the CLI review, run the queries below.
 
 ```bash
 bun run audit:effect --score
-bun run audit:effect --score --json > /tmp/maple-score-before.json
-bun run audit:effect --score --baseline /tmp/maple-score-before.json
+dir=$(mktemp -d)
+bun run audit:effect --score --json > "$dir/maple-score-before.json"
+bun run audit:effect --score --baseline "$dir/maple-score-before.json"
 bun run audit:effect --graph split --json
 bun run audit:effect --graph writes --search ScrapeTargets --json
 bun run audit:effect --graph cross --from backend/auth --to backend/alerts --json
@@ -58,15 +59,15 @@ Use `--score` (with optional `--json`, `--limit <n>`, and `--baseline <path>`) t
     - cross-domain table writes mediated by an owner-domain helper (a distinct domain that has its own in-domain writes to the table) or a helper mutation site shared across at least two writers (moving a write into a private helper in the caller's own domain or an unrelated third domain does not qualify),
     - app-layer roots (`apps/*`), same-domain coordinators/registries (`CostSyncService`, `CancellationReportBuilder`, `VcsSyncService`), and compact coordinators without direct mutations (`SecurityFindingSources`, `AlertEvaluation`),
     - `backend/platform` and `lib/*` infrastructure edges, and `Layer.provide`/`provideMerge` wiring links.
-- **Scan coverage (`coverage.confidence`: `high` | `medium` | `low`)**: Reports distinct-site write attribution rate, unattributed write sites (especially any targeting repository-owned tables), layer-provision-only share, and Effect keys without static implementations. Coverage never changes `hard.score` or `advisory.score`, but `low` confidence (including empty scans) blocks automatic `stop` and downgrades to `review`.
+- **Scan coverage (`coverage.confidence`: `high` | `medium` | `low`)**: Reports distinct-site write attribution rate, unattributed write sites (especially any targeting repository-owned tables), layer-provision-only share, and Effect keys without static implementations. Coverage never changes `hard.score` or `advisory.score`, and `low` confidence (including empty scans) blocks automatic `stop` (downgrading what would otherwise be `stop` to `review`, while preserving `continue` when hard violations exist or `advisory.score < 60`).
 
 **Action signal and stopping rule**:
 
 - **`continue`**: Any hard guardrail violation (`hard.violationCount > 0`) or severe advisory pressure (`advisory.score < 60`). Fix the top ranked hard/boundary items first.
-- **`review`**: Zero hard violations, moderate advisory pressure (`advisory.score` in `60..84`), at least one high-priority advisory item, or `low` scan confidence (`stoppingRule.canAutoStop` is `false`). Inspect the top ranked reasons against actual source (`--focus` / `--graph writes --search ...`) and stop without editing if the remaining items are confirmed intentional.
+- **`review`**: Zero hard violations, moderate advisory pressure (`advisory.score` in `60..84`), at least one high-priority advisory item, or `low` scan confidence (`stoppingRule.canAutoStop` is `false`). Inspect the top ranked reasons against actual source (`--focus` / `--graph writes --search ...`); when `coverage.confidence` is `low`, resolve the coverage gaps as well as confirming remaining advisory items are intentional before stopping without editing.
 - **`stop`**: Zero hard violations, `advisory.score >= 85`, zero high-priority advisory items, and `high` or `medium` scan confidence (`stoppingRule.canAutoStop` is `true`).
 
-**Comparing before and after (`--baseline <path>`)**: Save a snapshot with `bun run audit:effect --score --json > /tmp/before.json` (a full `--json` report also works), make one focused change, and run `bun run audit:effect --score --baseline /tmp/before.json`. The comparison returns `improved`, `mixed`, `unchanged`, or `regressed` by checking every axis independently. Any new hard finding fingerprint forces `regressed` even when another finding was fixed, and the diff flags new or swapped cross-domain writers, worsened sprawl, increased unattributed writes, direct dependencies shifted into `Layer.provide` on any service, and new same-domain sibling services added when a hotspot shrinks.
+**Comparing before and after (`--baseline <path>`)**: Save a snapshot in a private directory with `dir=$(mktemp -d) && bun run audit:effect --score --json > "$dir/before.json"` (a full `--json` report also works), make one focused change, and run `bun run audit:effect --score --baseline "$dir/before.json"`. The comparison returns `improved`, `mixed`, `unchanged`, or `regressed` by checking every axis independently. Any new hard finding fingerprint forces `regressed` even when another finding was fixed, and the diff flags new or swapped cross-domain writers, worsened sprawl, increased unattributed writes, direct dependencies shifted into `Layer.provide` on any service, and new same-domain sibling services added when a hotspot shrinks.
 
 ### Reading the evidence
 

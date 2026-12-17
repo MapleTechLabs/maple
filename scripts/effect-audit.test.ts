@@ -2260,3 +2260,226 @@ test("scoring handles shared-write op changes, third-domain private helpers, she
 	expect(movedAdvisoryDiff.regressions).toEqual([])
 	expect(movedAdvisoryDiff.improvements).toEqual([])
 })
+
+test("scoring handles qualified shared-write and repository-dependency targets, unrounded 75% coverage threshold, saturated hard composite monotonicity, cross-domain key moves, and rising-penalty shrink siblings", () => {
+	// 1. Switching Orders ownership between two same-named OrderRepository files produces distinct shared-write fingerprints.
+	const repoA = "packages/backend/src/services/orders/OrderRepository.ts"
+	const repoB = "packages/backend/src/services/orders-v2/OrderRepository.ts"
+	const billingFile = "packages/backend/src/services/billing/BillingService.ts"
+	const makeSharedWriteOwnerReport = (ownerFile: string) => {
+		const graph = Graph.directed<Service, Access>((draft) => {
+			Graph.addNode(draft, makeServiceNode(ownerFile, "OrderRepository", 100))
+			Graph.addNode(draft, makeServiceNode(billingFile, "BillingService", 100))
+		})
+		return scoreReport({
+			files: 2,
+			graph,
+			consumers: [],
+			writes: [
+				{
+					file: ownerFile,
+					line: 20,
+					table: "Orders",
+					operation: "insertInto",
+					owner: `${ownerFile}#OrderRepository`,
+					source: "orm",
+				},
+				{
+					file: billingFile,
+					line: 40,
+					table: "Orders",
+					operation: "update",
+					owner: `${billingFile}#BillingService`,
+					source: "orm",
+				},
+			],
+		})
+	}
+	const swOwnerA = makeSharedWriteOwnerReport(repoA)
+	const swOwnerB = makeSharedWriteOwnerReport(repoB)
+	expect(compareScoreReports(swOwnerA, swOwnerB, "owner-a.json").verdict).toBe("regressed")
+
+	// 2. Switching a repository-dependency between two same-named BillingService files produces distinct fingerprints.
+	const billA = "packages/backend/src/services/a/BillingService.ts"
+	const billB = "packages/backend/src/services/b/BillingService.ts"
+	const makeRepoDepReport = (targetFile: string) => {
+		const graph = Graph.directed<Service, Access>((draft) => {
+			const repo = Graph.addNode(draft, makeServiceNode(repoA, "OrderRepository", 100))
+			const target = Graph.addNode(draft, makeServiceNode(targetFile, "BillingService", 100))
+			Graph.addEdge(draft, repo, target, {
+				file: repoA,
+				line: 15,
+				via: "yield*",
+				target: `${targetFile}#BillingService`,
+			})
+		})
+		return scoreReport({ files: 2, graph, consumers: [], writes: [] })
+	}
+	expect(
+		compareScoreReports(makeRepoDepReport(billA), makeRepoDepReport(billB), "dep-a.json").verdict,
+	).toBe("regressed")
+
+	// 3. Unrounded 75% coverage threshold: 377/503 (74.9503%) is low confidence / review, while 375/500 (75%) is medium.
+	const makeCoverageReport = (attributed: number, total: number) => {
+		const svcFile = "packages/backend/src/services/org/OrgService.ts"
+		const graph = Graph.directed<Service, Access>((draft) => {
+			Graph.addNode(draft, makeServiceNode(svcFile, "OrgService", 100))
+		})
+		const writes: Write[] = []
+		for (let i = 0; i < attributed; i++) {
+			writes.push({
+				file: svcFile,
+				line: 10 + i,
+				table: "OrgAudit",
+				operation: "insertInto",
+				owner: `${svcFile}#OrgService`,
+				source: "orm",
+			})
+		}
+		for (let i = 0; i < total - attributed; i++) {
+			writes.push({
+				file: "packages/backend/src/services/org/unattributed.ts",
+				line: 10 + i,
+				table: "OrgAudit",
+				operation: "insertInto",
+				source: "orm",
+			})
+		}
+		return scoreReport({ files: 2, graph, consumers: [], writes })
+	}
+	const below75 = makeCoverageReport(377, 503)
+	const exact75 = makeCoverageReport(375, 500)
+	expect(below75.coverage.confidence).toBe("low")
+	expect(below75.action).toBe("review")
+	expect(exact75.coverage.confidence).toBe("medium")
+
+	// 4. Overall score never rises when a hotspot crosses into strict-split after hardScore is already 0.
+	const dbFile = "packages/backend/src/platform/Database.ts"
+	const makeSaturatedHardReport = (hubLines: number) => {
+		const hubFile = "packages/backend/src/services/integrations/Hub.ts"
+		const otherFile = "packages/backend/src/services/org/BigOther.ts"
+		const extDomains = ["alerts", "billing", "auth", "cost", "slos", "uptime"]
+		const graph = Graph.directed<Service, Access>((draft) => {
+			Graph.addNode(draft, makeServiceNode(dbFile, "Database", 20))
+			Graph.addNode(draft, makeServiceNode(otherFile, "BigOther", 960))
+			const hub = Graph.addNode(draft, makeServiceNode(hubFile, "Hub", hubLines))
+			for (let i = 0; i < extDomains.length; i++) {
+				const f = `packages/backend/src/services/${extDomains[i]}/S${i}.ts`
+				const n = Graph.addNode(draft, makeServiceNode(f, `S${i}`, 40))
+				Graph.addEdge(draft, hub, n, {
+					file: hubFile,
+					line: 10 + i,
+					via: "yield*",
+					target: `${f}#S${i}`,
+				})
+			}
+			for (let i = 0; i < 2; i++) {
+				const f = `packages/backend/src/services/integrations/L${i}.ts`
+				const n = Graph.addNode(draft, makeServiceNode(f, `L${i}`, 40))
+				Graph.addEdge(draft, hub, n, {
+					file: hubFile,
+					line: 30 + i,
+					via: "yield*",
+					target: `${f}#L${i}`,
+				})
+			}
+		})
+		const consumers: Access[] = Array.from({ length: 10 }, (_, i) => ({
+			file: `apps/api/src/routes/r${i}.ts`,
+			line: 10,
+			via: "yield*",
+			target: `${dbFile}#Database`,
+		}))
+		return scoreReport({ files: 20, graph, consumers, writes: [] })
+	}
+	const hardBefore = makeSaturatedHardReport(960)
+	const hardAfter = makeSaturatedHardReport(1000)
+	expect(hardBefore.hard.score).toBe(0)
+	expect(hardAfter.hard.score).toBe(0)
+	expect(hardAfter.scores.overall).toBeLessThanOrEqual(hardBefore.scores.overall)
+
+	// 5. Cross-domain move of a service keeping its unique Effect key + caller shifting direct -> Layer.provide is caught.
+	const callerFile = "packages/backend/src/services/integrations/Caller.ts"
+	const orgDeclFile = "packages/backend/src/services/org/SharedSvc.ts"
+	const billingDeclFile = "packages/backend/src/services/billing/SharedSvc.ts"
+	const crossMoveBefore = scoreReport({
+		files: 2,
+		graph: Graph.directed<Service, Access>((draft) => {
+			const caller = Graph.addNode(draft, makeServiceNode(callerFile, "Caller", 100))
+			const target = Graph.addNode(draft, {
+				...makeServiceNode(orgDeclFile, "SharedSvc", 80),
+				key: "@maple/unique-shared-svc",
+			})
+			Graph.addEdge(draft, caller, target, {
+				file: callerFile,
+				line: 15,
+				via: "yield*",
+				target: `${orgDeclFile}#SharedSvc`,
+			})
+		}),
+		consumers: [],
+		writes: [],
+	})
+	const crossMoveAfter = scoreReport({
+		files: 2,
+		graph: Graph.directed<Service, Access>((draft) => {
+			Graph.addNode(draft, makeServiceNode(callerFile, "Caller", 100))
+			Graph.addNode(draft, {
+				...makeServiceNode(billingDeclFile, "SharedSvc", 80),
+				key: "@maple/unique-shared-svc",
+			})
+		}),
+		consumers: [],
+		writes: [],
+		provisions: [
+			{
+				file: callerFile,
+				line: 40,
+				source: `${callerFile}#Caller`,
+				target: `${billingDeclFile}#SharedSvc`,
+				via: "Layer.provide",
+			},
+		],
+	})
+	expect(
+		compareScoreReports(crossMoveBefore, crossMoveAfter, "cross-move.json").regressions.some(
+			(r) => r.axis === "anti-gaming" && r.kind === "layer-provision-shift",
+		),
+	).toBe(true)
+
+	// 6. Hotspot shrinking (945 -> 905 lines) while gaining 8 same-domain deps (penalty 1 -> 2) AND a sibling emits both regression and note.
+	const hotFile = "packages/backend/src/services/integrations/HotSvc.ts"
+	const risingBefore = scoreReport({
+		files: 2,
+		graph: Graph.directed<Service, Access>((draft) => {
+			Graph.addNode(draft, makeServiceNode(hotFile, "HotSvc", 945))
+		}),
+		consumers: [],
+		writes: [],
+	})
+	const risingAfter = scoreReport({
+		files: 10,
+		graph: Graph.directed<Service, Access>((draft) => {
+			const hot = Graph.addNode(draft, makeServiceNode(hotFile, "HotSvc", 905))
+			for (let i = 0; i < 8; i++) {
+				const f = `packages/backend/src/services/integrations/Peer${i}.ts`
+				const n = Graph.addNode(draft, makeServiceNode(f, `Peer${i}`, 50))
+				Graph.addEdge(draft, hot, n, {
+					file: hotFile,
+					line: 10 + i,
+					via: "yield*",
+					target: `${f}#Peer${i}`,
+				})
+			}
+		}),
+		consumers: [],
+		writes: [],
+	})
+	const risingDiff = compareScoreReports(risingBefore, risingAfter, "rising.json")
+	expect(risingDiff.regressions.some((r) => r.kind === "service-hotspot-worsened")).toBe(true)
+	expect(
+		risingDiff.notes.some(
+			(n) => n.axis === "anti-gaming" && n.kind === "same-domain-service-added-on-shrink",
+		),
+	).toBe(true)
+})

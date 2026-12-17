@@ -350,8 +350,9 @@ Maple or connecting to a database.
 ```bash
 bun run audit:effect
 bun run audit:effect --score
-bun run audit:effect --score --json > /tmp/maple-score.json
-bun run audit:effect --score --baseline /tmp/maple-score.json
+dir=$(mktemp -d)
+bun run audit:effect --score --json > "$dir/maple-score.json"
+bun run audit:effect --score --baseline "$dir/maple-score.json"
 bun run audit:effect --serve
 bun run audit:effect --graph split --json
 bun run audit:effect --graph writes --search ScrapeTargets --json

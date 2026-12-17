@@ -54,6 +54,7 @@ export interface ScoreFindingInput extends Site {
 	readonly rule: string
 	readonly message: string
 	readonly serviceId?: string | undefined
+	readonly targetServiceId?: string | undefined
 }
 
 export interface ScoreAuditInput {
@@ -189,6 +190,7 @@ export interface UnattributedWriteSite {
 
 export interface TrackedServiceSnapshot {
 	readonly id: string
+	readonly key?: string | undefined
 	readonly name: string
 	readonly domain: string
 	readonly file: string
@@ -443,6 +445,7 @@ function normalizeFindingMessage(message: string): string {
 function findingBaseIdentity(
 	rawRule: string,
 	serviceId: string | null,
+	targetServiceId: string | null,
 	file: string,
 	message: string,
 ): string {
@@ -451,13 +454,18 @@ function findingBaseIdentity(
 	if (rawRule === "split") {
 		return `split:${serviceId ?? file}`
 	}
-	// Shared-write identity is tied to the structured boundary (writer, table, repository owner)
-	// so changing update -> delete on the same table does not look like a new violation.
+	// Shared-write identity is tied to the structured boundary (writer, table, qualified repository owner)
+	// so changing update -> delete on the same table stays stable while changing repository owner is caught.
 	if (rawRule === "shared-write") {
 		const match = message.match(/^.+? calls .+ on (\S+?)(?: via .+)?\. (\S+) also writes it at /)
 		if (match?.[1] !== undefined && match[2] !== undefined) {
-			return `shared-write:${serviceId ?? file}:${match[1]}:${match[2]}`
+			return `shared-write:${serviceId ?? file}:${match[1]}:${targetServiceId ?? match[2]}`
 		}
+	}
+	// Repository-dependency identity includes the qualified dependency target ID so switching
+	// between two same-named services in different files is detected as a new violation.
+	if (rawRule === "repository-dependency" && targetServiceId !== null) {
+		return `repository-dependency:${serviceId ?? file}:${targetServiceId}`
 	}
 	// Include both serviceId and access file so moving a direct-storage read between route files
 	// produces a distinct identity, while stripping line numbers avoids false diffs on line shifts.
@@ -654,6 +662,72 @@ function resolveFindingServiceId(
 	return finding.serviceId ?? null
 }
 
+function resolveFindingTargetId(
+	finding: ScoreFindingInput,
+	serviceId: string | null,
+	index: ReturnType<typeof indexGraph>,
+	writes: ReadonlyArray<Write>,
+): string | null {
+	if (finding.targetServiceId !== undefined && index.byId.has(finding.targetServiceId)) {
+		return finding.targetServiceId
+	}
+
+	if (finding.rule === "shared-write") {
+		const match = finding.message.match(
+			/^.+? calls .+ on (\S+?)(?: via .+)?\. (\S+) also writes it at (.+):(\d+)\.$/,
+		)
+		const table = match?.[1]
+		const repoName = match?.[2]
+		const repoFile = match?.[3]
+		if (table !== undefined) {
+			const exactOwner = writes.find(
+				(write) =>
+					write.table === table &&
+					write.owner !== undefined &&
+					!write.helper &&
+					isRepositoryName(index.byId.get(write.owner)?.name ?? "") &&
+					(repoName === undefined || index.byId.get(write.owner)?.name === repoName) &&
+					(repoFile === undefined || write.file === repoFile),
+			)
+			if (exactOwner?.owner !== undefined) return exactOwner.owner
+			const tableOwner = writes.find(
+				(write) =>
+					write.table === table &&
+					write.owner !== undefined &&
+					!write.helper &&
+					isRepositoryName(index.byId.get(write.owner)?.name ?? ""),
+			)
+			if (tableOwner?.owner !== undefined) return tableOwner.owner
+		}
+	}
+
+	if (finding.rule === "repository-dependency") {
+		const match = finding.message.match(/^.+? depends on (\S+)\./)
+		const targetName = match?.[1]
+		const source = serviceId !== null ? index.byId.get(serviceId) : undefined
+		if (source) {
+			const exactAccess = source.accesses.find(
+				(access) =>
+					access.file === finding.file &&
+					access.line === finding.line &&
+					(targetName === undefined || index.byId.get(access.target)?.name === targetName) &&
+					index.byId.has(access.target),
+			)
+			if (exactAccess) return exactAccess.target
+			if (targetName !== undefined) {
+				const matchingTargets = [...source.dependencies.keys()].filter(
+					(targetId) => index.byId.get(targetId)?.name === targetName,
+				)
+				if (matchingTargets.length === 1 && matchingTargets[0] !== undefined) {
+					return matchingTargets[0]
+				}
+			}
+		}
+	}
+
+	return finding.targetServiceId ?? null
+}
+
 export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: number }): ScoreReport {
 	// Build the base graph first so findings from raw `--json` reports (which omit `serviceId`)
 	// can resolve their owning service IDs deterministically before scoring.
@@ -671,10 +745,17 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 	const resolvedFindings = input.findings
 		.map((finding) => {
 			const serviceId = resolveFindingServiceId(finding, rawIndex, input.writes, consumers)
+			const targetServiceId = resolveFindingTargetId(finding, serviceId, rawIndex, input.writes)
 			return {
 				...finding,
 				serviceId,
-				baseId: findingBaseIdentity(finding.rule, serviceId, finding.file, finding.message),
+				baseId: findingBaseIdentity(
+					finding.rule,
+					serviceId,
+					targetServiceId,
+					finding.file,
+					finding.message,
+				),
 			}
 		})
 		.sort((a, b) =>
@@ -1165,6 +1246,7 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 
 	const unattributedWrites = unattributedList.length
 	const attributedWrites = Num.subtract(totalWrites, unattributedWrites)
+	const rawWriteAttributionRate = totalWrites === 0 ? 1 : Num.divideUnsafe(attributedWrites, totalWrites)
 	const writeAttributionRate = roundRatio(attributedWrites, totalWrites)
 	const unattributedWritesOnRepoTables = unattributedList.filter((w) => w.touchesRepositoryTable).length
 	const totalLinks = Num.sum(rawIndex.directLinkCount, rawIndex.provisionOnlyLinkCount)
@@ -1190,11 +1272,11 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 	}
 	if (
 		totalWrites >= 5 &&
-		writeAttributionRate < SCORE_POLICY.thresholds.lowConfidenceMinWriteAttributionRate
+		rawWriteAttributionRate < SCORE_POLICY.thresholds.lowConfidenceMinWriteAttributionRate
 	) {
 		confidence = "low"
 		coverageCaveats.push(
-			`Only ${formatPercent(writeAttributionRate)} of writes (${attributedWrites}/${totalWrites}) were statically attributed to an Effect service.`,
+			`Only ${formatPercent(rawWriteAttributionRate)} of writes (${attributedWrites}/${totalWrites}) were statically attributed to an Effect service.`,
 		)
 	}
 	if (rawIndex.services.length >= 10 && missingImplShare >= 0.6) {
@@ -1206,11 +1288,11 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 	if (confidence === "high") {
 		if (
 			totalWrites >= 5 &&
-			writeAttributionRate < SCORE_POLICY.thresholds.mediumConfidenceMinWriteAttributionRate
+			rawWriteAttributionRate < SCORE_POLICY.thresholds.mediumConfidenceMinWriteAttributionRate
 		) {
 			confidence = "medium"
 			coverageCaveats.push(
-				`${formatPercent(writeAttributionRate)} of writes (${attributedWrites}/${totalWrites}) were statically attributed; ${unattributedWrites} remain unattributed.`,
+				`${formatPercent(rawWriteAttributionRate)} of writes (${attributedWrites}/${totalWrites}) were statically attributed; ${unattributedWrites} remain unattributed.`,
 			)
 		}
 		if (unattributedWrites >= SCORE_POLICY.thresholds.mediumConfidenceMaxUnattributedWrites) {
@@ -1264,13 +1346,25 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 		)
 		.slice(0, 8)
 
-	// 4. Composite score (strictly monotonic; hard violations always cap overall <= 49).
+	// 4. Composite score (strictly monotonic even after hardScore reaches 0; hard violations always cap overall <= 49).
 	const overallScore =
 		hardViolationCount === 0
 			? Num.round(Num.sum(50, Num.multiply(advisoryScore, 0.5)), 0)
 			: Num.min(
 					49,
-					Num.round(Num.sum(Num.multiply(hardScore, 0.4), Num.multiply(advisoryScore, 0.1)), 0),
+					Num.max(
+						0,
+						Num.round(
+							Num.subtract(
+								50,
+								Num.sum(
+									Num.multiply(hardRawPenalty, 0.4),
+									Num.multiply(advisoryTotalPenalty, 0.1),
+								),
+							),
+							0,
+						),
+					),
 				)
 
 	// 5. Decision & explicit stopping rule.
@@ -1359,6 +1453,7 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 	const trackedServices: TrackedServiceSnapshot[] = rawIndex.services
 		.map((service) => ({
 			id: service.id,
+			key: service.key,
 			name: service.name,
 			domain: service.domain,
 			file: service.file,
@@ -1493,38 +1588,69 @@ export function compareScoreReports(
 		}
 	}
 
-	// Resolve unambiguous one-to-one file moves within the same domain once so cross-domain writers,
-	// Layer.provide shifts, hotspots, and sprawl comparisons all follow moved services consistently.
+	// Resolve unambiguous one-to-one file moves (same domain+name, or unique Effect key across domains)
+	// once so cross-domain writers, Layer.provide shifts, hotspots, and sprawl follow moved services consistently.
 	const prevServices = new Map(baseline.trackedServices.map((s) => [s.id, s]))
 	const currServices = new Map(current.trackedServices.map((s) => [s.id, s]))
 	const prevByDomainName = new Map<string, TrackedServiceSnapshot[]>()
+	const prevByKey = new Map<string, TrackedServiceSnapshot[]>()
 	for (const svc of baseline.trackedServices) {
-		const key = `${svc.domain}#${svc.name}`
-		const list = prevByDomainName.get(key) ?? []
-		list.push(svc)
-		prevByDomainName.set(key, list)
+		const dnKey = `${svc.domain}#${svc.name}`
+		const dnList = prevByDomainName.get(dnKey) ?? []
+		dnList.push(svc)
+		prevByDomainName.set(dnKey, dnList)
+		if (svc.key !== undefined && svc.key.length > 0) {
+			const kList = prevByKey.get(svc.key) ?? []
+			kList.push(svc)
+			prevByKey.set(svc.key, kList)
+		}
 	}
 	const currByDomainName = new Map<string, TrackedServiceSnapshot[]>()
+	const currByKey = new Map<string, TrackedServiceSnapshot[]>()
 	for (const svc of current.trackedServices) {
-		const key = `${svc.domain}#${svc.name}`
-		const list = currByDomainName.get(key) ?? []
-		list.push(svc)
-		currByDomainName.set(key, list)
+		const dnKey = `${svc.domain}#${svc.name}`
+		const dnList = currByDomainName.get(dnKey) ?? []
+		dnList.push(svc)
+		currByDomainName.set(dnKey, dnList)
+		if (svc.key !== undefined && svc.key.length > 0) {
+			const kList = currByKey.get(svc.key) ?? []
+			kList.push(svc)
+			currByKey.set(svc.key, kList)
+		}
 	}
 	const movedServiceId = new Map<string, string>()
 	const movedFromId = new Map<string, string>()
 	for (const [id, prev] of prevServices) {
 		if (currServices.has(id)) continue
-		const key = `${prev.domain}#${prev.name}`
-		const prevGroup = prevByDomainName.get(key)
-		const currGroup = currByDomainName.get(key)
+		const dnKey = `${prev.domain}#${prev.name}`
+		const prevGroup = prevByDomainName.get(dnKey)
+		const currGroup = currByDomainName.get(dnKey)
 		if (
 			prevGroup &&
 			prevGroup.length === 1 &&
 			currGroup &&
 			currGroup.length === 1 &&
 			currGroup[0] &&
-			!prevServices.has(currGroup[0].id)
+			!prevServices.has(currGroup[0].id) &&
+			!movedFromId.has(currGroup[0].id)
+		) {
+			movedServiceId.set(id, currGroup[0].id)
+			movedFromId.set(currGroup[0].id, id)
+		}
+	}
+	for (const [id, prev] of prevServices) {
+		if (currServices.has(id) || movedServiceId.has(id)) continue
+		if (prev.key === undefined || prev.key.length === 0) continue
+		const prevGroup = prevByKey.get(prev.key)
+		const currGroup = currByKey.get(prev.key)
+		if (
+			prevGroup &&
+			prevGroup.length === 1 &&
+			currGroup &&
+			currGroup.length === 1 &&
+			currGroup[0] &&
+			!prevServices.has(currGroup[0].id) &&
+			!movedFromId.has(currGroup[0].id)
 		) {
 			movedServiceId.set(id, currGroup[0].id)
 			movedFromId.set(currGroup[0].id, id)
@@ -1664,15 +1790,15 @@ export function compareScoreReports(
 				subject: curr.name,
 				detail: `${curr.name} entered the split hotspot watchlist (${curr.lines} lines, ${curr.directDeps} direct deps, penalty ${curr.penalty}).`,
 			})
-		} else if (curr.penalty > prev.penalty) {
-			regressions.push({
-				axis: "advisory",
-				kind: "service-hotspot-worsened",
-				subject: curr.name,
-				detail: `${curr.name} hotspot penalty increased (${prev.penalty} -> ${curr.penalty}; ${prev.lines} -> ${curr.lines} lines, ${prev.directDeps} -> ${curr.directDeps} deps).`,
-			})
 		} else {
-			if (curr.penalty < prev.penalty && !layerShiftedServices.has(id)) {
+			if (curr.penalty > prev.penalty) {
+				regressions.push({
+					axis: "advisory",
+					kind: "service-hotspot-worsened",
+					subject: curr.name,
+					detail: `${curr.name} hotspot penalty increased (${prev.penalty} -> ${curr.penalty}; ${prev.lines} -> ${curr.lines} lines, ${prev.directDeps} -> ${curr.directDeps} deps).`,
+				})
+			} else if (curr.penalty < prev.penalty && !layerShiftedServices.has(id)) {
 				improvements.push({
 					axis: "advisory",
 					kind: "service-hotspot-improved",
@@ -1680,15 +1806,15 @@ export function compareScoreReports(
 					detail: `${curr.name} hotspot penalty decreased (${prev.penalty} -> ${curr.penalty}; ${prev.lines} -> ${curr.lines} lines, ${prev.directDeps} -> ${curr.directDeps} deps).`,
 				})
 			}
-			// Check for new same-domain siblings whenever a hotspot shrinks (even if its point bucket did not change).
+			// Check for new same-domain siblings whenever a hotspot shrinks (even if its penalty stays flat or rises).
 			if ((curr.lines < prev.lines || curr.penalty < prev.penalty) && !layerShiftedServices.has(id)) {
-				const newSiblings = addedServicesByDomain.get(prev.domain)
+				const newSiblings = addedServicesByDomain.get(curr.domain)
 				if (newSiblings && newSiblings.length > 0) {
 					notes.push({
 						axis: "anti-gaming",
 						kind: "same-domain-service-added-on-shrink",
-						subject: prev.name,
-						detail: `New same-domain service(s) appeared while ${prev.name} shrank (${newSiblings.join(", ")}); verify this isolated a real lifecycle rather than moving code sideways.`,
+						subject: curr.name,
+						detail: `New same-domain service(s) appeared while ${curr.name} shrank (${newSiblings.join(", ")}); verify this isolated a real lifecycle rather than moving code sideways.`,
 					})
 				}
 			}
@@ -2002,6 +2128,7 @@ const CrossDomainSprawlSchema = Schema.Struct({
 
 const TrackedServiceSchema = Schema.Struct({
 	id: Schema.String,
+	key: Schema.optionalKey(Schema.String),
 	name: Schema.String,
 	domain: Schema.String,
 	file: Schema.String,
@@ -2155,6 +2282,7 @@ const AuditReportBaselineSchema = Schema.Struct({
 			rule: Schema.String,
 			message: Schema.String,
 			serviceId: Schema.optionalKey(Schema.String),
+			targetServiceId: Schema.optionalKey(Schema.String),
 		}),
 	),
 	limitations: Schema.Struct({

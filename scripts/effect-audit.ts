@@ -34,6 +34,7 @@ type AuditInput = Omit<Audit, "provisions"> & { provisions?: Provision[] }
 
 interface Finding extends Site {
 	serviceId: string
+	targetServiceId?: string
 	rule: string
 	message: string
 }
@@ -64,8 +65,21 @@ function formatWriteDetail(write: Write) {
 export function review({ graph, consumers, writes }: AuditInput) {
 	const findings: Finding[] = []
 	const byId = new Map(Array.from(graph, ([, service]) => [service.id, service]))
-	function report(rule: string, serviceId: string, { file, line }: Site, message: string) {
-		findings.push({ rule, serviceId, file, line, message })
+	function report(
+		rule: string,
+		serviceId: string,
+		{ file, line }: Site,
+		message: string,
+		targetServiceId?: string,
+	) {
+		findings.push({
+			rule,
+			serviceId,
+			...(targetServiceId !== undefined ? { targetServiceId } : undefined),
+			file,
+			line,
+			message,
+		})
 	}
 
 	for (const access of consumers) {
@@ -102,6 +116,7 @@ export function review({ graph, consumers, writes }: AuditInput) {
 						service.id,
 						access,
 						`${service.name} depends on ${target.name}. Check the direction of this dependency.`,
+						target.id,
 					)
 			}
 		}
@@ -138,6 +153,7 @@ export function review({ graph, consumers, writes }: AuditInput) {
 			write.owner,
 			write,
 			`${caller} calls ${op} on ${write.table}${via}. ${repo?.name} also writes it at ${location(other)}.`,
+			other.owner,
 		)
 	}
 	// Show a concrete path per cyclic component, including single-node loops.
