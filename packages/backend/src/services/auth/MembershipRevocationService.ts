@@ -2,7 +2,6 @@ import { EdgeCacheService } from "@maple/cache"
 import type { MapleDb } from "@maple/db/client"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
-	AlertDestinations,
 	ApiKeys,
 	ChatIdentities,
 	CliDeviceAuthorizations,
@@ -15,11 +14,11 @@ import {
 } from "@maple/db/tables"
 import { RoleName, type OrgId, type UserId } from "@maple/domain/http"
 import {
-	Number as Num,
 	Clock,
 	Context,
 	Effect,
 	Layer,
+	Option,
 	Predicate,
 	Record as Rec,
 	Result,
@@ -27,15 +26,12 @@ import {
 	Array as Arr,
 } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { Env } from "@maple/backend/platform/Env"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import {
-	DestinationPublicConfigSchema,
-	SecretConfigFromJson,
-} from "@maple/backend/services/alerts/AlertDestinationHydration"
-import { openSecret, sealSecret, secretKeyringFromEnv } from "@maple/backend/platform/SecretBox"
-import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
+	AlertDestinationRevocation,
+	type AlertDestinationRevocationError,
+} from "@maple/backend/services/alerts/AlertDestinationRevocation"
 import { ORG_MEMBERSHIP_CACHE_BUCKET, forgetMembershipMemo } from "./OrgMembershipService"
 import * as Policy from "@maple/domain/policy"
 import {
@@ -131,6 +127,19 @@ const toRevocationError = (error: unknown) =>
 		message: error instanceof Error ? error.message : "Membership revocation failed",
 	})
 
+const fromAlertRevocationError = (error: AlertDestinationRevocationError) =>
+	new MembershipRevocationError({
+		message: error.message,
+		...Option.match(Option.fromUndefinedOr(error.orgId), {
+			onNone: () => undefined,
+			onSome: (orgId) => ({ orgId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(error.cause), {
+			onNone: () => undefined,
+			onSome: (cause) => ({ cause }),
+		}),
+	})
+
 /**
  * The shape every role-bearing key metadata shares (`maple_cli`, `maple_mcp`,
  * `maple_mcp_oauth`, `maple_ios_widget`): the minting user's roles (and a custom
@@ -155,10 +164,6 @@ const namespacesExceed = (
 	const held = Policy.normalizeNamespaces(pinnedNamespaces ?? [])
 	return Arr.some(held, (namespace) => !allowed.has(namespace))
 }
-
-const decodePublicConfig = Schema.decodeUnknownOption(DestinationPublicConfigSchema)
-const decodeSecretConfig = Schema.decodeOption(SecretConfigFromJson)
-const encodeSecretConfig = Schema.encodeEffect(SecretConfigFromJson)
 
 // Shared by removal and demotion. `orgId` null is every org (`user.deleted`).
 
@@ -201,37 +206,12 @@ const revokeShares = (db: MapleDb, orgId: OrgId | null, userId: UserId, now: num
 			.returning("id", "orgId"),
 	)
 
-/**
- * A webhook or chat destination the member pointed somewhere keeps delivering the org's alerts
- * there. Disabled with a reason so an admin can re-enable it.
- */
-const disableDestinations = (
-	db: MapleDb,
-	orgId: OrgId | null,
-	userId: UserId,
-	now: number,
-	disabledReason: string,
-) =>
-	db.run(
-		PG.update(AlertDestinations)
-			.set({ enabled: false, disabledAt: now, disabledReason, updatedAt: now })
-			.where(($) => [
-				orgId === null ? undefined : $.orgId.eq(orgId),
-				$.createdBy.eq(userId),
-				$.type.neq("email"),
-				$.enabled.eq(true),
-			])
-			.returning("id", "orgId"),
-	)
-
 const make = Effect.gen(function* () {
 	const database = yield* Database
-	const env = yield* Env
 	const edgeCache = yield* EdgeCacheService
 	const audit = yield* AuditLogService
+	const alertDestinations = yield* AlertDestinationRevocation
 	const dbExecute = makeDbExecute(database, "MembershipRevocationService", toRevocationError)
-
-	const keyring = yield* secretKeyringFromEnv(env, (message) => new MembershipRevocationError({ message }))
 
 	const invalidateMembership = Effect.fn("MembershipRevocationService.invalidateMembership")(function* (
 		userId: UserId,
@@ -260,125 +240,6 @@ const make = Effect.gen(function* () {
 				}),
 			{ discard: true },
 		)
-
-	/**
-	 * Email destinations store a snapshot of resolved member addresses inside
-	 * the encrypted secret config, so a removed member keeps receiving alerts
-	 * until somebody re-saves the destination by hand. Rewrite both halves of
-	 * the config with that member dropped.
-	 *
-	 * A destination left with zero members is disabled rather than deleted: the
-	 * rules pointing at it stay valid, and an admin sees why it went quiet.
-	 */
-	const stripFromEmailDestinations = Effect.fn("MembershipRevocationService.stripFromEmailDestinations")(
-		function* (orgId: OrgId | null, userId: UserId) {
-			const candidates = yield* dbExecute((db) =>
-				db.run(
-					PG.from(AlertDestinations)
-						.select("id", "orgId")
-						.where(($) => [orgId === null ? undefined : $.orgId.eq(orgId), $.type.eq("email")]),
-				),
-			)
-			const outcomes = yield* Effect.forEach(candidates, (candidate) =>
-				dbExecute((db) =>
-					db.transaction(
-						Effect.gen(function* () {
-							const [row] = yield* db.run(
-								PG.from(AlertDestinations)
-									.select()
-									.where(($) => [
-										$.id.eq(candidate.id),
-										$.orgId.eq(candidate.orgId),
-										$.type.eq("email"),
-									])
-									.forUpdate()
-									.limit(1),
-							)
-							if (row === undefined) return false
-
-							const ref = { orgId: row.orgId, id: row.id }
-							const secretJson = yield* openSecret(
-								keyring,
-								alertDestinationSecretSlot,
-								ref,
-								{ ciphertext: row.secretCiphertext, iv: row.secretIv, tag: row.secretTag },
-								() =>
-									new MembershipRevocationError({
-										message: `Could not decrypt alert destination ${row.id}`,
-										...(orgId === null ? undefined : { orgId }),
-									}),
-							)
-							const secret = decodeSecretConfig(secretJson)
-							if (secret._tag === "None" || secret.value.type !== "email") return false
-							const remaining = Arr.filter(
-								secret.value.members,
-								(member) => member.userId !== userId,
-							)
-							if (remaining.length === secret.value.members.length) return false
-
-							const nextSecret = { type: "email" as const, members: remaining }
-							const nextSecretJson = yield* encodeSecretConfig(nextSecret).pipe(
-								Effect.mapError(
-									() =>
-										new MembershipRevocationError({
-											message: `Could not encode alert destination ${row.id}`,
-											...(orgId === null ? undefined : { orgId }),
-										}),
-								),
-							)
-							const encrypted = yield* sealSecret(
-								keyring,
-								alertDestinationSecretSlot,
-								ref,
-								nextSecretJson,
-								(message) =>
-									new MembershipRevocationError({
-										message,
-										...(orgId === null ? undefined : { orgId }),
-									}),
-							)
-							const publicConfig = decodePublicConfig(row.configJson)
-							const first = remaining[0]
-							const nextPublic = {
-								...(publicConfig._tag === "Some"
-									? publicConfig.value
-									: { channelLabel: null }),
-								summary:
-									first === undefined
-										? "Email"
-										: remaining.length === 1
-											? (first.name ?? first.email)
-											: `${first.name ?? first.email} +${Num.decrement(remaining.length)} more`,
-								channelLabel: first?.email ?? null,
-								memberUserIds: Arr.map(remaining, (member) => member.userId),
-							}
-							const now = yield* Clock.currentTimeMillis
-							yield* db.run(
-								PG.update(AlertDestinations)
-									.set({
-										configJson: nextPublic,
-										secretCiphertext: encrypted.ciphertext,
-										secretIv: encrypted.iv,
-										secretTag: encrypted.tag,
-										updatedAt: now,
-										...(remaining.length === 0
-											? {
-													enabled: false,
-													disabledAt: now,
-													disabledReason: "Last recipient left the organization",
-												}
-											: undefined),
-									})
-									.where(($) => [$.id.eq(row.id), $.orgId.eq(row.orgId)]),
-							)
-							return true
-						}),
-					),
-				),
-			)
-			return Arr.filter(outcomes, Boolean).length
-		},
-	)
 
 	const sweep = Effect.fnUntraced(function* (orgId: OrgId | null, userId: UserId) {
 		yield* Effect.annotateCurrentSpan({
@@ -453,12 +314,11 @@ const make = Effect.gen(function* () {
 					// A member who rejoins is re-enabled by the daily reconcile.
 					const digestsDisabled = yield* disableDigests(db, orgId, userId, now)
 					const sharesRevoked = yield* revokeShares(db, orgId, userId, now)
-					const destinationsDisabled = yield* disableDestinations(
+					const destinationsDisabled = yield* alertDestinations.disableCreatedBy(
 						db,
 						orgId,
 						userId,
 						now,
-						"Creator left the organization",
 					)
 					return {
 						sharesRevoked,
@@ -476,7 +336,9 @@ const make = Effect.gen(function* () {
 			),
 		)
 
-		const emailDestinationsUpdated = yield* stripFromEmailDestinations(orgId, userId)
+		const emailDestinationsUpdated = yield* alertDestinations
+			.stripFromEmailDestinations(orgId, userId)
+			.pipe(Effect.mapError(fromAlertRevocationError))
 
 		// After the commit: a retry finds these rows already retired, so nothing is recorded twice.
 		const { sharesRevoked, destinationsDisabled, ...counts } = credentials
@@ -765,5 +627,8 @@ export class MembershipRevocationService extends Context.Service<
 	MembershipRevocationService,
 	MembershipRevocationServiceApi
 >()("@maple/backend/services/auth/MembershipRevocationService", { make }) {
-	static readonly layer = Layer.effect(this, this.make)
+	static readonly layer = Layer.effect(this, this.make).pipe(
+		Layer.provide(AlertDestinationRevocation.layer),
+		Layer.catch((error) => Layer.effect(this, Effect.fail(fromAlertRevocationError(error)))),
+	)
 }

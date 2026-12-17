@@ -7,7 +7,7 @@ import {
 	OrgId,
 	ChatConnectorId,
 } from "@maple/domain/http"
-import { makeAlertDestinationConfig } from "./AlertDestinationConfig"
+import { emailPublicConfig, emailSecretConfig, makeAlertDestinationConfig } from "./AlertDestinationConfig"
 
 const org = Schema.decodeSync(OrgId)("org_config")
 const id = Schema.decodeSync(AlertDestinationId)("11111111-1111-4111-8111-111111111111")
@@ -127,6 +127,82 @@ describe("Alert destination configuration", () => {
 			const editError = yield* Effect.flip(config.update(org, id, updateRequest(source), current))
 			assert.include(error.message, "config ID")
 			assert.strictEqual(editError.message, error.message)
+		}),
+	)
+	it("builds email public and secret configs from structural member subsets and retains unrelated public fields", () => {
+		const existing = {
+			summary: "Old summary",
+			channelLabel: "old@example.com",
+			memberUserIds: ["user_old"],
+			linearTeamId: "team_keep",
+		}
+		assert.deepStrictEqual(emailPublicConfig([], existing), {
+			summary: "Email",
+			channelLabel: null,
+			memberUserIds: [],
+			linearTeamId: "team_keep",
+		})
+		assert.deepStrictEqual(
+			emailPublicConfig([{ userId: "user_1", email: "one@example.com" }], existing),
+			{
+				summary: "one@example.com",
+				channelLabel: "one@example.com",
+				memberUserIds: ["user_1"],
+				linearTeamId: "team_keep",
+			},
+		)
+		assert.deepStrictEqual(
+			emailPublicConfig(
+				[
+					{ userId: "user_1", email: "one@example.com", name: "Alice" },
+					{ userId: "user_2", email: "two@example.com", name: null },
+					{ userId: "user_3", email: "three@example.com" },
+				],
+				existing,
+			),
+			{
+				summary: "Alice +2 more",
+				channelLabel: "one@example.com",
+				memberUserIds: ["user_1", "user_2", "user_3"],
+				linearTeamId: "team_keep",
+			},
+		)
+		assert.deepStrictEqual(
+			emailSecretConfig([
+				{ userId: "user_1", email: "one@example.com", name: "Alice" },
+				{ userId: "user_2", email: "two@example.com", name: null },
+				{ userId: "user_3", email: "three@example.com" },
+			]),
+			{
+				type: "email",
+				members: [
+					{ userId: "user_1", email: "one@example.com", name: "Alice" },
+					{ userId: "user_2", email: "two@example.com", name: null },
+					{ userId: "user_3", email: "three@example.com" },
+				],
+			},
+		)
+	})
+	it.effect("rebuilds the public config from the selected recipients on a manual email edit", () =>
+		Effect.gen(function* () {
+			const current = yield* config.create(
+				org,
+				createRequest({ type: "email", name: "Ops", memberUserIds: ["user_ops"] }),
+			)
+			const edit = yield* config.update(
+				org,
+				id,
+				updateRequest({ type: "email", memberUserIds: ["user_ops"] }),
+				{
+					...current,
+					publicConfig: { ...current.publicConfig, linearTeamId: "team_keep" },
+				},
+			)
+			assert.deepStrictEqual(edit.nextPublicConfig, {
+				summary: "Ops",
+				channelLabel: "ops@example.com",
+				memberUserIds: ["user_ops"],
+			})
 		}),
 	)
 })

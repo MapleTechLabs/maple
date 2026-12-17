@@ -16,7 +16,7 @@ import {
 import { Number as Num, Effect, Match, Option, Array as Arr, String as Str } from "effect"
 import { validateExternalUrl } from "@maple/safe-fetch"
 import type { LinearOAuthServiceApi, LinearTeam } from "@maple/backend/services/auth/LinearOAuthService"
-import type { OrgMember, OrgMembersServiceApi } from "@maple/backend/services/org/OrgMembersService"
+import type { OrgMembersServiceApi } from "@maple/backend/services/org/OrgMembersService"
 import type { ChatChannelChoice, ChatAlertPosterApi } from "./ChatAlertPoster"
 import type {
 	DestinationPublicConfig,
@@ -34,25 +34,35 @@ const validateDestinationUrl = (rawUrl: string, field: string): Effect.Effect<st
 		Effect.mapError((error) => makeValidationError(`${field}: ${error.message}`, [], error)),
 	)
 
-const summarizeMembers = (members: ReadonlyArray<OrgMember>): string => {
+type EmailSecretConfig = Extract<DestinationSecretConfig, { readonly type: "email" }>
+export type EmailDestinationMember = EmailSecretConfig["members"][number]
+
+const summarizeMembers = (members: ReadonlyArray<EmailDestinationMember>): string => {
 	const first = members[0]
 	if (first === undefined) return "Email"
 	const label = first.name ?? first.email
 	return members.length === 1 ? label : `${label} +${Num.decrement(members.length)} more`
 }
 
-const emailPublicConfig = (members: ReadonlyArray<OrgMember>): DestinationPublicConfig => ({
+export const emailPublicConfig = (
+	members: ReadonlyArray<EmailDestinationMember>,
+	existing?: DestinationPublicConfig,
+): DestinationPublicConfig => ({
+	...existing,
 	summary: summarizeMembers(members),
 	channelLabel: members[0]?.email ?? null,
 	memberUserIds: Arr.map(members, (member) => member.userId),
 })
 
-const emailSecretConfig = (members: ReadonlyArray<OrgMember>): DestinationSecretConfig => ({
+export const emailSecretConfig = (members: ReadonlyArray<EmailDestinationMember>): EmailSecretConfig => ({
 	type: "email",
 	members: Arr.map(members, (member) => ({
 		userId: member.userId,
 		email: member.email,
-		name: member.name,
+		...Option.match(Option.fromUndefinedOr(member.name), {
+			onNone: () => undefined,
+			onSome: (name) => ({ name }),
+		}),
 	})),
 })
 
