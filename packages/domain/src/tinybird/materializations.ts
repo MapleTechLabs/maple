@@ -1446,8 +1446,9 @@ export const spanLinksMv = defineMaterializedView("span_links_mv", {
 	description:
 		"Populates span_links with one row per span link (at most 128 a span), keyed by the linked trace and span, for the linked-from lookup.",
 	datasource: spanLinks,
-	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
-	// before changing it, or the deploy replays every retained span to rebuild the table.
+	// A rebuilt view would replay every retained span. Its first deploy (2026-12-17) had to go
+	// without `alter`, which Tinybird refuses on a view that does not exist yet.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "span_links_mv_node",
@@ -2213,23 +2214,26 @@ const metricResourcesSql = (table: MetricAttributeTable) => `
         GROUP BY OrgId, Bucket, ServiceName, Job, Instance, ResourceAttributes, RetentionDays
       `
 
-// Tinybird refuses `alter` on a view's first deploy. Once these exist, set `deploymentMethod: "alter"`
-// before changing one: a rebuilt view replays every raw metric table (`metric-resources-views.test.ts`).
+// These four deploy by `alter`: a rebuilt view would replay every raw metric table. Their first
+// deploy (2026-12-17) had to go without it, since Tinybird refuses `alter` on a view's first deploy.
 export const metricResourcesSumMv = defineMaterializedView("metric_resources_sum_mv", {
 	description: "Rolls up the resources that report sum metrics per 5 minutes into metric_resources.",
 	datasource: metricResources,
+	deploymentMethod: "alter",
 	nodes: [node({ name: "metric_resources_sum_mv_node", sql: metricResourcesSql("metrics_sum") })],
 })
 
 export const metricResourcesGaugeMv = defineMaterializedView("metric_resources_gauge_mv", {
 	description: "Rolls up the resources that report gauge metrics per 5 minutes into metric_resources.",
 	datasource: metricResources,
+	deploymentMethod: "alter",
 	nodes: [node({ name: "metric_resources_gauge_mv_node", sql: metricResourcesSql("metrics_gauge") })],
 })
 
 export const metricResourcesHistogramMv = defineMaterializedView("metric_resources_histogram_mv", {
 	description: "Rolls up the resources that report histogram metrics per 5 minutes into metric_resources.",
 	datasource: metricResources,
+	deploymentMethod: "alter",
 	nodes: [
 		node({ name: "metric_resources_histogram_mv_node", sql: metricResourcesSql("metrics_histogram") }),
 	],
@@ -2239,6 +2243,7 @@ export const metricResourcesExpHistogramMv = defineMaterializedView("metric_reso
 	description:
 		"Rolls up the resources that report exponential histogram metrics per 5 minutes into metric_resources.",
 	datasource: metricResources,
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "metric_resources_exp_histogram_mv_node",
