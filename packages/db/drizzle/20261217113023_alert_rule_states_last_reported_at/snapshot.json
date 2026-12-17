@@ -1,9 +1,9 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "bbbbef5f8ab4bff6a5a7fa2e2b9203bbe72431bfa55690edd9aa6730b9f54932",
+	"id": "18c491b6a17d4ade3cd184b2fea984adf2c50a302a34c68a9841ed36764f2ce9",
 	"prevIds": [
-		"add55289368d4005b36773f390be5288e02cfb6978c924a8257a81cefe089127"
+		"35918abc1dff2e2df3ca40c6f8200996cbd980417310cce02dc2b972dd17f036"
 	],
 	"entities": [
 		{
@@ -1520,6 +1520,30 @@
 				"name": "slos_pkey",
 				"columns": [
 					"id"
+				]
+			}
+		},
+		{
+			"kind": "table",
+			"name": "smart_alerts_shadow_decisions",
+			"primaryKey": {
+				"name": "smart_alerts_shadow_decisions_pk",
+				"columns": [
+					"org_id",
+					"minute",
+					"decision",
+					"service",
+					"reason"
+				]
+			}
+		},
+		{
+			"kind": "table",
+			"name": "smart_alerts_shadow_state",
+			"primaryKey": {
+				"name": "smart_alerts_shadow_state_pkey",
+				"columns": [
+					"org_id"
 				]
 			}
 		},
@@ -20993,6 +21017,126 @@
 			"table": "slos",
 			"name": "updated_at",
 			"position": 13,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "smart_alerts_shadow_decisions",
+			"name": "org_id",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "smart_alerts_shadow_decisions",
+			"name": "minute",
+			"position": 1,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "smart_alerts_shadow_decisions",
+			"name": "decision",
+			"position": 2,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "smart_alerts_shadow_decisions",
+			"name": "service",
+			"position": 3,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "smart_alerts_shadow_decisions",
+			"name": "reason",
+			"position": 4,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "smart_alerts_shadow_decisions",
+			"name": "version",
+			"position": 5,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "smart_alerts_shadow_decisions",
+			"name": "recorded_at",
+			"position": 6,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "smart_alerts_shadow_state",
+			"name": "org_id",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "smart_alerts_shadow_state",
+			"name": "processed_through",
+			"position": 1,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "smart_alerts_shadow_state",
+			"name": "warmup_minutes",
+			"position": 2,
+			"type": "integer",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "smart_alerts_shadow_state",
+			"name": "version",
+			"position": 3,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "smart_alerts_shadow_state",
+			"name": "reported_at",
+			"position": 4,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
