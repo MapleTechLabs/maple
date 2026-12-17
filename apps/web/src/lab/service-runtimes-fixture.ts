@@ -412,10 +412,10 @@ export const RUNTIMES_RUNTIME_METRICS: RuntimeMetrics = {
 		},
 		{
 			id: "gc-pause",
-			label: "GC pause",
-			hint: "The longest collection pause in each interval, on any instance.",
+			label: "GC pause (p99)",
+			hint: "The 99th percentile of collection pauses in each interval, estimated from the histogram's buckets across instances.",
 			unit: "seconds",
-			aggregation: "max",
+			aggregation: "p99",
 			metricName: "go.memory.gc.pause.duration",
 			points: runtimePoints((index) =>
 				Num.sum(

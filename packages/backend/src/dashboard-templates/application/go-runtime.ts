@@ -114,6 +114,8 @@ function widgets(serviceName?: string): WidgetDef[] {
 			layout: { x: 0, y: 12, w: 6, h: 6 },
 		},
 		{
+			// The runtime's histogram arrives as buckets with no max: the percentile is the
+			// worst-case reading its data supports.
 			id: "gc-pause",
 			visualization: "chart",
 			dataSource: metricsTimeseries({
@@ -121,11 +123,11 @@ function widgets(serviceName?: string): WidgetDef[] {
 				name: "GC Pause",
 				metricName: "go.memory.gc.pause.duration",
 				metricType: "histogram",
-				aggregation: "max",
+				aggregation: "p99",
 				whereClause,
 				groupBy,
 			}),
-			display: { title: "GC Pause Time (Max)", ...CHART_DISPLAY_LINE, unit: "duration_s" },
+			display: { title: "GC Pause Time (p99)", ...CHART_DISPLAY_LINE, unit: "duration_s" },
 			layout: { x: 6, y: 12, w: 6, h: 6 },
 		},
 	]
@@ -142,7 +144,7 @@ export const goRuntimeTemplate: TemplateDefinition = {
 		label: "OpenTelemetry Go runtime instrumentation",
 		collector: "go.opentelemetry.io/contrib/instrumentation/runtime",
 		setupLabel: "the Go runtime instrumentation",
-		hint: "GC cycles and pause time are opt-in: list go.memory.gc.cycles and go.memory.gc.pause.duration in OTEL_GO_X_RUNTIME_METRICS_OPTIN.",
+		hint: "GC cycles and pause time are opt-in: list go.memory.gc.cycles and go.memory.gc.pause.duration in OTEL_GO_X_RUNTIME_METRICS_OPTIN. Pause time also needs the runtime producer on the metric reader: metric.WithProducer(runtime.NewProducer()).",
 	},
 	anyOfMetricPrefixes: RUNTIMES.go.prefixes,
 	parameters: [

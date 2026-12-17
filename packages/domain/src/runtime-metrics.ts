@@ -169,7 +169,7 @@ export const RUNTIMES = {
 		label: "Go",
 		templateId: "go-runtime",
 		prefixes: ["go.", "process.runtime.go."],
-		onRamp: "go.opentelemetry.io/contrib/instrumentation/runtime sends them once the service calls runtime.Start().",
+		onRamp: "go.opentelemetry.io/contrib/instrumentation/runtime sends them once the service calls runtime.Start(); its histograms also need metric.WithProducer(runtime.NewProducer()) on the metric reader.",
 	},
 	dotnet: {
 		label: ".NET",
@@ -274,8 +274,8 @@ export type RuntimeSeriesUnit = "bytes" | "seconds" | "count" | "ratio" | "bytes
 /** One name a series can be read from. A series takes its first candidate the service reports. */
 export interface RuntimeSeriesCandidate {
 	readonly metric: string
-	/** How each reporting series reduces in a bucket; `rate` is per second. */
-	readonly aggregation: "avg" | "max" | "rate"
+	/** How each reporting series reduces in a bucket; `rate` is per second, `p99` a histogram's estimate. */
+	readonly aggregation: "avg" | "max" | "rate" | "p99"
 	/** How the series of the service combine. Absent: the aggregation's own default. */
 	readonly spaceAggregation?: "sum" | "max"
 	/** A query-builder where clause on the metric's attributes. */
@@ -284,6 +284,8 @@ export interface RuntimeSeriesCandidate {
 	readonly scale?: number
 	/** Replaces the series' label where the older name measures something narrower. */
 	readonly label?: string
+	/** Replaces the series' hint where this name is read with another statistic. */
+	readonly hint?: string
 }
 
 export interface RuntimeSeries {
@@ -304,6 +306,8 @@ const total = (metric: string, where = ""): RuntimeSeriesCandidate => ({
 const worst = (metric: string, scale = 1): RuntimeSeriesCandidate => ({ metric, aggregation: "max", scale })
 
 const LONGEST_PAUSE = "The longest collection pause in each interval, on any instance."
+const P99_PAUSE =
+	"The 99th percentile of collection pauses in each interval, estimated from the histogram's buckets across instances."
 
 /** Per runtime, in the order the service page prefers them: memory, collection, then concurrency. */
 export const RUNTIME_SERIES = {
@@ -389,11 +393,16 @@ export const RUNTIME_SERIES = {
 			candidates: [total("go.goroutine.count"), total("process.runtime.go.goroutines")],
 		},
 		{
+			// The runtime's own histogram is exported as buckets with no max, which a `max` would
+			// read as 0. The older name is recorded pause by pause, with its max.
 			id: "gc-pause",
-			label: "GC pause",
-			hint: LONGEST_PAUSE,
+			label: "GC pause (p99)",
+			hint: P99_PAUSE,
 			unit: "seconds",
-			candidates: [worst("go.memory.gc.pause.duration"), worst("process.runtime.go.gc.pause_ns", 1e-9)],
+			candidates: [
+				{ metric: "go.memory.gc.pause.duration", aggregation: "p99" },
+				{ ...worst("process.runtime.go.gc.pause_ns", 1e-9), label: "GC pause", hint: LONGEST_PAUSE },
+			],
 		},
 		{
 			id: "allocation-rate",
@@ -519,7 +528,7 @@ const resolveCandidate = (
 			(metricType) => ({
 				id: series.id,
 				label: candidate.label ?? series.label,
-				hint: series.hint,
+				hint: candidate.hint ?? series.hint,
 				unit: series.unit,
 				scale: candidate.scale ?? 1,
 				metricName: candidate.metric,

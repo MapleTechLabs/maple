@@ -45,7 +45,7 @@ describe("runtimeCardOf", () => {
 			kind: "on-ramp",
 			scope: "Go 1.25.4",
 			templateId: "go-runtime",
-			onRamp: "go.opentelemetry.io/contrib/instrumentation/runtime sends them once the service calls runtime.Start().",
+			onRamp: "go.opentelemetry.io/contrib/instrumentation/runtime sends them once the service calls runtime.Start(); its histograms also need metric.WithProducer(runtime.NewProducer()) on the metric reader.",
 		})
 	})
 
@@ -108,6 +108,20 @@ describe("runtimeCardOf", () => {
 		expect(card?.kind === "series" ? card.tiles[0] : null).toMatchObject({
 			value: "42.5ms",
 			subline: "longest in this window",
+		})
+	})
+
+	it("leads a percentile with its highest, and does not call an estimate the longest", () => {
+		const card = runtimeCardOf(
+			read(
+				"go",
+				"1.25.4",
+				series({ id: "gc-pause", unit: "seconds", aggregation: "p99" }, [0.0004, 0.0021, 0.0009]),
+			),
+		)
+		expect(card?.kind === "series" ? card.tiles[0] : null).toMatchObject({
+			value: "2.1ms",
+			subline: "highest in this window",
 		})
 	})
 

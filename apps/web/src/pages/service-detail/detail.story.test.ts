@@ -1094,10 +1094,10 @@ describe("service detail, Runtime card", () => {
 			},
 			{
 				id: "gc-pause",
-				label: "GC pause",
-				hint: "The longest collection pause in each interval, on any instance.",
+				label: "GC pause (p99)",
+				hint: "The 99th percentile of collection pauses in each interval, estimated from the histogram's buckets across instances.",
 				unit: "seconds",
-				aggregation: "max",
+				aggregation: "p99",
 				metricName: "go.memory.gc.pause.duration",
 				points: points(0.0004, 0.0021),
 			},
@@ -1114,9 +1114,10 @@ describe("service detail, Runtime card", () => {
 				s.expect(Locator.text("64.0 MB")).toExist()
 				s.expect(Locator.text("Goroutines")).toExist()
 				s.expect(Locator.text("240")).toExist()
-				s.expect(Locator.text("GC pause")).toExist()
+				s.expect(Locator.text("GC pause (p99)")).toExist()
 				s.expect(Locator.text("2.1ms")).toExist()
-				s.expect(Locator.text("longest in this window")).toExist()
+				s.expect(Locator.text("highest in this window")).toExist()
+				s.expect(Locator.text("longest in this window")).toBeAbsent()
 				s.expect(
 					Locator.and(
 						TEMPLATE_LINK,

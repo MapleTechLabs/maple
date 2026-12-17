@@ -128,11 +128,11 @@ describe("the series the service page shows per runtime", () => {
 		).toEqual([["heap", "v8js.memory.heap.used", "avg", 1]])
 	})
 
-	it("Go: memory, goroutines and the longest GC pause, or allocation rate without the opt-in pause", () => {
+	it("Go: memory, goroutines and the p99 GC pause, or allocation rate without the opt-in pause", () => {
 		expect(read("go", current("go"))).toEqual([
 			["memory", "go.memory.used", "avg", 1],
 			["goroutines", "go.goroutine.count", "avg", 1],
-			["gc-pause", "go.memory.gc.pause.duration", "max", 1],
+			["gc-pause", "go.memory.gc.pause.duration", "p99", 1],
 		])
 		expect(
 			read("go", reporting("go", "go.memory.used", "go.goroutine.count", "go.memory.allocated")),
@@ -141,6 +141,18 @@ describe("the series the service page shows per runtime", () => {
 			["goroutines", "go.goroutine.count", "avg", 1],
 			["allocation-rate", "go.memory.allocated", "rate", 1],
 		])
+	})
+
+	// The runtime producer exports the pause histogram as buckets with no max, which a `max`
+	// reads as 0. The older name is a recorded histogram and keeps its max.
+	it("Go: the pause is a percentile of the current histogram and the longest of the older one, each labelled", () => {
+		const pause = (reported: ReadonlyArray<ReportedMetric>) =>
+			Arr.map(
+				Arr.filter(runtimePanelSeries("go", reported), (s) => s.id === "gc-pause"),
+				(s) => [s.label, s.aggregation, Str.startsWith("The 99th percentile")(s.hint)],
+			)
+		expect(pause(current("go"))).toEqual([["GC pause (p99)", "p99", true]])
+		expect(pause(older("go"))).toEqual([["GC pause", "max", false]])
 	})
 
 	it("Go on the deprecated names: the heap is labelled as the heap, and the pause is scaled", () => {

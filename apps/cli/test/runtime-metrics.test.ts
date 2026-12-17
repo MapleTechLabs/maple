@@ -187,11 +187,14 @@ describeWithChdb("the service page's runtime series on chDB", () => {
 		db.exec(
 			`INSERT INTO metrics_gauge (OrgId, ServiceName, MetricName, ResourceAttributes, Attributes, TimeUnix, Value) VALUES ${levelRows(NODE_GAUGES, "")}`,
 		)
-		// One delta histogram sample a minute per instance; the longest pause, 2 ms, is on `b` at minute 7.
+		// As `runtime.NewProducer` exports it: cumulative since the process started, buckets with a
+		// count and a sum, and no min or max. Each minute adds two pauses under 1 ms and one under
+		// 10 ms; `b` has one pause past 10 ms at minute 7.
 		const pauses = Arr.flatMap(["a", "b"], (instance) =>
 			Arr.map(MINUTES, (minute) => {
-				const max = instance === "b" && minute === 7 ? 0.002 : 0.0004
-				return `('${ORG}', 'fleet-api', 'go.memory.gc.pause.duration', ${attrs({ "service.instance.id": instance })}, '${clock(minute - 1)}', '${clock(minute)}', 3, ${max * 2}, [2, 1, 0], [0.001, 0.01], 0.0001, ${max}, 1)`
+				const cycles = minute + 1
+				const long = instance === "b" && minute >= 7 ? 1 : 0
+				return `('${ORG}', 'fleet-api', 'go.memory.gc.pause.duration', ${attrs({ "service.instance.id": instance })}, '${clock(-30)}', '${clock(minute)}', ${cycles * 3 + long}, ${cycles * 0.001 + long * 0.01}, [${cycles * 2}, ${cycles}, ${long}], [0.001, 0.01], NULL, NULL, 2)`
 			}),
 		)
 		db.exec(
@@ -270,12 +273,24 @@ describeWithChdb("the service page's runtime series on chDB", () => {
 		expect(reportedRuntimes("legacy-node")).toEqual([])
 	})
 
-	test("a Go service on the current names: memory adds types and instances, the pause is the longest", async () => {
-		expect(await read("go", "fleet-api")).toEqual([
+	test("a Go service on the current names: memory adds types and instances, the pause is the p99 of its buckets", async () => {
+		const series = await read("go", "fleet-api")
+		expect(Arr.take(series, 2)).toEqual([
 			["memory", "go.memory.used", [200 * MB, 200 * MB, 200 * MB, 200 * MB]],
 			["goroutines", "go.goroutine.count", [240, 240, 240, 240]],
-			["gc-pause", "go.memory.gc.pause.duration", [0.0004, 0.002, 0.0004, 0.0004]],
 		])
+		expect(Arr.map(series, ([id, metric]) => [id, metric])[2]).toEqual([
+			"gc-pause",
+			"go.memory.gc.pause.duration",
+		])
+		// Rank 0.99 falls 97% into the 1 to 10 ms bucket, and in the bucket holding the long pause
+		// into the unbounded one, which without a recorded max reads its lower edge. A `max` of
+		// this histogram would read 0 in every bucket.
+		const pause = series[2]?.[2] ?? []
+		expect(pause).toHaveLength(4)
+		Arr.forEach([0.00973, 0.01, 0.00973, 0.00973], (expected, index) =>
+			expect(pause[index]).toBeCloseTo(expected, 6),
+		)
 	})
 
 	test("a Node.js service on the older names is found by its metrics, and its lag reads in seconds", async () => {

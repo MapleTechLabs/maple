@@ -130,6 +130,26 @@ describe("runtime dashboard templates", () => {
 	)
 })
 
+describe("the Go template reads the pause histogram for what it carries", () => {
+	// `runtime.NewProducer` exports buckets, a count and a sum, with no max: a `max` reads 0.
+	it("charts the GC pause as a percentile and titles it so", () => {
+		const reads = Arr.filter(readsOf("go"), (read) => read.name === "go.memory.gc.pause.duration")
+		expect(Arr.map(reads, (read) => [read.widget, read.type, read.aggregation])).toEqual([
+			["gc-pause", "histogram", "p99"],
+		])
+		const widget = Option.getOrThrow(
+			Arr.findFirst(templateOf("go").build({}).widgets, (w) => w.id === "gc-pause"),
+		)
+		expect(widget.display.title).toBe("GC Pause Time (p99)")
+	})
+
+	it("says the pause histogram needs the runtime producer on the metric reader", () => {
+		const hint = templateOf("go").requirement?.hint ?? ""
+		expect(hint).toContain("OTEL_GO_X_RUNTIME_METRICS_OPTIN")
+		expect(hint).toContain("metric.WithProducer(runtime.NewProducer())")
+	})
+})
+
 describe("the Node.js template reads the current names and the older ones", () => {
 	// What each widget can draw for a service that sends only these names.
 	const drawable = (names: ReadonlyArray<string>) =>

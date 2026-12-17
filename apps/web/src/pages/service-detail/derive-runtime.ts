@@ -54,6 +54,9 @@ const tileOf = (series: RuntimeSeries): RuntimeTile => {
 	// rate is still filling), and a level with where it stands now.
 	if (series.aggregation === "max")
 		return { ...base, value: format(peak), subline: "longest in this window" }
+	// An estimate from buckets is not a longest: the label says which percentile.
+	if (series.aggregation === "p99")
+		return { ...base, value: format(peak), subline: "highest in this window" }
 	if (series.aggregation === "rate") {
 		const mean = Num.divideUnsafe(Num.sumAll(values), values.length)
 		return { ...base, value: format(mean), subline: `peak ${format(peak)}` }

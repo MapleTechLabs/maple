@@ -245,7 +245,7 @@ export const RuntimeSeries = Schema.Struct({
 	label: Schema.String,
 	hint: Schema.String,
 	unit: Schema.Literals(["bytes", "seconds", "count", "ratio", "bytes_per_second", "per_second"]),
-	aggregation: Schema.Literals(["avg", "max", "rate"]),
+	aggregation: Schema.Literals(["avg", "max", "rate", "p99"]),
 	metricName: Schema.String,
 	points: Schema.Array(Schema.Struct({ bucket: Schema.String, value: Schema.Number })),
 })
