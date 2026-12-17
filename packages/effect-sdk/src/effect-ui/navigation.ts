@@ -133,11 +133,15 @@ export const makeNavigations = (options: NavigationsOptions = {}) => {
 			// What it still waited on, so a capped navigation names its holder.
 			// Only children that held it, and only names the app would have exported itself.
 			const hidden = isHidden()
-			const holders = Arr.filter(
-				Array.from(navigation.pending),
-				(child) => holds(child, hidden) && child.sampled && isNameExportable(child.name),
+			const holders = Arr.filter(Array.from(navigation.pending), (child) => holds(child, hidden))
+			// A Command with no traced work yet may still be dropped when it ends: count it, no name.
+			const idleCommands = Arr.filter(holders, (child) => !child.hasWork).length
+			if (idleCommands > 0) navigation.span.attribute("maple.navigation.pending_commands", idleCommands)
+			const named = Arr.filter(
+				holders,
+				(child) => child.hasWork && child.sampled && isNameExportable(child.name),
 			)
-			const names = Arr.dedupe(Arr.map(holders, (child) => child.name))
+			const names = Arr.dedupe(Arr.map(named, (child) => child.name))
 			if (names.length > 0)
 				navigation.span.attribute(
 					"maple.navigation.pending",

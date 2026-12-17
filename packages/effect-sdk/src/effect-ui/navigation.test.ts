@@ -80,8 +80,9 @@ describe("Effect UI navigation spans", () => {
 		const { buffer, navigations, start } = setup()
 		navigations.start(pageload)
 		start("maple/ReadAlertDestinations")
-		start("ToastWork")
-		start("ToastWork")
+		start("LoadToasts")
+		start("LoadToasts")
+		markCommandSpan(start("ToastWork"))
 		vi.advanceTimersByTime(30_000)
 		const attributes = Option.map(
 			Arr.findFirst(buffer.drain(), (span) => span.name === "pageload Services"),
@@ -90,7 +91,8 @@ describe("Effect UI navigation spans", () => {
 		expect(Option.getOrElse(attributes, () => [])).toEqual(
 			expect.arrayContaining([
 				["maple.navigation.interrupted", { boolValue: true }],
-				["maple.navigation.pending", { stringValue: "ToastWork,maple/ReadAlertDestinations" }],
+				["maple.navigation.pending", { stringValue: "LoadToasts,maple/ReadAlertDestinations" }],
+				["maple.navigation.pending_commands", { intValue: 1 }],
 			]),
 		)
 		vi.useRealTimers()
