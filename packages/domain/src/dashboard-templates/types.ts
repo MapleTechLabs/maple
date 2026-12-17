@@ -75,6 +75,8 @@ export interface TemplateDefinition {
 	/**
 	 * Metric-name prefixes of which one is enough: a metric family instrumentation renamed counts
 	 * under any of its names. The picker greys the template out when the org has none of them.
+	 * The runtime templates list the names their widgets read (`metricNamesRead`), so a metric the
+	 * family has but no widget charts does not make the template ready.
 	 */
 	anyOfMetricPrefixes?: readonly string[]
 	parameters: readonly TemplateParameter[]

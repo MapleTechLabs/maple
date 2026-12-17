@@ -56,6 +56,26 @@ describe("computeReadiness with a renamed metric family", () => {
 		})
 	})
 
+	it("names the family member that arrives, not the current name the org does not send", () => {
+		const readiness = computeReadiness([NODE], seen("process.runtime.nodejs.memory.heap.used"))
+		expect(readiness.get("nodejs-runtime")?.prefixLabel).toBe("process.runtime.nodejs.*")
+	})
+
+	// The runtime templates list the names their widgets read: a metric of the family that no
+	// widget charts leaves the template without data, so it is not ready.
+	it("is not ready on a metric of the family that the template's names leave out", () => {
+		const byName = template({
+			id: "nodejs-runtime",
+			anyOfMetricPrefixes: ["nodejs.eventloop.delay.max", "process.runtime.nodejs.memory.heap.used"],
+		})
+		expect(
+			computeReadiness([byName], seen("process.runtime.nodejs.eventloop.lag")).get("nodejs-runtime"),
+		).toMatchObject({ ready: false, metricCount: 0 })
+		expect(
+			computeReadiness([byName], seen("process.runtime.nodejs.memory.heap.used")).get("nodejs-runtime"),
+		).toMatchObject({ ready: true, prefixLabel: "process.runtime.nodejs.memory.heap.used*" })
+	})
+
 	it("still needs every required prefix beside one of the family", () => {
 		const both = template({
 			id: "both",

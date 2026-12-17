@@ -79,23 +79,41 @@ describe("runtime dashboard templates", () => {
 	)
 
 	it.each(RUNTIME_IDS)(
-		"%s reads a current convention name and is gated on the runtime's prefixes",
+		"%s reads a current convention name and is gated on the names its widgets read",
 		(runtime) => {
 			const current = Arr.map(
 				Arr.filter(RUNTIME_METRICS[runtime], (m) => m.status === "semconv"),
 				(m) => m.name,
 			)
-			expect(Arr.some(readsOf(runtime), (read) => Arr.contains(current, read.name))).toBe(true)
-			expect(templateOf(runtime).anyOfMetricPrefixes).toEqual(RUNTIMES[runtime].prefixes)
-			// Every read is reachable through the gate: no widget waits on a name the gate ignores.
-			Arr.forEach(readsOf(runtime), (read) =>
-				expect(
-					Arr.some(RUNTIMES[runtime].prefixes, (prefix) => Str.startsWith(prefix)(read.name)),
-					`${runtime}: ${read.name}`,
-				).toBe(true),
-			)
+			const read = Arr.dedupe(Arr.map(readsOf(runtime), (entry) => entry.name))
+			expect(Arr.some(read, (name) => Arr.contains(current, name))).toBe(true)
+			// The gate is the reads: no widget waits on a name the gate ignores, and no name
+			// opens the gate without a widget to draw it.
+			expect(templateOf(runtime).anyOfMetricPrefixes).toEqual(read)
 		},
 	)
+
+	// A family prefix opened the gate for a metric no widget reads: the template was "ready"
+	// and drew nothing.
+	it.each(RUNTIME_IDS)("%s is not ready on a catalog name that no widget reads", (runtime) => {
+		const gate = templateOf(runtime).anyOfMetricPrefixes ?? []
+		const opens = (name: string) => Arr.some(gate, (prefix) => Str.startsWith(prefix)(name))
+		const read = Arr.map(readsOf(runtime), (entry) => entry.name)
+		const unread = Arr.filter(
+			Arr.map(RUNTIME_METRICS[runtime], (m) => m.name),
+			(name) => !Arr.contains(read, name),
+		)
+		expect(Arr.filter(unread, opens), `${runtime} gate opens on unread names`).toEqual([])
+		Arr.forEach(read, (name) => expect(opens(name), `${runtime}: ${name}`).toBe(true))
+	})
+
+	it("the Node.js template is not ready on the legacy millisecond lag gauge alone", () => {
+		const gate = templateOf("nodejs").anyOfMetricPrefixes ?? []
+		const opens = (name: string) => Arr.some(gate, (prefix) => Str.startsWith(prefix)(name))
+		expect(opens("process.runtime.nodejs.eventloop.lag")).toBe(false)
+		expect(opens("process.runtime.nodejs.event_loop.lag.max")).toBe(false)
+		expect(opens("process.runtime.nodejs.memory.heap.used")).toBe(true)
+	})
 
 	it.each(RUNTIME_IDS)("%s draws the names of one widget on one axis", (runtime) => {
 		const reads = readsOf(runtime)

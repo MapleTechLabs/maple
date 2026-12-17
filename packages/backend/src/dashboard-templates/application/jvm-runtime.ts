@@ -2,6 +2,7 @@ import {
 	CHART_DISPLAY_LINE,
 	buildPortableDashboard,
 	combineWhere,
+	metricNamesRead,
 	metricsTimeseriesAnyOf,
 	paramKey,
 	paramValue,
@@ -143,12 +144,13 @@ export const jvmRuntimeTemplate: TemplateDefinition = {
 	tags: ["jvm", "runtime"],
 	requirement: {
 		kind: "metrics",
+		missing: "no runtime metrics",
 		label: "OpenTelemetry JVM instrumentation",
 		collector: "the OpenTelemetry Java agent",
 		setupLabel: "the Java agent",
 		hint: "Attach it to your JVM and every widget fills in on its own.",
 	},
-	anyOfMetricPrefixes: RUNTIMES.jvm.prefixes,
+	anyOfMetricPrefixes: metricNamesRead(widgets()),
 	parameters: [
 		{
 			key: paramKey("service_name"),

@@ -147,7 +147,10 @@ export const computeReadiness = (
 			const ready =
 				Arr.every(matchedRequired, (rows) => rows.length > 0) &&
 				(anyOf.length === 0 || Arr.some(matchedAnyOf, (rows) => rows.length > 0))
-			const flat = [...matchedRequired, ...matchedAnyOf].flat()
+			const matched = [...matchedRequired, ...matchedAnyOf]
+			const flat = matched.flat()
+			// Of a renamed family, name the member that arrives: the first is only the current name.
+			const arriving = Arr.filter(prefixes, (_, index) => (matched[index]?.length ?? 0) > 0)
 			return [
 				template.id,
 				{
@@ -155,7 +158,7 @@ export const computeReadiness = (
 					missingLabel: ready
 						? null
 						: (template.requirement?.missing ?? `no ${firstPrefixLabel(prefixes) ?? "data"}`),
-					prefixLabel: firstPrefixLabel(prefixes),
+					prefixLabel: firstPrefixLabel(ready ? arriving : prefixes),
 					metricCount: new Set(Arr.map(flat, (metric) => metric.metricName)).size,
 					lastSeen: Arr.reduce<(typeof flat)[number], string | null>(flat, null, (latest, metric) =>
 						latest === null || metric.lastSeen > latest ? metric.lastSeen : latest,

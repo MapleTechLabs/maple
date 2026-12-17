@@ -3,6 +3,7 @@ import {
 	CHART_DISPLAY_BAR,
 	CHART_DISPLAY_LINE,
 	buildPortableDashboard,
+	metricNamesRead,
 	metricsTimeseriesAnyOf,
 	paramKey,
 	paramValue,
@@ -163,12 +164,13 @@ export const dotnetRuntimeTemplate: TemplateDefinition = {
 	tags: ["dotnet", "runtime"],
 	requirement: {
 		kind: "metrics",
+		missing: "no runtime metrics",
 		label: "OpenTelemetry .NET runtime instrumentation",
 		collector: "OpenTelemetry.Instrumentation.Runtime",
 		setupLabel: "the .NET runtime instrumentation",
 		hint: "Call AddRuntimeInstrumentation() on the meter provider and every widget fills in on its own.",
 	},
-	anyOfMetricPrefixes: RUNTIMES.dotnet.prefixes,
+	anyOfMetricPrefixes: metricNamesRead(widgets()),
 	parameters: [
 		{
 			key: paramKey("service_name"),

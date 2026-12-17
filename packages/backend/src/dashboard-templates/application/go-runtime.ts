@@ -4,6 +4,7 @@ import {
 	CHART_DISPLAY_LINE,
 	buildPortableDashboard,
 	metricsTimeseries,
+	metricNamesRead,
 	metricsTimeseriesAnyOf,
 	paramKey,
 	paramValue,
@@ -141,12 +142,13 @@ export const goRuntimeTemplate: TemplateDefinition = {
 	tags: ["go", "runtime"],
 	requirement: {
 		kind: "metrics",
+		missing: "no runtime metrics",
 		label: "OpenTelemetry Go runtime instrumentation",
 		collector: "go.opentelemetry.io/contrib/instrumentation/runtime",
 		setupLabel: "the Go runtime instrumentation",
 		hint: "GC cycles and pause time are opt-in: list go.memory.gc.cycles and go.memory.gc.pause.duration in OTEL_GO_X_RUNTIME_METRICS_OPTIN. Pause time also needs the runtime producer on the metric reader: metric.WithProducer(runtime.NewProducer()).",
 	},
-	anyOfMetricPrefixes: RUNTIMES.go.prefixes,
+	anyOfMetricPrefixes: metricNamesRead(widgets()),
 	parameters: [
 		{
 			key: paramKey("service_name"),

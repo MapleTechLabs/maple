@@ -239,6 +239,26 @@ export function metricsTimeseriesAnyOf(opts: {
 	)
 }
 
+/**
+ * The metric names the widgets read, in widget order. A template gated on these is ready only
+ * when one of its charts has something to draw, which a family prefix cannot promise.
+ */
+export const metricNamesRead = (widgets: ReadonlyArray<WidgetDef>): ReadonlyArray<string> =>
+	Arr.dedupe(
+		Arr.flatMap(widgets, (widget) =>
+			widget.dataSource.kind === "query"
+				? Arr.flatMap(widget.dataSource.queries, (query) =>
+						query.dataSource === "metrics"
+							? Arr.filter(
+									Arr.fromOption(Option.fromUndefinedOr(query.metricName)),
+									Str.isNonEmpty,
+								)
+							: [],
+					)
+				: [],
+		),
+	)
+
 export function metricsBreakdown(opts: {
 	id: string
 	name: string

@@ -3,6 +3,7 @@ import {
 	CHART_DISPLAY_LINE,
 	buildPortableDashboard,
 	combineWhere,
+	metricNamesRead,
 	metricsTimeseriesAnyOf,
 	paramKey,
 	paramValue,
@@ -123,12 +124,13 @@ export const pythonRuntimeTemplate: TemplateDefinition = {
 	tags: ["python", "runtime"],
 	requirement: {
 		kind: "metrics",
+		missing: "no runtime metrics",
 		label: "OpenTelemetry Python system metrics instrumentation",
 		collector: "opentelemetry-instrumentation-system-metrics",
 		setupLabel: "the Python system metrics instrumentation",
 		hint: "Install it beside the SDK and every widget fills in on its own.",
 	},
-	anyOfMetricPrefixes: RUNTIMES.python.prefixes,
+	anyOfMetricPrefixes: metricNamesRead(widgets()),
 	parameters: [
 		{
 			key: paramKey("service_name"),

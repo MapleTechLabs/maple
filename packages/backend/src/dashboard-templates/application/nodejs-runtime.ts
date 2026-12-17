@@ -3,6 +3,7 @@ import {
 	CHART_DISPLAY_LINE,
 	buildPortableDashboard,
 	metricsTimeseries,
+	metricNamesRead,
 	metricsTimeseriesAnyOf,
 	paramKey,
 	paramValue,
@@ -160,12 +161,13 @@ export const nodejsRuntimeTemplate: TemplateDefinition = {
 	tags: ["nodejs", "runtime"],
 	requirement: {
 		kind: "metrics",
+		missing: "no runtime metrics",
 		label: "OpenTelemetry Node.js runtime instrumentation",
 		collector: "@opentelemetry/instrumentation-runtime-node",
 		setupLabel: "the Node.js runtime instrumentation",
 		hint: "It is part of @opentelemetry/auto-instrumentations-node, and every widget fills in on its own.",
 	},
-	anyOfMetricPrefixes: RUNTIMES.nodejs.prefixes,
+	anyOfMetricPrefixes: metricNamesRead(widgets()),
 	parameters: [
 		{
 			key: paramKey("service_name"),

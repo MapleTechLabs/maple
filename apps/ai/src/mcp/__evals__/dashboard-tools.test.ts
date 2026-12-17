@@ -231,9 +231,11 @@ describe("dashboard tools", () => {
 		const result = await call("describe_dashboard_schema", { section: "templates" })
 		const text = markdown(result)
 		expect(text).toContain("| `go-runtime` |")
-		expect(text).toContain("`go.*` or `process.runtime.go.*`")
-		expect(text).toContain("`nodejs.*` or `v8js.*` or `process.runtime.nodejs.*`")
-		expect(text).toContain("`dotnet.*` or `process.runtime.dotnet.*`")
+		expect(text).toContain("`go.memory.used*` or `process.runtime.go.mem.heap_alloc*`")
+		expect(text).toContain("`v8js.memory.heap.used*` or `process.runtime.nodejs.memory.heap.used*`")
+		expect(text).toContain("`dotnet.gc.collections*` or `process.runtime.dotnet.gc.collections.count*`")
+		// A family prefix would promise data for a metric no widget reads.
+		expect(text).not.toContain("`process.runtime.nodejs.*`")
 	})
 
 	it("inspects an unsupported widget by showing its stored data source", async () => {
