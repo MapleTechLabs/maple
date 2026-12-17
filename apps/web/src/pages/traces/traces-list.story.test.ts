@@ -10,9 +10,11 @@ import { componentHtml } from "@maple/views/testing/render"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Navigate } from "../../app-requests"
+import { Navigate, PinNamespace } from "../../app-requests"
 import { RefreshTraces, type TracesPage } from "../../queries/traces"
 import {
+	EMPTY_FACETS,
+	EMPTY_PAGE,
 	FIXTURE_FACETS,
 	FIXTURE_FAILURE,
 	FIXTURE_NOW,
@@ -312,6 +314,86 @@ describe("traces list: span count and the root state", () => {
 			}),
 		))
 
+	it("a root filter under the namespace pin asks for no list, and the notice's action clears the pin", () =>
+		story(
+			Effect.gen(function* () {
+				const missing = yield* entered({ root: "missing" }, "shop")
+				missing.loaded("window", { window: FIXTURE_WINDOW, nowMs: FIXTURE_NOW }).keepPending("facets")
+				// The engine refuses a namespace beside a root filter: neither goes out, nor is dropped.
+				assert.isUndefined(argsOf(missing, "list"))
+				missing.send(TracesListMessage.ClickedClearNamespacePin()).expectExact(PinNamespace)
+				missing.resolve(PinNamespace, Component.noop)
+
+				const any = yield* entered({ root: "any" }, "shop")
+				any.loaded("window", { window: FIXTURE_WINDOW, nowMs: FIXTURE_NOW }).keepPending("facets")
+				assert.isUndefined(argsOf(any, "list"))
+
+				// Without the pin the same search lists, and so does the pin without the root filter.
+				const unpinned = yield* entered({ root: "missing" })
+				windowed(unpinned)
+				assert.deepInclude(argsOf(unpinned, "list"), { pinnedNamespace: null })
+				const pinned = yield* entered({}, "shop")
+				pinned
+					.loaded("window", { window: FIXTURE_WINDOW, nowMs: FIXTURE_NOW })
+					.keepPending("facets")
+					.keepPending("list")
+				assert.deepInclude(argsOf(pinned, "list"), { pinnedNamespace: "shop" })
+			}),
+		))
+
+	it("setting a span count bound drops a duration sort, which the trace index cannot answer", () =>
+		story(
+			Effect.gen(function* () {
+				const sorted: Search = { sortBy: "durationMs", sortDir: "desc" }
+				const s = yield* entered(sorted)
+				s.send(TracesListMessage.AppliedSpanCountRange({ min: 10, max: undefined }))
+				const applied = navigated(s).params
+				assert.strictEqual(applied.get("minSpanCount"), "10")
+				assert.isNull(applied.get("sortBy"))
+				assert.isNull(applied.get("sortDir"))
+
+				// The typed range commits the same way.
+				const typing = yield* entered(sorted)
+				typing.send(TracesListMessage.ChangedSpanCountDraft({ min: "", max: "500" }))
+				typing.resolve(
+					WaitSpanCountDebounce,
+					TracesListMessage.CompletedSpanCountDebounce({ version: 1 }),
+				)
+				const typed = navigated(typing).params
+				assert.strictEqual(typed.get("maxSpanCount"), "500")
+				assert.isNull(typed.get("sortBy"))
+
+				// No bound, no index read: the duration sort stays, as does a span count sort beside a bound.
+				s.props((props) => ({ ...props, search: { ...sorted, minSpanCount: 10 } }))
+				s.send(TracesListMessage.AppliedSpanCountRange({ min: undefined, max: undefined }))
+				const cleared = navigated(s).params
+				assert.isNull(cleared.get("minSpanCount"))
+				assert.strictEqual(cleared.get("sortBy"), "durationMs")
+				s.props((props) => ({ ...props, search: { sortBy: "spanCount", sortDir: "desc" } }))
+				s.send(TracesListMessage.AppliedSpanCountRange({ min: 10, max: undefined }))
+				assert.strictEqual(navigated(s).params.get("sortBy"), "spanCount")
+			}),
+		))
+
+	it("the Duration header asks for nothing while a span count bound or a root filter is on", () =>
+		story(
+			Effect.gen(function* () {
+				const bounded = yield* entered({ minSpanCount: 10 })
+				bounded.send(TracesListMessage.ClickedSort({ key: "durationMs" })).expectNone()
+				const capped = yield* entered({ maxSpanCount: 500 })
+				capped.send(TracesListMessage.ClickedSort({ key: "durationMs" })).expectNone()
+				const rootless = yield* entered({ root: "missing" })
+				rootless.send(TracesListMessage.ClickedSort({ key: "durationMs" })).expectNone()
+
+				// The index can sort by span count, and the per-span list sends no bound at all.
+				bounded.send(TracesListMessage.ClickedSort({ key: "spanCount" })).expectExact(Navigate)
+				assert.strictEqual(navigated(bounded).params.get("sortBy"), "spanCount")
+				const spans = yield* entered({ rootOnly: false, minSpanCount: 10 })
+				spans.send(TracesListMessage.ClickedSort({ key: "durationMs" })).expectExact(Navigate)
+				assert.strictEqual(navigated(spans).params.get("sortBy"), "durationMs")
+			}),
+		))
+
 	it("a week with no index search still lists, without the root counts", () =>
 		story(
 			Effect.gen(function* () {
@@ -544,6 +626,52 @@ describe("traces list: drawn span count and root state", () => {
 		const rootless = await drawn({ root: "missing" })
 		assert.include(rootless, "storefront")
 		assert.notInclude(rootless, 'title="8"')
+	})
+
+	it("a window that holds only traces with no root still offers the missing root filter", async () => {
+		// The facets read stored roots, so a window of rootless traces alone answers them empty.
+		const onlyRootless = { facets: { ok: EMPTY_FACETS }, list: { ok: EMPTY_PAGE } }
+		const counted = (missing: number) => ({
+			...onlyRootless,
+			rootCounts: { ok: { stored: 0, missing, unknown: 0 } },
+		})
+		const html = await drawn({}, counted(12))
+		assert.include(html, "Missing root span")
+		assert.include(html, ">12<")
+		assert.notInclude(html, "Nothing to filter yet")
+		// It is the one filter that reaches these traces: nothing else has a value to offer.
+		assert.notInclude(html, "Has error")
+		assert.notInclude(html, 'id="traces-spans-min"')
+
+		const nothing = await drawn({}, counted(0))
+		assert.include(nothing, "Nothing to filter yet")
+		assert.notInclude(nothing, "Missing root span")
+		// Turned on, the filter stays drawn whatever the count says, so it can be turned off.
+		assert.include(await drawn({ root: "missing" }, counted(0)), "Missing root span")
+	})
+
+	it("a root filter under the namespace pin draws the notice in place of the table", async () => {
+		const pinned = (search: Search, pin: string | null) =>
+			componentHtml(TracesListPageNoDeps, tracesListFixtureProps(search, pin), tracesListFixtureLayer())
+		const conflict = await pinned({ root: "missing" }, "shop")
+		assert.include(conflict, "be narrowed to a pinned namespace")
+		assert.include(conflict, "Clear namespace pin")
+		assert.include(conflict, "shop")
+		// No rows: the list was not asked for.
+		assert.notInclude(conflict, FIXTURE_PAGE.rows[0]?.rootName ?? "GET /cart")
+		assert.notInclude(await pinned({ root: "missing" }, null), "Clear namespace pin")
+		assert.notInclude(await pinned({}, "shop"), "Clear namespace pin")
+	})
+
+	it("the Duration header is a sort button only while no span count bound or root filter is on", async () => {
+		const sortable = /<th[^>]*><button[^>]*>Duration/
+		assert.match(await drawn({}), sortable)
+		assert.notMatch(await drawn({ minSpanCount: 10 }), sortable)
+		assert.notMatch(await drawn({ maxSpanCount: 500 }), sortable)
+		assert.notMatch(await drawn({ root: "missing" }), sortable)
+		// The column itself stays, and the Spans header still sorts over the index.
+		assert.match(await drawn({ minSpanCount: 10 }), /<th[^>]*>Duration/)
+		assert.match(await drawn({ minSpanCount: 10 }), /<th[^>]*><button[^>]*>Spans/)
 	})
 
 	it("an index search over a week draws the notice in place of the table", async () => {

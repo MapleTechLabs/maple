@@ -50,7 +50,7 @@ import { ListRelativeTime } from "../../kit/RelativeTime"
 import { RowIdLink } from "../../kit/RowIdLink"
 import { TraceRow } from "../../queries/traces"
 import { TracesSearch } from "../../route/search"
-import { type Search, SortKey, traceHrefFrom } from "./list-derive"
+import { canSortByDuration, type Search, SortKey, traceHrefFrom } from "./list-derive"
 
 /** One rendered row of the virtual window. */
 export const VirtualRow = Schema.Struct({ index: Schema.Number, start: Schema.Number, end: Schema.Number })
@@ -129,9 +129,12 @@ export type TableMessages<M> = Readonly<{
 	onShowNoise: M
 }>
 
-/** The columns a click sorts by. The per-span list has no trace to count, so its Spans stays plain. */
+/**
+ * The columns a click sorts by. The per-span list has no trace to count, so its Spans stays plain;
+ * Duration does while a span count bound or a root filter has the trace index answer the list.
+ */
 const sortKeyOf = (column: Column, search: Search): SortKey | undefined => {
-	if (column.id === "durationMs") return "durationMs"
+	if (column.id === "durationMs") return canSortByDuration(search) ? "durationMs" : undefined
 	return column.id === "spanCount" && (search.rootOnly ?? true) ? "spanCount" : undefined
 }
 

@@ -4,6 +4,7 @@ import { Component } from "effect/ui"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import { defineNativePage } from "../../island"
 import {
+	EMPTY_FACETS,
 	EMPTY_PAGE,
 	FIXTURE_FAILURE,
 	FIXTURE_TRUNCATED_TRACE,
@@ -35,6 +36,8 @@ const ITEMS = [
 	"rollout",
 	"filtered",
 	"missing-root",
+	"only-rootless",
+	"pin-conflict",
 	"span-count",
 	"too-wide",
 	"peek",
@@ -70,7 +73,13 @@ const WORST_ROWS = Arr.map(ROWS, (row, index) =>
 		: row,
 )
 
-type State = Readonly<{ search: Search; fixture: TracesListFixture; model?: Partial<TracesListModel> }>
+type State = Readonly<{
+	search: Search
+	fixture: TracesListFixture
+	model?: Partial<TracesListModel>
+	/** The org's namespace pin; none unless the state is about it. */
+	pinnedNamespace?: string
+}>
 
 const stateOf = (item: Item, data: LabData): State => {
 	const rows = data === "worst" ? WORST_ROWS : ROWS
@@ -130,6 +139,19 @@ const stateOf = (item: Item, data: LabData): State => {
 					rootCounts: { ok: { stored: 48, missing: 12, unknown: 0 } },
 				},
 			}
+		// The window holds no stored root: the facets are empty and the rail keeps its one filter.
+		case "only-rootless":
+			return {
+				search: {},
+				fixture: {
+					list: { ok: EMPTY_PAGE },
+					facets: { ok: EMPTY_FACETS },
+					rootCounts: { ok: { stored: 0, missing: 12, unknown: 0 } },
+				},
+			}
+		// A saved or pasted `root=missing` while the org is pinned to a namespace.
+		case "pin-conflict":
+			return { search: { root: "missing" }, fixture: loaded, pinnedNamespace: "shop" }
 		case "span-count":
 			return { search: { minSpanCount: 10, sortBy: "spanCount", sortDir: "desc" }, fixture: loaded }
 		case "too-wide":
@@ -167,7 +189,17 @@ export const lab = nativeShellLab("Traces", {
 		return defineNativePage(
 			"TracesList",
 			component.pipe(Component.provide([...tracesListIslandLayers(state.fixture)])),
-			{ ...tracesListPageSpec, props: (_route, envelope) => ({ search: state.search, ...envelope }) },
+			{
+				...tracesListPageSpec,
+				props: (_route, envelope) => ({
+					search: state.search,
+					...envelope,
+					context: {
+						...envelope.context,
+						pinnedNamespace: state.pinnedNamespace ?? envelope.context.pinnedNamespace,
+					},
+				}),
+			},
 		)
 	},
 })

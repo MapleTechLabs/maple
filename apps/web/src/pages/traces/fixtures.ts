@@ -398,6 +398,18 @@ export const FIXTURE_FACETS: TracesFacets = {
 	durationStats: { minDurationMs: 77, maxDurationMs: 336, p50DurationMs: 180, p95DurationMs: 320 },
 }
 
+/** A window with no stored root: every facet reads stored roots, so each comes back empty. */
+export const EMPTY_FACETS: TracesFacets = {
+	services: [],
+	spanNames: [],
+	httpMethods: [],
+	httpStatusCodes: [],
+	deploymentEnvs: [],
+	namespaces: [],
+	errorCount: 0,
+	durationStats: { minDurationMs: 0, maxDurationMs: 0, p50DurationMs: 0, p95DurationMs: 0 },
+}
+
 export const FIXTURE_ROOT_COUNTS: TraceRootCounts = { stored: 8, missing: 2, unknown: 0 }
 
 /** What the list's reads answer (loaded by default) and the saved views. */

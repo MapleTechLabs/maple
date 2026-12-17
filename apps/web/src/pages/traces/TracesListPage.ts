@@ -108,6 +108,7 @@ import {
 import { ReadSignalPresence } from "../../queries/users"
 import { ReadWhereKeyValues } from "../../queries/where-values"
 import {
+	canSortByDuration,
 	excludedOf,
 	type Facet,
 	hasSidebarFilters,
@@ -293,6 +294,13 @@ type WindowResult = AsyncResult.AsyncResult<
 const isTooWide = (search: Search, window: WindowResult): boolean =>
 	AsyncResult.isSuccess(window) && readsTraceIndex(search) && !fitsTraceIndex(window.value.window)
 
+/**
+ * The org pin filters on the root span's namespace, which a trace with no stored root lacks. The
+ * engine refuses the two together, so nothing is asked until one of them goes.
+ */
+const isPinConflict = (search: Search, pinnedNamespace: string | null): boolean =>
+	pinnedNamespace !== null && listsRootless(search)
+
 const TracesListDef = Html.component({
 	name: "TracesListPage",
 	props: TracesListProps,
@@ -325,7 +333,9 @@ const TracesListDef = Html.component({
 		list: {
 			query: ListTraces,
 			args: ({ props, queries }) =>
-				AsyncResult.isSuccess(queries.window) && !isTooWide(props.search, queries.window)
+				AsyncResult.isSuccess(queries.window) &&
+				!isTooWide(props.search, queries.window) &&
+				!isPinConflict(props.search, props.context.pinnedNamespace)
 					? {
 							orgId: props.context.orgId,
 							search: listSearchOf(props.search),
@@ -544,25 +554,28 @@ const LoadedRail = (
 	isWaiting: boolean,
 ) => {
 	const hasFilters = hasSidebarFilters(search)
-	if (!hasFilters && facets.services.length === 0) return FilterSidebarEmpty(h)
 	const isRootOnly = search.rootOnly ?? true
 	const isRootless = listsRootless(search)
+	// A namespace pin filters on the root span, which these traces do not have.
+	const offersMissingRoot = isRootOnly && (pinnedNamespace === null || isRootless)
+	const missingCount = Option.match(rootCounts, { onNone: () => 0, onSome: (counts) => counts.missing })
+	// The facets read stored roots: a window that holds only rootless traces has none of them.
+	const hasNothing = !hasFilters && facets.services.length === 0
+	if (hasNothing && !(offersMissingRoot && missingCount > 0)) return FilterSidebarEmpty(h)
 	const serviceFilter = FacetFilter(h, model, search, "Service", "services", facets.services, {
 		isSearchable: true,
 		colorOf: getServiceColor,
 		// The facets count traces with a stored root: beside rootless traces they would be wrong.
 		showCounts: !isRootless,
 	})
-	// A namespace pin filters on the root span, which these traces do not have.
-	const missingRootFilter =
-		isRootOnly && (pinnedNamespace === null || isRootless)
-			? SingleCheckboxFilter(h, {
-					title: "Missing root span",
-					isChecked: search.root === "missing",
-					onToggle: TracesListMessage.ToggledMissingRoot(),
-					count: Option.getOrUndefined(Option.map(rootCounts, (counts) => counts.missing)),
-				})
-			: null
+	const missingRootFilter = offersMissingRoot
+		? SingleCheckboxFilter(h, {
+				title: "Missing root span",
+				isChecked: search.root === "missing",
+				onToggle: TracesListMessage.ToggledMissingRoot(),
+				count: Option.getOrUndefined(Option.map(rootCounts, (counts) => counts.missing)),
+			})
+		: null
 	const rootOnlyFilter = SingleCheckboxFilter(h, {
 		title: "Root traces only",
 		isChecked: isRootOnly,
@@ -572,6 +585,12 @@ const LoadedRail = (
 		h,
 		hasFilters ? { onClear: TracesListMessage.ClickedClearSidebarFilters() } : {},
 	)
+	// Nothing else to offer yet: the one filter that reaches the traces this window does hold.
+	if (hasNothing)
+		return FilterSidebarFrame(h, { isWaiting }).children(
+			header,
+			...FilterSidebarBody(h, "traces-filters", [missingRootFilter]),
+		)
 	// A trace with no stored root has no root span to filter on: only what the index knows stays.
 	if (isRootless)
 		return FilterSidebarFrame(h, { isWaiting }).children(
@@ -818,8 +837,37 @@ const TooWideNotice = (h: H) =>
 			),
 	)
 
-const TableArea = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) =>
-	isTooWide(props.search, queries.window) ? TooWideNotice(h) : LoadedTableArea(h, model, props, queries)
+/** In place of the table when the list of traces with no root meets the org's namespace pin. */
+const PinConflictNotice = (h: H, namespace: string) =>
+	VStack(h, { gap: "4", grow: true, className: "min-h-0" }).children(
+		h.div
+			.class("rounded-md border")
+			.children(
+				Empty(h).children(
+					EmptyHeader(h).children(
+						EmptyTitle(h).children("This list can't be narrowed to a pinned namespace"),
+						EmptyDescription(h).children(
+							`A trace with no root span has no root to read a namespace from, so the pin on "${namespace}" can't apply here. Clear the pin to list these traces.`,
+						),
+					),
+					EmptyContent(h).children(
+						Button(h, { size: "sm" }, ["Clear namespace pin"]).on(
+							"click",
+							TracesListMessage.ClickedClearNamespacePin(),
+						),
+					),
+				),
+			),
+	)
+
+const TableArea = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) => {
+	const pinnedNamespace = props.context.pinnedNamespace
+	if (pinnedNamespace !== null && isPinConflict(props.search, pinnedNamespace))
+		return PinConflictNotice(h, pinnedNamespace)
+	return isTooWide(props.search, queries.window)
+		? TooWideNotice(h)
+		: LoadedTableArea(h, model, props, queries)
+}
 
 const LoadedTableArea = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) =>
 	AsyncResult.matchWithError(queries.list, {
@@ -1273,6 +1321,8 @@ export const TracesListPageNoDeps = TracesListDef.make({
 		ClickedClearWhereClause: ($) => $.run(navigate(clearedWhereClause($.props.search))),
 		// Same column toggles direction; a new column starts at desc.
 		ClickedSort: ($, { key }) => {
+			// The header offers no duration sort over an index search: the engine would refuse it.
+			if (key === "durationMs" && !canSortByDuration($.props.search)) return $.model
 			const sortBy = $.props.search.sortBy ?? "timestamp"
 			const sortDir = $.props.search.sortDir ?? "desc"
 			return $.run(

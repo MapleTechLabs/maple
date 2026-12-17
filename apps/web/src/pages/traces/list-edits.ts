@@ -45,11 +45,18 @@ export const durationDraftOf = (search: Search) => ({
 	max: formatCompact(search.maxDurationMs, "ms"),
 })
 
-/** A reversed pair is swapped; a bound under one span is no bound. */
+/** The trace index holds no duration: a search it answers cannot keep a duration sort. */
+const withoutDurationSort = (search: Search): Search =>
+	search.sortBy === "durationMs" ? { ...search, sortBy: undefined, sortDir: undefined } : search
+
+/** A reversed pair is swapped; a bound under one span is no bound. A bound set drops a duration sort. */
 export const withSpanCount = (search: Search, min: number | undefined, max: number | undefined): Search => {
 	const bound = (value: number | undefined) => (value !== undefined && value >= 1 ? value : undefined)
 	const [low, high] = min !== undefined && max !== undefined && min > max ? [max, min] : [min, max]
-	return { ...search, minSpanCount: bound(low), maxSpanCount: bound(high) }
+	const next = { ...search, minSpanCount: bound(low), maxSpanCount: bound(high) }
+	return next.minSpanCount === undefined && next.maxSpanCount === undefined
+		? next
+		: withoutDurationSort(next)
 }
 
 export const spanCountDraftOf = (search: Search) => ({
@@ -62,16 +69,15 @@ export const spanCountDraftOf = (search: Search) => ({
  * on, so only the service filters, the span count bounds and the window stay; a duration sort
  * goes too, since the trace index holds no duration.
  */
-export const withMissingRoot = (search: Search): Search => ({
-	...clearedWhereClause(search),
-	services: search.services,
-	serviceMatchMode: search.serviceMatchMode,
-	excludedServices: search.excludedServices,
-	rootOnly: undefined,
-	root: "missing",
-	sortBy: search.sortBy === "durationMs" ? undefined : search.sortBy,
-	sortDir: search.sortBy === "durationMs" ? undefined : search.sortDir,
-})
+export const withMissingRoot = (search: Search): Search =>
+	withoutDurationSort({
+		...clearedWhereClause(search),
+		services: search.services,
+		serviceMatchMode: search.serviceMatchMode,
+		excludedServices: search.excludedServices,
+		rootOnly: undefined,
+		root: "missing",
+	})
 
 export const withoutMissingRoot = (search: Search): Search => ({ ...search, root: undefined })
 
