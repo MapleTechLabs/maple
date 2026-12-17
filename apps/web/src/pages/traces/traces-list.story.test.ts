@@ -363,6 +363,31 @@ describe("traces list: span count and the root state", () => {
 			}),
 		))
 
+	it("leaving the root-only list drops the filters only the trace index answers", () =>
+		story(
+			Effect.gen(function* () {
+				const missing = yield* entered({ root: "missing", services: ["checkout"] })
+				missing.send(TracesListMessage.ToggledRootOnly())
+				const perSpan = navigated(missing).params
+				assert.strictEqual(perSpan.get("rootOnly"), "false")
+				assert.isNull(perSpan.get("root"))
+				assert.strictEqual(perSpan.get("services"), '["checkout"]')
+
+				const bounded = yield* entered({ minSpanCount: 10, sortBy: "spanCount", sortDir: "desc" })
+				bounded.send(TracesListMessage.ToggledRootOnly())
+				const plain = navigated(bounded).params
+				assert.isNull(plain.get("minSpanCount"))
+				assert.isNull(plain.get("sortBy"))
+
+				// Back to the root-only list: nothing comes back with it.
+				const back = yield* entered({ rootOnly: false, sortBy: "durationMs", sortDir: "asc" })
+				back.send(TracesListMessage.ToggledRootOnly())
+				const rooted = navigated(back).params
+				assert.isNull(rooted.get("rootOnly"))
+				assert.strictEqual(rooted.get("sortBy"), "durationMs")
+			}),
+		))
+
 	it("setting a span count bound drops a duration sort, which the trace index cannot answer", () =>
 		story(
 			Effect.gen(function* () {

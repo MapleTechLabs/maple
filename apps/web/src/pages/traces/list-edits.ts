@@ -81,6 +81,22 @@ export const withMissingRoot = (search: Search): Search =>
 
 export const withoutMissingRoot = (search: Search): Search => ({ ...search, root: undefined })
 
+/**
+ * "Root traces only" flipped. The per-span list reads no trace index: it applies no root filter,
+ * no span count bound and no span count sort, and its rail hides their controls, so they go.
+ */
+export const withRootOnlyToggled = (search: Search): Search => {
+	if (!(search.rootOnly ?? true)) return { ...search, rootOnly: undefined }
+	const perSpan = {
+		...search,
+		rootOnly: false,
+		root: undefined,
+		minSpanCount: undefined,
+		maxSpanCount: undefined,
+	}
+	return perSpan.sortBy === "spanCount" ? { ...perSpan, sortBy: undefined, sortDir: undefined } : perSpan
+}
+
 /** The toolbar search's text: one root span name matched by `contains`, else none. */
 export const spanSearchTextOf = (search: Search): string =>
 	search.spanNameMatchMode === "contains" && search.spanNames?.length === 1

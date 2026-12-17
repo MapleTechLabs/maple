@@ -132,6 +132,7 @@ import {
 	withDuration,
 	withMissingRoot,
 	withoutMissingRoot,
+	withRootOnlyToggled,
 	withSpanCount,
 	withSpanSearch,
 } from "./list-edits"
@@ -1192,13 +1193,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 					hasError: $.props.search.hasError === true ? undefined : true,
 				}),
 			),
-		ToggledRootOnly: ($) =>
-			$.run(
-				navigate({
-					...$.props.search,
-					rootOnly: ($.props.search.rootOnly ?? true) ? false : undefined,
-				}),
-			),
+		ToggledRootOnly: ($) => $.run(navigate(withRootOnlyToggled($.props.search))),
 		ToggledHideNoise: ($) =>
 			$.run(
 				navigate({
