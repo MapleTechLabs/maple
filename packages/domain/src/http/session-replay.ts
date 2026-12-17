@@ -1,6 +1,6 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { Schema } from "effect"
-import { SessionId, TraceId, UserId } from "@maple/primitives"
+import { TraceId } from "@maple/primitives"
 import { SessionTag, TinybirdDateTime } from "../query-engine"
 import { AuditedRead } from "./audit-log"
 import { SessionAuthorization } from "./current-tenant"
@@ -9,46 +9,6 @@ import { warehouseHttpErrors } from "./warehouse"
 import { EndpointAccess, requires } from "./endpoint-access"
 
 // Session replay schemas shared by the v2 contract and the internal replay group.
-
-export const SessionReplayListItem = Schema.Struct({
-	sessionId: SessionId,
-	startTime: Schema.String,
-	endTime: Schema.NullOr(Schema.String),
-	durationMs: Schema.NullOr(Schema.Number),
-	status: Schema.String,
-	/** Heartbeat-refreshed. Read it with `status`: a session whose tab died without
-	 *  sending its unload row stays `"active"` for the rest of its retention, so
-	 *  `status` alone cannot say whether a session is happening now. */
-	lastActivityAt: Schema.NullOr(Schema.String),
-	userId: Schema.NullOr(UserId),
-	// identify() identity. `""` when the session was never identified (including
-	// every session recorded before the SDK had identify()) — the list falls back
-	// to its session-id/host line, so an empty value is a display state, not a gap.
-	userName: Schema.String,
-	userEmail: Schema.String,
-	groupId: Schema.String,
-	groupName: Schema.String,
-	/** Persistent per-browser id — equal across a visitor's marketing and app sessions. */
-	visitorId: Schema.String,
-	/** Acquisition source captured at session start; `""` when there was none. */
-	utmSource: Schema.String,
-	/** Entry pathname (no query/hash). Note `urlInitial` is the *latest* URL. */
-	entryPath: Schema.String,
-	urlInitial: Schema.String,
-	browserName: Schema.String,
-	osName: Schema.String,
-	deviceType: Schema.String,
-	country: Schema.String,
-	serviceName: Schema.String,
-	pageViews: Schema.Number,
-	clickCount: Schema.Number,
-	errorCount: Schema.Number,
-	traceCount: Schema.Number,
-	/** The SDK's `maple.session.recorded` marker. `"true"` / `"false"`, or `""`
-	 *  for sessions written before the SDK stamped it — treat that as unknown,
-	 *  not as "not recorded". */
-	recorded: Schema.String,
-})
 
 export class ReplaysFacetsRequest extends Schema.Class<ReplaysFacetsRequest>("ReplaysFacetsRequest")({
 	startTime: TinybirdDateTime,

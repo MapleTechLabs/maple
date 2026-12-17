@@ -11,7 +11,7 @@ import { definedFields } from "@maple/views/testing/render"
 import { AttachConnectableFlowCanvas } from "@maple/views/kit/flow/FlowCanvas"
 import { DEFAULT_GESTURES } from "@maple/views/service-map/xyflow/attach"
 import { Message as CanvasMessage } from "@maple/views/service-map/xyflow/canvas"
-import { Number as Num, Array as Arr, Effect } from "effect"
+import { Number as Num, Array as Arr, Effect, Option } from "effect"
 import { ORG } from "../../../../kit/alert-test-rows"
 import { CHAINS, DESTINATIONS, FLOW, RULES, STATUS_PAGES } from "../../model/flows/test-fixtures"
 import { CloseRailSheet, LeavePage, Navigate, ShowToast } from "../../../../app-requests"
@@ -73,7 +73,12 @@ const queriesOf = (answers: FlowAnswers) =>
 	definedFields({
 		existing: answers.flowId === undefined ? undefined : okOf(answers.existing),
 		lastRun: answers.flowId === undefined ? undefined : okOf(answers.runs),
-		rules: answers.rules === undefined ? undefined : { _tag: "Rows" as const, rows: answers.rules },
+		rules: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(answers.rules), (rules) => ({
+				_tag: "Rows" as const,
+				rows: rules,
+			})),
+		),
 		destinations: answers.destinations,
 		chains: okOf(answers.chains),
 		statusPages: okOf(answers.statusPages),

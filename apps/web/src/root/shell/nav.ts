@@ -1,5 +1,5 @@
 import { KUBERNETES_ROOT, KUBERNETES_VIEWS } from "../../pages/infra/model/kubernetes/views"
-import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str, Option } from "effect"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { PROVIDERS } from "../../kit/providers"
 
@@ -74,7 +74,10 @@ const providerItem = (id: InfraProvider, iconColor?: string): NavSubItem => ({
 	title: PROVIDERS[id].name,
 	href: PROVIDERS[id].infraHref,
 	icon: PROVIDERS[id].icon,
-	...(iconColor !== undefined && { iconColor }),
+	...Option.match(Option.fromUndefinedOr(iconColor), {
+		onNone: () => undefined,
+		onSome: (iconColor) => ({ iconColor }),
+	}),
 	surfaces: [id],
 })
 

@@ -129,16 +129,15 @@ export const readsOf = ({ search, window, orgId, presence, status, searchSorts }
 				pages: { orgId, startTime, endTime, ...filters, limit: PAGES_LIMIT },
 				previousSummary: { orgId, ...previous, ...filters },
 				previousPageviews: { orgId, ...previous, ...filters, bucketSeconds },
-				traceSamples:
-					filters.eventName === undefined
-						? undefined
-						: {
-								orgId,
-								eventName: filters.eventName,
-								startTime,
-								endTime,
-								limit: TRACE_SAMPLES_LIMIT,
-							},
+				traceSamples: Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(filters.eventName), (eventName) => ({
+						orgId,
+						eventName,
+						startTime,
+						endTime,
+						limit: TRACE_SAMPLES_LIMIT,
+					})),
+				),
 				searchStatus: { orgId },
 			}
 		: {}

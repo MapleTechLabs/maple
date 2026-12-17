@@ -1,4 +1,4 @@
-import type { IconNode } from "./icons.generated"
+import { type IconNode, strokeIcon } from "./icon-node.helpers"
 
 /**
  * The trees the kit's own controls draw (a dialog's close, an input's magnifier, a spinner, a menu's
@@ -6,160 +6,22 @@ import type { IconNode } from "./icons.generated"
  * ship every icon.
  */
 
-export const ChevronExpandYIcon = [
-	"svg",
-	[
-		["xmlns", "http://www.w3.org/2000/svg"],
-		["viewBox", "0 0 24 24"],
-		["width", "7777"],
-		["height", "7777"],
-		["class", "__icon_class__"],
-		["fill", "none"],
-		["aria-hidden", "true"],
-	],
-	[
-		[
-			"path",
-			[
-				["d", "M12 2.01001L12 2.00001"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M12 22L12 22.01"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M10 4.01001L10 4.00001"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M10 20L10 20.01"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M14 4.01001L14 4.00001"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M14 20L14 20.01"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M16 6.01001L16 6.00001"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M16 18L16 18.01"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M18 8.01001L18 8.00001"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M18 16L18 16.01"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M8 6.01001L8 6.00001"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M8 18L8 18.01"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M6 8.01001L6 8.00001"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M6 16L6 16.01"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-	],
-] as const satisfies IconNode
+export const ChevronExpandYIcon = strokeIcon(
+	"M12 2.01001L12 2.00001",
+	"M12 22L12 22.01",
+	"M10 4.01001L10 4.00001",
+	"M10 20L10 20.01",
+	"M14 4.01001L14 4.00001",
+	"M14 20L14 20.01",
+	"M16 6.01001L16 6.00001",
+	"M16 18L16 18.01",
+	"M18 8.01001L18 8.00001",
+	"M18 16L18 16.01",
+	"M8 6.01001L8 6.00001",
+	"M8 18L8 18.01",
+	"M6 8.01001L6 8.00001",
+	"M6 16L6 16.01",
+)
 
 export const LoaderIcon = [
 	"svg",
@@ -308,515 +170,62 @@ export const LoaderIcon = [
 	],
 ] as const satisfies IconNode
 
-export const MagnifierIcon = [
-	"svg",
-	[
-		["xmlns", "http://www.w3.org/2000/svg"],
-		["viewBox", "0 0 24 24"],
-		["width", "7777"],
-		["height", "7777"],
-		["class", "__icon_class__"],
-		["fill", "none"],
-		["aria-hidden", "true"],
-	],
-	[
-		[
-			"path",
-			[
-				["d", "M15 19H7"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M15 3L7 3"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M3 15L3 7"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M19 15L19 7"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M19 19L19 19.01"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M21 21L21 21.01"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M5 17L5 17.01"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M17 17L17 17.01"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M17 5L17 5.01"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M5 5L5 5.01"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-	],
-] as const satisfies IconNode
+export const MagnifierIcon = strokeIcon(
+	"M15 19H7",
+	"M15 3L7 3",
+	"M3 15L3 7",
+	"M19 15L19 7",
+	"M19 19L19 19.01",
+	"M21 21L21 21.01",
+	"M5 17L5 17.01",
+	"M17 17L17 17.01",
+	"M17 5L17 5.01",
+	"M5 5L5 5.01",
+)
 
-export const XmarkIcon = [
-	"svg",
-	[
-		["xmlns", "http://www.w3.org/2000/svg"],
-		["viewBox", "0 0 24 24"],
-		["width", "7777"],
-		["height", "7777"],
-		["class", "__icon_class__"],
-		["fill", "none"],
-		["aria-hidden", "true"],
-	],
-	[
-		[
-			"path",
-			[
-				["d", "M20.0001 20L20 20"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M4.00006 20L4.00006 20.0001"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M18.0001 18L18 18"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M6.00006 18L6.00006 18.0001"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M16.0001 16L16 16"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M8.00006 16L8.00006 16.0001"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M14.0001 14L14 14"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M10.0001 14L10.0001 14.0001"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M12.0001 12L12 12"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M14.0001 10L14.0001 10.0001"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M10.0001 10L10 10"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M16.0001 8L16.0001 8.0001"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M8.00012 8L8.00002 8"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M18.0001 6L18.0001 6.0001"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M6.00012 6L6.00002 6"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M20.0001 4L20.0001 4.0001"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M4.00012 4L4.00002 4"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-	],
-] as const satisfies IconNode
+export const XmarkIcon = strokeIcon(
+	"M20.0001 20L20 20",
+	"M4.00006 20L4.00006 20.0001",
+	"M18.0001 18L18 18",
+	"M6.00006 18L6.00006 18.0001",
+	"M16.0001 16L16 16",
+	"M8.00006 16L8.00006 16.0001",
+	"M14.0001 14L14 14",
+	"M10.0001 14L10.0001 14.0001",
+	"M12.0001 12L12 12",
+	"M14.0001 10L14.0001 10.0001",
+	"M10.0001 10L10 10",
+	"M16.0001 8L16.0001 8.0001",
+	"M8.00012 8L8.00002 8",
+	"M18.0001 6L18.0001 6.0001",
+	"M6.00012 6L6.00002 6",
+	"M20.0001 4L20.0001 4.0001",
+	"M4.00012 4L4.00002 4",
+)
 
-export const ChevronDownIcon = [
-	"svg",
-	[
-		["xmlns", "http://www.w3.org/2000/svg"],
-		["viewBox", "0 0 24 24"],
-		["width", "7777"],
-		["height", "7777"],
-		["class", "__icon_class__"],
-		["fill", "none"],
-		["aria-hidden", "true"],
-	],
-	[
-		[
-			"path",
-			[
-				["d", "M12 16.99L12 17"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M10 14.99L10 15"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M14 14.99L14 15"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M16 12.99L16 13"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M8 12.99L8 13"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M6 10.99L6 11"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M18 10.99L18 11"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M20 8.98999L20 8.99999"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M4 8.98999L4 8.99999"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-	],
-] as const satisfies IconNode
+export const ChevronDownIcon = strokeIcon(
+	"M12 16.99L12 17",
+	"M10 14.99L10 15",
+	"M14 14.99L14 15",
+	"M16 12.99L16 13",
+	"M8 12.99L8 13",
+	"M6 10.99L6 11",
+	"M18 10.99L18 11",
+	"M20 8.98999L20 8.99999",
+	"M4 8.98999L4 8.99999",
+)
 
-export const ChevronRightIcon = [
-	"svg",
-	[
-		["xmlns", "http://www.w3.org/2000/svg"],
-		["viewBox", "0 0 24 24"],
-		["width", "7777"],
-		["height", "7777"],
-		["class", "__icon_class__"],
-		["fill", "none"],
-		["aria-hidden", "true"],
-	],
-	[
-		[
-			"path",
-			[
-				["d", "M16.99 12H17"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M14.99 10H15"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M14.99 14H15"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M12.99 16H13"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M12.99 8H13"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M10.99 6H11"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M10.99 18H11"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M8.99 20H9"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-		[
-			"path",
-			[
-				["d", "M8.99 4H9"],
-				["stroke", "currentColor"],
-				["stroke-width", "2"],
-				["stroke-linecap", "square"],
-			],
-			[],
-		],
-	],
-] as const satisfies IconNode
+export const ChevronRightIcon = strokeIcon(
+	"M16.99 12H17",
+	"M14.99 10H15",
+	"M14.99 14H15",
+	"M12.99 16H13",
+	"M12.99 8H13",
+	"M10.99 6H11",
+	"M10.99 18H11",
+	"M8.99 20H9",
+	"M8.99 4H9",
+)
 
 export const MapleMark = [
 	"svg",

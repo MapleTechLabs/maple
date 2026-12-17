@@ -27,7 +27,6 @@ import type { Runtimes } from "./derive"
 import { TelemetryMessage as Message } from "./messages"
 import type { Clock } from "./view-exposure"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -112,8 +111,7 @@ const REPLACED_MARK: Mark = {
 
 const statusCell = (h: H, entry: RuntimeEntry) => {
 	const mark = entry.replaced ? REPLACED_MARK : markOf(entry)
-	return h.div
-		.class(vstackClass({ gap: "1", align: "start", shrink: true }))
+	return VStack(h, { gap: "1", align: "start", shrink: true })
 		.attr("title", !(mark.title === undefined) ? mark.title : undefined)
 		.children(
 			Badge(h, { variant: mark.variant }).children(mark.label),

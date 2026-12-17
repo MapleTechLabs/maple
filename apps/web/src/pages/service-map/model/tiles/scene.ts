@@ -1195,7 +1195,9 @@ export function startScene(canvas: HTMLCanvasElement, initial: SceneInput, event
 		return Option.getOrNull(
 			Option.flatMap(hit, ({ object, point }) => {
 				const id = tileIds.get(object)
-				const view = id === undefined ? undefined : tiles.get(id)
+				const view = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(id), (id) => tiles.get(id)),
+				)
 				if (id === undefined || view === undefined) return Option.none()
 				const local = point.clone().sub(view.group.position)
 				return Option.some({ id, at: [local.x, local.y, local.z] as const })

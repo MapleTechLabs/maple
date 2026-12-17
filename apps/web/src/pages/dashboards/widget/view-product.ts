@@ -3,7 +3,6 @@
 /** The funnel and paths panels' shared rows: query A's shell, add-ons, population filter, count by, window, breakdown. */
 import type { View } from "effect/ui"
 import { FUNNEL_SESSION_DIMENSION_LABEL, type FunnelPopulationFilterField } from "@maple/query-model"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { Button } from "@maple/views/kit/Button"
 import { FilterChip } from "@maple/views/kit/FilterChip"
 import { Icon } from "@maple/views/kit/Icon"
@@ -13,7 +12,6 @@ import type { SelectOption } from "@maple/views/kit/Select"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, Option, String as Str } from "effect"
 import {
 	FUNNEL_KEY_BY_OPTIONS,
@@ -80,7 +78,7 @@ export const panelShell = (
 								size: "icon-xs",
 								label: isCollapsed ? "Expand query" : "Collapse query",
 								hasTooltip: false,
-								className: typographyClass({ tone: "muted", hoverTone: "foreground" }),
+								tone: "muted",
 							},
 							[Icon(h, isCollapsed ? "ChevronRightIcon" : "ChevronDownIcon")],
 						).on("click", Msg.ToggledProductPanel()),
@@ -162,7 +160,7 @@ export const populationFilter = (
 			.children(
 				parsed.ok
 					? "Only persons with a session matching these dimensions take part."
-					: h.span.class(TONE_TEXT.crit).children(parsed.error),
+					: Typography(h, { tone: "error" }).children(parsed.error),
 			),
 	)
 }

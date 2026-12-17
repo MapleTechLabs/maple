@@ -38,39 +38,68 @@ import {
 	createAlertHref,
 	LinkedMetaRow,
 	logsHrefForResource,
+	metricExplorerHref,
 	RailLinksGroup,
 	tracesHrefForResource,
 } from "../kit/DetailPivots"
 import { PodTable } from "../kit/PodTable"
 import { failureOf, valueOf } from "../kit/results"
+import { InfraNoDataGuide } from "../kit/InfraNoDataGuide"
 import { StackedMetricsPanel } from "../kit/StackedMetricsPanel"
 
 type Summary = NonNullable<NodeSummary>
 type SummaryRead = AsyncResult.AsyncResult<NodeSummary, LoadFailure>
 
 export const NODE_METRIC_STRIPS: ReadonlyArray<
-	Readonly<{ metric: NodeMetric; label: string; caption: string; seriesLabel: string }>
+	Readonly<{
+		metric: NodeMetric
+		label: string
+		caption: string
+		seriesLabel: string
+		emptyHint: string
+		metricName: string
+	}>
 > = [
 	{
 		metric: "cpu_utilization",
 		label: "CPU / allocatable",
 		caption: "Share of allocatable CPU",
 		seriesLabel: "CPU / allocatable",
+		emptyHint: "Requires kubeletstats k8s.node.cpu.utilization and k8s_cluster allocatable",
+		metricName: "k8s.node.cpu.usage",
 	},
 	{
 		metric: "memory_utilization",
 		label: "Memory / allocatable",
 		caption: "Share of allocatable memory",
 		seriesLabel: "Memory / allocatable",
+		emptyHint: "Requires kubeletstats memory usage and k8s_cluster allocatable",
+		metricName: "k8s.node.memory.working_set",
 	},
-	{ metric: "cpu_usage", label: "CPU cores", caption: "Absolute cores used", seriesLabel: "CPU usage" },
+	{
+		metric: "cpu_usage",
+		label: "CPU cores",
+		caption: "Absolute cores used",
+		seriesLabel: "CPU usage",
+		emptyHint: "Requires kubeletstats receiver emitting k8s.node.cpu.usage",
+		metricName: "k8s.node.cpu.usage",
+	},
 	{
 		metric: "memory_usage",
 		label: "Memory",
 		caption: "Node working set bytes",
 		seriesLabel: "Memory working set",
+		emptyHint: "Requires kubeletstats receiver emitting k8s.node.memory.working_set",
+		metricName: "k8s.node.memory.working_set",
 	},
-	{ metric: "uptime", label: "Uptime", caption: "Seconds since node boot", seriesLabel: "Uptime" },
+	{
+		metric: "uptime",
+		label: "Uptime",
+		caption: "Seconds since node boot",
+		seriesLabel: "Uptime",
+		emptyHint: "Requires kubeletstats receiver emitting k8s.node.uptime",
+		metricName: "k8s.node.uptime",
+	},
 ]
 
 export type RightPanelInputs = Readonly<{
@@ -165,6 +194,8 @@ const nodeAbsolute = (metric: NodeMetric, summary: Summary | null): ChartAbsolut
 }
 
 export type MetricsAreaInputs<M> = Readonly<{
+	nodeName: string
+	timeSearch: TimeSearch
 	/** The node's summary, for the allocatable a utilization chart divides by. */
 	summary: Summary | null
 	series: Readonly<Record<NodeMetric, SeriesRead>>
@@ -173,6 +204,7 @@ export type MetricsAreaInputs<M> = Readonly<{
 	theme: ThemeColors | null
 	runtime: ChartRuntime
 	timeZone: string
+	onOpenInstall: M
 	onChart: (metric: NodeMetric, message: Chart.Message) => M
 	onLinkedCursor: (message: LinkedCursorMessage) => M
 }>
@@ -181,11 +213,22 @@ export type MetricsAreaInputs<M> = Readonly<{
 export const MetricsArea = <M>(h: Html.H<M>, inputs: MetricsAreaInputs<M>) =>
 	StackedMetricsPanel(h, {
 		idPrefix: "node",
+		emptyGuide: InfraNoDataGuide(h, {
+			target: { kind: "node", nodeName: inputs.nodeName },
+			timeSearch: inputs.timeSearch,
+			onOpenInstall: inputs.onOpenInstall,
+		}),
 		strips: Arr.map(NODE_METRIC_STRIPS, (strip) => ({
 			...strip,
 			series: inputs.series[strip.metric],
 			absolute: nodeAbsolute(strip.metric, inputs.summary),
 			showThreshold: strip.metric === "cpu_utilization" || strip.metric === "memory_utilization",
+			exploreHref: metricExplorerHref({
+				metricName: strip.metricName,
+				attributes: [["k8s.node.name", inputs.nodeName]],
+				timeSearch: inputs.timeSearch,
+			}),
+			exploreLabel: `Open ${strip.metricName} in Metrics Explorer`,
 		})),
 		charts: inputs.charts,
 		initChart: inputs.initChart,

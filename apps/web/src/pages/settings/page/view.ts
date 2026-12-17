@@ -3,6 +3,7 @@
 /** The `/settings` frame: the nav rail, the header, the page note and the locked or empty states. */
 import type { Html } from "effect/ui/html"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { LinkButton } from "@maple/views/kit/Button"
 import {
 	Empty,
@@ -16,7 +17,6 @@ import {
 import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { AppRoute, hrefOf } from "../../../route"
-import { INLINE_LINK_CLASS } from "../../../kit/SettingsSection"
 import type { PageNote } from "./state"
 
 const PLANS_HREF = hrefOf(AppRoute.Settings({ search: { tab: "billing" } }))
@@ -53,7 +53,7 @@ export const PageNoteAlert = <M>(h: Html.H<M>, note: PageNote) =>
 				note.reason,
 				note.linksToPlans && " ",
 				note.linksToPlans &&
-					h.a.attrs({ href: PLANS_HREF, class: INLINE_LINK_CLASS }).children("See plans"),
+					TextLink(h, { href: PLANS_HREF, weight: "normal" }).children("See plans"),
 			),
 		),
 	)

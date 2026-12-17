@@ -36,7 +36,7 @@ import { rowToIncidentDocument } from "./AlertReadModelsService"
 import type { NormalizedRule } from "./AlertRuleModel"
 import type { makeAlertRulePersistence } from "./AlertRulesService"
 import type { AlertRuntimeApi } from "./AlertRuntime"
-import { manualResolveNote } from "./delivery/resolution-notes"
+import { manualResolveNote, SILENT_GROUP_RESOLVE_DETAIL } from "./delivery/resolution-notes"
 import type { LivenessVerdict } from "./telemetry-liveness"
 import type { AlertIncidentNotifications, NotificationPreread } from "./alert-incident-notifications"
 import { selectActiveSilences } from "./alert-silence-store"
@@ -50,6 +50,7 @@ import {
 	ruleForResolve,
 	toldNobody,
 	type EvaluatedRule,
+	type LivenessGateDecision,
 	type PreparedIncidentDelivery,
 	type RuleClaim,
 } from "./alert-service-shared"
@@ -460,6 +461,8 @@ export const makeAlertIncidentResolution = (options: {
 		openIncidents: ReadonlyArray<AlertIncidentRow>,
 		pushBudget: IncidentPushBudget,
 		claim: RuleClaim,
+		// Groups a rule that alerts on no data stopped expecting: resolved with no telemetry check.
+		expiredGroups: HashSet.HashSet<string> = HashSet.empty(),
 	) {
 		// Supplied from the tick-head prefetch instead of re-read here. Only incidents whose
 		// group was NOT evaluated survive the filter, and this tick wrote nothing for those, so
@@ -499,6 +502,15 @@ export const makeAlertIncidentResolution = (options: {
 
 		const decisions = yield* Effect.forEach(orphaned, (incident) =>
 			Effect.gen(function* () {
+				if (HashSet.has(expiredGroups, incident.groupKey ?? UNGROUPED_GROUP_KEY)) {
+					const gate: Extract<LivenessGateDecision, { kind: "resolve" }> = {
+						kind: "resolve",
+						reason: SILENT_GROUP_RESOLVE_DETAIL,
+						heldForMs: 0,
+					}
+					// The all-clear must not read "back within its threshold": nothing came back.
+					return Result.succeed({ incident, gate, note: SILENT_GROUP_RESOLVE_DETAIL })
+				}
 				// An uptime group leaves when its monitor is relinked or deleted, never
 				// because telemetry stopped, so there is nothing to probe.
 				const liveness: LivenessVerdict =
@@ -518,7 +530,7 @@ export const makeAlertIncidentResolution = (options: {
 					yield* recordHold(incident, gate, liveness, timestamp, null)
 					return Result.failVoid
 				}
-				return Result.succeed({ incident, gate })
+				return Result.succeed({ incident, gate, note: null })
 			}),
 		)
 		const candidates = Arr.getSuccesses(decisions)
@@ -528,14 +540,17 @@ export const makeAlertIncidentResolution = (options: {
 		// payload (and its chart, a warehouse read per group) only where someone may hear it, and
 		// inside the fenced resolve, which decides. A page that lands after that read gets its
 		// all-clear from the delivery worker, whose late-page check waits on the resolve's lock.
-		const items = Arr.map(candidates, ({ incident, gate }) => ({
+		const items = Arr.map(candidates, ({ incident, gate, note }) => ({
 			incident,
 			gate,
 			resolveRule: ruleForResolve(normalized, incident),
-			evaluation: makeSyntheticResolveEvaluation(
-				normalized,
-				gate.reason ?? "Auto-resolved: group no longer appears in evaluation results",
-			),
+			evaluation: {
+				...makeSyntheticResolveEvaluation(
+					normalized,
+					gate.reason ?? "Auto-resolved: group no longer appears in evaluation results",
+				),
+				...(note === null ? undefined : { resolutionNote: note }),
+			} satisfies EvaluatedRule,
 			resolvedIncident: {
 				...incident,
 				status: "resolved",

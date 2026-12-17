@@ -81,7 +81,10 @@ export const formatSilenceTime = (
 	const time = formatTimeInTimezone(ms, {
 		timeZone,
 		withSeconds: false,
-		...(hourCycle !== undefined && { hourCycle }),
+		...Option.match(Option.fromUndefinedOr(hourCycle), {
+			onNone: () => undefined,
+			onSome: (hourCycle) => ({ hourCycle }),
+		}),
 	})
 	return formatDateInTimezone(ms, { timeZone }) === formatDateInTimezone(nowMs, { timeZone })
 		? time
@@ -107,10 +110,22 @@ export const silenceStatusAt = (silence: V2AlertSilence, nowMs: number): V2Alert
 	nowMs < startsAtMs(silence) ? "scheduled" : nowMs < endsAtMs(silence) ? "active" : "ended"
 
 const toDomainMatchers = (matchers: V2AlertSilenceMatchers): AlertSilenceMatchers => ({
-	...(matchers.rule_ids === undefined ? undefined : { ruleIds: matchers.rule_ids }),
-	...(matchers.tags === undefined ? undefined : { tags: matchers.tags }),
-	...(matchers.services === undefined ? undefined : { services: matchers.services }),
-	...(matchers.environments === undefined ? undefined : { environments: matchers.environments }),
+	...Option.match(Option.fromUndefinedOr(matchers.rule_ids), {
+		onNone: () => undefined,
+		onSome: (rule_ids) => ({ ruleIds: rule_ids }),
+	}),
+	...Option.match(Option.fromUndefinedOr(matchers.tags), {
+		onNone: () => undefined,
+		onSome: (tags) => ({ tags }),
+	}),
+	...Option.match(Option.fromUndefinedOr(matchers.services), {
+		onNone: () => undefined,
+		onSome: (services) => ({ services }),
+	}),
+	...Option.match(Option.fromUndefinedOr(matchers.environments), {
+		onNone: () => undefined,
+		onSome: (environments) => ({ environments }),
+	}),
 })
 
 const byLatestEnd = Order.flip(Order.mapInput(Order.Number, endsAtMs))

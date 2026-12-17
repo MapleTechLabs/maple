@@ -85,17 +85,6 @@ export interface CloudflareZoneLatencyOutput {
 	readonly originP99Ms: number
 }
 
-export interface CloudflareZoneTimeseriesOutput {
-	readonly serviceName: string
-	/** Bucket start, ISO-8601 UTC. */
-	readonly bucket: string
-	readonly requests: number
-	readonly errors5xx: number
-	readonly cacheHits: number
-	readonly bytes: number
-	readonly visits: number
-}
-
 const zoneCounterColumns = ($: ColumnAccessor<typeof Datasources.metricsSum.columns>) => ({
 	requests: CH.sumIf($.Value, $.MetricName.eq("cloudflare.http.requests")),
 	errors5xx: CH.sumIf(
@@ -221,21 +210,6 @@ export function cloudflareZoneTimeseriesSQL(opts: CloudflareFilterOpts = {}) {
 // The poller stores `http.status_class` and `cache.status` on every
 // `cloudflare.http.requests` row, so a single zone supports bucketed
 // breakdowns by either dimension plus a latency-percentile timeseries.
-
-export interface CloudflareZoneStatusTimeseriesOutput {
-	/** Bucket start, ISO-8601 UTC. */
-	readonly bucket: string
-	/** `"2xx"`-style class, `"unknown"` for out-of-range statuses. */
-	readonly statusClass: string
-	readonly requests: number
-}
-
-export interface CloudflareZoneCacheTimeseriesOutput {
-	readonly bucket: string
-	/** Cloudflare's raw lowercase cacheStatus (`hit`, `miss`, `dynamic`, …). */
-	readonly cacheStatus: string
-	readonly requests: number
-}
 
 export interface CloudflareZoneLatencyTimeseriesOutput {
 	readonly bucket: string
@@ -416,14 +390,6 @@ const accountCondition = (
 	opts: CloudflareWorkerDetailOpts,
 ) => (opts.byAccount ? [$.ResourceAttributes.get("cloudflare.account.id").eq(param.string("accountId"))] : [])
 
-export interface CloudflareWorkerOutcomeTimeseriesOutput {
-	/** Bucket start, ISO-8601 UTC. */
-	readonly bucket: string
-	/** Cloudflare's invocation status: success, scriptThrewException, clientDisconnected, … */
-	readonly status: string
-	readonly requests: number
-}
-
 export interface CloudflareWorkerLatencyTimeseriesOutput {
 	readonly bucket: string
 	readonly cpuP50Ms: number
@@ -433,12 +399,6 @@ export interface CloudflareWorkerLatencyTimeseriesOutput {
 	/** Durable Object wall time; 0 for a Worker that binds none. */
 	readonly doWallP50Ms: number
 	readonly doWallP99Ms: number
-}
-
-export interface CloudflareWorkerDurableObjectTimeseriesOutput {
-	readonly bucket: string
-	readonly requests: number
-	readonly errors: number
 }
 
 /** Invocations per bucket split by how they ended (`worker.status`). */

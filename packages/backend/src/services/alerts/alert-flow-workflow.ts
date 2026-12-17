@@ -77,7 +77,8 @@ export const IncidentResolvedDeferred = DurableDeferred.make("incident:resolved"
 
 /** Completed when the triggering signal's breach episode ends (`closeSignalEpisode`). */
 export const TriggerEndedDeferred = DurableDeferred.make("trigger:ended", {
-	success: Schema.Struct({ endedAtMs: Schema.Number }),
+	// `note`: why it ended, when that was not the signal coming back within its threshold.
+	success: Schema.Struct({ endedAtMs: Schema.Number, note: Schema.optionalKey(Schema.String) }),
 })
 
 /** Completed when a person acknowledges the run's incident. */
@@ -1873,7 +1874,14 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 		const monitorOpenIncident = Effect.gen(function* () {
 			const engine = yield* WorkflowEngine.WorkflowEngine
 			const alreadyResolved = yield* engine.deferredResult(IncidentResolvedDeferred)
-			const resolveNote = `Resolved: ${facts.ruleNames.get(payload.triggerRuleId) ?? "the signal"} is back within its threshold`
+			const triggerEnded = yield* engine.deferredResult(TriggerEndedDeferred)
+			const resolveNote = Option.getOrElse(
+				Option.flatMap(triggerEnded, (exit) =>
+					Exit.isSuccess(exit) ? Option.fromNullishOr(exit.value.note) : Option.none(),
+				),
+				() =>
+					`Resolved: ${facts.ruleNames.get(payload.triggerRuleId) ?? "the signal"} is back within its threshold`,
+			)
 			let autoResolvedInTick = false
 			if (Option.isNone(alreadyResolved)) {
 				const currentIncident = yield* ports.readIncident(payload.orgId, payload.runId)

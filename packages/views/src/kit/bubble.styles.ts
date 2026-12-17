@@ -24,7 +24,5 @@ export const bubbleVariants = variants(
 	},
 )
 
-export const bubbleGroupStyles = "flex min-w-0 flex-col gap-2"
-
 export const bubbleContentStyles =
 	"w-fit max-w-full min-w-0 overflow-hidden rounded-none border border-transparent px-2.5 py-2 text-xs leading-relaxed wrap-break-word group-data-[align=end]/bubble:self-end [button]:text-left [button,a]:outline-none [button,a]:focus-visible:border-ring [button,a]:focus-visible:ring-1 [button,a]:focus-visible:ring-ring"

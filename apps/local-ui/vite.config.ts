@@ -1,3 +1,4 @@
+import { uiRuntimeChecks } from "../../scripts/ui-runtime-plugin.mjs"
 import tailwindcss from "@tailwindcss/vite"
 import { defineConfig } from "vite"
 
@@ -8,7 +9,7 @@ const LOCAL_BINARY_URL = process.env.MAPLE_LOCAL_URL ?? "http://127.0.0.1:4318"
 
 export default defineConfig(() => ({
 	resolve: { tsconfigPaths: true },
-	plugins: [tailwindcss()],
+	plugins: [uiRuntimeChecks(), tailwindcss()],
 	build: { outDir: "dist", emptyOutDir: true },
 	server: {
 		proxy: {

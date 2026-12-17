@@ -17,8 +17,9 @@ import {
 } from "@maple/views/kit/charts/InfraMetricChart"
 import {
 	LINKED_CURSOR_STYLE,
+	LINKED_ZOOM_CLASS,
 	type LinkedCursorMessage,
-	MountLinkedCursor,
+	MountLinkedZoom,
 } from "@maple/views/kit/charts/LinkedCursor"
 import { Icon } from "@maple/views/kit/Icon"
 import { Panel } from "@maple/views/kit/Panel"
@@ -38,11 +39,7 @@ import {
 	gcpLineRows,
 } from "../model/gcp/charts"
 import type { BucketPoint } from "../model/gcp/data"
-import {
-	type GcpStripSummary,
-	gcpStripDomain,
-	gcpWorkloadStrips,
-} from "../model/gcp/workload-signals"
+import { type GcpStripSummary, gcpStripDomain, gcpWorkloadStrips } from "../model/gcp/workload-signals"
 import { AppRoute, hrefOf } from "../../../route"
 import { CHART_HEIGHT, ChartCard, ChartCardMessage } from "../../../kit/ChartCard"
 import { SeriesLegend } from "../../../kit/SeriesLegend"
@@ -102,9 +99,9 @@ export const CorrelationStrips = <M>(
 ) => {
 	const strips = gcpWorkloadStrips(service, points, range, maxConnections)
 	const xDomain = gcpStripDomain(points, range.bucketSeconds)
-	return Panel(h, { className: "block" })
+	return Panel(h, { className: cn("block", LINKED_ZOOM_CLASS) })
 		.attr("style", styleText(LINKED_CURSOR_STYLE))
-		.onMount(MountLinkedCursor({}).pipe(Mount.map(ctx.onLinkedCursor)))
+		.onMount(MountLinkedZoom({ timeZone: ctx.timeZone }).pipe(Mount.map(ctx.onLinkedCursor)))
 		.children(
 			...Arr.map(strips, (strip, index) => {
 				const { spec, info } = infraMetricModel({
@@ -169,8 +166,11 @@ export const WorkloadCharts = <M>(
 	const { charts, points, range } = options
 	const xDomain = Arr.map(gcpBuckets(points, range.bucketSeconds), ({ bucket }) => bucket)
 	return h.div
-		.attrs({ class: gridClass({ cols: 1, lg: 2, gap: "4" }), style: styleText(LINKED_CURSOR_STYLE) })
-		.onMount(MountLinkedCursor({}).pipe(Mount.map(ctx.onLinkedCursor)))
+		.attrs({
+			class: cn(gridClass({ cols: 1, lg: 2, gap: "4" }), LINKED_ZOOM_CLASS),
+			style: styleText(LINKED_CURSOR_STYLE),
+		})
+		.onMount(MountLinkedZoom({ timeZone: ctx.timeZone }).pipe(Mount.map(ctx.onLinkedCursor)))
 		.children(
 			...Arr.map(charts, (spec) => {
 				const rows =

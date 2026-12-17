@@ -45,7 +45,10 @@ describe("listHostsQuery", () => {
 
 	it("derives cpuPct from the idle share", () => {
 		const { sql } = compileUnsafe(listHostsQuery({}), baseParams)
-		expect(sql).toContain("arrayElement(host_partials.Point, 'state') = 'idle'")
+		// Current semconv `cpu.mode`, the deprecated `system.cpu.state` (OTel JS host-metrics), the receiver's `state`.
+		expect(sql).toContain(
+			"coalesce(nullIf(arrayElement(host_partials.Point, 'cpu.mode'), ''), coalesce(nullIf(arrayElement(host_partials.Point, 'system.cpu.state'), ''), arrayElement(host_partials.Point, 'state'))) = 'idle'",
+		)
 		expect(sql).not.toContain("'state') != 'idle'")
 		expect(sql).toMatch(/greatest\(1 - ifNotFinite\(sumIf\(host_partials\.Total, /)
 	})
@@ -94,15 +97,19 @@ describe("listHostsQuery", () => {
 		}
 		expect(sql).toContain("infra_metrics_hourly.MetricType IN ('sum', 'gauge')")
 		expect(sql).toContain(
-			"sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used'))",
+			"sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND coalesce(nullIf(arrayElement(absolute_partials.Point, 'system.memory.state'), ''), arrayElement(absolute_partials.Point, 'state')) = 'used'))",
 		)
 		expect(sql).toContain("ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes")
 	})
 
 	it("reads disk only for the page's hosts, one latest value per mount", () => {
 		const { sql } = compileUnsafe(listHostsQuery({ limit: 10, offset: 20 }), baseParams)
-		expect(Arr.fromIterable(Str.matchAll(/\['host\.name'\] IN \(SELECT/g)(sql))).toHaveLength(4)
-		expect(Arr.fromIterable(Str.matchAll(/LIMIT 10\s+OFFSET 20/g)(sql))).toHaveLength(5)
+		// Disk (four branches) and the counted cores (two tables) read only the page's hosts.
+		expect(Arr.fromIterable(Str.matchAll(/\['host\.name'\] IN \(SELECT/g)(sql))).toHaveLength(6)
+		expect(Arr.fromIterable(Str.matchAll(/LIMIT 10\s+OFFSET 20/g)(sql))).toHaveLength(7)
+		// The counted cores are Float64 like the reported ones: ClickHouse has no supertype for UInt64 and
+		// Float64 in the `if` that picks between them (chDB accepts it, the warehouse does not).
+		expect(sql).toContain("toFloat64(uniqExact(core_points.core)) AS cpuCores")
 		expect(sql).toContain("argMax(usage_partials.Latest, usage_partials.LastSeen) AS bytes")
 		expect(sql).toContain(
 			"argMax(utilization_partials.Latest, utilization_partials.LastSeen) AS usedFraction",
@@ -149,10 +156,11 @@ describe("hostDetailSummaryQuery", () => {
 	// One host's page reads one host: the host row, both disk branches and both absolute-figure branches.
 	it("scopes every branch, the absolute figures included, to the host", () => {
 		const { sql } = compileUnsafe(hostDetailSummaryQuery({ hostName: "h1" }), baseParams)
-		// The host row, both disk metrics and the absolute figures (both tables), raw and rollup each.
+		// The host row, both disk metrics and the absolute figures (both tables), raw and rollup each, and
+		// the counted cores (both tables, raw only).
 		expect(
 			Arr.fromIterable(Str.matchAll(/(ResourceAttributes|Resource)\['host\.name'\] = 'h1'/g)(sql)),
-		).toHaveLength(9)
+		).toHaveLength(11)
 		for (const table of ["metrics_sum", "metrics_gauge"]) {
 			expect(sql).toContain(
 				`${table}.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')`,
@@ -192,6 +200,29 @@ describe("hostGaugeTimeseriesQuery", () => {
 		)
 		expect(sql).not.toContain("Attributes['state'] =")
 	})
+
+	it("groups CPU and memory by every spelling of the state key", () => {
+		const cpu = compileUnsafe(
+			hostGaugeTimeseriesQuery({
+				hostName: "h",
+				metricName: "system.cpu.utilization",
+				groupByAttributeKey: "state",
+			}),
+			baseParams,
+		).sql
+		expect(cpu).toContain(
+			"coalesce(nullIf(metrics_gauge.Attributes['cpu.mode'], ''), coalesce(nullIf(metrics_gauge.Attributes['system.cpu.state'], ''), metrics_gauge.Attributes['state'])) AS attributeValue",
+		)
+		const load = compileUnsafe(
+			hostGaugeTimeseriesQuery({
+				hostName: "h",
+				metricName: "system.cpu.load_average.15m",
+				groupByAttributeKey: "state",
+			}),
+			baseParams,
+		).sql
+		expect(load).not.toContain("system.cpu.state")
+	})
 })
 
 describe("hostNetworkTimeseriesQuery", () => {
@@ -204,8 +235,16 @@ describe("hostNetworkTimeseriesQuery", () => {
 		expect(sql).toContain("deltas.TimeUnix >= '2024-01-01 00:00:00'")
 	})
 
-	it("leaves out loopback", () => {
-		expect(sql).toContain("metrics_sum.Attributes['device']) NOT IN ('lo', 'lo0')")
+	it("leaves out loopback, under any spelling of the interface", () => {
+		expect(sql).toContain(
+			"coalesce(nullIf(metrics_sum.Attributes['network.interface.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device']))) NOT IN ('lo', 'lo0')",
+		)
+	})
+
+	it("splits by either spelling of the direction", () => {
+		expect(sql).toContain(
+			"coalesce(nullIf(metrics_sum.Attributes['network.io.direction'], ''), metrics_sum.Attributes['direction']) AS direction",
+		)
 	})
 
 	it("never sums the raw cumulative value", () => {
@@ -218,7 +257,7 @@ describe("listPodsQuery", () => {
 	it("defaults to worst-first: peak saturation, then peak CPU for unlimited pods", () => {
 		const { sql } = compileUnsafe(listPodsQuery({}), baseParams)
 		expect(sql).toContain(
-			"greatest(ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0)) AS saturation",
+			"greatest(ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')), 0), 0)) AS saturation",
 		)
 		expect(sql).toContain("ORDER BY saturation DESC, cpuUsagePeak DESC, podName ASC")
 		expect(sql).not.toContain("ORDER BY lastSeen")
@@ -229,8 +268,10 @@ describe("listPodsQuery", () => {
 	it("derives each limit from usage ÷ share, only while the highest, lowest and total agree", () => {
 		const { sql } = compileUnsafe(listPodsQuery({}), baseParams)
 		expect(sql).not.toContain("JOIN")
+		// Semconv's memory share divides the working set, so it pairs with that, not the usage.
 		for (const [usage, share] of [
 			["k8s.pod.memory.usage", "k8s.pod.memory_limit_utilization"],
+			["k8s.pod.memory.working_set", "k8s.pod.memory.limit.utilization"],
 			["k8s.pod.cpu.usage", "k8s.pod.cpu_limit_utilization"],
 		] as const) {
 			const u = `pod_partials.MetricName = '${usage}'`
@@ -246,7 +287,7 @@ describe("listPodsQuery", () => {
 			)
 		}
 		expect(sql).toContain(
-			"MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')",
+			"MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')",
 		)
 	})
 
@@ -397,7 +438,7 @@ describe("listPodsSummaryQuery", () => {
 	it("reads the same metric set as the list", () => {
 		const { sql } = compileUnsafe(listPodsSummaryQuery({}), baseParams)
 		expect(sql).toContain(
-			"MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')",
+			"MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')",
 		)
 	})
 
@@ -456,8 +497,16 @@ describe("podRestartsQuery", () => {
 		const { sql } = compileUnsafe(podRestartsQuery({}), baseParams)
 		expect(sql).toContain("OrgId = 'org_1'")
 		expect(sql).toContain(
-			"greatest(argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) - argMin(metrics_gauge.Value, metrics_gauge.TimeUnix), 0)",
+			"greatest(argMax(infra_points.Value, infra_points.TimeUnix) - argMin(infra_points.Value, infra_points.TimeUnix), 0)",
 		)
+		for (const table of ["metrics_sum", "metrics_gauge"]) {
+			expect(sql).toContain(
+				`${table}.MetricName IN ('k8s.container.restarts', 'k8s.container.restart.count', 'k8s.container.restart_count')`,
+			)
+			expect(sql).toContain(
+				`transform(${table}.MetricName, ['k8s.container.restart.count', 'k8s.container.restart_count'], ['k8s.container.restarts', 'k8s.container.restarts'], ${table}.MetricName) AS MetricName`,
+			)
+		}
 		expect(sql).toMatch(/GROUP BY podName, namespace, containerName/)
 		expect(sql).not.toMatch(/__PARAM_\w+__/)
 	})
@@ -500,13 +549,14 @@ describe("listNodesQuery", () => {
 	it("joins kubelet usage with k8s_cluster allocatable capacity", () => {
 		const { sql } = compileUnsafe(listNodesQuery({}), baseParams)
 		expect(sql).toContain(
-			"MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory')",
+			"MetricName IN ('k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.cpu.allocatable', 'k8s.node.allocatable.cpu', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')",
+		)
+		expect(sql).toContain("FROM metrics_sum")
+		expect(sql).toContain(
+			"ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_cpu'), 0) AS cpuAllocatable",
 		)
 		expect(sql).toContain(
-			"ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_cpu'), 0) AS cpuAllocatable",
-		)
-		expect(sql).toContain(
-			"ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.node.allocatable_memory'), 0) AS memoryAllocatable",
+			"ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_memory'), 0) AS memoryAllocatable",
 		)
 		expect(sql).toMatch(
 			/k8s\.node\.cpu\.usage'\), 0\), 0\) \/ ifNotFinite\(maxIf\([^)]*'k8s\.node\.allocatable_cpu'\), 0\)[^\n]*AS cpuUtilization/,
@@ -519,13 +569,13 @@ describe("listNodesQuery", () => {
 	it("reads string attributes from whichever receiver set them", () => {
 		const { sql } = compileUnsafe(listNodesQuery({}), baseParams)
 		expect(sql).toContain(
-			"anyIf(metrics_gauge.ResourceAttributes['k8s.kubelet.version'], metrics_gauge.ResourceAttributes['k8s.kubelet.version'] != '') AS kubeletVersion",
+			"anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version'), arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version') != '') AS kubeletVersion",
 		)
 	})
 
 	it("drops nodes that only k8s_cluster reports", () => {
 		const { sql } = compileUnsafe(listNodesQuery({}), baseParams)
-		expect(sql).toContain("HAVING countIf(metrics_gauge.MetricName = 'k8s.node.cpu.usage') > 0")
+		expect(sql).toContain("HAVING countIf(infra_points.MetricName = 'k8s.node.cpu.usage') > 0")
 	})
 
 	it("applies cluster/environment array filters", () => {
@@ -551,7 +601,7 @@ describe("nodeFacetsQuery", () => {
 })
 
 describe("nodeGaugeTimeseriesQuery", () => {
-	it("divides usage by allocatable per bucket when given a capacity metric", () => {
+	it("divides usage by allocatable per bucket and requires both usage samples and positive capacity", () => {
 		const { sql } = compileUnsafe(
 			nodeGaugeTimeseriesQuery({
 				nodeName: "node-7",
@@ -560,10 +610,14 @@ describe("nodeGaugeTimeseriesQuery", () => {
 			}),
 			baseParams,
 		)
-		expect(sql).toContain("MetricName IN ('k8s.node.memory.working_set', 'k8s.node.allocatable_memory')")
+		expect(sql).toContain(
+			"MetricName IN ('k8s.node.memory.working_set', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')",
+		)
 		expect(sql).toMatch(
 			/working_set'\), 0\), 0\) \/ ifNotFinite\(maxIf\([^)]*'k8s\.node\.allocatable_memory'\), 0\), 0\), 0\) AS avgValue/,
 		)
+		expect(sql).toMatch(/HAVING countIf\([^)]*'k8s\.node\.memory\.working_set'\) > 0/)
+		expect(sql).toMatch(/maxIf\([^)]*'k8s\.node\.allocatable_memory'\), 0\) > 0/)
 	})
 })
 
@@ -732,17 +786,24 @@ describe("infra rows decode timestamps to DateTime.Utc", () => {
 		listPodsQuery: () => compile(listPodsQuery(), baseParams),
 		podDetailSummaryQuery: () => compile(podDetailSummaryQuery({ podName: "p" }), baseParams),
 		podGaugeTimeseriesQuery: () =>
-			compile(podGaugeTimeseriesQuery({ podName: "p", metricName: "m" }), baseParams),
+			compile(podGaugeTimeseriesQuery({ podName: "p", metricName: "k8s.pod.cpu.usage" }), baseParams),
 		listNodesQuery: () => compile(listNodesQuery(), baseParams),
 		nodeDetailSummaryQuery: () => compile(nodeDetailSummaryQuery({ nodeName: "n" }), baseParams),
 		nodeGaugeTimeseriesQuery: () =>
-			compile(nodeGaugeTimeseriesQuery({ nodeName: "n", metricName: "m" }), baseParams),
+			compile(
+				nodeGaugeTimeseriesQuery({ nodeName: "n", metricName: "k8s.node.cpu.usage" }),
+				baseParams,
+			),
 		listWorkloadsQuery: () => compile(listWorkloadsQuery({ kind: "deployment" }), baseParams),
 		workloadDetailSummaryQuery: () =>
 			compile(workloadDetailSummaryQuery({ kind: "deployment", workloadName: "w" }), baseParams),
 		workloadGaugeTimeseriesQuery: () =>
 			compile(
-				workloadGaugeTimeseriesQuery({ kind: "deployment", workloadName: "w", metricName: "m" }),
+				workloadGaugeTimeseriesQuery({
+					kind: "deployment",
+					workloadName: "w",
+					metricName: "k8s.pod.cpu.usage",
+				}),
 				baseParams,
 			),
 	}

@@ -24,6 +24,7 @@ export { MAX_ANY_SPAN_FILTERS, TRACE_WINDOW_PAD_HOURS } from "../ch/queries/trac
 export { MIN_SAMPLED_RATE, inspectTrace, isRedundantTreeAttribute } from "./inspect-trace"
 export { locateTrace } from "./locate-trace"
 export { spanDetail, type SpanDetailInput, type SpanDetailResult } from "./span-detail"
+export { linkedFrom, type LinkedFromInput, type LinkedFromResult, type LinkingSpan } from "./linked-from"
 export {
 	freshnessRow,
 	INGEST_FRESHNESS_MAX_HOURS,
@@ -84,7 +85,6 @@ export {
 	searchSessions,
 	getSessionTranscript,
 	type SearchSessionsInput,
-	type SessionTranscriptOutput,
 	type SessionReplaysListOutput,
 } from "./session-events"
 export {

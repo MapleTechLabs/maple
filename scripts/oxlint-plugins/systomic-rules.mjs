@@ -6,6 +6,7 @@
  * and `*.styles.ts` exports). These rules bring the non-overlapping, high-signal checks natively
  * onto Effect UI and Tailwind v4 tokens.
  */
+import { MAX_UI_DURATION_MS, parseDurationMs, overBlur, hasUiMotion } from "./style-checks.mjs"
 import { classStrings, splitToken } from "./design-rules.mjs"
 import { chainAfter, classArguments, classChunks, elementSites } from "./markup.mjs"
 
@@ -112,11 +113,6 @@ const preferDvh = {
 	},
 }
 
-const MAX_BLUR_PX = 20
-// Tailwind v4: blur-lg = 16px, blur-xl = 24px, blur-2xl = 40px, blur-3xl = 64px.
-const NAMED_OVER_BLUR = /^(?:backdrop-)?blur-(xl|2xl|3xl)$/
-const ARBITRARY_BLUR = /^(backdrop-)?blur-\[(\d*\.?\d+)(px|rem)\]$/
-
 const maxBlur = {
 	meta: {
 		type: "problem",
@@ -133,14 +129,7 @@ const maxBlur = {
 			for (const token of tokens) {
 				const { utility } = splitToken(token)
 				const bare = utility.replace(/^!|!$/g, "")
-				if (NAMED_OVER_BLUR.test(bare)) {
-					context.report({ node, messageId: "bad", data: { token } })
-					continue
-				}
-				const match = ARBITRARY_BLUR.exec(bare)
-				if (match === null) continue
-				const px = match[3] === "rem" ? Number(match[2]) * 16 : Number(match[2])
-				if (px > MAX_BLUR_PX) context.report({ node, messageId: "bad", data: { token } })
+				if (overBlur(bare)) context.report({ node, messageId: "bad", data: { token } })
 			}
 		})
 	},
@@ -177,7 +166,6 @@ const dropdownScrollPadding = {
 	create(context) {
 		const filename = (context.filename ?? context.getFilename()).replaceAll("\\", "/")
 		const isPopupListFile = SCROLL_LIST_FILE.test(filename)
-		const localStrings = new Map()
 		const check = (node, tokens) => {
 			const utilities = tokens.map((token) => splitToken(token).utility.replace(/^!|!$/g, ""))
 			if (!utilities.includes("overflow-y-auto") && !utilities.includes("overflow-auto")) return
@@ -191,22 +179,11 @@ const dropdownScrollPadding = {
 			context.report({ node, messageId: "bad" })
 		}
 		return {
-			VariableDeclarator(node) {
-				if (node.id.type !== "Identifier") return
-				if (node.init?.type === "Literal" && typeof node.init.value === "string") {
-					localStrings.set(node.id.name, node.init.value)
-				}
-			},
 			Literal(node) {
 				if (typeof node.value === "string") check(node, node.value.split(/\s+/).filter(Boolean))
 			},
 			TemplateLiteral(node) {
-				const parts = node.quasis.map((quasi) => quasi.value.raw)
-				for (const expr of node.expressions) {
-					if (expr.type === "Identifier" && localStrings.has(expr.name)) {
-						parts.push(localStrings.get(expr.name))
-					}
-				}
+				const parts = classChunks(context, node)
 				check(node, parts.join(" ").split(/\s+/).filter(Boolean))
 			},
 		}
@@ -259,19 +236,6 @@ const originAwareScale = {
 	},
 }
 
-const MAX_UI_DURATION_MS = 300
-const DURATION_UTILITY = /^duration-(?:(\d+)|\[(\d*\.?\d+)(ms|s)\])$/
-const UI_MOTION_SIGNAL =
-	/^(?:animate-in|animate-out|transition-opacity|transition-all|transition-\[(?:.*(?:opacity|scale|translate).*)\])$/
-
-const parseDurationMs = (utility) => {
-	const match = DURATION_UTILITY.exec(utility)
-	if (match === null) return undefined
-	if (match[1] !== undefined) return Number(match[1])
-	const value = Number(match[2])
-	return match[3] === "s" ? value * 1000 : value
-}
-
 const maxAnimationDuration = {
 	meta: {
 		type: "problem",
@@ -285,18 +249,7 @@ const maxAnimationDuration = {
 	create(context) {
 		return classStrings((node, tokens) => {
 			const parsed = tokens.map(splitToken)
-			const isUiMotion = parsed.some(
-				({ variants, utility }) =>
-					UI_MOTION_SIGNAL.test(utility) ||
-					variants.some(
-						(v) =>
-							v === "starting" ||
-							v === "data-starting-style" ||
-							v === "data-ending-style" ||
-							v.startsWith("data-[active="),
-					),
-			)
-			if (!isUiMotion) return
+			if (!hasUiMotion(parsed)) return
 			parsed.forEach(({ utility }, i) => {
 				const ms = parseDurationMs(utility.replace(/^!|!$/g, ""))
 				if (ms !== undefined && ms > MAX_UI_DURATION_MS) {
@@ -337,19 +290,7 @@ const hitSlop = {
 		},
 	},
 	create(context) {
-		const localStrings = new Map()
-		const resolveChunks = (node) => {
-			if (!node) return []
-			if (node.type === "Identifier" && localStrings.has(node.name))
-				return [localStrings.get(node.name)]
-			if (
-				node.type === "CallExpression" &&
-				node.callee.type === "Identifier" &&
-				node.callee.name === "cn"
-			)
-				return node.arguments.flatMap(resolveChunks)
-			return classChunks(node)
-		}
+		const resolveChunks = (node) => classChunks(context, node)
 		const checkTokens = (node, tokens) => {
 			const parsed = tokens.map(splitToken)
 			const size = hasSmallFixedBox(parsed)
@@ -357,12 +298,6 @@ const hitSlop = {
 			context.report({ node, messageId: "bad", data: { size } })
 		}
 		return {
-			VariableDeclarator(node) {
-				if (node.id.type !== "Identifier") return
-				if (node.init?.type === "Literal" && typeof node.init.value === "string") {
-					localStrings.set(node.id.name, node.init.value)
-				}
-			},
 			...classStrings((node, tokens) => {
 				const parsed = tokens.map(splitToken)
 				const isCursorInteractive = parsed.some(
@@ -452,15 +387,7 @@ const inputFontSize = {
 		},
 	},
 	create(context) {
-		const localStrings = new Map()
-		const resolveChunks = (node) => {
-			if (!node) return []
-			if (node.type === "Identifier") {
-				const value = localStrings.get(node.name)
-				return value === undefined ? [] : [value]
-			}
-			return classChunks(node)
-		}
+		const resolveChunks = (node) => classChunks(context, node)
 		return {
 			...elementSites(context, (site) => {
 				if (site.element !== "input" && site.element !== "textarea") return
@@ -508,11 +435,8 @@ const inputFontSize = {
 			},
 			VariableDeclarator(node) {
 				if (node.id.type !== "Identifier") return
-				if (node.init?.type === "Literal" && typeof node.init.value === "string") {
-					localStrings.set(node.id.name, node.init.value)
-				}
 				if (!INPUT_CONST_NAME.test(node.id.name)) return
-				checkInputFontTokens(context, node.init ?? node, toTokens([node.init], classChunks))
+				checkInputFontTokens(context, node.init ?? node, toTokens([node.init], resolveChunks))
 			},
 		}
 	},

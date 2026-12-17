@@ -10,6 +10,7 @@ import {
 	parsePreviewResourceName,
 	resolveHyperdriveRefId,
 	resolveMapleDomains,
+	shouldMintShadowToken,
 	resolvePlanetscaleDatabase,
 	resolveRegionAppUrls,
 	resolveWorkerName,
@@ -184,4 +185,14 @@ describe("resolvePlanetscaleDatabase", () => {
 		expect(resolvePlanetscaleDatabase()).toBe(resolvePlanetscaleDatabase("us"))
 		expect(resolvePlanetscaleDatabase("eu")).not.toBe(resolvePlanetscaleDatabase("us"))
 	})
+})
+
+it("mints the internal shadow token only for the US production run phase", () => {
+	const prod = { stage: { kind: "prd" }, region: "us" } as const
+	expect(shouldMintShadowToken(prod, "run")).toBe(true)
+	for (const phase of [undefined, "", "bootstrap", "RUN"])
+		expect(shouldMintShadowToken(prod, phase)).toBe(false)
+	expect(shouldMintShadowToken({ ...prod, region: "eu" }, "run")).toBe(false)
+	expect(shouldMintShadowToken({ ...prod, stage: { kind: "pr", prNumber: 1 } }, "run")).toBe(false)
+	expect(shouldMintShadowToken({ ...prod, stage: { kind: "dev", name: "local" } }, "run")).toBe(false)
 })

@@ -19,12 +19,7 @@ import { BILLING_HREF } from "../../../kit/billing/ai-card-gate"
 import type { MonitorCostNotice } from "../../../kit/billing/uptime-allowance"
 import { LIMIT_REACHED_CODE } from "../../../kit/uptime/commands"
 import { formatMs } from "../../../kit/uptime/derive"
-import {
-	ASSERTION_OPS,
-	type AssertionDraft,
-	type Form,
-	type MonitorKind,
-} from "../../../kit/uptime/form"
+import { ASSERTION_OPS, type AssertionDraft, type Form, type MonitorKind } from "../../../kit/uptime/form"
 import { FormSection } from "../../../kit/FormSection"
 import { UptimePanelBody } from "../../../kit/UptimeParts"
 import type { H } from "./fields"
@@ -131,7 +126,7 @@ const TestResultBody = (h: H, form: Form, result: V2UptimeMonitorTestResult) => 
 				.children(result.status_code === null ? "No response" : String(result.status_code)),
 			Typography(h, { size: "xs", tone: "muted", mono: true }).children(formatMs(result.duration_ms)),
 		),
-	result.error !== null && h.p.class(cn("text-sm", TONE_TEXT.crit)).children(result.error),
+	result.error !== null && Typography(h, { as: "p", size: "sm", tone: "error" }).children(result.error),
 	VStack(h, { gap: "1.5", as: "ul", className: typographyClass({ size: "sm" }) }).children(
 		result.ok
 			? Arr.map(form.assertions, (row) =>
@@ -142,9 +137,10 @@ const TestResultBody = (h: H, form: Form, result: V2UptimeMonitorTestResult) => 
 							describeAssertion(row),
 						),
 				)
-			: h.li
-					.class(cn(hstackClass({ gap: "2" }), TONE_TEXT.crit))
-					.children(Icon(h, "XmarkIcon"), result.failed_assertion ?? "The check did not pass."),
+			: HStack(h, { as: "li", gap: "2", className: TONE_TEXT.crit }).children(
+					Icon(h, "XmarkIcon"),
+					result.failed_assertion ?? "The check did not pass.",
+				),
 	),
 	result.body_prefix !== null &&
 		h.pre

@@ -7,6 +7,7 @@ import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { LoadChartRuntime, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { Array as Arr, Effect, Schema } from "effect"
 import { currentWindow, TimeWindow } from "../../data/time-range"
+import { trackProduct } from "../../data/analytics"
 import { QuickStartState, writeQuickStartState } from "../onboarding/model/quick-start-state"
 import { sendTestTrace } from "../onboarding/model/quick-start-connect"
 import type { Resources } from "../../platform/resources"
@@ -60,6 +61,8 @@ export const OverviewMessage = UiSchema.TaggedEnum({
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
 	/** The facets read answered: the derived defaults are stored when they changed. */
 	SettledFacets: {},
+	/** The layout or a probe it ranks by answered: the visit's cards are reported once settled. */
+	SettledHome: {},
 	CompletedSaveFacetsHint: {},
 	ClickedReload: {},
 	CompletedReloadSpin: { version: Schema.Number },
@@ -204,6 +207,28 @@ export const ExpireUndo = Command.make(
 	{ args: { version: Schema.Number } },
 	({ version }) => Effect.as(Effect.sleep("10 seconds"), OverviewMessage.ExpiredUndo({ version })),
 )
+
+export const OverviewEvent = Schema.Literals([
+	"overview_viewed",
+	"overview_layout_changed",
+	"overview_suggestion_used",
+])
+type OverviewEventProps = Readonly<Record<string, string | number | boolean>>
+
+/** An Overview product event, handed to the session SDK. */
+export class TrackOverview extends Command.Service<TrackOverview>()("overview/Track", {
+	args: {
+		event: OverviewEvent,
+		props: Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
+	},
+}) {
+	static readonly layer = this.toLayer(({ event, props }) => trackProduct(event, props))
+}
+
+export const trackLayout = (props: OverviewEventProps) =>
+	TrackOverview.make({ event: "overview_layout_changed", props })
+export const trackSuggestion = (props: OverviewEventProps) =>
+	TrackOverview.make({ event: "overview_suggestion_used", props })
 
 export class SaveLayout extends Command.Service<SaveLayout>()("overview/SaveLayout", {
 	args: { key: Schema.String, layout: Layout },

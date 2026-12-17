@@ -79,6 +79,9 @@ const SERVICE_COLOR_TIERS: Arr.NonEmptyReadonlyArray<{ readonly l: number; reado
 const tierLightness = (l: number, hue: number): number =>
 	hue >= 70 && hue <= 140 ? Num.ReducerMin.combine(Num.sum(l, 0.08), 0.74) : l
 
+/** Number of distinct hue buckets in the identity palette (each hue has multiple lightness tiers). */
+export const IDENTITY_HUE_COUNT = SERVICE_HUES.length
+
 /**
  * The identity palette flattened to a single index space: `tier * 16 + hue`.
  * Chart series resolution needs slot-addressable access so it can detect (and
@@ -103,9 +106,14 @@ export function getIdentityColorBySlot(slot: number): string {
 		Num.sum(Num.remainder(Math.floor(slot), IDENTITY_SLOT_COUNT), IDENTITY_SLOT_COUNT),
 		IDENTITY_SLOT_COUNT,
 	)
+	return `var(--identity-${index})`
+}
+
+// Canvas needs a literal until the theme mount resolves the CSS variables.
+function identityFallback(index: number): string {
 	const tier = cyclic(SERVICE_COLOR_TIERS, Math.floor(Num.divideUnsafe(index, SERVICE_HUES.length)))
 	const hue = cyclic(SERVICE_HUES, index)
-	return `oklch(${tierLightness(tier.l, hue).toFixed(2)} ${tier.c} ${hue})`
+	return `oklch(${Number(tierLightness(tier.l, hue).toFixed(2))} ${tier.c} ${hue})`
 }
 
 /**
@@ -236,6 +244,7 @@ export const TOKEN_FALLBACK: Readonly<Record<string, string>> = {
 	"--chart-error": "#ef2e43",
 	"--chart-throughput": "#9281e1",
 	"--chart-apdex": "#49a866",
+	"--chart-tok-cache-read": "#2db5a3",
 	"--severity-trace": "#8a7f72",
 	"--severity-debug": "#4a9eff",
 	"--severity-info": "#49a866",
@@ -248,12 +257,15 @@ export const TOKEN_FALLBACK: Readonly<Record<string, string>> = {
 } satisfies Record<string, string>
 
 /**
- * The hex fallback for `--token`, `var(--token)` or Tailwind's `--color-token` alias;
+ * The literal colour fallback for `--token`, `var(--token)` or Tailwind's `--color-token` alias;
  * {@link DEFAULT_TOKEN_FALLBACK} when unmapped.
  */
 export function tokenFallback(token: string): string {
 	const inner =
 		Str.startsWith("var(")(token) && Str.endsWith(")")(token) ? Str.trim(Str.slice(4, -1)(token)) : token
 	const name = Str.startsWith("--color-")(inner) ? `--${Str.slice("--color-".length)(inner)}` : inner
+	const identity = /^--identity-(\d+)$/.exec(name)
+	if (identity !== null && Number(identity[1]) < IDENTITY_SLOT_COUNT)
+		return identityFallback(Number(identity[1]))
 	return TOKEN_FALLBACK[name] ?? DEFAULT_TOKEN_FALLBACK
 }

@@ -592,7 +592,7 @@ describe("/api/security-audit runs", () => {
 				tag("SecurityAuditRunInProgressError"),
 			])
 			const defaults = {
-				discovery: "deepseek/deepseek-v4.1-flash-1017:nitro",
+				discovery: "deepseek/deepseek-v4.1-flash-1214:nitro",
 				validation: "anthropic/claude-sonnet-5.5",
 			}
 			expect(
@@ -665,7 +665,7 @@ describe("/api/security-audit runs", () => {
 				harness.call("PUT", "/settings", {
 					body: {
 						monthlySpendLimitUsd,
-						discoveryModel: "deepseek/deepseek-v4.1-flash-1017:nitro",
+						discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
 						validationModel: "anthropic/claude-sonnet-5.5",
 					},
 				})
@@ -1210,7 +1210,7 @@ describe("/api/security-audit settings", () => {
 				spentUsd: 0,
 				since: Date.UTC(2026, 9, 1),
 				resetsAt: Date.UTC(2026, 10, 1),
-				discoveryModel: "deepseek/deepseek-v4.1-flash-1017:nitro",
+				discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
 				validationModel: "anthropic/claude-sonnet-5.5",
 			})
 			expect([asMember.status, sameModels.status, sameModels.body._tag, tooHigh.status]).toEqual([

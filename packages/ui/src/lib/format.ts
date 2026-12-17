@@ -597,7 +597,9 @@ export function axisTickFormatter(
 	const span = Math.abs(Num.subtract(domain[1], domain[0]))
 	if (!Number.isFinite(span) || span === 0) return byUnit
 	const step = axisStep(domain, count, options?.max)
-	const toMs = unit === undefined ? undefined : DURATION_TO_MS.get(unit)
+	const toMs = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(unit), (unit) => DURATION_TO_MS.get(unit)),
+	)
 	if (toMs !== undefined) {
 		// The unit follows the largest tick drawn, not the domain top, so an axis that stops
 		// under 1s reads in ms ("0, 250ms, 500ms").

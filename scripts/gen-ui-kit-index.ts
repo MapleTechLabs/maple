@@ -68,7 +68,7 @@ for (const kitRoot of KIT_ROOTS) {
 			([, name]) => (name === undefined ? [] : [name]),
 		)
 		const stateful = exports.includes("update")
-		const names = exports.filter((name) => !PLUMBING.has(name))
+		const names = [...new Set(exports)].filter((name) => !PLUMBING.has(name))
 		if (names.length === 0 && !stateful) continue
 		const description = describe(relPath, source)
 		const parts = [

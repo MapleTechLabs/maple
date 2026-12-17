@@ -82,7 +82,7 @@ export const chatEntry = (manifest: ChatConnectorManifest): CatalogEntry => ({
 	name: manifest.name,
 	description: manifest.description,
 	icon: { _tag: "Manifest", icon: manifest.icon },
-	accent: manifest.accent,
+	accent: `var(--brand-${manifest.id}, currentColor)`,
 	category: "notifications",
 })
 
@@ -95,9 +95,18 @@ const providerEntry = (provider: Provider): CatalogEntry => ({
 	icon: named(provider.icon),
 	accent: provider.accent,
 	category: provider.category,
-	...(provider.iconClassName !== undefined && { iconClassName: provider.iconClassName }),
-	...(provider.docsUrl !== undefined && { docsUrl: provider.docsUrl }),
-	...(provider.isNew !== undefined && { isNew: provider.isNew }),
+	...Option.match(Option.fromUndefinedOr(provider.iconClassName), {
+		onNone: () => undefined,
+		onSome: (iconClassName) => ({ iconClassName }),
+	}),
+	...Option.match(Option.fromUndefinedOr(provider.docsUrl), {
+		onNone: () => undefined,
+		onSome: (docsUrl) => ({ docsUrl }),
+	}),
+	...Option.match(Option.fromUndefinedOr(provider.isNew), {
+		onNone: () => undefined,
+		onSome: (isNew) => ({ isNew }),
+	}),
 })
 
 /** The hub's order. */

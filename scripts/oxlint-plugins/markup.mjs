@@ -1,8 +1,11 @@
+import { classChunks, classLists, complete } from "./class-values.mjs"
+export { classChunks, classLists }
+
 /**
  * Raw elements in an Effect UI view: `h.div.class("flex").attrs({ class }).on("click", m).children(...)`,
  * `h.span("text")` or a bare `h.input`.
  *
- * `elementSite(member)` reads one element from its `h.<tag>` member expression, so a chain is seen
+ * `elementSite(context, member)` reads one element from its `h.<tag>` member expression, so a chain is seen
  * once, at its outermost call. Rules report on `site.node`.
  */
 
@@ -29,19 +32,6 @@ export const isEffectUiFile = (context) =>
 			EFFECT_UI_SOURCE.test(statement.source.value),
 	)
 
-/** String chunks of a class expression: literals, template quasis, `cn(...)` / ternary branches. */
-export const classChunks = (node) => {
-	if (node === null || node === undefined) return []
-	if (node.type === "Literal" && typeof node.value === "string") return [node.value]
-	if (node.type === "TemplateLiteral") return node.quasis.map((quasi) => quasi.value.raw)
-	if (node.type === "ConditionalExpression")
-		return [...classChunks(node.consequent), ...classChunks(node.alternate)]
-	if (node.type === "LogicalExpression") return classChunks(node.right)
-	if (node.type === "CallExpression" && node.callee.type === "Identifier" && node.callee.name === "cn")
-		return node.arguments.flatMap(classChunks)
-	return []
-}
-
 /** The text of a string literal or an expression-free template, else undefined. */
 const literalText = (node) => {
 	if (node?.type === "Literal" && typeof node.value === "string") return node.value
@@ -49,26 +39,25 @@ const literalText = (node) => {
 	return undefined
 }
 
-const keyName = (key) =>
-	key.type === "Identifier"
-		? key.name
-		: key.type === "Literal" && typeof key.value === "string"
-			? key.value
-			: undefined
-
 /**
  * The class arguments of an element: every `.class(...)` token, `.attrs({ class })` and
- * `.attr("class", x)`. Each entry is an expression node.
+ * `.attr("class", x)`. Indirect attribute objects carry the property to resolve.
  */
 export const classArguments = (calls) => {
 	const found = []
 	for (const { method, args } of calls) {
 		if (method === "class") found.push(...args)
 		else if (method === "attr" && literalText(args[0]) === "class") found.push(args[1])
-		else if (method === "attrs" && args[0]?.type === "ObjectExpression")
-			for (const property of args[0].properties)
-				if (property.type === "Property" && keyName(property.key) === "class")
-					found.push(property.value)
+		else if (method === "attrs" && args[0]) {
+			const object = args[0]
+			if (
+				object.type !== "ObjectExpression" ||
+				object.properties.some(
+					(p) => p.type === "SpreadElement" || (p.key.name ?? p.key.value) === "class",
+				)
+			)
+				found.push({ optionsObject: object, key: "class" })
+		}
 	}
 	return found
 }
@@ -98,7 +87,7 @@ export const chainAfter = (start) => {
  * The element rooted at `member` (`h.<tag>`), or undefined when it is not one. A bare `h.input`
  * counts only in a file that imports `effect/ui`, where `h` is surely the view builder.
  */
-export const elementSite = (member, effect) => {
+const elementSite = (context, member, effect) => {
 	const element = elementOf(member)
 	if (element === undefined) return undefined
 	const calls = []
@@ -117,17 +106,18 @@ export const elementSite = (member, effect) => {
 		element,
 		node,
 		effect,
-		/** Tokens when every class value is a plain string, else undefined. */
+		/** Complete alternatives only. Never invent a layout by mixing different branches. */
 		literalTokens: () => {
-			if (classes.length === 0) return undefined
-			const texts = classes.map(literalText)
-			if (texts.some((text) => text === undefined)) return undefined
-			return texts.join(" ").split(/\s+/).filter(Boolean)
+			if (classes.length === 0) return
+			const lists = classLists(context, classes)
+			if (!lists.every(complete)) return
+			return [...new Set(lists.flat())]
 		},
+		classLists: () => classLists(context, classes),
 		/** Tokens from every string chunk of the class values (`cn` arguments, ternary branches). */
 		chunkTokens: () =>
 			classes
-				.flatMap(classChunks)
+				.flatMap((value) => classChunks(context, value))
 				.flatMap((chunk) => chunk.split(/\s+/))
 				.filter(Boolean),
 		hasClick: () => calls.some(({ method, args }) => method === "on" && literalText(args[0]) === "click"),
@@ -144,7 +134,7 @@ export const elementSites = (context, check) => {
 		MemberExpression(node) {
 			if (elementOf(node) === undefined) return
 			effect ??= isEffectUiFile(context)
-			const site = elementSite(node, effect)
+			const site = elementSite(context, node, effect)
 			if (site !== undefined) check(site)
 		},
 	}

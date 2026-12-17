@@ -32,7 +32,8 @@ import { likeContains } from "../like"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { resolveMetricTable, metricsSelectExprs, timeseriesBucket, wholeRangeEnd } from "./query-helpers"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
-import { buildAttrFilterCondition } from "../../traces-shared"
+import { DATAPOINT_ATTRIBUTE_SPELLINGS } from "@maple/domain/infra-rollup"
+import { buildAttrFilterCondition, datapointAttributeExpr } from "../../traces-shared"
 import { MAX_SPARKLINES_POINTS, MAX_TIMESERIES_POINTS } from "@maple/query-client"
 import { finalizeTimeseries } from "./series-cap"
 import { Number as Num, Array as Arr } from "effect"
@@ -53,7 +54,9 @@ function resourceFilterConditions(
 function datapointFilterConditions(
 	filters: readonly AttributeFilter[] | undefined,
 ): ReadonlyArray<CH.Condition> {
-	return Arr.map(filters ?? [], (af) => buildAttrFilterCondition(af, "Attributes"))
+	return Arr.map(filters ?? [], (af) =>
+		buildAttrFilterCondition(af, "Attributes", "none", DATAPOINT_ATTRIBUTE_SPELLINGS),
+	)
 }
 
 /** Time aggregations the value tables take; `rate`/`increase` go through `metricsTimeseriesRateQuery`. */
@@ -136,7 +139,7 @@ export function metricsGroupNameExpr(
 		if (dim === "service") parts.push($.ServiceName)
 		else if (dim === "attribute")
 			for (const key of keysOf(opts.groupByAttributeKeys, opts.groupByAttributeKey))
-				parts.push($.Attributes.get(key))
+				parts.push(datapointAttributeExpr($.Attributes, key))
 		else if (dim === "resource_attribute")
 			for (const key of keysOf(opts.groupByResourceAttributeKeys, opts.groupByResourceAttributeKey))
 				parts.push($.ResourceAttributes.get(key))
@@ -1670,7 +1673,7 @@ export function metricsBreakdownQuery(
 		resourceGroupKey
 			? $.ResourceAttributes.get(resourceGroupKey)
 			: groupKey
-				? $.Attributes.get(groupKey)
+				? datapointAttributeExpr($.Attributes, groupKey)
 				: $.ServiceName
 	const rowFilters = (
 		$: Pick<MetricsRow, "MetricName" | "OrgId" | "ServiceName" | "Attributes" | "ResourceAttributes">,
@@ -1678,7 +1681,7 @@ export function metricsBreakdownQuery(
 		$.MetricName.eq(param.string("metricName")),
 		$.OrgId.eq(orgIdParam),
 		// Drop datapoints missing the label so an empty bucket doesn't dominate.
-		CH.when(groupKey, (k: string) => $.Attributes.get(k).neq("")),
+		CH.when(groupKey, (k: string) => datapointAttributeExpr($.Attributes, k).neq("")),
 		CH.when(resourceGroupKey, (k: string) => $.ResourceAttributes.get(k).neq("")),
 		CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
 		opts.environments !== undefined && opts.environments.length > 0
@@ -1813,7 +1816,7 @@ export function listMetricsQuery(opts: ListMetricsOpts) {
 
 /**
  * `listMetricsQuery` plus `temporalities` (the window's mask, decoded by `metricTemporalities`) and
- * `temporalityUnknown`: 1 when a row names none (a gauge, or an hour from before migration 0080),
+ * `temporalityUnknown`: 1 when a row names none (a gauge, or an hour from before migration 0084),
  * with the first and last such hour. A catalog without the column fails naming `Temporalities`.
  */
 export function listMetricsWithTemporalityQuery(opts: ListMetricsOpts) {

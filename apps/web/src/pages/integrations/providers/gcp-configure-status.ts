@@ -121,15 +121,15 @@ export const RunStatus = (
 	})
 	const done = Arr.filter(rows, (row) => row.state === "done").length
 	const reporting = done > 0 || running
-	return h.div
-		.attrs({
-			role: "status",
-			class: cn(
-				// On a phone a long error would squeeze the steps above out of view: it scrolls instead.
-				"flex max-h-[40svh] shrink-0 flex-col gap-3 overflow-y-auto border-t px-6 py-4 sm:max-h-none",
-				overdue && "bg-severity-warn-a1",
-			),
-		})
+	return VStack(h, {
+		gap: "3",
+		className: cn(
+			// On a phone a long error would squeeze the steps above out of view: it scrolls instead.
+			"max-h-[40svh] shrink-0 overflow-y-auto border-t px-6 py-4 sm:max-h-none",
+			overdue && "bg-severity-warn-a1",
+		),
+	})
+		.attrs({ role: "status" })
 		.children(
 			HStack(h, { gap: "2.5" }).children(
 				overdue

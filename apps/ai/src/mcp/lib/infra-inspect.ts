@@ -1,6 +1,7 @@
 /** One infrastructure entity in depth: what the web app's host/pod/node/workload/container pages show. */
 import { Number as Num, Array as Arr, Effect, Record as Rec } from "effect"
 import { CH } from "@maple/query-engine"
+import type { InfraMetric } from "@maple/domain/infra-rollup"
 import { formatPercent } from "./format"
 import { formatBytes } from "./infra-render"
 import { WarehouseExecutor, type WarehouseExecutorError } from "@maple/query-engine/observability"
@@ -183,7 +184,7 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 					podName: target.name,
 					...(target.namespace === undefined ? undefined : { namespace: target.namespace }),
 				}
-				const podSeries = (metricName: string) =>
+				const podSeries = (metricName: InfraMetric) =>
 					series(
 						CH.compile(CH.podGaugeTimeseriesQuery({ ...pod, metricName }), seriesParams),
 						"podInfraTimeseries",
@@ -554,7 +555,7 @@ const inspectWorkload = (target: InspectTarget, window: InfraWindow) =>
 			...(target.namespace === undefined ? undefined : { namespace: target.namespace }),
 		}
 		const seriesParams = { ...params, bucketSeconds: bucketSecondsFor(window) }
-		const workloadSeries = (metricName: string) =>
+		const workloadSeries = (metricName: InfraMetric) =>
 			executor.compiledQuery(
 				CH.compile(CH.workloadGaugeTimeseriesQuery({ ...workload, metricName }), seriesParams),
 				{ profile: "aggregation", context: "workloadInfraTimeseries" },

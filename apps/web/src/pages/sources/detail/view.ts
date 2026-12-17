@@ -5,6 +5,7 @@ import type { Html } from "effect/ui/html"
 import type { V2Source } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { Alert, AlertTitle } from "@maple/views/kit/Alert"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { CopyableField } from "@maple/views/kit/CopyableField"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Panel } from "@maple/views/kit/Panel"
@@ -12,7 +13,6 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../route"
@@ -22,10 +22,9 @@ import { focusIdOf, hasToken, integrationPlatformOf, sourceHref } from "../model
 import { ingestionHref } from "../../settings/ingest-rule/hrefs"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { DetailTitle } from "../../../kit/DetailHeader"
-import { UnderlineTabLabel, UnderlineTabStrip } from "../../../kit/LinkTabStrip"
+import { UnderlineTabLabel, UnderlineTabLink, UnderlineTabStrip } from "../../../kit/LinkTabStrip"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
 import { PlatformTile, SourceStatusBadge } from "../../../kit/SourceParts"
-import { underlineTabClass } from "../../../kit/underline-tabs"
 import { SetupPanel } from "../SetupPanel"
 import { canManageOf, foundOf, grantsOf, shownTabsOf, SourceDetailDef, sourceIdOf, tabOf } from "./def"
 import type { SourceDetailModel, SourceDetailProps } from "./def"
@@ -45,7 +44,6 @@ const TAB_LABELS = {
 	connection: "Connection",
 	settings: "Settings",
 } as const
-const LINK_CLASS = typographyClass({ tone: "foreground", className: "underline underline-offset-2" })
 
 const NotFound = (h: H) =>
 	ResourceNotFound(h, {
@@ -65,15 +63,16 @@ const Tabs = (h: H, shown: ReadonlyArray<SourceTab>, source: V2Source, active: S
 	UnderlineTabStrip(h, "Source sections").children(
 		...Arr.map(shown, (tab) => {
 			const isActive = tab === active
-			return h.a
+			return UnderlineTabLink(h, {
+				href: sourceHref(source, tab),
+				isCurrent: isActive,
+				isLinkActive: isActive,
+			})
 				.key(tab)
 				.attrs({
-					href: sourceHref(source, tab),
 					role: "tab",
 					"aria-selected": isActive ? "true" : "false",
 					"aria-current": isActive ? "page" : undefined,
-					"data-status": isActive ? "active" : undefined,
-					class: `${underlineTabClass(isActive)}${isActive ? " active" : ""}`,
 				})
 				.children(UnderlineTabLabel(h, TAB_LABELS[tab]))
 		}),
@@ -155,7 +154,9 @@ const SetupBody = (h: H, ctx: Ctx) => {
 	if (source.is_default)
 		return Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
 			"The default source receives everything sent with your organization's ingest keys. Setup steps are on the ",
-			h.a.attrs({ href: ingestionHref(), class: LINK_CLASS }).children("Ingestion"),
+			TextLink(h, { href: ingestionHref(), tone: "foreground", isUnderlined: true }).children(
+				"Ingestion",
+			),
 			" page.",
 		)
 	const revealed =

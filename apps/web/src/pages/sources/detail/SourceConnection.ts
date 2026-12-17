@@ -6,13 +6,12 @@
  * header's Docs link, Connect while available and Cloudflare's Reconnect. Each part hosts the
  * integrations page's connect flow; only the card listens to relayed returns, so one return answers once.
  */
+import { TextLink } from "@maple/views/kit/TextLink"
 import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { HStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -198,7 +197,7 @@ const onCardEvent = (event: ProviderCardEvent): Msg | undefined => {
 		event._tag === "OpenedRemoval"
 	if (handled) return Msg.Card({ event })
 	const message = cardMessage(event)
-	return message === undefined ? undefined : hub(message)
+	return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(message), hub))
 }
 
 const Card = (h: Html.H<Msg>, props: SourceConnectionProps, model: Flow.DetailState) => {
@@ -236,21 +235,8 @@ const Actions = (h: Html.H<Msg>, props: SourceConnectionProps, model: Flow.Detai
 	return HStack(h, { gap: "3", align: "center", className: "shrink-0" }).children(
 		entry.docsUrl === undefined
 			? null
-			: h.a
-					.attrs({
-						href: entry.docsUrl,
-						target: "_blank",
-						rel: "noreferrer",
-						class: hstackClass({
-							gap: "1",
-							inline: true,
-							className: typographyClass({
-								size: "xs",
-								tone: "muted",
-								hoverTone: "foreground",
-							}),
-						}),
-					})
+			: TextLink(h, { href: entry.docsUrl, tone: "muted", size: "xs" })
+					.attrs({ target: "_blank", rel: "noreferrer" })
 					.children("Docs", Icon(h, "ExternalLinkIcon", { size: 12 })),
 		overview?.kind === "connected" && props.integration === "cloudflare"
 			? Button(

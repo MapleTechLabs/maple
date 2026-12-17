@@ -57,7 +57,7 @@ export const isMissingAwsMetricsHourly = isMissingWarehouseTable(Datasources.aws
 /** `infra_metrics_hourly` ships in migration 0078; the infra pages then read raw points only. */
 export const isMissingInfraMetricsHourly = isMissingWarehouseTable(Datasources.infraMetricsHourly)
 
-/** `metric_resources` ships in migration 0080; `target_info` then reads raw metric points only. */
+/** `metric_resources` ships in migration 0084; `target_info` then reads raw metric points only. */
 export const isMissingMetricResources = isMissingWarehouseTable(Datasources.metricResources)
 
 export const isMissingServiceOperationsRollup = isMissingWarehouseTable(
@@ -89,6 +89,9 @@ export const isMissingUserActivityDaily = isMissingWarehouseTable(Datasources.us
 
 /** `user_active_days` (migration 0079) is missing; the Users page's analytics have nothing to count. */
 export const isMissingUserActiveDays = isMissingWarehouseTable(Datasources.userActiveDays)
+
+/** `span_links` (migration 0082) is missing; nothing can say which spans link to a trace. */
+export const isMissingSpanLinks = isMissingWarehouseTable(Datasources.spanLinks)
 
 /** `ai_evaluations` (migration 0072) is missing; evaluation reads degrade to no scores. */
 export const isMissingAiEvaluations = isMissingWarehouseTable(Datasources.aiEvaluations)
@@ -134,6 +137,6 @@ export const isMissingReplayRetentionDays = namesDriftedColumn(/\bRetentionDays\
  * The billing chart then reads no profile usage. */
 export const isMissingServiceUsageProfiles = namesDriftedColumn(/\bProfile(?:RowCount|SizeBytes)\b/)
 
-/** `metric_catalog` predates `Temporalities` (migration 0080): schema drift naming it. A catalog
+/** `metric_catalog` predates `Temporalities` (migration 0084): schema drift naming it. A catalog
  * read that asks for temporalities then reads none, as for an hour written before the column. */
 export const isMissingMetricCatalogTemporalities = isMissingWarehouseColumn("Temporalities")

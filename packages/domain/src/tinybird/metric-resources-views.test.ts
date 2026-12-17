@@ -1,6 +1,6 @@
 import { Array as Arr, Option, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { migration_0080_metric_catalog_key_rollups } from "../clickhouse/migrations/0080_metric_catalog_key_rollups"
+import { migration_0084_metric_catalog_key_rollups } from "../clickhouse/migrations/0084_metric_catalog_key_rollups"
 import { latestSnapshotStatements } from "../generated/clickhouse-schema"
 import { pipes } from "../generated/tinybird-project-manifest"
 
@@ -17,10 +17,10 @@ const deploysByAlter = (view: string): boolean =>
 		(pipe) => Str.includes("DEPLOYMENT_METHOD alter")(pipe.content),
 	)
 
-/** The view as migration 0080 froze it: what its first warehouse deploy creates. */
+/** The view as migration 0084 froze it: what its first warehouse deploy creates. */
 const asFirstDeployed = (view: string): string =>
 	Option.getOrElse(
-		Arr.findFirst(migration_0080_metric_catalog_key_rollups.statements, (stmt) =>
+		Arr.findFirst(migration_0084_metric_catalog_key_rollups.statements, (stmt) =>
 			Str.startsWith(`CREATE MATERIALIZED VIEW IF NOT EXISTS ${view} TO `)(stmt),
 		),
 		() => `no frozen statement for ${view}`,

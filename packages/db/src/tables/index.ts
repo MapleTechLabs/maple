@@ -135,6 +135,7 @@ import {
 } from "./status-pages"
 import { UptimeMonitorDaily, UptimeMonitorStates, UptimeMonitors } from "./uptime"
 import { Slos } from "./slos"
+import { SmartAlertsShadowDecisions, SmartAlertsShadowState } from "./smart-alerts-shadow"
 import {
 	VcsInstallations,
 	VcsRepositories,
@@ -232,6 +233,7 @@ export * from "./supabase"
 export * from "./support-channels"
 export * from "./uptime"
 export * from "./slos"
+export * from "./smart-alerts-shadow"
 export * from "./vcs"
 export * from "./vercel"
 
@@ -385,6 +387,8 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	UptimeMonitorStates,
 	UptimeMonitorDaily,
 	Slos,
+	SmartAlertsShadowState,
+	SmartAlertsShadowDecisions,
 	StatusPages,
 	StatusPageComponents,
 	StatusPageIncidents,

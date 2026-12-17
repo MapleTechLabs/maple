@@ -130,18 +130,18 @@ export const TurnChapter = (
 											"no prompt captured",
 										),
 								),
-							h.span.class(cn(META, "grow basis-0")).children(summariseTurn(chapter)),
+							Typography(h, { ...META, className: cn("min-w-0", "grow basis-0") }).children(
+								summariseTurn(chapter),
+							),
 						]
 					: []),
-				h.span
-					.class(cn(META, "shrink-0"))
-					.children(
-						chapter.usage.tokens.total > 0 && `${tokenFlowLabel(chapter.usage.tokens)} · `,
-						chapter.usage.cost !== undefined && `${formatCost(chapter.usage.cost)} · `,
-						clockOf(turn.startMs, timeZone),
-						" · ",
-						formatDuration(turn.durationMs),
-					),
+				Typography(h, { ...META, className: cn("min-w-0", "shrink-0") }).children(
+					chapter.usage.tokens.total > 0 && `${tokenFlowLabel(chapter.usage.tokens)} · `,
+					chapter.usage.cost !== undefined && `${formatCost(chapter.usage.cost)} · `,
+					clockOf(turn.startMs, timeZone),
+					" · ",
+					formatDuration(turn.durationMs),
+				),
 				!isCollapsed && Rule(h),
 			),
 	)
@@ -258,9 +258,9 @@ export const SystemBlock = (h: H, host: BodyHost, system: Extract<TranscriptRow,
 						.children(firstLine(system.text)),
 				h.span.class("grow"),
 				// Every prompt row says its call coverage, so two variants in a turn read side by side.
-				h.span
-					.class(cn(META, "shrink-0"))
-					.children(systemCoverage(system.callCount, system.turnCallCount)),
+				Typography(h, { ...META, className: cn("min-w-0", "shrink-0") }).children(
+					systemCoverage(system.callCount, system.turnCallCount),
+				),
 			),
 		isOpen &&
 			HStack(h, {

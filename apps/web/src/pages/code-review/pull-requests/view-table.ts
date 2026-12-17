@@ -4,7 +4,6 @@
 import type { CodeReviewListItem, CodeReviewSortDir, CodeReviewSortKey } from "@maple/domain/http"
 import type { View } from "effect/ui"
 import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
-import { TONE_SOFT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
@@ -27,7 +26,6 @@ import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { EmptyValue } from "@maple/views/kit/Values"
 import type { IconName } from "@maple/views/kit/icon.helpers"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { clickableRowClass } from "@maple/views/kit/table.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr } from "effect"
@@ -111,14 +109,12 @@ const ReviewRow = (h: H, review: CodeReviewListItem, context: RowContext) => {
 			),
 			TableCell(h, "hidden px-3 py-2.5 leading-normal md:table-cell").children(
 				// A block row, not inline: inline it rides the line box's baseline, above the numbers' middle.
-				h.span
-					.class(cn(hstackClass({ gap: "1.5" }), outcome.tone))
-					.children(
-						outcome.kind === "running"
-							? Spinner(h, undefined, 14)
-							: Icon(h, OUTCOME_ICONS[outcome.kind], { size: 14 }),
-						outcome.label,
-					),
+				HStack(h, { as: "span", gap: "1.5", className: outcome.tone }).children(
+					outcome.kind === "running"
+						? Spinner(h, undefined, 14)
+						: Icon(h, OUTCOME_ICONS[outcome.kind], { size: 14 }),
+					outcome.label,
+				),
 				review.status === "skipped" && review.skipReason !== null
 					? Typography(h, { size: "xs", tone: "muted", as: "div" }).children(
 							SKIP_LABELS[review.skipReason],
@@ -136,7 +132,7 @@ const ReviewRow = (h: H, review: CodeReviewListItem, context: RowContext) => {
 					? Typography(h, { tone: "muted" }).children(EMPTY_VALUE)
 					: HStack(h, { gap: "1.5", inline: true, as: "span" }).children(
 							review.criticalFindings > 0
-								? Badge(h, { size: "xs", mono: true, className: TONE_SOFT.crit })
+								? Badge(h, { size: "xs", mono: true, variant: "crit" })
 										.attr("title", "Critical")
 										.children(String(review.criticalFindings))
 								: null,

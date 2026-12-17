@@ -33,7 +33,7 @@ const unionMasks = (masks: ReadonlyArray<number>): number =>
 /**
  * The temporalities one metric reported with. The catalog answers when every hour in range names
  * one. Otherwise the metric's raw points are read too: those of the hours it cannot name, or of
- * the whole window when it lists nothing (a cluster without migration 0080, an unlisted metric).
+ * the whole window when it lists nothing (a cluster without migration 0084, an unlisted metric).
  */
 export const metricTemporality = Effect.fn("Observability.metricTemporality")(function* (
 	input: MetricTemporalityInput,

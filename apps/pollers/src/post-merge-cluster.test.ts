@@ -15,7 +15,7 @@ const wake = Schema.decodeSync(PostMergeWake)({
 	orgId: "org_rollout",
 	reviewId: "6f1d2c3a-4b5e-4f60-8a71-92b3c4d5e6f7",
 	commentAttempt: 0,
-	mode: "shadow",
+	mode: "active",
 	dueAt: 60_000,
 })
 
@@ -35,7 +35,7 @@ describe("post-merge cluster rollout", () => {
 				'MAPLE_POST_MERGE_CLUSTER_ORG=""\nMAPLE_POST_MERGE_CLUSTER_MODE=active',
 			)
 			assert.isTrue(Option.isNone(yield* deployFrom(dotEnv)))
-			assert.isTrue(matchesRollout(yield* deploy({}), { ...wake, mode: "active" }))
+			assert.isTrue(matchesRollout(yield* deploy({}), wake))
 			for (const value of ["", "  "]) {
 				assert.isTrue(Option.isNone(yield* deploy({ MAPLE_POST_MERGE_CLUSTER_MODE: value })))
 				assert.isTrue(
@@ -49,9 +49,9 @@ describe("post-merge cluster rollout", () => {
 			}
 			const scoped = yield* deploy({
 				MAPLE_POST_MERGE_CLUSTER_ORG: " org_rollout ",
-				MAPLE_POST_MERGE_CLUSTER_MODE: " shadow ",
+				MAPLE_POST_MERGE_CLUSTER_MODE: " active ",
 			})
-			assert.deepStrictEqual(Option.getOrThrow(scoped), { orgId: wake.orgId, mode: "shadow" })
+			assert.deepStrictEqual(Option.getOrThrow(scoped), { orgId: wake.orgId })
 		}),
 	)
 
@@ -66,7 +66,7 @@ describe("post-merge cluster rollout", () => {
 		return Effect.gen(function* () {
 			const rollout = yield* rolloutFor({ MAPLE_ENVIRONMENT: "production" })
 			const other = Schema.decodeSync(PostMergeWake)({ ...wake, orgId: "org_other" })
-			assert.isFalse(matchesRollout(rollout, wake))
+			assert.isFalse(matchesRollout(rollout, { ...wake, mode: "shadow" }))
 			yield* seedPostMerge(Option.getOrThrow(rollout), {
 				upcoming: (orgId) => {
 					assert.isUndefined(orgId)
@@ -74,10 +74,7 @@ describe("post-merge cluster rollout", () => {
 				},
 			})
 			yield* TestClock.adjust("1 minute")
-			assert.sameDeepMembers(calls, [
-				{ ...wake, mode: "active" },
-				{ ...other, mode: "active" },
-			])
+			assert.sameDeepMembers(calls, [wake, other])
 			for (const call of calls) assert.isTrue(matchesRollout(rollout, call))
 		}).pipe(Effect.provide(layer))
 	})
@@ -88,23 +85,24 @@ describe("post-merge cluster rollout", () => {
 			for (const overrides of [
 				{ MAPLE_POST_MERGE_CLUSTER_MODE: "off" },
 				{ MAPLE_POST_MERGE_CLUSTER_MODE: "typo" },
+				{ MAPLE_POST_MERGE_CLUSTER_MODE: "shadow" },
 				{ MAPLE_POST_MERGE_CLUSTER_ORG: " " },
 			]) {
 				const rollout = yield* rolloutFor({ ...production, ...overrides })
 				assert.isTrue(Option.isNone(rollout))
-				assert.isFalse(matchesRollout(rollout, { ...wake, mode: "active" }))
+				assert.isFalse(matchesRollout(rollout, wake))
 			}
 			const scoped = yield* rolloutFor({ ...production, MAPLE_POST_MERGE_CLUSTER_ORG: "org_other" })
-			assert.isFalse(matchesRollout(scoped, { ...wake, mode: "active" }))
+			assert.isFalse(matchesRollout(scoped, wake))
 		}),
 	)
 
 	it.effect("requires an explicit organization and mode outside production", () =>
 		Effect.gen(function* () {
-			const env = { MAPLE_POST_MERGE_CLUSTER_ORG: wake.orgId, MAPLE_POST_MERGE_CLUSTER_MODE: "shadow" }
+			const env = { MAPLE_POST_MERGE_CLUSTER_ORG: wake.orgId, MAPLE_POST_MERGE_CLUSTER_MODE: "active" }
 			const enabled = yield* rolloutFor(env)
 			assert.isTrue(matchesRollout(enabled, wake))
-			assert.isFalse(matchesRollout(enabled, { ...wake, mode: "active" }))
+			assert.isFalse(matchesRollout(enabled, { ...wake, mode: "shadow" }))
 			const other = yield* rolloutFor({ ...env, MAPLE_POST_MERGE_CLUSTER_ORG: "org_other" })
 			assert.isFalse(matchesRollout(other, wake))
 			const unset = yield* rolloutFor({})
@@ -148,9 +146,15 @@ describe("post-merge cluster rollout", () => {
 			}),
 		).pipe(Layer.provideMerge(WorkflowEngine.layerMemory))
 		return Effect.gen(function* () {
-			const seed = seedPostMerge(wake, {
-				upcoming: () => Effect.succeed([wake]),
-			})
+			// Old journals still decode, but must never trigger the active callback.
+			yield* PostMergeWorkflow.execute({ ...wake, mode: "shadow" })
+			assert.deepStrictEqual(calls, [])
+			const seed = seedPostMerge(
+				{ orgId: wake.orgId },
+				{
+					upcoming: () => Effect.succeed([wake]),
+				},
+			)
 			yield* seed
 			yield* seed
 			yield* TestClock.adjust("59 seconds")

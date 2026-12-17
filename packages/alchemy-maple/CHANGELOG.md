@@ -1,5 +1,25 @@
 # @maple-dev/alchemy
 
+## 0.10.0
+
+### Minor Changes
+
+- d5e8b48: `recordDeploys` now accepts an optional `region` and per-resource `releases` so Maple can verify traffic in a specific region and compare separately built services against their own revisions.
+
+### Patch Changes
+
+- 9151251: `AlertRule` accepts `alert_on_no_data: true` together with `group_by`. The API now takes the combination: the rule fires for a group it has seen that stops reporting.
+- Updated dependencies [4f5589f]
+- Updated dependencies [a51d6ec]
+- Updated dependencies [2326ab7]
+- Updated dependencies [282f7ba]
+- Updated dependencies [7c967c4]
+- Updated dependencies [bab6a63]
+- Updated dependencies [1b02280]
+- Updated dependencies [55821ce]
+- Updated dependencies [c5f0085]
+    - @maple-dev/effect-sdk@0.19.0
+
 ## 0.9.0
 
 ### Minor Changes

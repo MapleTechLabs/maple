@@ -185,7 +185,7 @@ export const TABS_STATES: ReadonlyArray<readonly [string, TabsFixture]> = [
 			...overview(),
 			addTarget: {
 				scopeDraft: Field.changedValue(Field.init(), "../secrets"),
-				validation: "deepseek/deepseek-v4.1-flash-1017:nitro",
+				validation: "deepseek/deepseek-v4.1-flash-1214:nitro",
 				isSubmitted: true,
 			},
 		},

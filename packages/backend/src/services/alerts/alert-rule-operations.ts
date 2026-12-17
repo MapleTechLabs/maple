@@ -51,6 +51,7 @@ import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/a
 import type { QueryEngineServiceApi } from "@maple/backend/services/warehouse/QueryEngineService"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { evaluationErrorKind, isQueryEngineTimeout, isQueryLimitFailure } from "./alert-evaluation-errors"
+import { ABSENT_GROUP_MEMORY_MS } from "./absent-groups"
 import { simulateFiringSpans } from "./alert-firing-spans"
 import { makePersistenceError } from "./alert-persistence"
 import { resolveSignalDisplay } from "./alert-signal-display"
@@ -645,41 +646,49 @@ export const makeAlertRuleOperations = (options: {
 				const isEmptyResultSeries = groupedAlert && groupKey === emptyKey && buckets.size === 0
 				const tickHasData = (bucketMs: number) =>
 					Arr.some([...obsByGroup.values()], (other) => other.get(bucketMs)?.hasData === true)
-				const firstReported = Arr.findFirst(
-					pointBuckets,
-					(bucketMs) => buckets.get(bucketMs)?.hasData === true,
-				)
-				const notYetSeen = (bucketMs: number) =>
-					tracked &&
-					Option.match(firstReported, {
-						onNone: () => true,
-						onSome: (first) => bucketMs < first,
-					})
 				// Every window in the grid, judged by the same `applyEvaluationLogic`
 				// the scheduler runs per tick — no-data windows included, filled from
 				// `NO_DATA` so a gap is an evaluated skip rather than a missing point.
-				const evaluations = Arr.map(pointBuckets, (bucketMs) => {
-					const obs = buckets.get(bucketMs) ?? NO_DATA
-					const evaluation: EvaluatedRule = isEmptyResultSeries
-						? tickHasData(bucketMs)
-							? // Groups reported this tick: the empty-result incident resolves.
-								{
-									...Struct.omit(applyEvaluationLogic(skipGapsRule, NO_DATA), [
-										"skipReason",
-									]),
-									status: "healthy",
-								}
-							: applyEvaluationLogic(normalized, NO_DATA)
-						: (groupedAlert && !buckets.has(bucketMs)) || notYetSeen(bucketMs)
-							? applyEvaluationLogic(skipGapsRule, NO_DATA)
-							: applyEvaluationLogic(normalized, obs)
-					return {
-						bucketMs,
-						evaluation,
-						sampleCount: obs.sampleCount,
-						provisional: hasPartialBucket && bucketMs === endMs,
-					}
-				})
+				// A tracked group is expected from its first data until it has been silent for
+				// the rule's memory. Outside that its windows are skipped, as the scheduler has no row.
+				const [, evaluations] = Arr.mapAccum(
+					pointBuckets,
+					Option.none<number>(),
+					(reported, bucketMs) => {
+						const obs = buckets.get(bucketMs) ?? NO_DATA
+						const lastReported = obs.hasData ? Option.some(bucketMs) : reported
+						const forgotten =
+							tracked &&
+							Option.exists(
+								lastReported,
+								(last) => Num.subtract(bucketMs, last) > ABSENT_GROUP_MEMORY_MS,
+							)
+						const notExpected = tracked && (Option.isNone(lastReported) || forgotten)
+						const evaluation: EvaluatedRule = isEmptyResultSeries
+							? tickHasData(bucketMs)
+								? // Groups reported this tick: the empty-result incident resolves.
+									{
+										...Struct.omit(applyEvaluationLogic(skipGapsRule, NO_DATA), [
+											"skipReason",
+										]),
+										status: "healthy",
+									}
+								: applyEvaluationLogic(normalized, NO_DATA)
+							: (groupedAlert && !buckets.has(bucketMs)) || notExpected
+								? applyEvaluationLogic(skipGapsRule, NO_DATA)
+								: applyEvaluationLogic(normalized, obs)
+						return [
+							lastReported,
+							{
+								bucketMs,
+								evaluation,
+								sampleCount: obs.sampleCount,
+								provisional: hasPartialBucket && bucketMs === endMs,
+								forgotten,
+							},
+						] as const
+					},
+				)
 
 				const groupSeries = new AlertRulePreviewSeries({
 					groupKey,

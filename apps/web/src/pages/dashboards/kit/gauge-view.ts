@@ -107,7 +107,7 @@ export const gaugeDial = <M>(h: Html.H<M>, glowId: string, value: unknown, optio
 					styleText({
 						fontSize: `${g.valueFontSize}px`,
 						fontWeight: "600",
-						letterSpacing: "-0.02em",
+						letterSpacing: "var(--tracking-figure)",
 						fontVariantNumeric: "tabular-nums",
 					}),
 				)

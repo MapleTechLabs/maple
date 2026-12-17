@@ -33,25 +33,6 @@ const count = CH.count
 // partition. The optional startTime/endTime bounds (the session's time window)
 // prune to the 1-2 partitions the session spans. Omit to scan all.
 
-export interface SessionTranscriptOutput {
-	readonly timestamp: DateTime.Utc
-	readonly seq: number
-	readonly type: string
-	readonly url: string
-	readonly traceId: string
-	readonly level: string
-	readonly message: string
-	readonly targetSelector: string
-	readonly targetText: string
-	readonly netMethod: string
-	readonly netUrl: string
-	readonly netStatus: number
-	readonly netDurationMs: number
-	readonly errorStack: string
-	/** `Map(String, String)` serialized as JSON — a custom event's `track()` props. */
-	readonly attributes: string
-}
-
 export interface SessionTranscriptOpts {
 	/** Restrict to these event types (navigation/click/input/console/network/error). */
 	types?: readonly string[] | undefined

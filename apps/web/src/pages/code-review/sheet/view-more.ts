@@ -76,7 +76,7 @@ export const ProductionSection = (h: H, telemetry: PrReviewTelemetry) => {
 export const PostMergeSection = (h: H, postMerge: PrReviewPostMerge, nowMs: number, timeZone: string) => {
 	const regressed = postMerge.verdict === "regressed"
 	return Section(h, "After it shipped", [
-		h.p.class(cn("text-sm", regressed ? TONE_TEXT.warn : "text-muted-foreground")).children(
+		Typography(h, { as: "p", size: "sm", tone: regressed ? "warning" : "muted" }).children(
 			regressed ? "Something changed after this deployed" : "Shipped clean",
 			" · ",
 			postMerge.deploy.service,

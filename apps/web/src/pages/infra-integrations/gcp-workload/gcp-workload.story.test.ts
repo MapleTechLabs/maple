@@ -5,6 +5,7 @@
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { effectUiHtml } from "@maple/views/testing/render"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { gcpMatchStatements, gcpStatements } from "../model/gcp/cloud-sql-signals"
@@ -242,6 +243,33 @@ describe("query peek", () => {
 					s.send(Msg.ClickedRetryStatementSpans())
 						.expectHas(RetryGcpStatementSpans)
 						.resolve(RetryGcpStatementSpans, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("dragging across workload charts zooms the URL while preserving project and region", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = windowed(
+						yield* entered("cloudRun", "checkout-api", { ...SEARCH, timePreset: "6h" }),
+					)
+					keep(s, ALL)
+					s.send(
+						Msg.GotLinkedCursor({
+							message: LinkedCursorMessage.SelectedChartRange({
+								startMs: Date.UTC(2026, 9, 14, 14, 15),
+								endMs: Date.UTC(2026, 9, 14, 14, 45),
+							}),
+						}),
+					).expectExact(Navigate)
+					const nav = navigatedTo(s)
+					assert.isDefined(nav)
+					assert.include(nav.url, "/infra/gcp/cloudRun/checkout-api?")
+					assert.include(nav.url, "project=acme-shop-prod")
+					assert.include(nav.url, "region=us-central1")
+					assert.include(nav.url, "startTime=")
+					assert.notInclude(nav.url, "timePreset=6h")
 				}),
 			),
 		).resolves.toBeUndefined())

@@ -99,12 +99,6 @@ export const ChartSpec = UiSchema.TaggedEnum({
 		unit: Nullable(Schema.String),
 		showTooltip: Schema.Boolean,
 	},
-	/** The lab pie figure. `activeName` absent = not wired. */
-	PieSpike: {
-		rows: Schema.Array(PieSliceRow),
-		donut: Schema.Boolean,
-		activeName: Schema.optionalKey(Nullable(Schema.String)),
-	},
 	NumericHistogram: {
 		bins: Schema.Array(NumericBin),
 		color: Schema.String,
@@ -218,12 +212,6 @@ export const ChartSpec = UiSchema.TaggedEnum({
 		isSelecting: Schema.Boolean,
 		timeZone: Schema.String,
 	},
-	/** The lab histogram (binX over raw observations). */
-	BinnedHistogram: {
-		values: Schema.Array(Schema.Number),
-		color: Schema.String,
-		logScaleY: Schema.Boolean,
-	},
 	/** `InfraMetricChart`: the host and Kubernetes detail charts. */
 	InfraMetric: {
 		rows: Schema.Array(
@@ -255,9 +243,19 @@ export const ChartSpec = UiSchema.TaggedEnum({
 		gaps: Schema.Boolean,
 		/** Resolved colour per series name (`resolveSeriesColors`, then the call site's overrides). */
 		colors: Schema.Record(Schema.String, Schema.String),
-		chrome: Schema.Struct({ border: Schema.String, background: Schema.String }),
+		chrome: Schema.Struct({
+			border: Schema.String,
+			background: Schema.String,
+			foreground: Schema.optionalKey(Schema.String),
+		}),
 		/** The 80% rule's colour, `--severity-warn` resolved. */
 		thresholdColor: Schema.String,
+		/** Series names hidden via the interactive legend; left out of the plot. */
+		hidden: Schema.optionalKey(Schema.Array(Schema.String)),
+		/** Series name emphasized via legend hover/pin; other series dim without rescaling y. */
+		focusedKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		/** Short strip layout (e.g. 96px correlation strips): fewer y-axis ticks. */
+		compact: Schema.optionalKey(Schema.Boolean),
 		gradientPrefix: Schema.String,
 		timeZone: Schema.String,
 		/** Deploy markers drawn at the same instant on every strip. */
@@ -492,17 +490,6 @@ export const ChartSpec = UiSchema.TaggedEnum({
 		grout: Schema.String,
 		foreground: Schema.String,
 		showTooltip: Schema.Boolean,
-	},
-	/**
-	 * A `/lab/charts` prototype, drawn by the lab's own host (`apps/web/src/lab/charts/spike-host.ts`): the arm
-	 * names its fixture and definition; the legend's emphasis and the resolved tokens ride along.
-	 */
-	LabSpike: {
-		arm: Schema.String,
-		colors: Schema.Record(Schema.String, Schema.String),
-		highlighted: Nullable(Schema.String),
-		active: Nullable(Schema.String),
-		hidden: Schema.Array(Schema.String),
 	},
 })
 export type ChartSpec = typeof ChartSpec.Type

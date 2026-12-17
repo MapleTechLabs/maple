@@ -439,7 +439,10 @@ export const checkoutSchedule = (
 		{
 			...checkout,
 			departed,
-			...(calendarFeedCreatedAt === undefined ? undefined : { calendarFeedCreatedAt }),
+			...Option.match(Option.fromUndefinedOr(calendarFeedCreatedAt), {
+				onNone: () => undefined,
+				onSome: (calendarFeedCreatedAt) => ({ calendarFeedCreatedAt }),
+			}),
 		},
 		nowMs,
 	)

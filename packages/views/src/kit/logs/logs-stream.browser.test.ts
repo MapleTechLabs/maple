@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { UiSchema } from "effect/ui"
+import { Subscription, UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
-import { Number as Num, Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Fiber, Layer, Schema, Stream } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { FIXTURE_LOG_LINKS, LOGS_TABLE_BENCH_ROWS } from "../../fixtures/logs-table-bench-fixture"
 import { logTimeFormat, toLogRowView } from "./log-row-view"
@@ -23,34 +23,46 @@ const CSS = `
 .inset-0 { inset: 0; } .overflow-y-auto { overflow-y: auto; } .hidden { display: none; }
 `
 
-const HostMessage = UiSchema.TaggedEnum({ OpenedLog: { index: Schema.Number } })
+const HostMessage = UiSchema.TaggedEnum({ OpenedLog: { index: Schema.Number }, ReceivedBatch: {} })
 
 const Host = Html.component({
 	name: "LogsStreamHost",
-	model: Schema.Struct({ opened: Schema.Array(Schema.Number) }),
+	model: Schema.Struct({ opened: Schema.Array(Schema.Number), batch: Schema.Number }),
 	message: HostMessage,
 }).make({
-	init: () => ({ opened: [] }),
-	update: { OpenedLog: ($, { index }) => $.evolve({ opened: [...$.model.opened, index] }) },
-	view: (h, model) =>
-		h.div.attr("id", "frame").children(
+	init: () => ({ opened: [], batch: 0 }),
+	subscriptions: () => [
+		Subscription.make(
+			"LogBatches",
+			Stream.map(Stream.fromEventListener(window, "test-log-batch"), () => HostMessage.ReceivedBatch()),
+		),
+	],
+	update: {
+		ReceivedBatch: ($) => $.evolve({ batch: $.model.batch + 1 }),
+		OpenedLog: ($, { index }) => $.evolve({ opened: [...$.model.opened, index] }),
+	},
+	view: (h, model) => {
+		const rows = model.batch === 0 ? ROWS : model.batch === 1 ? [] : Arr.take(Arr.drop(ROWS, 17), 8)
+		return h.div.attr("id", "frame").children(
 			h.p.attr("id", "opened").children(Arr.join(Arr.map(model.opened, String), ",")),
 			LogsStream(h, {
 				props: {
 					id: "browser-stream",
-					rows: ROWS,
+					rows,
+					rowsKey: String(model.batch),
 					wrap: false,
 					density: "compact",
 					pinnedColumns: [],
 					timeZone: "UTC",
-					isWaiting: false,
-					footerText: `${ROWS.length} logs`,
+					isWaiting: model.batch === 1,
+					footerText: `${rows.length} logs`,
 					canFilter: true,
 				},
 				onEmit: (event) =>
 					event._tag === "OpenedLog" ? HostMessage.OpenedLog({ index: event.index }) : undefined,
 			}),
-		),
+		)
+	},
 })
 
 const launched: Array<Fiber.Fiber<unknown, unknown>> = []
@@ -83,6 +95,26 @@ const logHeight = () =>
 	Number.parseFloat(document.querySelector<HTMLElement>("[role='log']")?.style.height ?? "0")
 
 describe("logs stream in the browser", () => {
+	test("streamed empty and populated batches remeasure the same list after a resize", async () => {
+		start()
+		await vi.waitFor(() => expect(logHeight()).toBeGreaterThan(ROWS.length * 30))
+		const original = scroller()
+		expect(rowItem(0)?.textContent).toContain("Synthetic wide log row 0:")
+		window.dispatchEvent(new Event("test-log-batch"))
+		await vi.waitFor(() => expect(logHeight()).toBe(0))
+		expect(renderedIndices()).toEqual([])
+		expect(document.querySelector('[aria-busy="true"]')).not.toBeNull()
+		document.getElementById("frame")?.style.setProperty("height", "175.5px")
+		window.dispatchEvent(new Event("test-log-batch"))
+		await vi.waitFor(() => expect(rowItem(0)?.textContent).toContain("Synthetic wide log row 17:"))
+		expect(scroller()).toBe(original)
+		expect(document.querySelector('[aria-busy="true"]')).toBeNull()
+		await vi.waitFor(() => expect(logHeight()).toBeGreaterThan(8 * 30))
+		expect(logHeight()).toBeLessThan(ROWS.length)
+		expect(scroller()?.clientHeight).toBeLessThanOrEqual(176)
+		expect(rowItem(1)?.parentElement?.style.transform).toMatch(/^translateY\(\d+(\.\d+)?px\)$/)
+	})
+
 	test("draws only the window, measures it, and moves it with real scrolling", async () => {
 		start()
 		await vi.waitFor(() => expect(renderedIndices().length).toBeGreaterThan(0))

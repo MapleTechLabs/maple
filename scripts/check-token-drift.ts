@@ -11,15 +11,17 @@
  */
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
+import { getIdentityColorBySlot, IDENTITY_SLOT_COUNT, tokenFallback } from "../packages/ui/src/lib/colors"
 import { HTTP_METHOD_HEX } from "../packages/ui/src/lib/http"
 
 const root = join(import.meta.dir, "..")
 const sharedFile = join(root, "packages/ui/src/styles/tokens.css")
 
+const css = readFileSync(sharedFile, "utf8")
 const DECL_RE = /^\s*(--[\w-]+)\s*:/gm
 
 const sharedTokens = new Set<string>()
-for (const [, token] of readFileSync(sharedFile, "utf8").matchAll(DECL_RE)) {
+for (const [, token] of css.matchAll(DECL_RE)) {
 	if (token !== undefined) sharedTokens.add(token)
 }
 if (sharedTokens.size === 0) {
@@ -64,11 +66,10 @@ if (violations.length > 0) {
 // Charts and the mobile app read HTTP_METHOD_HEX; the badges read the `--http-*` tokens. Every
 // method needs its token, at the same value.
 const methodTokens = new Map(
-	[...readFileSync(sharedFile, "utf8").matchAll(/^\s*--http-([a-z]+)\s*:\s*([^;]+);/gm)].flatMap(
-		([, method, value]) =>
-			method === undefined || value === undefined
-				? []
-				: [[method.toUpperCase(), value.trim().toLowerCase()] as const],
+	[...css.matchAll(/^\s*--http-([a-z]+)\s*:\s*([^;]+);/gm)].flatMap(([, method, value]) =>
+		method === undefined || value === undefined
+			? []
+			: [[method.toUpperCase(), value.trim().toLowerCase()] as const],
 	),
 )
 const methodDrift = Object.entries(HTTP_METHOD_HEX).filter(
@@ -83,6 +84,21 @@ if (methodDrift.length > 0) {
 			`  --http-${method.toLowerCase()}: ${methodTokens.get(method) ?? "missing"} (HTTP_METHOD_HEX: ${hex})`,
 		)
 	process.exit(1)
+}
+
+// A service must have the same colour in a canvas and in the surrounding DOM.
+const identities = new Map(
+	[...css.matchAll(/(--identity-\d+):\s*([^;]+);/g)].map(([, name, value]) => [name, value]),
+)
+for (let slot = 0; slot < IDENTITY_SLOT_COUNT; slot++) {
+	const name = `--identity-${slot}`
+	const expected = tokenFallback(getIdentityColorBySlot(slot))
+	if (identities.get(name) !== expected) {
+		console.error(
+			`${name} differs from its canvas colour. Expected ${expected}, found ${identities.get(name) ?? "no token"}.`,
+		)
+		process.exit(1)
+	}
 }
 
 console.log(`check-token-drift: OK (${sharedTokens.size} shared tokens, no re-declarations)`)

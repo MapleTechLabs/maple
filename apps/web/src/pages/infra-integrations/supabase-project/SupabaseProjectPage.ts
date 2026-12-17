@@ -7,6 +7,7 @@ import type { SupabaseIntegrationStatus } from "@maple/domain/http"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { BAR_CHART_TOKENS } from "@maple/views/charts/bar-chart"
 import * as Chart from "@maple/views/charts/chart"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { chartBucketSeconds, INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { LinkButton } from "@maple/views/kit/Button"
@@ -21,6 +22,7 @@ import { type HealthStrip as Strip, healthStrip } from "./derive"
 import { projectHealth } from "../model/supabase/health"
 import { supabaseDashboardHref, supabaseLogsHref } from "../model/supabase/links"
 import { PROVIDERS } from "../../../kit/providers"
+import { zoomSearchPatch } from "../../../kit/chart-zoom"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraSupabaseProjectSearch } from "../../../route/search"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
@@ -82,6 +84,7 @@ export const SupabaseProjectMessage = UiSchema.TaggedEnum({
 	ClickedResetTimeRange: {},
 	PickedTimeRange: { patch: TimeSearchPatch },
 	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
 })
 export type Msg = typeof SupabaseProjectMessage.Type
@@ -340,6 +343,12 @@ export const SupabaseProjectPageNoDeps = SupabaseProjectDef.make({
 					description: "",
 				}),
 			),
+		GotLinkedCursor: ($, { message }) =>
+			LinkedCursorMessage.match(message, {
+				CompletedMountLinkedCursor: () => $.model,
+				SelectedChartRange: (range) =>
+					$.run(navigate($.props.projectRef, { ...$.props.search, ...zoomSearchPatch(range) })),
+			}),
 		GotChartMessage: ($, { chartId, message }) =>
 			$.evolve({
 				charts: {
@@ -456,6 +465,7 @@ export const SupabaseProjectPageNoDeps = SupabaseProjectDef.make({
 						initChart: INIT_CHART,
 						onChart: (chartId, message) =>
 							SupabaseProjectMessage.GotChartMessage({ chartId, message }),
+						onLinkedCursor: (message) => SupabaseProjectMessage.GotLinkedCursor({ message }),
 						limit: strip?.connections.limit ?? null,
 						clock,
 						onRetryTimeseries: retry("timeseries"),

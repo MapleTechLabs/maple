@@ -1,10 +1,18 @@
 import { isDatasourceDefinition } from "@maple-dev/effect-orm/tinybird"
 import * as Datasources from "@maple/domain/tinybird"
 import { collectQueryCatalog } from "@maple/query-engine/benchmark"
-import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
 import { describe, expect, it } from "vitest"
-import { rowFilterFor, SCOPED_DATASOURCES } from "./data-scope"
-import { withoutStringLiterals } from "./warehouse-catalog"
+import {
+	columnsNamed,
+	LOCATOR_KEY_COLUMNS,
+	locatorAnswers,
+	locatorExposed,
+	locatorMeasureColumns,
+	rowFilterFor,
+	SCOPED_DATASOURCES,
+} from "./data-scope"
+import { datasourcesMentionedIn, withoutStringLiterals } from "./warehouse-catalog"
 
 const datasources = new Map(
 	Arr.map(Arr.filter(Rec.values(Datasources), isDatasourceDefinition), (datasource) => [
@@ -18,6 +26,9 @@ const REQUIRED_COLUMN = {
 	resource: "ResourceAttributes",
 	locator: "TraceId",
 } as const
+
+const measuresOf = (locator: string) =>
+	columnsNamed(locatorMeasureColumns(locator, datasources.get(locator) ?? []))
 
 describe("datasources a namespace-limited role may read", () => {
 	// A filter on a column a datasource lacks fails every read of it; a datasource without OrgId is
@@ -45,38 +56,105 @@ describe("datasources a namespace-limited role may read", () => {
 		expect(loose).toEqual([])
 	})
 
-	// A locator is not filtered by namespace, so nothing it holds may become an answer: every
-	// compiled read of one either feeds a seek into another table or returns a trace's times only.
-	it("no compiled query answers with a locator's rows", () => {
+	// A locator is not filtered by namespace, so nothing it holds may become a limited role's
+	// answer. Every compiled read of one feeds a seek into another table or returns a trace's
+	// times only, except the ones named here, which `limitedRowFilters` refuses such a role.
+	it("only the listed compiled queries answer with a locator's rows", () => {
 		const locators = Arr.flatMap(Arr.fromIterable(SCOPED_DATASOURCES), ([name, kind]) =>
 			kind === "locator" ? [name] : [],
 		)
-		const timesOnly =
-			/^(?:\s*(?:[a-z_]+\.TraceId AS traceId|min\([a-z_]+\.MinTimestamp\) AS timestamp|max\([a-z_]+\.MaxTimestamp\) AS endTimestamp),?)+\s*$/
-		// Each innermost SELECT of the catalog that reads a locator: whether it feeds a seek, and what it selects.
-		const reads = Arr.flatMap(Effect.runSync(collectQueryCatalog), (entry) =>
-			Arr.flatMap(locators, (locator) =>
-				Arr.map(
-					Arr.fromIterable(
-						Str.matchAll(
-							new RegExp(`(IN \\()?SELECT((?:(?!SELECT)[\\s\\S])*?)FROM ${locator}\\b`, "g"),
-						)(entry.sql),
-					),
-					([, seek, selected]) => ({
-						query: `${entry.source}:${entry.name}`,
-						isSeek: seek !== undefined,
-						selected: selected ?? "",
-					}),
-				),
-			),
+		const catalog = Effect.runSync(collectQueryCatalog)
+		const reads = (pattern: (locator: string) => RegExp) =>
+			Arr.some(catalog, (entry) => Arr.some(locators, (locator) => pattern(locator).test(entry.sql)))
+		// Both safe shapes exist today; with neither found, the patterns have stopped matching.
+		expect(reads((locator) => new RegExp(`IN \\(SELECT(?:(?!SELECT)[\\s\\S])*?FROM ${locator}\\b`))).toBe(
+			true,
 		)
-		const answering = Arr.filter(reads, (read) => !read.isSeek && !timesOnly.test(read.selected))
-		// Both shapes exist today; with neither found, the patterns above have stopped matching.
-		expect(Arr.some(reads, (read) => read.isSeek)).toBe(true)
-		expect(Arr.some(reads, (read) => !read.isSeek)).toBe(true)
-		expect(
-			Arr.dedupe(Arr.map(answering, (read) => `${read.query} selects ${Str.trim(read.selected)}`)),
-		).toEqual([])
+		expect(reads((locator) => new RegExp(`AS endTimestamp\\s+FROM ${locator}\\b`))).toBe(true)
+		// As `limitedRowFilters` judges a statement: only for the locators it names.
+		const answering = Arr.flatMap(catalog, (entry) => {
+			const bare = withoutStringLiterals(entry.sql)
+			return Arr.some(datasourcesMentionedIn(bare, locators), (locator) =>
+				locatorExposed(bare, locator, measuresOf(locator)),
+			)
+				? [`${entry.source}:${entry.name}`]
+				: []
+		})
+		// The trace list paged over the index (rootless traces, span counts) and the root facet.
+		expect(Arr.sort(Arr.dedupe(answering), Order.String)).toEqual([
+			"builder:traceListQuery",
+			"builder:traceRootFacetQuery",
+			"query-spec:traces.facets",
+			"query-spec:traces.list",
+		])
+	})
+
+	it("tells a seek and a trace's times from an answer", () => {
+		const seek =
+			"SELECT 1 FROM traces WHERE (traces.ServiceName, traces.TraceId) IN (SELECT trace_index.ServiceName AS ServiceName, trace_index.TraceId AS TraceId FROM trace_index WHERE OrgId = 'o')"
+		const times =
+			"SELECT trace_index.TraceId AS traceId, min(trace_index.MinTimestamp) AS timestamp, max(trace_index.MaxTimestamp) AS endTimestamp FROM trace_index WHERE OrgId = 'o' GROUP BY traceId"
+		const counted = "SELECT count() AS traces FROM trace_index WHERE OrgId = 'o'"
+		const paged = `SELECT 1 FROM traces WHERE traces.TraceId IN (SELECT traceId FROM (SELECT trace_index.TraceId AS traceId, sum(trace_index.SpanCount) AS spans FROM trace_index GROUP BY traceId))`
+		expect(locatorAnswers(seek, "trace_index")).toEqual([])
+		expect(locatorAnswers(times, "trace_index")).toEqual([])
+		expect(locatorAnswers(counted, "trace_index")).toEqual(["count() AS traces"])
+		expect(locatorAnswers(paged, "trace_index")).toEqual([
+			"trace_index.TraceId AS traceId, sum(trace_index.SpanCount) AS spans",
+		])
+	})
+
+	// A column added to a locator is a measure until it is listed as a key column: this fails
+	// first, so whoever adds one decides whether a limited role's read may name it.
+	it("classifies every column of a locator as a key column or a measure", () => {
+		const locators = Arr.flatMap(Arr.fromIterable(SCOPED_DATASOURCES), ([name, kind]) =>
+			kind === "locator" ? [name] : [],
+		)
+		expect(Arr.sort(Rec.keys(LOCATOR_KEY_COLUMNS), Order.String)).toEqual(locators)
+		for (const [locator, keys] of Rec.toEntries(LOCATOR_KEY_COLUMNS)) {
+			const columns = datasources.get(locator) ?? []
+			expect(
+				Arr.filter(keys, (name) => !columns.includes(name)),
+				locator,
+			).toEqual([])
+		}
+		expect(locatorMeasureColumns("trace_index", datasources.get("trace_index") ?? [])).toEqual([
+			"SpanCount",
+			"HasRoot",
+			"AllSpansCounted",
+		])
+		// A locator with no key columns listed has only measures.
+		expect(locatorMeasureColumns("unlisted", ["OrgId", "TraceId"])).toEqual(["OrgId", "TraceId"])
+	})
+
+	// Shapes no compiled query has today. Each passes the select-list check alone and would
+	// tell a limited role something about traces of every namespace.
+	it("refuses a statement that uses a locator's measure outside the select list, or joins it", () => {
+		const measures = measuresOf("trace_index")
+		const exposed = (statement: string) =>
+			locatorExposed(withoutStringLiterals(statement), "trace_index", measures)
+		const times =
+			"SELECT trace_index.TraceId AS traceId, min(trace_index.MinTimestamp) AS timestamp, max(trace_index.MaxTimestamp) AS endTimestamp FROM trace_index WHERE trace_index.OrgId = 'o' GROUP BY traceId"
+		const seek = (having: string) =>
+			`SELECT count() AS spanCount FROM traces WHERE traces.TraceId IN (SELECT trace_index.TraceId AS TraceId FROM trace_index WHERE trace_index.OrgId = 'o' GROUP BY TraceId${having})`
+		// The safe shapes still pass, and an alias that differs only in case is not a measure.
+		expect(exposed(times)).toBe(false)
+		expect(exposed(seek(""))).toBe(false)
+
+		const rootless = `${times} HAVING max(trace_index.HasRoot) = 0`
+		const joined =
+			"SELECT count() AS traces FROM traces INNER JOIN trace_index AS idx ON idx.TraceId = traces.TraceId WHERE traces.OrgId = 'o'"
+		const largeOnly = seek(" HAVING sum(trace_index.SpanCount) > 100")
+		expect(locatorAnswers(rootless, "trace_index")).toEqual([])
+		expect(locatorAnswers(joined, "trace_index")).toEqual([])
+		expect(locatorAnswers(largeOnly, "trace_index")).toEqual([])
+		expect(exposed(rootless)).toBe(true)
+		expect(exposed(joined)).toBe(true)
+		expect(exposed(largeOnly)).toBe(true)
+		// However the column is qualified or quoted, and for the marker of counted rows too.
+		expect(exposed(`${times} HAVING min(idx.\`AllSpansCounted\`) = 1`)).toBe(true)
+		expect(exposed("SELECT 1 FROM traces, trace_index WHERE traces.OrgId = 'o'")).toBe(true)
+		expect(exposed("SELECT 1 FROM `trace_index` WHERE OrgId = 'o'")).toBe(true)
 	})
 })
 

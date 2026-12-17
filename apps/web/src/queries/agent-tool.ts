@@ -14,7 +14,7 @@ import {
 	getAiToolErrorSamples,
 	getAiToolTotals,
 } from "@maple/web-data/warehouse/ai-session-tools"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Option } from "effect"
 import { presentInputs } from "../pages/agent-sessions/list/derive"
 import { ErrorDetail, SamplesPage } from "../pages/agent-sessions/tool/modal-data"
 import { ToolErrorRow, TotalsResult } from "../kit/tools/model"
@@ -116,9 +116,15 @@ export const toolSessionsRead = ({ input }: SessionsArgs) =>
 						startTime: input.startTime,
 						endTime: input.endTime,
 						toolNames: [input.tool],
-						serviceNames: input.service === undefined ? undefined : [input.service],
-						deploymentEnvs: input.env === undefined ? undefined : [input.env],
-						models: input.model === undefined ? undefined : [input.model],
+						serviceNames: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(input.service), (service) => [service]),
+						),
+						deploymentEnvs: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(input.env), (env) => [env]),
+						),
+						models: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(input.model), (model) => [model]),
+						),
 						sortBy: "startTime",
 						sortDir: "desc",
 					}),
@@ -201,7 +207,10 @@ export const toolErrorSamplesRead = ({ selection, fingerprint, session, variant,
 			}),
 			(page): SamplesPage => ({
 				occurrences: page.occurrences,
-				...(page.nextCursor !== undefined && { nextCursor: page.nextCursor }),
+				...Option.match(Option.fromUndefinedOr(page.nextCursor), {
+					onNone: () => undefined,
+					onSome: (nextCursor) => ({ nextCursor }),
+				}),
 			}),
 		),
 	)

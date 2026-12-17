@@ -3,7 +3,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { GCP_METRIC_GROUPS } from "@maple/domain/gcp-metrics"
 import { mapGcpTimeSeries } from "@maple/backend/services/integrations/gcp/mapping"
 import type { MetricGaugeRow } from "@maple/backend/services/warehouse/metric-rows"
-import { gcpTemplate } from "./gcp"
+import { gcpTemplate } from "@maple/domain/dashboard-templates/gcp"
 import { DateTime, Record as Rec, Array as Arr, Option, String as Str } from "effect"
 
 // What the poller stores under each curated name: one series per type carrying every label the

@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { StatusDot } from "@maple/views/kit/StatusDot"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { countLabel, formatDuration } from "@maple/ui/lib/format"
@@ -65,9 +66,10 @@ export const markerLegend = (h: H) =>
 		.children(
 			Arr.map(KINDS, (kind) =>
 				HStack(h, { gap: "1.5", as: "li" }).children(
-					h.span
-						.class(cn("size-1.5 rounded-full ring-1 ring-card", MARKER_STYLES[kind]))
-						.attr("aria-hidden", "true"),
+					StatusDot(h, {
+						tone: "custom",
+						className: cn("rounded-full ring-1 ring-card", MARKER_STYLES[kind]),
+					}),
 					MARKER_LABELS[kind],
 				),
 			),
@@ -126,14 +128,13 @@ const activityTrack = (h: H, model: Model, playhead: Playhead) =>
 	)
 
 const activityGutter = (h: H) =>
-	h.div
-		.class(
-			cn(
-				LANE_GUTTER,
-				"flex shrink-0 items-center gap-1.5 border-r border-border-subtle px-3 py-2 text-xs font-medium text-muted-foreground",
-			),
-		)
-		.children(Icon(h, "CursorIcon", { className: "size-3.5" }), "Activity")
+	HStack(h, {
+		gap: "1.5",
+		className: cn(
+			LANE_GUTTER,
+			"shrink-0 border-r border-border-subtle px-3 py-2 text-xs font-medium text-muted-foreground",
+		),
+	}).children(Icon(h, "CursorIcon", { className: "size-3.5" }), "Activity")
 
 /** The text both empty traces states share (the track and the rail's tab). */
 export const noLinkedTraces = (
@@ -269,81 +270,80 @@ const traceRow = (h: H, view: TracesView, summary: TraceSummary) => {
 		.key(summary.traceId)
 		.children(
 			HStack(h, { align: "stretch" }).children(
-				h.div
-					.class(
-						cn(
-							LANE_GUTTER,
-							"flex shrink-0 items-center gap-1.5 border-r border-border-subtle pr-2 pl-2 text-xs",
-						),
+				HStack(h, {
+					gap: "1.5",
+					className: cn(LANE_GUTTER, "shrink-0 border-r border-border-subtle pr-2 pl-2 text-xs"),
+				}).children(
+					IconButton(
+						h,
+						{
+							label: isExpanded ? "Hide spans" : `Show ${summary.spanCount} spans`,
+							size: "icon-xs",
+							variant: "ghost-muted",
+							className: "size-5 sm:size-5",
+						},
+						[Icon(h, isExpanded ? "ChevronDownIcon" : "ChevronRightIcon")],
 					)
-					.children(
-						IconButton(
-							h,
-							{
-								label: isExpanded ? "Hide spans" : `Show ${summary.spanCount} spans`,
-								size: "icon-xs",
-								variant: "ghost-muted",
-								className: "size-5 sm:size-5",
-							},
-							[Icon(h, isExpanded ? "ChevronDownIcon" : "ChevronRightIcon")],
+						.attr("aria-expanded", isExpanded ? "true" : "false")
+						.on(
+							"click",
+							Message.ToggledTraceSpans({
+								traceId: summary.traceId,
+								startTime: summary.startTime,
+							}),
+						),
+					SelectableRow(h, {
+						href: hrefOf(
+							AppRoute.Trace({
+								traceId: summary.traceId,
+								search: { t: summary.startTime },
+							}),
+						),
+						isSelected: false,
+						className:
+							"group/trace flex min-w-0 flex-1 items-center rounded-sm px-1 py-1.5 text-left hover:bg-surface-sunken active:bg-surface-sunken",
+					})
+						.attrs({ target: "_blank", rel: "noreferrer" })
+						.attrs(
+							tooltipTrigger(
+								`Open trace in new tab · ${summary.rootServiceName} · ${countLabel(summary.spanCount, "span")}`,
+							),
 						)
-							.attr("aria-expanded", isExpanded ? "true" : "false")
-							.on(
-								"click",
-								Message.ToggledTraceSpans({
-									traceId: summary.traceId,
-									startTime: summary.startTime,
-								}),
-							),
-						SelectableRow(h, {
-							href: hrefOf(
-								AppRoute.Trace({
-									traceId: summary.traceId,
-									search: { t: summary.startTime },
-								}),
-							),
-							isSelected: false,
-							className:
-								"group/trace flex min-w-0 flex-1 items-center rounded-sm px-1 py-1.5 text-left hover:bg-surface-sunken active:bg-surface-sunken",
-						})
-							.attrs({ target: "_blank", rel: "noreferrer" })
-							.attrs(
-								tooltipTrigger(
-									`Open trace in new tab · ${summary.rootServiceName} · ${countLabel(summary.spanCount, "span")}`,
-								),
-							)
-							.children(
-								VStack(h, { gap: "0.5", shrink: true, grow: true, as: "span" }).children(
-									HStack(h, {
-										gap: "1",
-										align: "center",
-										as: "span",
-										className: "truncate font-medium leading-tight text-foreground",
-									}).children(
-										HttpSpanLabel(h, {
-											spanName: summary.rootSpanName || "trace",
-											spanAttributes: parseAttributes(summary.rootSpanAttributes),
-											...(summary.rootSpanKind !== undefined && {
-												spanKind: summary.rootSpanKind,
+						.children(
+							VStack(h, { gap: "0.5", shrink: true, grow: true, as: "span" }).children(
+								HStack(h, {
+									gap: "1",
+									align: "center",
+									as: "span",
+									className: "truncate font-medium leading-tight text-foreground",
+								}).children(
+									HttpSpanLabel(h, {
+										spanName: summary.rootSpanName || "trace",
+										spanAttributes: parseAttributes(summary.rootSpanAttributes),
+										...Option.match(Option.fromUndefinedOr(summary.rootSpanKind), {
+											onNone: () => undefined,
+											onSome: (rootSpanKind) => ({
+												spanKind: rootSpanKind,
 											}),
-											className: "min-w-0",
-											textClassName: "truncate",
 										}),
-										Icon(h, "ExternalLinkIcon", {
-											className:
-												"size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/trace:opacity-100",
-										}),
-									),
-									Typography(h, {
-										size: "3xs",
-										tone: "muted",
-										mono: true,
-										truncate: true,
-										className: "block leading-tight",
-									}).children(summary.rootServiceName),
+										className: "min-w-0",
+										textClassName: "truncate",
+									}),
+									Icon(h, "ExternalLinkIcon", {
+										className:
+											"size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/trace:opacity-100",
+									}),
 								),
+								Typography(h, {
+									size: "3xs",
+									tone: "muted",
+									mono: true,
+									truncate: true,
+									className: "block leading-tight",
+								}).children(summary.rootServiceName),
 							),
-					),
+						),
+				),
 				Pressable(h, { className: "relative h-11 flex-1 cursor-pointer" })
 					.attrs(tooltipTrigger(firedAt(summary.rootSpanName, range, summary.durationMs)))
 					.on("click", Message.RequestedSeek({ offsetMs: range.startMs }))

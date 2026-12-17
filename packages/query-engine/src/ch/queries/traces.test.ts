@@ -3,8 +3,12 @@ import { describe, expect, it } from "vitest"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import {
 	slowTracesQuery,
+	spanLinkedFromQuery,
 	spanSearchQuery,
 	traceListQuery,
+	traceListReadsIndex,
+	traceListRootOnlyFilters,
+	traceRootFacetQuery,
 	traceServicesByTraceIdsQuery,
 	traceSpanStatsByTraceIdsQuery,
 	traceSummariesQuery,
@@ -813,5 +817,133 @@ describe("statusCode on MV-routed trace queries", () => {
 		)
 		expect(sql).toContain("FROM service_overview_spans")
 		expect(sql).toContain("service_overview_spans.StatusCode = 'Ok'")
+	})
+})
+
+describe("traceListQuery over trace_index", () => {
+	const sqlOf = (opts: Parameters<typeof traceListQuery>[0]) =>
+		compileUnsafe(traceListQuery(opts), baseParams).sql
+
+	it("pages over root spans unless a root state, a span count bound or the span count sort asks", () => {
+		expect(traceListReadsIndex({})).toBe(false)
+		expect(traceListReadsIndex({ root: "stored", sortBy: "durationMs" })).toBe(false)
+		expect(traceListReadsIndex({ root: "missing" })).toBe(true)
+		expect(traceListReadsIndex({ root: "any" })).toBe(true)
+		expect(traceListReadsIndex({ minSpanCount: 0 })).toBe(true)
+		expect(traceListReadsIndex({ maxSpanCount: 10 })).toBe(true)
+		expect(traceListReadsIndex({ sortBy: "spanCount" })).toBe(true)
+		// The default list reads neither new column, so it runs on a store that lacks them.
+		expect(sqlOf({ serviceName: "api" })).not.toMatch(/SpanCount|HasRoot/)
+	})
+
+	it("lists rootless traces from the index, counted once, in first-span order", () => {
+		const sql = sqlOf({ root: "missing" })
+		expect(sql).toContain("min(trace_index.MinTimestamp) AS ts")
+		expect(sql).toContain("HAVING min(trace_index.MinTimestamp) >= '2024-01-01 00:00:00'")
+		expect(sql).toContain("max(trace_index.HasRoot) = 0")
+		expect(sql).toContain("min(trace_index.AllSpansCounted) = 1")
+		expect(sql).not.toContain("trace_list_mv")
+		// Stage 2 reports the instant stage 1 ordered by.
+		expect(sql).toContain("min(traces.Timestamp) AS startTime")
+		expect(sql).toContain("if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless")
+		expect(sql).toContain("ORDER BY startTime DESC, traceId DESC")
+	})
+
+	it("lists every trace in time order without needing a recorded count", () => {
+		const sql = sqlOf({ root: "any" })
+		expect(sql).not.toContain("min(trace_index.AllSpansCounted) = 1")
+		expect(sql).not.toContain("HasRoot")
+		// A span count bound or sort does need one.
+		expect(sqlOf({ root: "any", minSpanCount: 2 })).toContain("min(trace_index.AllSpansCounted) = 1")
+		expect(sqlOf({ root: "any", sortBy: "spanCount" })).toContain("min(trace_index.AllSpansCounted) = 1")
+	})
+
+	it("sorts and bounds by span count, with the root filters narrowing the index page", () => {
+		const sql = sqlOf({
+			sortBy: "spanCount",
+			sortDir: "asc",
+			minSpanCount: 5,
+			maxSpanCount: 50,
+			serviceName: "api",
+			errorsOnly: true,
+			offset: 25,
+		})
+		expect(sql).toContain("TraceId IN (SELECT traceId FROM (SELECT")
+		expect(sql).toContain("trace_list_mv.ServiceName = 'api'")
+		expect(sql).toContain("max(trace_index.HasRoot) = 1")
+		expect(sql).toContain("sum(trace_index.SpanCount) >= 5")
+		expect(sql).toContain("sum(trace_index.SpanCount) <= 50")
+		expect(sql).toContain("ORDER BY spans ASC, ts DESC, traceId DESC")
+		expect(sql).toContain("OFFSET 25")
+		expect(sql).toContain("ORDER BY spanCount ASC, startTime DESC, traceId DESC")
+		// No root filter, no root subquery.
+		expect(sqlOf({ sortBy: "spanCount" })).not.toContain("trace_list_mv")
+		// `errorsOnly: false` is a filter too: it keeps the roots that did not error.
+		expect(sqlOf({ minSpanCount: 1, errorsOnly: false })).toContain("trace_list_mv.StatusCode != 'Error'")
+	})
+
+	it("matches a service on any span when the trace may have no root", () => {
+		const sql = sqlOf({
+			root: "any",
+			serviceNames: ["api", "worker"],
+			excludedServiceNames: ["cron"],
+		})
+		expect(sql).toContain("countIf(trace_index.ServiceName IN ('api', 'worker')) > 0")
+		expect(sql).toContain("countIf(trace_index.ServiceName IN ('cron')) = 0")
+		expect(sql).not.toContain("trace_list_mv")
+	})
+
+	it("names the root-scoped filters a list of rootless traces cannot apply", () => {
+		expect(traceListRootOnlyFilters({ root: "missing", serviceName: "api" })).toEqual([])
+		expect(
+			traceListRootOnlyFilters({
+				root: "any",
+				statusCode: "Error",
+				minDurationMs: 10,
+				attributeFilters: [{ key: "user.id", value: "u1", mode: "equals" }],
+			}),
+		).toEqual(["statusCode", "minDurationMs", "attributeFilters"])
+		expect(traceListRootOnlyFilters({ root: "missing", errorsOnly: false })).toEqual(["errorsOnly"])
+		// Stored roots answer every filter.
+		expect(traceListRootOnlyFilters({ minSpanCount: 5, statusCode: "Error" })).toEqual([])
+	})
+
+	it("pages the index list by offset, not by the root cursor", () => {
+		const sql = sqlOf({
+			root: "any",
+			offset: 50,
+			cursor: { timestamp: DateTime.makeUnsafe("2024-01-01T12:00:00.250Z"), traceId: "t3" },
+		})
+		expect(sql).toContain("OFFSET 50")
+		expect(sql).not.toContain("'t3'")
+	})
+})
+
+describe("traceRootFacetQuery", () => {
+	it("classes each trace of the window once, history apart", () => {
+		const { sql } = compileUnsafe(traceRootFacetQuery({ serviceName: "api" }), baseParams)
+		expect(sql).toContain(
+			"multiIf(min(trace_index.AllSpansCounted) = 0, 'unknown', max(trace_index.HasRoot) = 1, 'stored', 'missing') AS root",
+		)
+		expect(sql).toContain("GROUP BY traceId")
+		expect(sql).toContain("countIf(trace_index.ServiceName = 'api') > 0")
+		expect(sql).toContain("trace_index.OrgId = 'org_1'")
+	})
+})
+
+describe("spanLinkedFromQuery", () => {
+	it("seeks span_links by the linked trace, and by the linked span when given", () => {
+		const byTrace = compileUnsafe(spanLinkedFromQuery({ traceId: "t1" }), baseParams).sql
+		expect(byTrace).toContain("span_links.OrgId = 'org_1'")
+		expect(byTrace).toContain("span_links.LinkedTraceId = 't1'")
+		expect(byTrace).not.toContain("LinkedSpanId =")
+		expect(byTrace).toContain("ORDER BY timestamp DESC")
+		expect(byTrace).toContain("LIMIT 50")
+		const bySpan = compileUnsafe(
+			spanLinkedFromQuery({ traceId: "t1", spanId: "s1", limit: 5 }),
+			baseParams,
+		).sql
+		expect(bySpan).toContain("span_links.LinkedSpanId = 's1'")
+		expect(bySpan).toContain("LIMIT 5")
 	})
 })

@@ -1,0 +1,183 @@
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { Array as Arr, Clock, Duration, Effect, Option, Redacted, Schema, Number as Num } from "effect"
+import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
+import { OrgId, UserId } from "@maple/domain/http"
+import {
+	SMART_ALERTS_SHADOW_WARMUP_MINUTES,
+	SmartAlertsShadowDecisionKind,
+} from "@maple/domain/smart-alerts-shadow"
+import { Env } from "@maple/backend/platform/Env"
+import { readBoundedText } from "@maple/backend/http/bounded-body"
+import { isValidInternalBearer } from "@maple/backend/services/auth/internal-auth"
+import { systemTenant } from "@maple/backend/services/auth/system-tenant"
+import { shadowDirectory } from "@maple/backend/services/org/shadow-directory"
+import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
+import {
+	SmartAlertsShadowService,
+	type SmartAlertsShadowReport,
+} from "@maple/backend/services/alerts/SmartAlertsShadowService"
+import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { makeShadowRead, type ShadowInput } from "@maple/backend/services/warehouse/shadow-queries"
+import { SMART_ALERTS_INTERNAL_PATH } from "../http/api-observability"
+
+const integer = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))
+const orgField = Schema.String.check(Schema.isPattern(/^org_[A-Za-z0-9]{1,100}$/))
+const MAX_REPORT_EVENTS = 100
+const MAX_REPORT_TEXT = 200
+// A JSON escape (`\u0001`, or any non-ASCII character from an ASCII-only encoder) is six bytes
+// per code unit: a full report of them is about 245 KB, so every valid one fits.
+const MAX_BODY_BYTES = 262144
+/** The oldest minute the worker may read or report on: eight days back. */
+const MAX_AGE_SECONDS = 691200
+const decode = Schema.decodeUnknownEffect(
+	Schema.fromJsonString(
+		Schema.Union([
+			Schema.Struct({ kind: Schema.Literal("discover"), offset: integer }),
+			Schema.Struct({
+				kind: Schema.Literals(["traces", "context"]),
+				org: orgField,
+				start: integer,
+				end: integer,
+			}),
+			Schema.Struct({
+				kind: Schema.Literal("report"),
+				org: orgField,
+				through: integer,
+				warmup: integer.check(Schema.isLessThanOrEqualTo(SMART_ALERTS_SHADOW_WARMUP_MINUTES)),
+				version: Schema.String.check(Schema.isPattern(/^[0-9A-Za-z.-]{1,40}$/)),
+				// [minute, decision, service, reason]
+				events: Schema.Array(
+					Schema.Tuple([
+						integer,
+						SmartAlertsShadowDecisionKind,
+						Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_REPORT_TEXT)),
+						Schema.String.check(Schema.isMaxLength(MAX_REPORT_TEXT)),
+					]),
+				).check(Schema.isMaxLength(MAX_REPORT_EVENTS)),
+			}),
+		]),
+	),
+	{ onExcessProperty: "error" },
+)
+const actor = UserId.make("system-smart-alerts")
+const empty = (status: number) => HttpServerResponse.empty({ status })
+const headers = { "cache-control": "private, no-store" }
+
+export const shadowHandler =
+	<E, R, E2, R2>(
+		token: string | undefined,
+		directory: ReturnType<typeof shadowDirectory>,
+		run: (input: ShadowInput) => Effect.Effect<{ readonly rows: unknown }, E, R>,
+		record: (
+			orgId: OrgId,
+			report: SmartAlertsShadowReport,
+		) => Effect.Effect<{ readonly stored: number }, E2, R2>,
+	) =>
+	(req: HttpServerRequest.HttpServerRequest) =>
+		Effect.gen(function* () {
+			if (!directory || !isValidInternalBearer(req.headers.authorization, token)) return empty(401)
+			const decoded = yield* readBoundedText(req, MAX_BODY_BYTES).pipe(
+				Effect.flatMap(decode),
+				Effect.option,
+			)
+			if (Option.isNone(decoded)) return empty(400)
+			const input = decoded.value
+			if (input.kind === "discover") {
+				const page = yield* directory.page(input.offset).pipe(Effect.mapError(() => "discovery"))
+				return yield* HttpServerResponse.json(page, { headers })
+			}
+			const millis = yield* Clock.currentTimeMillis
+			const now = Math.floor(Num.divideUnsafe(millis, 1000))
+			if (input.kind === "report") {
+				const { org, through, warmup, version, events } = input
+				const oldest = Num.subtract(through, MAX_AGE_SECONDS)
+				if (
+					Num.remainder(through, 60) !== 0 ||
+					through > now ||
+					through < Num.subtract(now, MAX_AGE_SECONDS) ||
+					!Arr.every(
+						events,
+						([minute]) => Num.remainder(minute, 60) === 0 && minute < through && minute >= oldest,
+					)
+				)
+					return empty(400)
+				if (!(yield* directory.allowed(org).pipe(Effect.mapError(() => "authorization"))))
+					return empty(403)
+				const result = yield* record(OrgId.make(org), {
+					through,
+					warmupMinutes: warmup,
+					version,
+					events: Arr.map(events, ([minute, decision, service, reason]) => ({
+						minute,
+						decision,
+						service,
+						reason,
+					})),
+				}).pipe(Effect.mapError(() => "report"))
+				// Counts only: service names and reasons are the org's data.
+				yield* Effect.logInfo("Smart Alerts shadow report").pipe(
+					Effect.annotateLogs({ orgId: org, events: events.length, through, warmup }),
+				)
+				return yield* HttpServerResponse.json({ stored: result.stored }, { headers })
+			}
+			const { org, start, end, kind } = input
+			if (
+				Num.remainder(start, 60) !== 0 ||
+				Num.remainder(end, 60) !== 0 ||
+				end <= start ||
+				Num.subtract(end, start) > 600 ||
+				end > Num.subtract(now, 120) ||
+				start < Num.subtract(now, MAX_AGE_SECONDS)
+			)
+				return empty(400)
+			if (!(yield* directory.allowed(org).pipe(Effect.mapError(() => "authorization"))))
+				return empty(403)
+			const [elapsed, result] = yield* run({
+				tenant: systemTenant(OrgId.make(org), actor),
+				kind,
+				startTime: formatWarehouseDateTime(Num.multiply(start, 1000)),
+				endTime: formatWarehouseDateTime(Num.multiply(end, 1000)),
+			}).pipe(
+				Effect.mapError(() => kind),
+				Effect.timed,
+			)
+			// The read has no span, so this line is its record.
+			yield* Effect.logInfo("Smart Alerts shadow read").pipe(
+				Effect.annotateLogs({ kind, orgId: org, durationMs: Duration.toMillis(elapsed) }),
+			)
+			return yield* HttpServerResponse.json({ rows: result.rows }, { headers })
+		}).pipe(
+			// The upstream error may contain SQL or a Clerk record. Only log a bounded stage label.
+			Effect.tapError((stage) =>
+				Effect.logWarning("Smart Alerts shadow request failed").pipe(
+					Effect.annotateLogs({ stage: typeof stage === "string" ? stage : "response" }),
+				),
+			),
+			Effect.orElseSucceed(() => empty(503)),
+			// No spans from the route or anything below it: the worker would score them as Maple's own.
+			Effect.withTracerEnabled(false),
+		)
+
+export const ShadowInternalRouter = HttpRouter.use((router) =>
+	Effect.gen(function* () {
+		const env = yield* Env
+		const directory = shadowDirectory(env)
+		const token = Option.isSome(env.SHADOW_INTERNAL_TOKEN)
+			? Redacted.value(env.SHADOW_INTERNAL_TOKEN.value)
+			: undefined
+		const audit = yield* AuditLogService
+		const warehouse = yield* WarehouseQueryService
+		const query = makeShadowRead(warehouse)
+		const shadow = yield* SmartAlertsShadowService
+		yield* router.add(
+			"POST",
+			SMART_ALERTS_INTERNAL_PATH,
+			shadowHandler(
+				token,
+				directory,
+				(input) => query(input).pipe(Effect.provideService(AuditLogService, audit)),
+				shadow.recordReport,
+			),
+		)
+	}),
+)

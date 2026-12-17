@@ -11,7 +11,7 @@ Spans come from `openinference-instrumentation-dspy`. It records no tokens, no t
 
 ## Step 0: Detect versions and existing setup
 
-- Read `pyproject.toml` / `requirements*.txt` / `uv.lock`. Require `dspy>=3.4`. On 3.3 or older, tell the user this skill targets 3.4 and ask before upgrading.
+- Read `pyproject.toml` / `requirements*.txt` / `uv.lock`. Require `dspy>=3.5`. On 3.4 or older, tell the user this skill targets 3.5 and ask before upgrading.
 - Find how LMs are built: `dspy.LM("provider/model", ...)`. Note any `engine=`, `cache=`, `callbacks=`, `disable_history`, `max_history_size`.
 - Search for an existing OpenTelemetry setup: `TracerProvider(`, `set_tracer_provider`, `opentelemetry-instrument`, `logfire.configure`, `mlflow.dspy.autolog`, `phoenix.otel.register`, `LiteLLMInstrumentor`, `OpenAIInstrumentor`.
   - An existing `TracerProvider`: reuse it. Add the OTLP exporter to it and pass it to `instrument()`. Never create a second provider.
@@ -35,7 +35,7 @@ Spans come from `openinference-instrumentation-dspy`. It records no tokens, no t
 ## Step 2: Install and initialize
 
 ```bash
-pip install "dspy>=3.4" "openinference-instrumentation-dspy>=0.1.45" "openinference-instrumentation>=0.1.66" \
+pip install "dspy>=3.5" "openinference-instrumentation-dspy>=0.1.45" "openinference-instrumentation>=0.1.66" \
   "opentelemetry-sdk>=1.45" "opentelemetry-exporter-otlp-proto-http>=1.45" \
   "opentelemetry-instrumentation-threading>=0.66b0"
 ```
@@ -94,6 +94,41 @@ def _message(role, values):
     return json.dumps([{"role": role, "parts": [{"type": "text", "content": text}]}]) if text else None
 
 
+def _usage_value(usage, key):
+    if usage is None:
+        return None
+    if isinstance(usage, dict):
+        return usage.get(key)
+    return getattr(usage, key, None)
+
+
+def _usage_any(usage, *keys):
+    for key in keys:
+        value = _usage_value(usage, key)
+        if value is not None:
+            return value
+    return None
+
+
+def _find_lm_entry(lm, outputs, start):
+    history = getattr(lm, "history", []) or []
+    window = history[start:] if start is not None and start < len(history) else history[-16:]
+    candidates = list(reversed(window))
+    for entry in candidates:
+        entry_outputs = entry.get("outputs")
+        response = entry.get("response")
+        if entry_outputs is outputs or response is outputs:
+            return entry
+        if isinstance(entry_outputs, (list, tuple)) and any(item is outputs for item in entry_outputs):
+            return entry
+    output_id = getattr(outputs, "id", None)
+    if output_id:
+        for entry in candidates:
+            if output_id == getattr(entry.get("response"), "id", None):
+                return entry
+    return None
+
+
 class MapleCallback(BaseCallback):
     def __init__(self):
         self._agents = set()
@@ -127,23 +162,28 @@ class MapleCallback(BaseCallback):
             span.set_attribute("gen_ai.tool.call.arguments", json.dumps(inputs.get("kwargs", {}), default=str))
 
     def on_lm_start(self, call_id, instance, inputs):
-        self._lms[call_id] = instance
+        self._lms[call_id] = (instance, len(getattr(instance, "history", []) or []))
 
     def on_lm_end(self, call_id, outputs, exception):
-        lm = self._lms.pop(call_id, None)
-        # The LM's history holds the provider response. Threads share the LM, so match ours by identity.
-        entry = next((e for e in reversed(lm.history[-16:]) if e["outputs"] is outputs), None) if lm else None
-        if entry is None or getattr(entry["response"], "cache_hit", False):
-            return  # history is off, or a cache hit that cost nothing
-        usage = entry["usage"] or {}
+        record = self._lms.pop(call_id, None)
+        lm, start = record if record else (None, None)
+        entry = _find_lm_entry(lm, outputs, start) if lm else None
+        response = entry.get("response") if entry else outputs
+        if response is None:
+            return
+        if getattr(response, "cache_hit", False):
+            return  # cache hits cost nothing
+        usage = (entry or {}).get("usage") or getattr(response, "usage", None)
+        prompt_details = _usage_value(usage, "prompt_tokens_details")
+        completion_details = _usage_value(usage, "completion_tokens_details")
         attributes = {
-            "gen_ai.response.id": getattr(entry["response"], "id", None),
-            "gen_ai.response.model": entry.get("response_model"),
-            "gen_ai.usage.input_tokens": usage.get("prompt_tokens"),
-            "gen_ai.usage.output_tokens": usage.get("completion_tokens"),
-            "gen_ai.usage.cache_read.input_tokens": (usage.get("prompt_tokens_details") or {}).get("cached_tokens"),
-            "gen_ai.usage.reasoning.output_tokens": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens"),
-            "gen_ai.usage.cost": entry.get("cost"),
+            "gen_ai.response.id": getattr(response, "id", None),
+            "gen_ai.response.model": (entry or {}).get("response_model") or getattr(response, "model", None),
+            "gen_ai.usage.input_tokens": _usage_any(usage, "prompt_tokens", "input_tokens"),
+            "gen_ai.usage.output_tokens": _usage_any(usage, "completion_tokens", "output_tokens"),
+            "gen_ai.usage.cache_read.input_tokens": _usage_value(prompt_details, "cached_tokens"),
+            "gen_ai.usage.reasoning.output_tokens": _usage_value(completion_details, "reasoning_tokens"),
+            "gen_ai.usage.cost": (entry or {}).get("cost") or getattr(response, "cost", None),
         }
         trace.get_current_span().set_attributes({k: v for k, v in attributes.items() if v is not None})
 ```

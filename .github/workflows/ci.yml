@@ -370,10 +370,10 @@ jobs:
 
                   - name: Test dashboard kit lint rules
                     if: ${{ matrix.shard == 'quality' }}
-                    run: bun test scripts/oxlint-plugins/ui-kit-rules.test.ts scripts/oxlint-plugins/systomic-rules.test.ts scripts/oxlint-plugins/kit-disable.test.ts
+                    run: bun test scripts/oxlint-plugins/ui-kit-rules.test.ts scripts/oxlint-plugins/systomic-rules.test.ts scripts/oxlint-plugins/kit-disable.test.ts scripts/ui-css.test.ts scripts/ui-runtime.test.ts
 
-                  # oxlint reads no CSS: raw colours in dashboard stylesheets belong in tokens.css.
-                  - name: Validate dashboard CSS colours
+                  # Oxlint reads no CSS. Check the dashboard stylesheets separately.
+                  - name: Validate dashboard CSS
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun run ui:css:check
 
@@ -498,7 +498,7 @@ jobs:
         timeout-minutes: 15
         services:
             postgres:
-                image: postgres:17-alpine
+                image: mirror.gcr.io/library/postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
                 env:
                     POSTGRES_USER: maple
                     POSTGRES_PASSWORD: maple
@@ -565,7 +565,7 @@ jobs:
             CLICKHOUSE_E2E_TEMPLATE_DB: __maple_e2e_schema_template__
         services:
             clickhouse:
-                image: clickhouse/clickhouse-server:26.2
+                image: mirror.gcr.io/clickhouse/clickhouse-server:26.2@sha256:c2f2605585899d5103a0447daadbc0005f362200d5f0fcca7f40db3ca0dd36dd
                 env:
                     CLICKHOUSE_USER: maple
                     CLICKHOUSE_PASSWORD: maple
@@ -629,6 +629,7 @@ jobs:
                         src/services/warehouse/aws-metrics-hourly-parity.clickhouse.e2e.test.ts
                         src/services/warehouse/security-telemetry.clickhouse.e2e.test.ts
                         src/services/warehouse/span-name-exact-match.clickhouse.e2e.test.ts
+                        src/services/warehouse/shadow-queries.clickhouse.e2e.test.ts
                         src/services/users/users-groups.clickhouse.e2e.test.ts
                         src/services/warehouse/error-fingerprint-v3.clickhouse.e2e.test.ts
                         src/services/warehouse/error-fingerprint-fuzz.clickhouse.e2e.test.ts
@@ -750,9 +751,11 @@ jobs:
                     span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention
                     local-store-trace-index-retention self-managed-retention-sorting-key
                     infra-metrics-hourly logs-attribute-group-by span-detail-fields
-                    trace-span-signals cookieless-visits
+                    trace-span-signals cookieless-visits trace-index-reads
                     metric-catalog-unit metric-catalog-rollups
                     errors-spanless-readers
+                    dependency-edges
+                    local-store-dependency-edges
                   )
                   log_dir="$RUNNER_TEMP/chdb-cli-logs"
                   mkdir -p "$log_dir"

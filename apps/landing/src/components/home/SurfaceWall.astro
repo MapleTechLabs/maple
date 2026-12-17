@@ -18,6 +18,7 @@ import { LiveWebAnalytics } from "../live/LiveWebAnalytics";
 import LiveServiceMap from "../live/LiveServiceMap.astro";
 import LiveUptime from "../live/LiveUptime.astro";
 import LedgerHead from "./LedgerHead.astro";
+import MediaFrame from "./MediaFrame.astro";
 
 const locale = Astro.currentLocale ?? "en";
 const l = (slug: string) => featurePath(locale, slug);
@@ -90,6 +91,13 @@ const surfaces: Surface[] = [
 		link: m.nav_product_events(),
 	},
 	{
+		key: "agents",
+		title: m.home_agent_sessions_title(),
+		desc: m.home_agent_sessions_desc(),
+		href: l("agent-sessions"),
+		link: m.nav_agent_sessions(),
+	},
+	{
 		key: "uptime",
 		title: m.uptime_title(),
 		desc: m.home_uptime_desc(),
@@ -158,6 +166,17 @@ const groups = [surfaces.slice(0, STRIP), surfaces.slice(STRIP)];
 									{surface.key === "metrics" && <LiveMetrics client:visible={EARLY} />}
 									{surface.key === "errors" && <LiveErrors client:visible={EARLY} />}
 									{surface.key === "analytics" && <LiveWebAnalytics client:visible={EARLY} />}
+									{
+										surface.key === "agents" && (
+											<MediaFrame
+												label="An AI agent session transcript with model calls, tool calls, token usage and a linked trace"
+												src="/screenshots/docs/agent-sessions-03-transcript.webp"
+												width={2880}
+												height={1800}
+												crop={{ x: 0.18, y: 0.08, zoom: 1.28 }}
+											/>
+										)
+									}
 									{surface.key === "github" && <PrReviewComment variant="compact" />}
 									{Frame && <Frame />}
 								</div>

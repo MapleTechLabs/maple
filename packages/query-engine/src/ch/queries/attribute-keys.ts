@@ -43,7 +43,7 @@ export function attributeKeysQuery(opts: AttributeKeysQueryOpts) {
 
 /**
  * The scope a signal's resource attributes are read from. Logs and metrics have their own since
- * migration 0080; a window the own scope holds nothing for (hours from before it, a cluster
+ * migration 0084; a window the own scope holds nothing for (hours from before it, a cluster
  * without the migration) reads the trace-fed one, as every signal did until then.
  */
 const resourceScope = (signal: AttributeSignal): string | CH.Expr<string> => {

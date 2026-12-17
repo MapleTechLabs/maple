@@ -21,13 +21,6 @@ export interface CachedBucket {
 	readonly points: ReadonlyArray<TimeseriesPoint>
 }
 
-export interface BucketedCacheData {
-	readonly version: 1
-	readonly fingerprint: string
-	readonly bucketSeconds: number
-	readonly buckets: ReadonlyArray<CachedBucket>
-}
-
 /** A segment can be rewritten as neighboring buckets settle. Keep each fill's own lifetime. */
 export interface StoredBucket extends CachedBucket {
 	readonly fetchedAtMs: number

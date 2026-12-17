@@ -5263,7 +5263,7 @@ SELECT
 -- builder:setup-audit:auditDbEdgeIdentityQuery:default
 SELECT
           service_map_db_edges_hourly.ServiceName AS serviceName,
-          service_map_db_edges_hourly.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           service_map_db_edges_hourly.DbNamespace AS dbNamespace,
           sum(service_map_db_edges_hourly.CallCount) AS callCount
         FROM service_map_db_edges_hourly

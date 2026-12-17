@@ -19,6 +19,7 @@ import { nativeShellLab } from "../native-shell-lab"
 
 const ITEMS = [
 	"personalized",
+	"personalized-ranking",
 	"customized",
 	"not-set-up",
 	"loaded",
@@ -31,6 +32,8 @@ const ITEMS = [
 	"facets-failed",
 	"all-failed",
 	"cards-failed",
+	"quiet",
+	"never-sent",
 	"empty-never",
 	"loading",
 ] as const

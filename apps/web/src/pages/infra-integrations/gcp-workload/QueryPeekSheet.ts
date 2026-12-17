@@ -142,20 +142,18 @@ const Stats = (h: H, peek: QueryPeek): ReadonlyArray<View.Content<Msg>> => {
 			item("App p95", app === undefined ? EMPTY_VALUE : formatLatency(app), appP95Tone(db, app)),
 			item("Lock wait", formatPercent(statement.lockShare), lockTone(statement.lockShare)),
 		),
-		h.div
-			.class(cn(SUB, "flex flex-wrap gap-x-4 gap-y-1 font-mono"))
-			.children(
-				rowsPerCall === undefined
-					? null
-					: h.span(
-							`${formatNumber(Num.round(rowsPerCall, 0))} ${Num.round(rowsPerCall, 0) === 1 ? "row" : "rows"} per call`,
-						),
-				h.span(`I/O wait ${formatPercent(statement.ioShare)}`),
-				statement.p50LatencyMillis === null
-					? null
-					: h.span(`DB p50 ${formatLatency(statement.p50LatencyMillis)}`),
-				h.span(`${formatPercent(statement.executionShare)} of instance DB time`),
-			),
+		HStack(h, { align: "stretch", wrap: true, className: cn(SUB, "gap-x-4 gap-y-1 font-mono") }).children(
+			rowsPerCall === undefined
+				? null
+				: h.span(
+						`${formatNumber(Num.round(rowsPerCall, 0))} ${Num.round(rowsPerCall, 0) === 1 ? "row" : "rows"} per call`,
+					),
+			h.span(`I/O wait ${formatPercent(statement.ioShare)}`),
+			statement.p50LatencyMillis === null
+				? null
+				: h.span(`DB p50 ${formatLatency(statement.p50LatencyMillis)}`),
+			h.span(`${formatPercent(statement.executionShare)} of instance DB time`),
+		),
 		...(wait === null
 			? []
 			: [

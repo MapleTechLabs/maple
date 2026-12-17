@@ -124,7 +124,7 @@ export const moveRow = (picker: Picker, key: string, offset: number): Picker => 
 	const at = checked.indexOf(from)
 	const to = checked[Num.sum(at, offset < 0 ? -1 : 1)]
 	const row = picker.rows[from]
-	const other = to === undefined ? undefined : picker.rows[to]
+	const other = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(to), (to) => picker.rows[to]))
 	if (at < 0 || to === undefined || row === undefined || other === undefined) return picker
 	return {
 		...picker,

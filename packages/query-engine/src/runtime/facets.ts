@@ -1,12 +1,19 @@
 import type { OrgId } from "@maple/domain"
-import { QueryEngineExecuteResponse, type QuerySpec, type TracesStatsQuery } from "@maple/domain/query-engine"
+import {
+	QueryEngineExecuteResponse,
+	type QuerySpec,
+	type TracesFilters,
+	type TracesStatsQuery,
+} from "@maple/domain/query-engine"
+import { QueryEngineValidationError } from "@maple/domain/http/query-engine"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { Array as Arr, Effect } from "effect"
 import { attributeIndexMode, hasWarehouseTable, isMissingWarehouseTable } from "../capabilities"
 import * as CH from "../ch"
 import { logsQueryOptions } from "../logs-filters"
 import type { QueryContext, QueryTenant } from "./ports"
-import { extractTracesFacetsOpts, extractTracesDurationStatsOpts } from "./trace-options"
+import { extractTracesFacetsOpts, extractTracesDurationStatsOpts, extractTracesOpts } from "./trace-options"
+import { validateTraceIndexRange } from "./validation"
 import { executeCHQuery, executeCHUnionQuery } from "./warehouse"
 
 /**
@@ -33,15 +40,53 @@ const withTraceFacetsFallback = <A, E, R>(
 			)
 		: run(true)
 
+/**
+ * The `root` facet: traces of the window by whether their root span is stored. It reads the
+ * trace index, which knows a trace's services and nothing else, so any other filter is refused.
+ */
+const executeTraceRootFacet = Effect.fnUntraced(function* <T extends QueryTenant>(
+	{ warehouse, tenant, request, range }: QueryContext<T>,
+	filters: TracesFilters | undefined,
+) {
+	const opts = extractTracesOpts(filters)
+	const rootOnlyFilters = CH.traceListRootOnlyFilters({ ...opts, root: "any" })
+	if (rootOnlyFilters.length > 0) {
+		return yield* new QueryEngineValidationError({
+			message: "Unsupported filters for the root facet",
+			details: [
+				`The root facet applies only service filters; remove: ${Arr.join(rootOnlyFilters, ", ")}`,
+			],
+		})
+	}
+	yield* validateTraceIndexRange(range, "The root facet")
+	const rows = yield* executeCHQuery(
+		warehouse,
+		tenant,
+		CH.traceRootFacetQuery(opts),
+		{ orgId: tenant.orgId, startTime: request.startTime, endTime: request.endTime },
+		"tracesFacets:root",
+		"list",
+	)
+	return new QueryEngineExecuteResponse({
+		result: {
+			kind: "facets",
+			source: "traces",
+			data: Arr.map(rows, (row) => ({ facetType: "root", name: row.name, count: row.count })),
+		},
+	})
+})
+
 export const executeFacets = Effect.fnUntraced(function* <T extends QueryTenant>(
-	{ warehouse, tenant, request }: QueryContext<T>,
+	{ warehouse, tenant, request, range }: QueryContext<T>,
 	query: Extract<QuerySpec, { kind: "facets" }>,
 ) {
 	const baseParams = { orgId: tenant.orgId, startTime: request.startTime, endTime: request.endTime }
 
 	if (query.source === "traces") {
-		const opts = extractTracesFacetsOpts(query.filters)
 		const facet = query.facet
+		if (facet === "root")
+			return yield* executeTraceRootFacet({ warehouse, tenant, request, range }, query.filters)
+		const opts = extractTracesFacetsOpts(query.filters)
 		const rows = yield* withTraceFacetsFallback(
 			tenant.orgId,
 			CH.canUseTraceFacetsRollup(opts),

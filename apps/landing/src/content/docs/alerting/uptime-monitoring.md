@@ -142,7 +142,7 @@ The rule reads: no check of this URL returned a 2xx in the last two minutes. It 
 
 ### Alert when the checks stop arriving
 
-A grouped rule skips a group with no data, so a stopped Collector would go unnoticed. Switch **Alert when there is no data** on in the grouped rule to get an incident for each endpoint whose checks stop. Turning it on makes the rule start over, so each endpoint has to report once after that before its absence can be detected. To detect a stop across all endpoints at once, create a second rule on `httpcheck.status` with no group-by. It fires only when every endpoint stops reporting:
+A grouped rule skips a group with no data, so a stopped Collector would go unnoticed. Switch **Alert when there is no data** on in the grouped rule to get an incident for each endpoint whose checks stop. Turning it on makes the rule start over, so each endpoint has to report once after that before its absence can be detected. An endpoint removed from the Collector config stops being expected after 24 hours without checks, and its incident resolves then; resolve the incident by hand to retire the endpoint at once, unless a live alert flow handles the rule ([when a resolve retires a group](/docs/alerting/rule-evaluation#skipped-checks-and-no-data)). To detect a stop across all endpoints at once, create a second rule on `httpcheck.status` with no group-by. It fires only when every endpoint stops reporting:
 
 - **Aggregate** `count`, condition **is below**, **Threshold** `1`
 - **Minimum samples** 1

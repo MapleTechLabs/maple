@@ -28,6 +28,7 @@ import { V2PlanetScaleIntegrationsApiGroup } from "./integrations-planetscale"
 import { V2ErrorIssuesApiGroup } from "./error-issues"
 import { V2InvestigationsApiGroup } from "./investigations"
 import { V2AgentFeedbackApiGroup } from "./agent-feedback"
+import { V2SmartAlertsApiGroup } from "./smart-alerts"
 import { V2MobileDevicesApiGroup } from "./mobile-devices"
 import { V2McpConnectionsApiGroup } from "./mcp-connections"
 import { V2OnboardingChecklistApiGroup } from "./onboarding-checklist"
@@ -147,6 +148,7 @@ const v2Groups = HttpApi.make("MapleApiV2")
 	.add(V2MobileDevicesApiGroup)
 	.add(V2McpConnectionsApiGroup)
 	.add(V2AgentFeedbackApiGroup)
+	.add(V2SmartAlertsApiGroup)
 	.add(V2SessionReplaysApiGroup)
 	.add(V2UsersApiGroup)
 	.add(V2TracesApiGroup)

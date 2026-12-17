@@ -94,5 +94,15 @@ With feature suggestions on, a saved layout still asks whether cost and reviews 
 connected, so **Not set up yet** can list them. Their data is only loaded for cards
 on the page.
 
+## Measuring it
+
+Because the layout lives only in the browser, product events are the only record of how
+people use it. `overview_viewed` is sent once per visit, after the layout and the cost,
+review and presence probes answer. It records the cards in order, whether the layout was
+arranged, and what was offered as setup or as a card to add. `overview_layout_changed`
+records each add, remove, move, drag, resize, view change, Undo and reset.
+`overview_suggestion_used` records previews, dismissals and the suggestions switch.
+No event records a click on a card's content: read where the session went next instead.
+
 The lab states `/lab/overview?item=personalized`, `customized` and `not-set-up` use
 fixture data and make no preference writes.

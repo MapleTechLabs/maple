@@ -10,6 +10,7 @@ import { Effect, Schema } from "effect"
 import { TimeSearchPatch } from "../../kit/TimeRangePicker"
 import { DeploymentsTag } from "../../queries/deployments"
 import { ServicesAnomaliesTag, ServicesFacetsTag, ServicesTag } from "../../queries/services"
+import { ServicesSortKey } from "../../route/search"
 
 /** The URL's facet filters, by their include param. */
 export const Facet = Schema.Literals(["environments", "namespaces", "commitShas"])
@@ -43,6 +44,8 @@ export const ServicesListMessage = UiSchema.TaggedEnum({
 	ClickedClearAllFilters: {},
 	ClickedClearServiceFilters: {},
 	ClickedGroupBy: { groupBy: GroupBy },
+	/** A column head: sorts the rows inside each group. */
+	ClickedSort: { key: ServicesSortKey },
 	ClickedResetTimeRange: {},
 	PickedTimeRange: { patch: TimeSearchPatch },
 	RejectedTimeRange: { maxRangeSeconds: Schema.Number },

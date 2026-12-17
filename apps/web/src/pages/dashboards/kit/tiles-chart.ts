@@ -239,9 +239,10 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 					mark: render.category,
 					...(render.category === "area" ? { stacked: display.stacked === true } : undefined),
 					curveType: display.curveType === "monotone" ? "monotone" : "linear",
-					...(presentation?.showPoints === undefined
-						? undefined
-						: { showPoints: presentation.showPoints }),
+					...Option.match(Option.fromUndefinedOr(presentation?.showPoints), {
+						onNone: () => undefined,
+						onSome: (showPoints) => ({ showPoints }),
+					}),
 					seriesStats: presentation?.seriesStats === true,
 					axis: stretchedAxis(axisSpecOf(widget, theme), softMaxOf(plotted)),
 					reportPlot: ctx.overlays !== undefined,
@@ -285,19 +286,34 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 						data,
 						theme,
 						className,
-						...(render.legend === undefined ? undefined : { legend: render.legend }),
-						...(tooltip === undefined ? undefined : { tooltip }),
-						...(display.unit === undefined ? undefined : { unit: display.unit }),
-						...(display.pie?.donut === undefined ? undefined : { donut: display.pie.donut }),
-						...(display.pie?.innerRadius === undefined
-							? undefined
-							: { innerRadius: display.pie.innerRadius }),
-						...(display.pie?.showLabels === undefined
-							? undefined
-							: { showLabels: display.pie.showLabels }),
-						...(display.pie?.showPercent === undefined
-							? undefined
-							: { showPercent: display.pie.showPercent }),
+						...Option.match(Option.fromUndefinedOr(render.legend), {
+							onNone: () => undefined,
+							onSome: (legend) => ({ legend }),
+						}),
+						...Option.match(Option.fromUndefinedOr(tooltip), {
+							onNone: () => undefined,
+							onSome: (tooltip) => ({ tooltip }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.unit), {
+							onNone: () => undefined,
+							onSome: (unit) => ({ unit }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.pie?.donut), {
+							onNone: () => undefined,
+							onSome: (donut) => ({ donut }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.pie?.innerRadius), {
+							onNone: () => undefined,
+							onSome: (innerRadius) => ({ innerRadius }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.pie?.showLabels), {
+							onNone: () => undefined,
+							onSome: (showLabels) => ({ showLabels }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.pie?.showPercent), {
+							onNone: () => undefined,
+							onSome: (showPercent) => ({ showPercent }),
+						}),
 					})
 
 		case "histogram":
@@ -309,20 +325,30 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 						data,
 						theme,
 						className,
-						...(tooltip === undefined ? undefined : { tooltip }),
-						...(display.unit === undefined ? undefined : { unit: display.unit }),
-						...(display.yAxis?.logScale === undefined
-							? undefined
-							: { logScale: display.yAxis.logScale }),
-						...(display.histogram?.bucketCount === undefined
-							? undefined
-							: { bucketCount: display.histogram.bucketCount }),
-						...(display.histogram?.bucketWidth === undefined
-							? undefined
-							: { bucketWidth: display.histogram.bucketWidth }),
-						...(display.histogram?.logScaleY === undefined
-							? undefined
-							: { logScaleY: display.histogram.logScaleY }),
+						...Option.match(Option.fromUndefinedOr(tooltip), {
+							onNone: () => undefined,
+							onSome: (tooltip) => ({ tooltip }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.unit), {
+							onNone: () => undefined,
+							onSome: (unit) => ({ unit }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.yAxis?.logScale), {
+							onNone: () => undefined,
+							onSome: (logScale) => ({ logScale }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.histogram?.bucketCount), {
+							onNone: () => undefined,
+							onSome: (bucketCount) => ({ bucketCount }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.histogram?.bucketWidth), {
+							onNone: () => undefined,
+							onSome: (bucketWidth) => ({ bucketWidth }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.histogram?.logScaleY), {
+							onNone: () => undefined,
+							onSome: (logScaleY) => ({ logScaleY }),
+						}),
 					})
 
 		case "heatmap":

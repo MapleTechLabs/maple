@@ -1,5 +1,5 @@
 import type { ReplayEngine, ReplayEngineCreateInput, ReplayEngineFactory } from "./replay-engine"
-import { Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { codeUnitAt } from "@maple/strings"
 
 // The video engine, for mobile recordings.
@@ -125,7 +125,12 @@ export function resolveSegment(
 	// engine reports "finished" rather than silently restarting.
 	const index = Num.decrement(segments.length)
 	const last = segments[index]
-	return last === undefined ? undefined : { index, offsetSec: Num.divideUnsafe(last.durationMs, 1000) }
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(last), (last) => ({
+			index,
+			offsetSec: Num.divideUnsafe(last.durationMs, 1000),
+		})),
+	)
 }
 
 function toObjectUrl(base64: string): string {

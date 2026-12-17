@@ -12,7 +12,6 @@ import {
 	SPAN_KINDS,
 	SPAN_STATUSES,
 } from "@maple/domain/ingest-rules"
-import { cn } from "@maple/ui/lib/utils"
 import { AutocompleteView } from "@maple/views/kit/Autocomplete"
 import { Button } from "@maple/views/kit/Button"
 import { Combobox } from "@maple/views/kit/Combobox"
@@ -25,7 +24,6 @@ import { MultiSegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Toggle } from "@maple/views/kit/Toggle"
 import { Typography } from "@maple/views/kit/Typography"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { Array as Arr, Record as Rec } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
@@ -94,8 +92,7 @@ export const select = (
 		className?: string
 	}>,
 ) =>
-	h.div
-		.class(cn(vstackClass({ gap: "1" }), options.className))
+	VStack(h, { gap: "1", className: options.className })
 		.key(
 			`${options.id}:${Arr.join(
 				Arr.map(options.entries, (entry) => entry.value),

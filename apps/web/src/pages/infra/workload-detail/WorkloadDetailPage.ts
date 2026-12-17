@@ -23,7 +23,7 @@ import { DashboardPage } from "../../../kit/DashboardPage"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
 import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
-import { RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
+import { ReadInstallIngestKey, RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
 import {
 	ListInfraPods,
 	ReadWorkloadSeries,
@@ -34,6 +34,7 @@ import {
 	WorkloadMetric,
 } from "../../../queries/kubernetes"
 import { ClickableHeroChip, effectiveTimeSearch } from "../kit/DetailPivots"
+import { InstallModal } from "../kit/InstallModal"
 import {
 	FrameControls,
 	FrameFields,
@@ -60,6 +61,8 @@ export const WorkloadDetailMessage = UiSchema.TaggedEnum({
 	ToggledGroupByPod: { isChecked: Schema.Boolean },
 	ClickedRetrySummary: {},
 	ClickedRetryPods: {},
+	ClickedOpenInstall: {},
+	ClosedInstall: {},
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { metric: WorkloadMetric, message: Chart.Message },
 	ClickedReload: {},
@@ -74,6 +77,7 @@ const WorkloadDetailModel = Schema.Struct({
 	/** The "Per-pod breakdown" switch, on at first. */
 	groupByPod: Schema.Boolean,
 	charts: Schema.Record(Schema.String, Chart.Model),
+	isInstallOpen: Schema.Boolean,
 	...FrameFields,
 })
 
@@ -177,11 +181,13 @@ const navigate = (props: WorkloadDetailProps, search: WorkloadDetailProps["searc
 const INIT_CHART = Chart.init()
 
 export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
-	init: ($) => $.set({ groupByPod: true, charts: {}, ...initFrame() }),
+	init: ($) => $.set({ groupByPod: true, charts: {}, isInstallOpen: false, ...initFrame() }),
 	update: {
 		ToggledGroupByPod: ($, { isChecked }) => $.evolve({ groupByPod: isChecked }),
 		ClickedRetrySummary: ($) => $.run(RetryWorkloadSummary.make({})),
 		ClickedRetryPods: ($) => $.run(RetryInfraPods.make({})),
+		ClickedOpenInstall: ($) => $.evolve({ isInstallOpen: true }),
+		ClosedInstall: ($) => $.evolve({ isInstallOpen: false }),
 		GotLinkedCursor: ($, { message }) =>
 			LinkedCursorMessage.match(message, {
 				CompletedMountLinkedCursor: () => $.model,
@@ -284,6 +290,10 @@ export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
 						hero.body,
 						SummaryArea(h, queries.summary, Msg.ClickedRetrySummary()),
 						ChartArea(h, {
+							kind: props.kind,
+							workloadName: props.workloadName,
+							namespace,
+							timeSearch,
 							summary,
 							groupByPod: model.groupByPod,
 							series: {
@@ -299,6 +309,7 @@ export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
 									: null,
 							runtime: isChartReady ? ChartRuntime.Ready() : ChartRuntime.Loading(),
 							timeZone: props.context.timeZone,
+							onOpenInstall: Msg.ClickedOpenInstall(),
 							onGroupByPod: (isChecked) => Msg.ToggledGroupByPod({ isChecked }),
 							onChart: (metric, message) => Msg.GotChartMessage({ metric, message }),
 							onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
@@ -315,6 +326,16 @@ export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
 							queries.pods,
 						),
 					),
+					InstallModal(h, {
+						key: "infra-workload-install",
+						props: {
+							id: "infra-workload-install",
+							orgId: props.context.orgId,
+							defaultTab: "kubernetes",
+							open: model.isInstallOpen,
+						},
+						onEmit: { RequestedClose: () => Msg.ClosedInstall() },
+					}),
 				],
 			),
 		)
@@ -327,6 +348,7 @@ export const WorkloadDetailPage = WorkloadDetailPageNoDeps.pipe(
 		ReadWorkloadSummary.layer,
 		ListInfraPods.layer,
 		ReadWorkloadSeries.layer,
+		ReadInstallIngestKey.layer,
 		LoadChartRuntime.layer,
 		ReadThemeColors.layer,
 		RefreshInfra.layer,

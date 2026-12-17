@@ -89,7 +89,7 @@ export const ImageSourceField = <M>(h: Html.H<M>, options: ImageSourceFieldOptio
 	)
 	const background =
 		hasImage && options.preview._tag === "Logo"
-			? `background-color: ${options.preview.background}`
+			? `--preview-bg: ${options.preview.background}; background-color: var(--preview-bg)`
 			: undefined
 	const content = hasImage
 		? PreviewOf(h, options.value, options.preview)

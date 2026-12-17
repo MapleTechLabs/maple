@@ -66,7 +66,9 @@ const titleOf = ($: $, sectionId: string, tabId: string | null): Option.Option<s
 const sectionAction = ($: $, sectionId: string, value: string) => {
 	const sections = sectionsOf($)
 	const index = Option.getOrUndefined(Arr.findFirstIndex(sections, (section) => section.id === sectionId))
-	const section = index === undefined ? undefined : sections[index]
+	const section = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(index), (index) => sections[index]),
+	)
 	if (index === undefined || section === undefined) return $.model
 	switch (value) {
 		case "add-tab":

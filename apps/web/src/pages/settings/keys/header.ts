@@ -7,7 +7,6 @@ import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { Menu } from "@maple/views/kit/Menu"
 import { MenuView } from "@maple/views/kit/MenuView"
-import { splitButtonClass } from "@maple/views/kit/SplitButton"
 import { HStack } from "@maple/views/kit/Stack"
 import { canCreateApiKey } from "./model"
 
@@ -33,10 +32,7 @@ export const KeysHeaderActions = <M>(h: Html.H<M>, options: KeysHeaderOptions<M>
 	if (!canCreateApiKey(options))
 		return Button(h, { size: "sm" }, [plus, "Create MCP key"]).on("click", options.onCreate)
 	return HStack(h, { align: "stretch" }).children(
-		Button(h, { size: "sm", className: splitButtonClass("lead") }, [plus, "New key"]).on(
-			"click",
-			options.onCreate,
-		),
+		Button(h, { size: "sm", split: "lead" }, [plus, "New key"]).on("click", options.onCreate),
 		Menu(h, {
 			key: "keys-create-menu",
 			props: { id: "keys-create-menu", align: "end" },
@@ -57,7 +53,7 @@ export const KeysHeaderActions = <M>(h: Html.H<M>, options: KeysHeaderOptions<M>
 							.children(
 								withTrigger(
 									trigger(
-										Button(h, { size: "icon-sm", className: splitButtonClass("tail") }, [
+										Button(h, { size: "icon-sm", split: "tail" }, [
 											Icon(h, "ChevronDownIcon", { className: "size-3.5" }),
 										]).attr("aria-label", "Choose key type"),
 									),

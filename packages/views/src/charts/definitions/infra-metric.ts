@@ -1,9 +1,9 @@
 import {
+	ANY_SERIES,
 	type ChartUnit,
 	formatSeriesValue,
 	formatValueWithUnit,
 	type TransformedPoint,
-	transformRows,
 	UNNAMED_SERIES_KEY,
 } from "../../lib/infra-chart-units"
 import {
@@ -24,34 +24,37 @@ import { focusCrosshair, focusDot } from "../plot/plot-focus"
 import { Y_GRID } from "../plot/plot-grid"
 import { type SeriesRuns, seriesRuns, silenceBridges } from "../plot/series-gaps"
 import { linearYDomain, niceLinearDomain } from "../plot/plot-scales"
-import { axisTickFormatter, axisTickValues, formatBytes } from "@maple/ui/lib/format"
+import { axisTickFormatter, axisTickValues, formatBytesPerSecond } from "@maple/ui/lib/format"
 import { curveMonotoneX } from "d3-shape"
 import { Number as Num, DateTime, Array as Arr, Option, Order, String as Str } from "effect"
+import { hiddenNamesIn } from "../chart"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
+import { transformRows } from "../infra-metric-series"
 import type { BuiltChart } from "./built-chart"
-import { SERIES_STROKE_WIDTH, verticalGradient } from "./fixed-metric-axes"
+import { AREA_FILL_END, AREA_FILL_START, SERIES_STROKE_WIDTH, verticalGradient } from "./fixed-metric-axes"
 import { chartEventMarkerMarks, placeMarkersInWindow } from "./event-markers"
-import { cursorTooltip, tooltipFocusCapture } from "./plot-constants"
+import { cursorTooltip, tooltipFocusCapture, UNBOUNDED_FOCUS_DISTANCE } from "./plot-constants"
 import { gradientId, gradientUrl } from "./gradient-id"
 
 // The infra metric chart's definition. Colours arrive resolved in the spec.
+// Every mark shares `InfraPoint` datums so `whenFocused` lights up focus dots across stacked
+// bands and unstacked lines alike, and `UNBOUNDED_FOCUS_DISTANCE` removes hover dead zones.
 
 type InfraMetricSpec = Extract<ChartSpec, { readonly _tag: "InfraMetric" }>
 type InfraPoint = TransformedPoint
 
-interface InfraCell {
-	readonly point: InfraPoint
-	readonly name: string
+interface BandPosition {
 	readonly bottom: number | null
 	readonly top: number | null
 }
 
-type InfraDatum = InfraPoint | InfraCell
-
-const isCell = (datum: InfraDatum): datum is InfraCell => typeof datum.point === "object"
-const rowOf = (datum: InfraDatum): InfraPoint => (isCell(datum) ? datum.point : datum)
-
 const STROKE_WIDTH = SERIES_STROKE_WIDTH
+const STACKED_STROKE_WIDTH = 1.25
+/** Even translucent fill across stacked bands so the bottom band stays just as readable as the top. */
+const STACKED_FILL_OPACITY = 0.26
+const DIMMED_STROKE_OPACITY = 0.18
+const DIMMED_FILL_MULTIPLIER = 0.22
+const ZERO_BASELINE_OPACITY = 0.35
 const THRESHOLD_FRACTION = 0.8
 const UNITS: ReadonlyArray<ChartUnit> = [
 	"percent",
@@ -74,7 +77,7 @@ const byBucket: Order.Order<InfraPoint> = (a, b) => Str.localeCompare(b.bucket)(
 
 /** The pivoted rows, with silent buckets of a shared domain added when the chart shows gaps. */
 export const infraPoints = (spec: Pick<InfraMetricSpec, "rows" | "gaps" | "xDomain">) => {
-	const transformed = transformRows(spec.rows, () => "")
+	const transformed = transformRows(spec.rows)
 	if (!spec.gaps || spec.xDomain === null) return transformed
 	const reported = new Set(Arr.map(transformed.data, (point) => point.bucket))
 	const silent = Arr.map(
@@ -90,24 +93,21 @@ export const infraPoints = (spec: Pick<InfraMetricSpec, "rows" | "gaps" | "xDoma
 export const labelFor = (seriesLabel: string | null) => (name: string) =>
 	name === UNNAMED_SERIES_KEY ? (seriesLabel ?? name) : name
 
-/** Ticks on a short card: few enough that the axis never thins them. */
-const Y_TICK_COUNT = 3
-
 /** Latency and percent axes share one unit and precision across ticks; the rest format per value. */
-const tickFormatter = (unit: InfraMetricSpec["unit"], domain: readonly [number, number]) =>
+const tickFormatter = (unit: InfraMetricSpec["unit"], domain: readonly [number, number], tickCount: number) =>
 	unit === "milliseconds"
-		? axisTickFormatter("duration_ms", domain, Y_TICK_COUNT, { max: Y_TICK_COUNT })
+		? axisTickFormatter("duration_ms", domain, tickCount, { max: tickCount })
 		: unit === "percent"
-			? axisTickFormatter("percent", domain, Y_TICK_COUNT, { max: Y_TICK_COUNT })
+			? axisTickFormatter("percent", domain, tickCount, { max: tickCount })
 			: valueTickFormatter(unit)
 
 /** Explicit ticks where the precision comes from the step, so a 1s step reads "1s", not "1.0s". */
-const tickValues = (unit: InfraMetricSpec["unit"], domain: readonly [number, number]) =>
+const tickValues = (unit: InfraMetricSpec["unit"], domain: readonly [number, number], tickCount: number) =>
 	unit === "milliseconds" || unit === "percent"
-		? { values: axisTickValues(domain, Y_TICK_COUNT, { max: Y_TICK_COUNT }) }
+		? { values: axisTickValues(domain, tickCount, { max: tickCount }) }
 		: undefined
 
-/** Cores and load axes read "0.5, 1, 2"; the zero tick reads "0" on every unit. */
+/** Cores and load axes read "0.5, 1, 2"; bytes/s keeps `/s`; the zero tick reads "0" on every unit. */
 const valueTickFormatter =
 	(unit: InfraMetricSpec["unit"]) =>
 	(value: number): string =>
@@ -121,17 +121,23 @@ const valueTickFormatter =
 							: { maximumFractionDigits: 2 },
 					)
 				: unit === "bytes_per_second"
-					? formatBytes(value)
+					? formatBytesPerSecond(value)
 					: formatValueWithUnit(value, unit)
 
-export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, ChartValue, number> => {
-	const { data, series } = infraPoints(spec)
+export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraPoint, ChartValue, number> => {
+	const { data, series: allSeries } = infraPoints(spec)
+	const hidden = hiddenNamesIn(spec.hidden ?? [], allSeries)
+	const series = Arr.filter(allSeries, (name) => !hidden.includes(name))
+	const focusedKey = spec.focusedKey != null && series.includes(spec.focusedKey) ? spec.focusedKey : null
+	const isDimmed = (name: string): boolean => focusedKey !== null && name !== focusedKey
+	const isFocused = (name: string): boolean => focusedKey !== null && name === focusedKey
+
 	const axis = makeBucketAxis(spec.xDomain ?? Arr.map(data, (point) => point.bucket), spec.timeZone)
 	const thresholds = spec.showThreshold && spec.unit === "percent" ? [{ value: THRESHOLD_FRACTION }] : []
 	const niceDomain = niceLinearDomain(
 		linearYDomain({ rows: data, keys: series, stacked: spec.stacked, thresholds }),
 	)
-	// A percent axis past 50% runs to 100%, so it draws "0, 50%, 100%" around the 80% line.
+	// A percent axis past 50% runs to 100%, so it draws clean steps around the 80% warning line.
 	// Stacked shares never pass 100%: a bucket whose parts sum higher is scaled down to fit.
 	const isShare = spec.stacked && spec.unit === "percent"
 	const yDomain: readonly [number, number] =
@@ -140,12 +146,13 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 			: spec.unit === "percent" && niceDomain[1] > 0.5 && niceDomain[1] < 1
 				? [niceDomain[0], 1]
 				: niceDomain
+	const yTickCount = spec.compact === true ? 3 : 4
 	const chrome = spec.chrome
 	const colorOf = (name: string) => spec.colors[name] ?? chrome.border
 	const at = (point: InfraPoint) => point.date
 	const valueOf = (name: string) => (point: InfraPoint) => {
 		const value = point[name]
-		return typeof value === "number" ? value : null
+		return typeof value === "number" && Number.isFinite(value) ? value : null
 	}
 	const gradientFor = (name: string) => gradientId(spec.gradientPrefix, name)
 	const curve = d3Curve(curveMonotoneX)
@@ -153,29 +160,36 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 		const sum = Arr.reduce(series, 0, (total, name) => Num.sum(total, valueOf(name)(point) ?? 0))
 		return isShare && sum > 1 ? Num.divideUnsafe(1, sum) : 1
 	}
-	// Dots read the same scaled values the stacked bands draw.
-	const plottedOf = (name: string) => (point: InfraPoint) => {
-		const value = valueOf(name)(point)
-		return value === null || !spec.stacked ? value : Num.multiply(value, shareScale(point))
-	}
-	const cells: ReadonlyArray<InfraCell> = spec.stacked
-		? Arr.flatMap(data, (point) => {
-				const scale = shareScale(point)
-				return Arr.mapAccum(series, 0, (running, name): readonly [number, InfraCell] => {
-					const raw = valueOf(name)(point)
-					if (raw === null) return [running, { point, name, bottom: null, top: null }]
-					const top = Num.sum(running, Num.multiply(raw, scale))
-					return [top, { point, name, bottom: running, top }]
-				})[1]
-			})
-		: []
-	const stackedTops = spec.stacked
-		? new Map(Arr.map(cells, (cell) => [`${cell.point.bucket}\u0000${cell.name}`, cell.top] as const))
+
+	// Precompute stacked band coordinates per `InfraPoint` so every mark (`areaY`, `lineY`,
+	// `focusDot`) uses the exact same `InfraPoint` datum object and `whenFocused` matches every dot.
+	const stackBounds = spec.stacked
+		? new Map(
+				Arr.map(data, (point) => {
+					const scale = shareScale(point)
+					const bands: Record<string, BandPosition> = {}
+					let running = 0
+					for (const name of series) {
+						const raw = valueOf(name)(point)
+						if (raw === null) {
+							bands[name] = { bottom: null, top: null }
+						} else {
+							const top = Num.sum(running, Num.multiply(raw, scale))
+							bands[name] = { bottom: running, top }
+							running = top
+						}
+					}
+					return [point, bands] as const
+				}),
+			)
 		: null
+
+	const bandBottomOf = (name: string) => (point: InfraPoint) =>
+		stackBounds?.get(point)?.[name]?.bottom ?? null
+	const bandTopOf = (name: string) => (point: InfraPoint) => stackBounds?.get(point)?.[name]?.top ?? null
 	const dotYOf = (name: string) => (point: InfraPoint) =>
-		stackedTops !== null
-			? (stackedTops.get(`${point.bucket}\u0000${name}`) ?? null)
-			: plottedOf(name)(point)
+		stackBounds !== null ? bandTopOf(name)(point) : valueOf(name)(point)
+
 	// Lines bridge a short silence and dash a long one. A gaps chart exists to show every silence,
 	// so its lines break at each silent bucket instead.
 	const bridged = !spec.stacked && !spec.gaps
@@ -187,30 +201,43 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 				])
 			: [],
 	)
+	// A single unstacked series gets a soft vertical area wash matching `FixedMetricChart`.
+	const singleAreaWash = !spec.stacked && !spec.gaps && series.length === 1
+	const singleSeriesName = singleAreaWash ? series[0] : undefined
+	const yFloor = yDomain[0]
+
 	const bands = spec.stacked
 		? [
-				// Fills without an outline: a stroked area also draws its vertical sides and its floor.
-				areaY(cells, {
-					x: (cell: InfraCell) => cell.point.date,
-					y: (cell: InfraCell) => cell.top,
-					y1: (cell: InfraCell) => cell.bottom,
-					z: (cell: InfraCell) => cell.name,
-					fill: (cell: InfraCell) => gradientUrl(gradientFor(cell.name)),
-					stroke: "none",
-					curve,
-				}),
-				// Each band's top edge, top band first: a zero band leaves the edge under it visible.
-				...Arr.map(Arr.reverse(series), (name) => {
-					const edge = Arr.filter(cells, (cell) => cell.name === name)
-					return lineY(edge, {
-						id: `edge-${name}`,
-						x: (cell: InfraCell) => cell.point.date,
-						y: (cell: InfraCell) => cell.top,
-						stroke: colorOf(name),
-						strokeWidth: 1.25,
+				// Flat translucent fills (no vertical gradient fading out the bottom band) without
+				// stroke outlines, matching `QueryBuilderArea`.
+				...Arr.map(series, (name) =>
+					areaY(data, {
+						id: `band-${name}`,
+						x: at,
+						y: bandTopOf(name),
+						y1: bandBottomOf(name),
+						fill: colorOf(name),
+						fillOpacity: isDimmed(name)
+							? Num.multiply(STACKED_FILL_OPACITY, DIMMED_FILL_MULTIPLIER)
+							: STACKED_FILL_OPACITY,
+						stroke: "none",
 						curve,
-					})
-				}),
+					}),
+				),
+				// Each band's top edge, top band first: a zero band leaves the edge under it visible.
+				...Arr.map(Arr.reverse(series), (name) =>
+					lineY(data, {
+						id: `edge-${name}`,
+						x: at,
+						y: bandTopOf(name),
+						stroke: colorOf(name),
+						strokeWidth: isFocused(name)
+							? Num.sum(STACKED_STROKE_WIDTH, 0.5)
+							: STACKED_STROKE_WIDTH,
+						...(isDimmed(name) ? { strokeOpacity: DIMMED_STROKE_OPACITY } : undefined),
+						curve,
+					}),
+				),
 			]
 		: spec.gaps
 			? Arr.map(series, (name) =>
@@ -219,22 +246,45 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 						x: at,
 						y: valueOf(name),
 						stroke: colorOf(name),
-						strokeWidth: STROKE_WIDTH,
+						strokeWidth: isFocused(name) ? Num.sum(STROKE_WIDTH, 0.5) : STROKE_WIDTH,
+						...(isDimmed(name) ? { strokeOpacity: DIMMED_STROKE_OPACITY } : undefined),
 						curve,
 					}),
 				)
-			: Arr.flatMap(series, (name) =>
-					Arr.map(runsOf.get(name)?.runs ?? [], (run, index) =>
-						lineY(run, {
-							id: `${name}:${index}`,
-							x: at,
-							y: valueOf(name),
-							stroke: colorOf(name),
-							strokeWidth: STROKE_WIDTH,
-							curve,
-						}),
+			: [
+					...(singleSeriesName !== undefined
+						? Arr.flatMap(runsOf.get(singleSeriesName)?.runs ?? [], (run, index) =>
+								run.length < 2
+									? []
+									: [
+											areaY(run, {
+												id: `${singleSeriesName}-wash:${index}`,
+												x: at,
+												y: valueOf(singleSeriesName),
+												y1: () => yFloor,
+												fill: gradientUrl(gradientFor(singleSeriesName)),
+												fillOpacity: 1,
+												stroke: "none",
+												curve,
+											}),
+										],
+							)
+						: []),
+					...Arr.flatMap(series, (name) =>
+						Arr.map(runsOf.get(name)?.runs ?? [], (run, index) =>
+							lineY(run, {
+								id: `${name}:${index}`,
+								x: at,
+								y: valueOf(name),
+								stroke: colorOf(name),
+								strokeWidth: isFocused(name) ? Num.sum(STROKE_WIDTH, 0.5) : STROKE_WIDTH,
+								...(isDimmed(name) ? { strokeOpacity: DIMMED_STROKE_OPACITY } : undefined),
+								curve,
+							}),
+						),
 					),
-				)
+				]
+
 	const silent = (value: (point: InfraPoint) => number | null) => (point: InfraPoint | undefined) =>
 		point === undefined || value(point) === null
 	const lone = bridged
@@ -244,11 +294,12 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 					y: valueOf(name),
 					r: Num.increment(STROKE_WIDTH),
 					fill: colorOf(name),
+					...(isDimmed(name) ? { fillOpacity: DIMMED_STROKE_OPACITY } : undefined),
 				}),
 			)
 		: spec.gaps
 			? Arr.map(series, (name) => {
-					const value = plottedOf(name)
+					const value = valueOf(name)
 					const isolated = Arr.filter(
 						data,
 						(point, index) =>
@@ -261,22 +312,42 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 						y: value,
 						r: Num.increment(STROKE_WIDTH),
 						fill: colorOf(name),
+						...(isDimmed(name) ? { fillOpacity: DIMMED_STROKE_OPACITY } : undefined),
 					})
 				})
 			: []
+
+	const baselineColor = chrome.foreground ?? chrome.border
+	const zeroBaseline =
+		yDomain[0] <= 0 && yDomain[1] >= 0
+			? [
+					decorative(
+						ruleY([0], {
+							id: "zero-baseline",
+							y: () => 0,
+							stroke: baselineColor,
+							strokeOpacity: ZERO_BASELINE_OPACITY,
+							strokeWidth: 1,
+						}),
+					),
+				]
+			: []
+
 	const thresholdColor = spec.thresholdColor
 	const labelX = axis.domainMs ? DateTime.toDateUtc(DateTime.makeUnsafe(axis.domainMs[1])) : undefined
 	const thresholdMarks =
 		thresholds.length === 0
 			? []
 			: [
-					ruleY(thresholds, {
-						y: (threshold: { value: number }) => threshold.value,
-						stroke: thresholdColor,
-						strokeOpacity: 1,
-						strokeWidth: 1.5,
-						strokeDasharray: "4 4",
-					}),
+					decorative(
+						ruleY(thresholds, {
+							y: (threshold: { value: number }) => threshold.value,
+							stroke: thresholdColor,
+							strokeOpacity: 0.8,
+							strokeWidth: 1,
+							strokeDasharray: "4 4",
+						}),
+					),
 					...(labelX === undefined
 						? []
 						: [
@@ -294,14 +365,26 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 								),
 							]),
 				]
+
 	const placed = placeMarkersInWindow(spec.markers, spec.xDomain ?? Arr.map(data, (point) => point.bucket))
 	const focus = tooltipFocusCapture()
-	const focusDots = Arr.map(series, (name) => focusDot(data, at, dotYOf(name), colorOf(name), chrome))
+	const focusDots = Arr.flatMap(series, (name) =>
+		isDimmed(name) ? [] : [focusDot(data, at, dotYOf(name), colorOf(name), chrome)],
+	)
 	const definition = defineChart({
-		gradients: spec.stacked
-			? Arr.map(series, (name) => verticalGradient(gradientFor(name), colorOf(name), 0.34, 0.03))
-			: [],
+		gradients:
+			singleSeriesName !== undefined
+				? [
+						verticalGradient(
+							gradientFor(singleSeriesName),
+							colorOf(singleSeriesName),
+							AREA_FILL_START,
+							AREA_FILL_END,
+						),
+					]
+				: [],
 		marks: [
+			...zeroBaseline,
 			...chartEventMarkerMarks(placed, yDomain, spec.markerColors),
 			...thresholdMarks,
 			...(bridged
@@ -330,47 +413,68 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 					ticks: {
 						size: 0,
 						padding: 8,
-						...tickValues(spec.unit, yDomain),
-						format: tickFormatter(spec.unit, yDomain),
+						...tickValues(spec.unit, yDomain, yTickCount),
+						format: tickFormatter(spec.unit, yDomain, yTickCount),
 					},
 				},
 			},
 		},
-		margin: { top: 12, right: 12, left: 56 },
+		margin: { top: 12, right: 14, left: 60 },
 		focus: "group-x",
+		maxFocusDistance: UNBOUNDED_FOCUS_DISTANCE,
 		focusRing: false,
-		tooltip: cursorTooltip<InfraDatum>(focus.anchor),
+		tooltip: cursorTooltip<InfraPoint>(focus.anchor),
 	})
+
 	const label = labelFor(spec.seriesLabel)
-	const tooltipOf = (points: ReadonlyArray<ChartPoint<InfraDatum, ChartValue, number>>) =>
-		Option.map(Option.fromNullishOr(points[0]), ({ datum }) => {
-			const row = rowOf(datum)
-			// The raw value, stacked or not: the cursor series carry no stacked position.
-			const highlighted = focus.highlight(
-				Arr.map(series, (name): readonly [string, number | null] => [
-					label(name),
-					valueOf(name)(row),
-				]),
-			)
+	const tooltipSeries = spec.stacked ? Arr.reverse(series) : series
+	const tooltipOf = (points: ReadonlyArray<ChartPoint<InfraPoint, ChartValue, number>>) =>
+		Option.map(Option.fromNullishOr(points[0]), ({ datum: row }) => {
+			// On stacked charts, compare pointer Y against each band's visual midpoint (so hovering the
+			// top band highlights the top band instead of whatever series happens to share its raw height).
+			const highlighted =
+				focusedKey !== null
+					? label(focusedKey)
+					: focus.highlight(
+							Arr.map(tooltipSeries, (name): readonly [string, number | null] => {
+								if (stackBounds !== null) {
+									const band = stackBounds.get(row)?.[name]
+									if (band == null || band.bottom === null || band.top === null)
+										return [label(name), null]
+									return [label(name), Num.divideUnsafe(Num.sum(band.bottom, band.top), 2)]
+								}
+								return [label(name), valueOf(name)(row)]
+							}),
+						)
+			const rows = Arr.flatMap(tooltipSeries, (name) => {
+				const value = valueOf(name)(row)
+				return value !== null
+					? [
+							{
+								label: label(name),
+								color: colorOf(name),
+								dashed: false,
+								value: formatSeriesValue(value, spec.unit, name, spec.absolute),
+								...(value === 0 ? { quiet: true } : undefined),
+							},
+						]
+					: []
+			})
+			const showTotal = spec.stacked && rows.length > 1
+			const rawTotal = showTotal
+				? Arr.reduce(tooltipSeries, 0, (sum, name) => Num.sum(sum, valueOf(name)(row) ?? 0))
+				: 0
+			const totalValue = isShare ? Num.ReducerMin.combine(1, rawTotal) : rawTotal
 			const base = {
 				heading: axis.heading(row.bucket),
-				rows: Arr.flatMap(series, (name) => {
-					const value = row[name]
-					return typeof value === "number"
-						? [
-								{
-									label: label(name),
-									color: colorOf(name),
-									dashed: false,
-									value: formatSeriesValue(value, spec.unit, name, spec.absolute),
-								},
-							]
-						: []
-				}),
+				rows,
+				...(showTotal
+					? { total: formatSeriesValue(totalValue, spec.unit, ANY_SERIES, spec.absolute) }
+					: undefined),
 			}
 			return highlighted === undefined
 				? ChartTooltip.Bucket(base)
 				: ChartTooltip.Bucket({ ...base, highlighted })
 		})
-	return { definition, focusKeyOf: (point) => rowOf(point.datum).bucket, tooltipOf }
+	return { definition, focusKeyOf: (point) => point.datum.bucket, tooltipOf }
 }

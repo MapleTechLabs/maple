@@ -75,7 +75,7 @@ export interface PromqlSelectorOpts {
 	readonly boundConditions: (le: CH.Expr<number>) => ReadonlyArray<CH.Condition | undefined>
 	/**
 	 * `target_info` only: `false` reads raw points alone, for a cluster without `metric_resources`
-	 * (migration 0080). The result is the same either way.
+	 * (migration 0084). The result is the same either way.
 	 */
 	readonly targetInfoRollup?: boolean | undefined
 }

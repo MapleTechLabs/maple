@@ -83,7 +83,6 @@ export {
 	WidgetDisplayConfigV3,
 } from "./v3/widget"
 export { MARKDOWN_STATIC_ENDPOINT, QUERY_ENDPOINT_RESULT_KINDS } from "./legacy-endpoints"
-export { fromLegacyDataSource, isV3DataSource } from "./upgrade-to-v3"
 export { type DashboardParseOutcome, parseStoredDashboard, stampCurrentVersion } from "./parse"
 export { CURRENT_DASHBOARD_SCHEMA_VERSION, DashboardSchemaVersion } from "./version"
 export { makeWidgetDisplayConfigSchema } from "./shared/display"

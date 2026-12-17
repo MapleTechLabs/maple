@@ -136,7 +136,10 @@ export const connectSubscriptionsWith = <M>(
 											provider: callback.provider,
 											status: callback.status,
 											message: callback.message,
-											...(callback.github !== undefined && { github: callback.github }),
+											...Option.match(Option.fromUndefinedOr(callback.github), {
+												onNone: () => undefined,
+												onSome: (github) => ({ github }),
+											}),
 										}),
 									),
 								),
@@ -155,7 +158,10 @@ export const connectSubscriptionsWith = <M>(
 										provider: relay.provider,
 										status: relay.status,
 										message: relay.message ?? "",
-										...(relay.github !== undefined && { github: relay.github }),
+										...Option.match(Option.fromUndefinedOr(relay.github), {
+											onNone: () => undefined,
+											onSome: (github) => ({ github }),
+										}),
 									}),
 								),
 							),

@@ -5,7 +5,7 @@ import type { Html } from "effect/ui/html"
 import { LockedControl } from "@maple/views/kit/LockedControl"
 import { SettingRow } from "@maple/views/kit/SettingRow"
 import { SwitchControl } from "@maple/views/kit/Switch"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 
 // `SwitchRow` (Effect UI), as `page/kit/switch-row`: a settings row whose control is a switch, the
 // row the switch's field, so a checked switch marks the row, label and description filled.
@@ -56,11 +56,26 @@ export const SwitchRow = <M>(h: Html.H<M>, options: SwitchRowOptions<M>) => {
 			description: `${options.id}-description`,
 		},
 		label: options.label,
-		...(options.description !== undefined && { description: options.description }),
-		...(options.className !== undefined && { className: options.className }),
-		...(options.size !== undefined && { size: options.size }),
-		...(options.icon !== undefined && { icon: options.icon }),
-		...(options.status !== undefined && { status: options.status }),
+		...Option.match(Option.fromUndefinedOr(options.description), {
+			onNone: () => undefined,
+			onSome: (description) => ({ description }),
+		}),
+		...Option.match(Option.fromUndefinedOr(options.className), {
+			onNone: () => undefined,
+			onSome: (className) => ({ className }),
+		}),
+		...Option.match(Option.fromUndefinedOr(options.size), {
+			onNone: () => undefined,
+			onSome: (size) => ({ size }),
+		}),
+		...Option.match(Option.fromUndefinedOr(options.icon), {
+			onNone: () => undefined,
+			onSome: (icon) => ({ icon }),
+		}),
+		...Option.match(Option.fromUndefinedOr(options.status), {
+			onNone: () => undefined,
+			onSome: (status) => ({ status }),
+		}),
 		framed: options.framed ?? false,
 		filled: options.isChecked,
 		disabled: isLocked || options.isDisabled,

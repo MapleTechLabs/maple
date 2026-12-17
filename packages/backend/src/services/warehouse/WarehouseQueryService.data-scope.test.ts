@@ -15,6 +15,7 @@ import {
 import { OrgId, UserId, WarehouseDataScopeError, type TenantContext } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { FetchHttpClient } from "effect/http"
+import * as CH from "@maple/query-engine/ch"
 import { rawCompiledQuery } from "@maple/query-engine/ch"
 import { buildSelectorQueries } from "@maple/query-engine/promql"
 import { unsafePreparedRawSqlForTests } from "@maple/query-engine/testing/raw-sql"
@@ -373,6 +374,79 @@ describe("what a read limited to namespaces is refused", () => {
 				),
 				Arr.map(datasources, () => true),
 			)
+			assert.deepStrictEqual(sent, [])
+		}).pipe(Effect.provide(buildLayer()))
+	})
+
+	// The trace index is read unfiltered so a seek can find a trace's spans. A read that answers
+	// from it (the rootless trace list, the span count page, the root facet) would count and
+	// list traces of every namespace.
+	it.effect("a read that answers from the trace index, before anything is sent", () => {
+		const sent = recordSent()
+		const window = { orgId: ORG, startTime: "2026-01-01 00:00:00", endTime: "2026-01-01 06:00:00" }
+		const statements = [
+			CH.compileUnsafe(CH.traceListQuery({ root: "missing" }), window).sql,
+			CH.compileUnsafe(CH.traceListQuery({ sortBy: "spanCount", minSpanCount: 10 }), window).sql,
+			CH.compileUnsafe(CH.traceRootFacetQuery({}), window).sql,
+		]
+		return Effect.gen(function* () {
+			const messages = yield* Effect.forEach(statements, (statement) =>
+				refusal(read(limitedTenant(["checkout"]), statement)),
+			)
+			assert.deepStrictEqual(
+				Arr.map(messages, (message) => Str.includes("answers from trace_index")(message)),
+				[true, true, true],
+			)
+			assert.deepStrictEqual(sent, [])
+			// The default list only seeks through it, so it still runs, filtered.
+			yield* read(limitedTenant(["checkout"]), CH.compileUnsafe(CH.traceListQuery({}), window).sql)
+			assert.strictEqual(sent.length, 1)
+			assert.strictEqual(scopesOf(sent[0]?.secret ?? "")?.trace_index, `${ORG_ONLY} AND (1 = 1)`)
+		}).pipe(Effect.provide(buildLayer()))
+	})
+
+	// None of these is a query Maple compiles today. Each keeps to a seek or a trace's times in
+	// its select list and still tells the caller about traces outside its namespaces.
+	it.effect("a read that filters on a trace index measure or joins the index", () => {
+		const sent = recordSent()
+		const times = `SELECT trace_index.TraceId AS traceId, min(trace_index.MinTimestamp) AS timestamp, max(trace_index.MaxTimestamp) AS endTimestamp FROM trace_index WHERE trace_index.OrgId = '${ORG}' GROUP BY traceId`
+		const statements = [
+			`${times} HAVING max(trace_index.HasRoot) = 0`,
+			`SELECT count() AS traces FROM traces INNER JOIN trace_index AS idx ON idx.TraceId = traces.TraceId WHERE traces.OrgId = '${ORG}'`,
+			`SELECT count() AS spans FROM traces WHERE traces.OrgId = '${ORG}' AND traces.TraceId IN (SELECT trace_index.TraceId AS TraceId FROM trace_index WHERE trace_index.OrgId = '${ORG}' GROUP BY TraceId HAVING sum(trace_index.SpanCount) > 100)`,
+		]
+		return Effect.gen(function* () {
+			const messages = yield* Effect.forEach(statements, (statement) =>
+				refusal(read(limitedTenant(["checkout"]), statement)),
+			)
+			assert.deepStrictEqual(
+				Arr.map(messages, (message) => Str.includes("answers from trace_index")(message)),
+				[true, true, true],
+			)
+			assert.deepStrictEqual(sent, [])
+			// A trace's times alone are still read.
+			yield* read(limitedTenant(["checkout"]), times)
+			assert.strictEqual(sent.length, 1)
+		}).pipe(Effect.provide(buildLayer()))
+	})
+
+	it.effect("a span link lookup: span_links rows carry no namespace", () => {
+		const sent = recordSent()
+		return Effect.gen(function* () {
+			const message = yield* refusal(
+				read(
+					limitedTenant(["checkout"]),
+					CH.compileUnsafe(
+						CH.spanLinkedFromQuery({ traceId: "0af7651916cd43dd8448eb211c80319c" }),
+						{
+							orgId: ORG,
+							startTime: "2026-01-01 00:00:00",
+							endTime: "2026-01-02 00:00:00",
+						},
+					).sql,
+				),
+			)
+			assert.include(message, "span_links cannot be limited")
 			assert.deepStrictEqual(sent, [])
 		}).pipe(Effect.provide(buildLayer()))
 	})

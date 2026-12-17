@@ -24,21 +24,6 @@ import {
 	type CloudflareFilterOpts,
 } from "./cloudflare-infra-filters"
 
-export interface CloudflareZoneFirewallTimeseriesOutput {
-	readonly bucket: string
-	/** Cloudflare action: block / challenge / jschallenge / managed_challenge / skip / log / …. */
-	readonly action: string
-	readonly events: number
-}
-
-export interface CloudflareZoneFirewallTopOutput {
-	readonly source: string
-	readonly action: string
-	readonly ruleId: string
-	readonly host: string
-	readonly events: number
-}
-
 /** Bucketed security-event counts by action for one zone pseudo-service. */
 export function cloudflareZoneFirewallTimeseriesSQL(opts: CloudflareFilterOpts = {}) {
 	return from(Datasources.metricsSum)
@@ -84,20 +69,6 @@ export function cloudflareZoneFirewallTopSQL(opts: CloudflareFilterOpts = {}) {
 		.format("JSON")
 }
 
-export interface CloudflareZoneDnsTimeseriesOutput {
-	readonly bucket: string
-	/** DNS RCODE name (NOERROR / NXDOMAIN / SERVFAIL / …). */
-	readonly responseCode: string
-	readonly queries: number
-}
-
-export interface CloudflareZoneDnsBreakdownOutput {
-	/** Query name (poller-capped: top N per window, tail folded into "other"). */
-	readonly queryName: string
-	readonly queries: number
-	readonly nxdomain: number
-}
-
 /** Bucketed DNS query counts by response code for one zone pseudo-service. */
 export function cloudflareZoneDnsTimeseriesSQL(opts: CloudflareFilterOpts = {}) {
 	return from(Datasources.metricsSum)
@@ -139,28 +110,6 @@ export function cloudflareZoneDnsBreakdownSQL(opts: CloudflareFilterOpts = {}) {
 		.orderBy(["queries", "desc"])
 		.limit(25)
 		.format("JSON")
-}
-
-export interface CloudflareQueueGaugesOutput {
-	/** `cloudflare-queue/{queueId}`. */
-	readonly serviceName: string
-	readonly accountId: string
-	/** Window-average backlog depth (messages). */
-	readonly backlogMessages: number
-	/** Window-peak backlog depth. */
-	readonly backlogMessagesMax: number
-	/** Window-average backlog size (bytes). */
-	readonly backlogBytes: number
-	/** Window-average consumer concurrency. */
-	readonly consumerConcurrency: number
-}
-
-export interface CloudflareDurableObjectCountersOutput {
-	/** `cloudflare-worker/{scriptName}` — DOs live on their implementing Worker's service. */
-	readonly serviceName: string
-	readonly accountId: string
-	readonly requests: number
-	readonly errors: number
 }
 
 const QUEUE_GAUGE_METRIC_NAMES = [

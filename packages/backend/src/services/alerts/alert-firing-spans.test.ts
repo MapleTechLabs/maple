@@ -80,6 +80,22 @@ describe("simulateFiringSpans", () => {
 		expect(spans).toEqual([{ startMs: 0, endMs: 5 * MINUTE, severity: "warning" }])
 	})
 
+	it("closes a run where the rule forgets the group, and counts from nothing after it", () => {
+		const forgetFrom = (from: number, ticks: ReadonlyArray<SimulatedEvaluation>) =>
+			Arr.map(ticks, (tick, i) => (i >= from && i < from + 2 ? { ...tick, forgotten: true } : tick))
+		const spans = spansOf(
+			forgetFrom(
+				3,
+				evaluations(["breached", "breached", "breached", "skipped", "skipped", "breached"]),
+			),
+			thresholds(2, 1),
+			MINUTE,
+		)
+		// Open from the first breach until the window the group is forgotten at. The breach
+		// after it is one of the two a new incident needs, so nothing is open at the end.
+		expect(spans).toEqual([{ startMs: 0, endMs: 3 * MINUTE, severity: "warning" }])
+	})
+
 	// The trailing in-progress window charts, but the scheduler has not evaluated
 	// it — letting it fire would show an incident the rule has not opened.
 	it("ignores the provisional window entirely", () => {

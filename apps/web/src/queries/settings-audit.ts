@@ -62,16 +62,46 @@ const pageQuery = (request: AuditRequest, cursor: AuditCursor | null, since: str
 		limit: AUDIT_LOG_PAGE_LIMIT,
 		...(cursor !== null && { cursor: cursor.cursor }),
 		kind: request.kind ?? ("all" as const),
-		...(request.resourceType !== undefined && { resource_type: request.resourceType }),
-		...(request.action !== undefined && { action: request.action }),
-		...(request.resourceId !== undefined && { resource_id: request.resourceId }),
-		...(request.affectedUserId !== undefined && { affected_user: request.affectedUserId }),
-		...(request.requestId !== undefined && { request_id: request.requestId }),
-		...(request.actorType !== undefined && { actor_type: request.actorType }),
-		...(request.actorId !== undefined && { actor_id: request.actorId }),
-		...(request.outcome !== undefined && { outcome: request.outcome }),
-		...(since !== undefined && { since }),
-		...(until !== undefined && { until }),
+		...Option.match(Option.fromUndefinedOr(request.resourceType), {
+			onNone: () => undefined,
+			onSome: (resourceType) => ({ resource_type: resourceType }),
+		}),
+		...Option.match(Option.fromUndefinedOr(request.action), {
+			onNone: () => undefined,
+			onSome: (action) => ({ action }),
+		}),
+		...Option.match(Option.fromUndefinedOr(request.resourceId), {
+			onNone: () => undefined,
+			onSome: (resourceId) => ({ resource_id: resourceId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(request.affectedUserId), {
+			onNone: () => undefined,
+			onSome: (affectedUserId) => ({ affected_user: affectedUserId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(request.requestId), {
+			onNone: () => undefined,
+			onSome: (requestId) => ({ request_id: requestId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(request.actorType), {
+			onNone: () => undefined,
+			onSome: (actorType) => ({ actor_type: actorType }),
+		}),
+		...Option.match(Option.fromUndefinedOr(request.actorId), {
+			onNone: () => undefined,
+			onSome: (actorId) => ({ actor_id: actorId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(request.outcome), {
+			onNone: () => undefined,
+			onSome: (outcome) => ({ outcome }),
+		}),
+		...Option.match(Option.fromUndefinedOr(since), {
+			onNone: () => undefined,
+			onSome: (since) => ({ since }),
+		}),
+		...Option.match(Option.fromUndefinedOr(until), {
+			onNone: () => undefined,
+			onSome: (until) => ({ until }),
+		}),
 	}
 }
 
