@@ -92,8 +92,52 @@ const ThemePage = Html.component({
 	view: (h) => h.div("theme"),
 })
 
+// Waits for the next frame, as a toast's enter or a kit transition does. A hidden tab paints no
+// frame, so here the frame never comes. It calls nothing traced.
+const AwaitPaint = Command.make("AwaitPaint", { args: {} }, () =>
+	Effect.as(Effect.never, PageMessage.LoadedBoard()),
+)
+
+const PaintingPage = Html.component({
+	name: "PaintingPage",
+	model: Schema.Struct({}),
+	message: PageMessage,
+}).make({
+	init: ($) => $.set({}).run(LoadBoard.make({}), AwaitPaint.make({})),
+	update: {
+		ClickedLoad: ($) => $.run(LoadBoard.make({}), AwaitPaint.make({})),
+		LoadedBoard: ($) => $.model,
+	},
+	view: (h) => h.div("painting"),
+})
+
+/** The document's visibility, which a test flips with `set`. */
+const stubVisibility = (initial: "visible" | "hidden") => {
+	type Listener = (event: { readonly type: string; readonly target: unknown }) => void
+	const listeners = new Set<Listener>()
+	const document = {
+		visibilityState: initial,
+		addEventListener: (type: string, listener: Listener) => {
+			if (type === "visibilitychange") listeners.add(listener)
+		},
+		removeEventListener: (_type: string, listener: Listener) => listeners.delete(listener),
+	}
+	vi.stubGlobal("document", document)
+	return {
+		set: (state: "visible" | "hidden") => {
+			document.visibilityState = state
+			listeners.forEach((listener) => listener({ type: "visibilitychange", target: document }))
+		},
+	}
+}
+
 const setup = (slowPhases: false | { readonly View: number } = false) => {
-	vi.stubGlobal("window", { location: { pathname: "/boards/b_1" } })
+	// A stubbed `document` makes the session install its window listeners.
+	vi.stubGlobal("window", {
+		location: { pathname: "/boards/b_1" },
+		addEventListener: () => undefined,
+		removeEventListener: () => undefined,
+	})
 	const bodies: Array<OtlpBody> = []
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
@@ -286,5 +330,51 @@ describe("MapleEffectUi.make navigations", () => {
 			expect(BigInt(theme.endTimeUnixNano)).toBeGreaterThan(BigInt(pageload.endTimeUnixNano))
 			yield* Effect.promise(() => maple.dispose())
 		}).pipe(Effect.scoped, Effect.provide([ThemeOnce.layer, TestHost.layer()])),
+	)
+
+	// A background tab paints no frame: a Command waiting for one must not hold the page load to the cap.
+	it.live(
+		"a page loaded in a hidden tab ends after its traced work, not at a Command waiting to paint",
+		() =>
+			Effect.gen(function* () {
+				stubVisibility("hidden")
+				const { maple, spans } = setup()
+				yield* TestHost.mount(PaintingPage, {}).pipe(Effect.provide(maple.layer))
+				yield* TestHost.settle
+				yield* quiet
+				yield* Effect.promise(() => maple.flush())
+
+				const exported = spans()
+				const pageload = byName(exported, "pageload Board")
+				expect(Arr.map(childrenOf(exported, pageload), (span) => span.name)).toEqual(["LoadBoard"])
+				expect(BigInt(pageload.endTimeUnixNano)).toBe(lastChildEnd(exported, pageload))
+				yield* Effect.promise(() => maple.dispose())
+			}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+	)
+
+	it.live("a navigation the tab hides during lets go of a Command waiting to paint", () =>
+		Effect.gen(function* () {
+			const visibility = stubVisibility("visible")
+			const { maple, spans } = setup()
+			const root = yield* TestHost.mount(PaintingPage, {}).pipe(Effect.provide(maple.layer))
+			yield* TestHost.settle
+			yield* quiet
+
+			maple.navigated("/services")
+			root.send(PageMessage.ClickedLoad())
+			yield* TestHost.settle
+			yield* quiet
+			// Visible, the Command still holds the navigation open.
+			yield* Effect.promise(() => maple.flush())
+			expect(Arr.some(spans(), (span) => span.name === "navigate Services")).toBe(false)
+
+			visibility.set("hidden")
+			yield* quiet
+			yield* Effect.promise(() => maple.flush())
+			const exported = spans()
+			const navigate = byName(exported, "navigate Services")
+			expect(BigInt(navigate.endTimeUnixNano)).toBe(lastChildEnd(exported, navigate))
+			yield* Effect.promise(() => maple.dispose())
+		}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
 	)
 })
