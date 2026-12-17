@@ -184,7 +184,7 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 	metric_resources: [
 		"One row per resource that reported metrics and 5-minute `Bucket`: `ServiceName`, the whole `ResourceAttributes` map, and the datapoint attributes `Job` and `Instance` (set on scraped targets). Prefer it over the `metrics_*` tables to list which services, hosts or pods report metrics, or when one last did.",
 		"Aggregate: `sum(Samples)` (points reported), `min(FirstSeen)`, `max(LastSeen)`. No metric names: `metric_catalog` has those. Holds rows only from the day the rollup went live; `min(FirstInsertedAt)` is when.",
-		"Keeps 90 days. Sorting key: `(OrgId, toStartOfHour(Bucket), ServiceName, Job, Instance, ResourceAttributes, Bucket)`: filter on a `Bucket` window whose start is snapped, `Bucket >= toStartOfFiveMinutes($__startTime) AND Bucket <= $__endTime`, or a window inside one bucket reads empty. The first and last bucket can hold reports from just outside the window.",
+		"Keeps a bucket as long as the metric points it came from (`RetentionDays`, 90 days by default). Sorting key: `(OrgId, toStartOfHour(Bucket), ServiceName, Job, Instance, ResourceAttributes, Bucket)`: filter on a `Bucket` window whose start is snapped, `Bucket >= toStartOfFiveMinutes($__startTime) AND Bucket <= $__endTime`, or a window inside one bucket reads empty. The first and last bucket can hold reports from just outside the window.",
 	],
 	product_events: [
 		"Event properties live in `Attributes` (Map(String, String)), read with `Attributes['plan']`. There is no `Properties` column.",
@@ -223,7 +223,7 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 	],
 	attribute_values_hourly: [
 		"Same shape as `attribute_keys_hourly` one level deeper, adding `AttributeValue`. Time column is `Hour`, count column is `UsageCount`, and there is no `ServiceName`.",
-		"`AttributeScope` values are lowercase: 'span', 'resource' (trace resources), 'log', 'log_resource', 'metric', 'metric_resource'. 'log_resource' and 'metric_resource' hold no values for per-instance keys (pod, job and replica set names, `.uid`, `.ip`, `.pid`, `.start_time`): read those from the signal's own table.",
+		"`AttributeScope` values are lowercase: 'span', 'resource' (trace resources), 'log', 'log_resource', 'metric', 'metric_resource'. 'log_resource' and 'metric_resource' hold no values for per-instance keys (`k8s.pod.name`, `k8s.pod.hostname`, `k8s.job.name`, `k8s.replicaset.name`, `container.name`, `process.creation.time`, `faas.instance`, and any key ending in `.uid`, `.ip`, `.mac`, `.pid`, `.parent_pid` or `.start_time`): read those from the signal's own table.",
 		"Sorting key: `(OrgId, AttributeScope, AttributeKey, Hour, AttributeValue)` — pin `AttributeKey` to look up one key's values cheaply.",
 	],
 	service_usage: [
