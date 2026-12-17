@@ -311,18 +311,17 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 						),
 					)
 					// The minute that left the window since the last pass, seen once on its way out.
-					const gone = yield* dbExecute((db) =>
+					const [gone] = yield* dbExecute((db) =>
 						db.run(
 							PG.from(SmartAlertsShadowDecisions)
-								.select("minute")
+								.select(() => ({ count: PG.count() }))
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.notifiedAt.isNull(),
 									$.decision.in_(...kinds),
 									$.minute.lt(oldest),
 									$.minute.gte(Num.subtract(oldest, ONE_MINUTE_MS)),
-								])
-								.limit(NOTIFY_BATCH),
+								]),
 						),
 					)
 					const pages = yield* recentPages(
@@ -366,7 +365,7 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 					return {
 						sent: Num.sumAll(Arr.map(Arr.flatten(outcomes), (outcome) => outcome.sent)),
 						failed: Num.sumAll(Arr.map(Arr.flatten(outcomes), (outcome) => outcome.failed)),
-						expired: gone.length,
+						expired: Number(gone?.count ?? 0),
 					} satisfies SmartAlertsNotifyResult
 				})
 

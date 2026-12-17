@@ -529,6 +529,28 @@ describe("SmartAlertsNotifier", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("counts every decision that leaves the window unsent, past the size of a pass", () => {
+		const { sent, layer } = makeHarness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(PAGER, "Pager")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, { pageDestinationIds: [PAGER], warningDestinationIds: [] })
+			yield* reportEvents(
+				Arr.makeBy(12, (index) => ({
+					minute: NOW - 300,
+					decision: "page" as const,
+					service: `service-${index}`,
+					reason: "severe_errors",
+				})),
+			)
+			yield* TestClock.setTime(NOW_MS + SMART_ALERTS_NOTIFY_WINDOW_MS - 299_000)
+			const notifier = yield* SmartAlertsNotifier
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, expired: 12 })
+			assert.deepStrictEqual(sent, [])
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("sends nothing to a destination that was deleted or switched off", () => {
 		const { sent, layer } = makeHarness()
 		return Effect.gen(function* () {
