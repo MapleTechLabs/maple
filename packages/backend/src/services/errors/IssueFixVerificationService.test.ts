@@ -962,18 +962,39 @@ describe("refuteOnPostMergeOccurrence", () => {
 			const service = yield* IssueFixVerificationService
 			const issueId = yield* seedIssue({ seenVersions: ["v1"] })
 			yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
-			yield* service.onPullRequestEvent(mergeEvent())
+			yield* service.onPullRequestEvent(mergeEvent({ mergedAtMs: yield* Clock.currentTimeMillis }))
 			const result = yield* Effect.flip(service.listVerifications(OTHER_ORG, issueId))
 			expect(result._tag).toBe("@maple/http/errors/ErrorIssueNotFoundError")
 			const refuted = yield* service.refuteOnPostMergeOccurrence(
 				OTHER_ORG,
 				issueId,
-				["v2"],
+				{ serviceVersions: ["v2"], firstSeenMs: yield* Clock.currentTimeMillis },
 				yield* Clock.currentTimeMillis,
 			)
 			expect(refuted).toBe(false)
 			const { verifications } = yield* service.listVerifications(ORG, issueId)
 			expect(Arr.map(verifications, (verification) => verification.status)).toEqual(["waiting"])
+			expect(yield* readEventTypes(issueId)).not.toContain("verification_verdict")
+		}).pipe(Effect.provide(makeLayer())),
+	)
+
+	it.effect("a deferred build set starting before the merge cannot refute a new verification", () =>
+		Effect.gen(function* () {
+			const service = yield* IssueFixVerificationService
+			const issueId = yield* seedIssue({ seenVersions: ["v1"] })
+			yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
+			const now = yield* Clock.currentTimeMillis
+			const mergedAtMs = now - 60_000
+			yield* service.onPullRequestEvent(mergeEvent({ mergedAtMs }))
+			const refuted = yield* service.refuteOnPostMergeOccurrence(
+				ORG,
+				issueId,
+				{ serviceVersions: ["v1", "unseen"], firstSeenMs: mergedAtMs - 1 },
+				now,
+			)
+			expect(refuted).toBe(false)
+			expect((yield* readVerification(issueId))?.status).toBe("waiting")
+			expect((yield* readIssueState(issueId))?.workflowState).toBe("verifying")
 			expect(yield* readEventTypes(issueId)).not.toContain("verification_verdict")
 		}).pipe(Effect.provide(makeLayer())),
 	)
@@ -985,12 +1006,12 @@ describe("refuteOnPostMergeOccurrence", () => {
 				const service = yield* IssueFixVerificationService
 				const issueId = yield* seedIssue({ seenVersions: ["v1", "v2"] })
 				yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
-				yield* service.onPullRequestEvent(mergeEvent())
+				yield* service.onPullRequestEvent(mergeEvent({ mergedAtMs: yield* Clock.currentTimeMillis }))
 
 				const refuted = yield* service.refuteOnPostMergeOccurrence(
 					ORG,
 					issueId,
-					["v3"],
+					{ serviceVersions: ["v3"], firstSeenMs: yield* Clock.currentTimeMillis },
 					yield* Clock.currentTimeMillis,
 				)
 				expect(refuted).toBe(true)
@@ -1008,12 +1029,12 @@ describe("refuteOnPostMergeOccurrence", () => {
 				const service = yield* IssueFixVerificationService
 				const issueId = yield* seedIssue({ seenVersions: ["v1", "v2"] })
 				yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
-				yield* service.onPullRequestEvent(mergeEvent())
+				yield* service.onPullRequestEvent(mergeEvent({ mergedAtMs: yield* Clock.currentTimeMillis }))
 
 				const refuted = yield* service.refuteOnPostMergeOccurrence(
 					ORG,
 					issueId,
-					["v1"],
+					{ serviceVersions: ["v1"], firstSeenMs: yield* Clock.currentTimeMillis },
 					yield* Clock.currentTimeMillis,
 				)
 				expect(refuted).toBe(false)
@@ -1033,7 +1054,7 @@ describe("refuteOnPostMergeOccurrence", () => {
 					yield* service.refuteOnPostMergeOccurrence(
 						ORG,
 						issueId,
-						["v9"],
+						{ serviceVersions: ["v9"], firstSeenMs: yield* Clock.currentTimeMillis },
 						yield* Clock.currentTimeMillis,
 					),
 				).toBe(false)
@@ -1281,7 +1302,7 @@ describe("applyVerdict — race and failure discipline", () => {
 				const service = yield* IssueFixVerificationService
 				const issueId = yield* seedIssue({ severity: "low", seenVersions: ["v1", "v2"] })
 				yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
-				yield* service.onPullRequestEvent(mergeEvent())
+				yield* service.onPullRequestEvent(mergeEvent({ mergedAtMs: yield* Clock.currentTimeMillis }))
 
 				// The tick read the row while it was still waiting…
 				const stale = yield* requireVerification(issueId)
@@ -1291,7 +1312,7 @@ describe("applyVerdict — race and failure discipline", () => {
 					yield* service.refuteOnPostMergeOccurrence(
 						ORG,
 						issueId,
-						["v3"],
+						{ serviceVersions: ["v3"], firstSeenMs: yield* Clock.currentTimeMillis },
 						yield* Clock.currentTimeMillis,
 					),
 				).toBe(true)
@@ -1317,7 +1338,7 @@ describe("applyVerdict — race and failure discipline", () => {
 				const service = yield* IssueFixVerificationService
 				const issueId = yield* seedIssue({ seenVersions: ["v1", "v2"] })
 				yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
-				yield* service.onPullRequestEvent(mergeEvent())
+				yield* service.onPullRequestEvent(mergeEvent({ mergedAtMs: yield* Clock.currentTimeMillis }))
 
 				const stale = yield* requireVerification(issueId)
 				assert.isDefined(stale)
@@ -1325,7 +1346,7 @@ describe("applyVerdict — race and failure discipline", () => {
 					yield* service.refuteOnPostMergeOccurrence(
 						ORG,
 						issueId,
-						["v3"],
+						{ serviceVersions: ["v3"], firstSeenMs: yield* Clock.currentTimeMillis },
 						yield* Clock.currentTimeMillis,
 					),
 				).toBe(true)

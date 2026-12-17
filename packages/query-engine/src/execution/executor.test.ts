@@ -1,3 +1,5 @@
+import { WarehouseUpstreamError } from "@maple/domain/http/warehouse-errors"
+import { ManagedReadGuard, type GuardManagedRead } from "./execute-sql"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Exit, Fiber, Array as Arr, Option } from "effect"
 import { TestClock } from "effect/testing"
@@ -418,6 +420,84 @@ describe("makeWarehouseExecutor client cache partitions", () => {
 				{ clientId: 3, operation: "insert" },
 				{ clientId: 1, operation: "sql" },
 			])
+		}),
+	)
+})
+
+describe("managed read admission", () => {
+	it.effect("guards org JWT and shared reads before DB instrumentation, bypasses BYO and ingest", () =>
+		Effect.gen(function* () {
+			const { spans, tracer } = makeRecordingTracer()
+			const seen: string[] = []
+			const sqls: string[] = []
+			const deps = makeRecordingDeps(
+				{ config: tinybirdGatewayConfig, clientCacheKey: "read:managed" },
+				sqls,
+			)
+			const managed = makeWarehouseExecutor({
+				...deps,
+				resolveRoute: (_, purpose) =>
+					Effect.succeed({
+						source: purpose === "raw" ? ("org-jwt" as const) : ("managed" as const),
+						config: tinybirdGatewayConfig,
+						clientCacheKey: purpose,
+					}),
+			})
+			const byo = makeWarehouseExecutor({ ...makeDeps([]), createClient: deps.createClient })
+			const block: GuardManagedRead = (key, orgId, pipe) => {
+				seen.push(key + orgId)
+				return Effect.fail(new WarehouseUpstreamError({ pipeName: pipe, message: "paused" }))
+			}
+			yield* Effect.gen(function* () {
+				yield* Effect.flip(managed.compiledQuery(tenant, untaggedCompiled, { context: "blocked" }))
+				yield* Effect.flip(
+					managed.rawSqlQuery(
+						tenant,
+						unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+					),
+				)
+				yield* byo.compiledQuery(tenant, untaggedCompiled, { context: "byo" })
+				yield* managed.compiledQuery(tenant, compiled, { context: "ingest" })
+				yield* managed.ingest(tenant, "traces", [{ OrgId: "org_test" }])
+			}).pipe(Effect.provideService(ManagedReadGuard, block), Effect.withTracer(tracer))
+			assert.strictEqual(seen.length, 2)
+			assert.strictEqual(seen[0], seen[1])
+			assert.strictEqual(sqls.length, 2)
+			const dbSpans = Arr.filter(
+				spans,
+				(s) => s.name === "WarehouseQueryService.executeSql" && s.attributes.has("db.system.name"),
+			)
+			assert.strictEqual(dbSpans.length, 2)
+		}),
+	)
+	it.effect("a probe sends one attempt even for a retryable gateway overload", () =>
+		Effect.gen(function* () {
+			let calls = 0
+			const executor = makeWarehouseExecutor({
+				...makeRecordingDeps({ config: tinybirdGatewayConfig, clientCacheKey: "read:managed" }, []),
+				createClient: () =>
+					Effect.succeed({
+						sql: () =>
+							Effect.suspend(() => {
+								calls++
+								return Effect.fail(
+									new WarehouseDriverError({
+										reason: "server",
+										status: 503,
+										code: "503",
+										message: "HTTP 503: high load",
+									}),
+								)
+							}),
+						insert: () => Effect.void,
+					}),
+			})
+			const probe: GuardManagedRead = (_key, _org, _pipe, run) => run(true)
+			const result = yield* executor
+				.compiledQuery(tenant, untaggedCompiled, { context: "probe" })
+				.pipe(Effect.provideService(ManagedReadGuard, probe), Effect.flip)
+			assert.instanceOf(result, WarehouseUpstreamError)
+			assert.strictEqual(calls, 1)
 		}),
 	)
 })

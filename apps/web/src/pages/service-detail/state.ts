@@ -633,6 +633,20 @@ export const dependencyTracesHref = (
 		AppRoute.Traces({ search: { services: [serviceName], whereClause, ...traceWindow(search, window) } }),
 	)
 
+/** A Dependencies service row's link: that service's page over the same window and environments. */
+export const dependencyServiceHref = (serviceName: string, search: Search) =>
+	hrefOf(
+		AppRoute.Service({
+			serviceName,
+			search: {
+				environments: search.environments,
+				startTime: search.startTime,
+				endTime: search.endTime,
+				timePreset: search.timePreset,
+			},
+		}),
+	)
+
 /** "ingest · production · last 12 hours": what the drawer's numbers are scoped to. */
 export const scopeLabel = (serviceName: string, search: Search): string => {
 	const environments = environmentsOf(search)

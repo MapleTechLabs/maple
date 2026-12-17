@@ -286,6 +286,12 @@ export function serviceDependenciesSQL(
 // Output shape matches `ServiceDependenciesOutput` so callers can reuse the
 // same row-transform code.
 
+/**
+ * Rows each edge read returns at most, busiest first. A read that returns this many may have
+ * dropped quieter edges, and nothing in its rows says so.
+ */
+export const SERVICE_EDGE_ROW_LIMIT = 200
+
 export interface ServiceDependenciesForServiceOpts {
 	serviceName: string
 	deploymentEnv?: string | undefined
@@ -326,9 +332,12 @@ export function serviceDependenciesQueryBase(opts: {
 	serviceName?: string | undefined
 	/** Edges with this service on either end; applied before the limit, unlike a caller-side filter. */
 	involvingService?: string | undefined
+	/** Edges into this service only, so its callers get the whole limit to themselves. */
+	calledService?: string | undefined
 	deploymentEnv?: string | undefined
 }) {
 	const involving = opts.involvingService
+	const called = opts.calledService
 	const envFilterMv = (deploymentEnv: CH.Expr<string>) =>
 		opts.deploymentEnv ? deploymentEnv.eq(opts.deploymentEnv) : undefined
 
@@ -357,6 +366,7 @@ export function serviceDependenciesQueryBase(opts: {
 			// Hours sealed before the join source dropped them still hold these edges.
 			CH.notInList($.SourceService, SERVICE_MAP_EXCLUDED_SERVICES),
 			involving ? $.SourceService.eq(involving).or($.TargetService.eq(involving)) : undefined,
+			called ? $.TargetService.eq(called) : undefined,
 			...utcInteriorConditions($.Hour),
 			envFilterMv($.DeploymentEnv),
 		])
@@ -392,6 +402,7 @@ export function serviceDependenciesQueryBase(opts: {
 			.where(($) => [
 				$.ServiceName.neq($.c.ServiceName),
 				involving ? $.ServiceName.eq(involving).or($.c.ServiceName.eq(involving)) : undefined,
+				called ? $.c.ServiceName.eq(called) : undefined,
 			])
 			.groupBy("sourceService", "targetService")
 
@@ -412,7 +423,7 @@ export function serviceDependenciesQueryBase(opts: {
 		}))
 		.groupBy("sourceService", "targetService")
 		.orderBy(["callCount", "desc"])
-		.limit(200)
+		.limit(SERVICE_EDGE_ROW_LIMIT)
 		.format("JSON")
 }
 
@@ -422,6 +433,14 @@ export function serviceDependenciesQueryBase(opts: {
  */
 export function serviceDependenciesForServiceQuery(opts: ServiceDependenciesForServiceOpts) {
 	return serviceDependenciesQueryBase(opts)
+}
+
+/** The services that call one service: its inbound edges, with the limit to themselves. */
+export function serviceDependenciesCallingServiceQuery(opts: ServiceDependenciesForServiceOpts) {
+	return serviceDependenciesQueryBase({
+		calledService: opts.serviceName,
+		deploymentEnv: opts.deploymentEnv,
+	})
 }
 
 /** Inbound and outbound edges of one service, for `maple service-map -s`. */
@@ -703,7 +722,7 @@ function serviceDbEdgesQueryBase(opts: {
 		}))
 		.groupBy("sourceService", "dbSystem", "dbNamespace")
 		.orderBy(["callCount", "desc"])
-		.limit(200)
+		.limit(SERVICE_EDGE_ROW_LIMIT)
 		.format("JSON")
 }
 
@@ -1330,7 +1349,7 @@ export function serviceExternalEdgesSQL(
 		])
 		.groupBy("sourceService", "targetType", "targetSystem", "targetName")
 		.orderBy(["callCount", "desc"])
-		.limit(200)
+		.limit(SERVICE_EDGE_ROW_LIMIT)
 		.format("JSON")
 
 	return compile(query, params, { rowSchema: ServiceExternalEdgesOutputSchema })

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Duration, Effect, Fiber, Ref } from "effect"
+import { Cause, Duration, Effect, Fiber, Ref } from "effect"
 import { TestClock } from "effect/testing"
 import { makeWarehouseExecutor } from "./executor"
 import { WarehouseDriverError } from "./driver-error"
@@ -85,24 +85,19 @@ describe("makeWarehouseExecutor client timeout", () => {
 		}),
 	)
 
-	it.effect("attempts a timed-out query exactly once — the timeout is not retried", () =>
+	it.effect("marks the client deadline without retrying a timed-out query", () =>
 		Effect.gen(function* () {
 			const counter = { count: 0 }
 			const executor = makeWarehouseExecutor(makeHangingDeps(counter))
-			const outcome = yield* Ref.make("pending")
-			yield* Effect.forkChild(
-				executor.compiledQuery(tenant, compiled, { profile: "discovery", context: "test" }).pipe(
-					Effect.matchEffect({
-						onFailure: (error) => Ref.set(outcome, error._tag),
-						onSuccess: () => Ref.set(outcome, "success"),
-					}),
+			const fiber = yield* Effect.forkChild(
+				Effect.flip(
+					executor.compiledQuery(tenant, compiled, { profile: "discovery", context: "test" }),
 				),
 			)
-			// Advance past the 10s discovery budget AND past the transient-retry backoff
-			// window (100ms → 200ms). A transient error would drive a second `sql` call;
-			// the non-transient timeout must not — so exactly one attempt is made.
 			yield* TestClock.adjust(Duration.seconds(11))
-			assert.strictEqual(yield* Ref.get(outcome), "@maple/http/errors/WarehouseQueryError")
+			const error = yield* Fiber.join(fiber)
+			assert.strictEqual(error._tag, "@maple/http/errors/WarehouseQueryError")
+			assert.isTrue(Cause.isTimeoutError(error.cause))
 			assert.strictEqual(counter.count, 1)
 		}),
 	)

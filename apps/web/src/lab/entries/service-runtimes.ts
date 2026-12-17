@@ -8,6 +8,8 @@ import { AppRoute, nativeShellLab, serviceLabPage } from "../service-lab-page"
 import {
 	RUNTIMES_COMMITS,
 	RUNTIMES_DEPENDENCIES,
+	RUNTIMES_DEPENDENCIES_KINDS,
+	RUNTIMES_DEPENDENCIES_NONE,
 	RUNTIMES_DEPLOY_AFTER,
 	RUNTIMES_DEPLOY_BEFORE,
 	RUNTIMES_DEPLOYS,
@@ -27,12 +29,28 @@ import {
 	SHA_DEPLOY,
 } from "../service-runtimes-fixture"
 
-// `/lab/service-runtimes?item=overview|operations|dependencies|deploy|runtime-setup`: the service page (Effect UI)
+// `/lab/service-runtimes?item=<one of ITEMS>`: the service page (Effect UI)
 // for `fleet-api` (Google Cloud Run, no Kubernetes) over one hour, in the real shell; `deploy` opens
 // the drawer of the deploy that raised errors, and `runtime-setup` is the Overview before the Go
 // runtime instrumentation sends anything. Every read is answered from the fixture.
+// `dependencies-kinds` holds one row of every dependency kind, `dependencies-empty` none.
 
-const ITEMS = ["overview", "operations", "dependencies", "deploy", "rollout", "runtime-setup"] as const
+const ITEMS = [
+	"overview",
+	"operations",
+	"dependencies",
+	"dependencies-kinds",
+	"dependencies-empty",
+	"deploy",
+	"rollout",
+	"runtime-setup",
+] as const
+
+const DEPENDENCY_ITEMS = {
+	dependencies: RUNTIMES_DEPENDENCIES,
+	"dependencies-kinds": RUNTIMES_DEPENDENCIES_KINDS,
+	"dependencies-empty": RUNTIMES_DEPENDENCIES_NONE,
+} as const
 
 export const lab = deploymentLinks(
 	nativeShellLab("Service runtimes", {
@@ -85,7 +103,7 @@ export const lab = deploymentLinks(
 				RUNTIMES_SERVICE,
 				{
 					timePreset: "1h",
-					tab: item === "operations" || item === "dependencies" ? item : undefined,
+					tab: item === "operations" ? item : item in DEPENDENCY_ITEMS ? "dependencies" : undefined,
 					deploy: item === "deploy" ? SHA_DEPLOY : undefined,
 				},
 				{
@@ -104,7 +122,10 @@ export const lab = deploymentLinks(
 					runtimes: RUNTIMES_RUNTIMES,
 					runtimeMetrics:
 						item === "runtime-setup" ? RUNTIMES_RUNTIME_ONRAMP : RUNTIMES_RUNTIME_METRICS,
-					dependencies: RUNTIMES_DEPENDENCIES,
+					dependencies:
+						item === "dependencies-kinds" || item === "dependencies-empty"
+							? DEPENDENCY_ITEMS[item]
+							: RUNTIMES_DEPENDENCIES,
 					commits: RUNTIMES_COMMITS,
 					deployBefore: RUNTIMES_DEPLOY_BEFORE,
 					deployAfter: RUNTIMES_DEPLOY_AFTER,

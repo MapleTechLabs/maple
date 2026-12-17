@@ -4053,6 +4053,13 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "service-map",
+		name: "serviceDependenciesCallingServiceQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(CH.serviceDependenciesCallingServiceQuery({ serviceName: "web" }), window),
+	},
+	{
+		module: "service-map",
 		name: "serviceDependenciesInvolvingServiceQuery",
 		label: "default",
 		compile: () =>

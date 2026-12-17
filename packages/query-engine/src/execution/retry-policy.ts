@@ -1,5 +1,5 @@
 import { WarehouseQueryError, WarehouseUpstreamError } from "@maple/domain/http/warehouse-errors"
-import { Number as Num, Duration, Effect, Schedule, Schema } from "effect"
+import { Cause, Number as Num, Duration, Effect, Schedule, Schema } from "effect"
 import type { QueryProfileName } from "../profiles"
 
 // Only retry transient upstream failures (5xx, 408, rate-limit 429s, network blips). Non-transient
@@ -48,8 +48,9 @@ export const retryRead = <A, E, R>(
 	attempt: Effect.Effect<A, E, R>,
 	pipe: string,
 	attemptMs: number | undefined,
+	probe = false,
 ) => {
-	if (attemptMs === undefined) return Effect.retry(attempt, transientRetry)
+	if (attemptMs === undefined) return probe ? attempt : Effect.retry(attempt, transientRetry)
 
 	const deadline = (ms: number, label: string) =>
 		Effect.timeoutOrElse({
@@ -59,11 +60,13 @@ export const retryRead = <A, E, R>(
 					new WarehouseQueryError({
 						message: `Warehouse query ${pipe} exceeded ${ms}ms ${label} timeout`,
 						pipeName: pipe,
+						cause: new Cause.TimeoutError(),
 					}),
 				),
 		})
-	return attempt.pipe(
-		deadline(attemptMs, "client"),
+	const bounded = attempt.pipe(deadline(attemptMs, "client"))
+	if (probe) return bounded
+	return bounded.pipe(
 		Effect.retry(transientRetry),
 		deadline(
 			Num.sum(

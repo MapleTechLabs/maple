@@ -286,12 +286,64 @@ export const RUNTIMES_DEPENDENCIES: DependencyBundle = {
 		{
 			sourceService: RUNTIMES_SERVICE,
 			targetType: "http",
-			targetSystem: "http",
+			targetSystem: "",
 			targetName: "routes.googleapis.com",
 			p95DurationMs: 212.4,
 			...edgeStats(2_310, 11, 96.2, 3_020),
 		},
 	],
+}
+
+/** One row of every dependency kind, for `?item=dependencies-kinds`. */
+export const RUNTIMES_DEPENDENCIES_KINDS: DependencyBundle = {
+	// A service edge's rollup stores an average and a max, no percentile.
+	serviceEdges: [
+		{ sourceService: RUNTIMES_SERVICE, targetService: "dispatch", ...edgeStats(48_200, 96, 41.5, 2_150) },
+		{ sourceService: RUNTIMES_SERVICE, targetService: "billing", ...edgeStats(6_400, 0, 18.2, 310) },
+	],
+	dbEdges: [
+		...RUNTIMES_DEPENDENCIES.dbEdges,
+		{
+			sourceService: RUNTIMES_SERVICE,
+			dbSystem: "redis",
+			dbNamespace: "",
+			p95DurationMs: 1.9,
+			...edgeStats(92_700, 0, 0.6, 44),
+		},
+	],
+	externalEdges: [
+		{
+			sourceService: RUNTIMES_SERVICE,
+			targetType: "http",
+			targetSystem: "",
+			targetName: "routes.googleapis.com",
+			p95DurationMs: 212.4,
+			...edgeStats(2_310, 11, 96.2, 3_020),
+		},
+		{
+			sourceService: RUNTIMES_SERVICE,
+			targetType: "rpc",
+			targetSystem: "grpc",
+			targetName: "fleet.Telemetry",
+			p95DurationMs: 9.4,
+			...edgeStats(31_900, 12, 4.1, 180),
+		},
+		{
+			sourceService: RUNTIMES_SERVICE,
+			targetType: "messaging",
+			targetSystem: "gcp_pubsub",
+			targetName: "vehicle-positions",
+			p95DurationMs: 6.2,
+			...edgeStats(118_300, 0, 2.3, 95),
+		},
+	],
+}
+
+/** A service whose spans name no target, for `?item=dependencies-empty`. */
+export const RUNTIMES_DEPENDENCIES_NONE: DependencyBundle = {
+	serviceEdges: [],
+	dbEdges: [],
+	externalEdges: [],
 }
 
 /** The newest release's maps, uploaded with the deploy; one has already mapped a stack. */

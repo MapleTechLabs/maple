@@ -756,6 +756,7 @@ jobs:
                     errors-spanless-readers
                     dependency-edges
                     local-store-dependency-edges
+                    service-dependencies
                   )
                   log_dir="$RUNNER_TEMP/chdb-cli-logs"
                   mkdir -p "$log_dir"
