@@ -240,7 +240,7 @@ export const linkedFromBlocks = (output: Output): Array<DocBlock> => {
 			),
 		),
 		doc.text(
-			"These spans carry a link to this one: work it caused without being their parent (the consumer of a message it produced, a batch it was part of). Only links stored in the span links table are found, and a span contributes at most its first 128.",
+			"These spans carry a link to this one. A link is a reference the linking span's producer recorded (a consumer naming the span that produced its message, a batch naming its members): nothing verifies it, and it does not by itself show that this span caused them. Only links stored in the span links table are found, and a span contributes at most its first 128.",
 		),
 	]
 }

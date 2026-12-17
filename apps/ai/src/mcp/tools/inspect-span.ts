@@ -235,8 +235,8 @@ const linkedFromNextCalls = (output: Output) =>
 			"inspect_span",
 			{ trace_id: link.traceId, span_id: link.spanId, timestamp: toSecondTimestamp(link.startTime) },
 			link.traceId === output.traceId
-				? "a span that links to this one, in the same trace"
-				: "a span that links to this one, in another trace",
+				? "a span whose producer recorded a link to this one, in the same trace"
+				: "a span whose producer recorded a link to this one, in another trace",
 		),
 	)
 
@@ -264,7 +264,7 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 		name: "inspect_span",
 		title: "Inspect Span",
 		description:
-			"Full attribute set for one span, with its stored name, status and duration, its span events (name, offset from the span start, attributes; exceptions included), its links to other spans, the spans that link to it (in this trace or another, newest first), its instrumentation scope and its sampling rate; `inspect_trace` shows only a trimmed set per span. Events and links are capped and their attribute text clipped, with the count left out stated. When the span's resource names a pod, container, node or host, the next steps include the matching `inspect_infra` call. For a span that ran on a cloud platform (a Cloudflare Worker, a Lambda or other `cloud.*`/`faas.*` producer) it summarizes the platform fields. For an AI agent span (an LLM call, a tool execution, an agent invocation) it also decodes the captured messages and the tool calls it made or executed, with each call's result resolved from the rest of the trace.",
+			"Full attribute set for one span, with its stored name, status and duration, its span events (name, offset from the span start, attributes; exceptions included), its links to other spans, the spans that link to it (in this trace or another, newest first; a link is a reference the linking span's producer recorded, not verified causation), its instrumentation scope and its sampling rate; `inspect_trace` shows only a trimmed set per span. Events and links are capped and their attribute text clipped, with the count left out stated. When the span's resource names a pod, container, node or host, the next steps include the matching `inspect_infra` call. For a span that ran on a cloud platform (a Cloudflare Worker, a Lambda or other `cloud.*`/`faas.*` producer) it summarizes the platform fields. For an AI agent span (an LLM call, a tool execution, an agent invocation) it also decodes the captured messages and the tool calls it made or executed, with each call's result resolved from the rest of the trace.",
 		parameters: Schema.Struct({
 			trace_id: P.traceId("The trace ID the span belongs to"),
 			span_id: P.spanId("The span ID to inspect (from `inspect_trace` output)"),

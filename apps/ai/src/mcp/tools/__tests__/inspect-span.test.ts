@@ -407,7 +407,16 @@ describe("inspect_span linked from", () => {
 		expect(text).toContain("### Linked from (3)")
 		expect(text).toContain('service="billing" kind="Consumer" name="invoices.settle process"')
 		expect(text).toContain("(same trace)")
-		expect(text.split("links to this one").length - 1).toBe(2)
+		expect(text.split("recorded a link to this one").length - 1).toBe(2)
+	})
+
+	it("presents a link as its producer's reference, not as work the inspected span caused", () => {
+		const { text } = render(linking(1))
+		expect(text).toContain("a reference the linking span's producer recorded")
+		expect(text).toContain("does not by itself show that this span caused them")
+		expect(text).toContain("a span whose producer recorded a link to this one, in the same trace")
+		expect(text).not.toContain("work it caused")
+		expect(text).not.toContain("a message it produced")
 	})
 
 	it("says the list is the first part when more spans link here", () => {
