@@ -76,17 +76,24 @@ const ROW_CLASS =
 const ROW_FOCUS_CLASS =
 	"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
 
-/** The p95 the rollup holds. A service edge stores an average and a max, so it shows no figure. */
-const p95Value = (h: H, row: DependencyRow) =>
-	row.p95DurationMs > 0
-		? LatencyValue(h, { ms: row.p95DurationMs, scale: "p95", className: "text-xs" })
-		: // Keeps its hover inside a linked row, whose bar cells let the pointer through.
-			Typography(h, { size: "xs", tone: "subtle", className: "pointer-events-auto" })
-				.attr(
-					"title",
-					`No p95 is stored for this edge. Slowest call: ${formatLatency(row.maxDurationMs)}`,
-				)
-				.children(EMPTY_VALUE)
+/**
+ * The p95 the rollup holds. A service edge stores an average and a max, so it shows no figure: a
+ * dash that says so on hover. In a linked row the dash is a link too, so a click on it still opens
+ * the service (the bar cells around it let the pointer through to the row's link).
+ */
+const p95Value = (h: H, row: DependencyRow, serviceHref: string | undefined) => {
+	if (row.p95DurationMs > 0) {
+		return LatencyValue(h, { ms: row.p95DurationMs, scale: "p95", className: "text-xs" })
+	}
+	const title = `No p95 is stored for this edge. Slowest call: ${formatLatency(row.maxDurationMs)}`
+	const dash = Typography(h, { size: "xs", tone: "subtle" })
+	return serviceHref === undefined
+		? dash.attr("title", title).children(EMPTY_VALUE)
+		: // Out of the tab order: the row's name is the link a keyboard reaches.
+			h.a
+				.attrs({ href: serviceHref, title, tabindex: "-1", class: "pointer-events-auto" })
+				.children(dash.children(EMPTY_VALUE))
+}
 
 /** A row's cells. `serviceHref` makes the name the row's link, for a traced service. */
 const dependencyCells = (
@@ -145,7 +152,7 @@ const dependencyCells = (
 		barCell(
 			h,
 			{ value: row.p95DurationMs, max: maxima.p95, tone: "latency", className: cn("pr-4", through) },
-			p95Value(h, row),
+			p95Value(h, row, serviceHref),
 		),
 	]
 }

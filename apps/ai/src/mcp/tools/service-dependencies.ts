@@ -233,7 +233,8 @@ export function registerServiceDependenciesTool(server: McpToolRegistrar) {
 										doc.next(
 											"db_query_volume",
 											{ service: output.service, db_system: row.system, ...scope },
-											"the query shapes behind the failing database",
+											// The read takes no namespace: it covers every one on the system.
+											`query shapes of ${output.service} on ${row.system}, every namespace (rows name theirs)`,
 										),
 									]
 								: [

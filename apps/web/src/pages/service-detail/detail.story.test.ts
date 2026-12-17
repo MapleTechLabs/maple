@@ -816,9 +816,10 @@ describe("service detail tabs", () => {
 			Effect.gen(function* () {
 				const s = yield* drawn({ tab: "dependencies" })
 				s.loaded("dependencies", DEPENDENCIES)
+				// The dash of a service row is a link to that service: a click on it must not go nowhere.
 				s.expect(
 					Locator.attr("title", "No p95 is stored for this edge. Slowest call: 4.0ms"),
-				).toExist()
+				).toHaveAttribute("href", "/services/ledger-svc")
 				// The database edge holds one, and shows it.
 				s.expect(Locator.text("0µs")).toBeAbsent()
 			}),

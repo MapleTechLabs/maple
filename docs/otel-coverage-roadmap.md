@@ -395,7 +395,9 @@ service row links to that service, a service edge shows no p95 (its rollup store
 max), and the empty state names all five naming attributes. `Observability.serviceDependencies`
 folds the same three reads into one list per direction (what a service calls, who calls it) and the
 `service_dependencies` tool returns it; `service_map` now says it holds traced service-to-service
-edges only. No warehouse change. Still open: callers on the tab (the tool and `maple service-map -s`
+edges only. The tab and the tool read the same edges but do not group them alike: the tab folds an
+HTTP host that names a traced service into that service's row and sums their calls, the tool lists
+the host and the service as two edges. No warehouse change. Still open: callers on the tab (the tool and `maple service-map -s`
 have them), a p95 for service edges (needs the edge rollup off its JSON bridge), and an internal
 gRPC call with a traced callee is still listed twice, as a service and as an RPC target.
 
