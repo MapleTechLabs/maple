@@ -5,6 +5,7 @@ import { Context, Effect, Layer, Option, Schema, Tracer, Array as Arr, String as
 import type { McpToolNotFoundError } from "@maple/domain/mcp-tool-contract"
 import { ActorId } from "@maple/primitives"
 import { familyActionOf, invalidInputText, McpToolExecutor } from "./dispatcher"
+import { EdgeCacheService, makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import { listMcpTools } from "./tool-descriptors-render"
 import { MCP_ANTICIPATED_ERROR_IDENTIFIERS, recordExpectedMcpFailure } from "./expected-failures"
 import {
@@ -53,7 +54,11 @@ const CONNECTOR_TENANT: TenantContext = {
 }
 
 // The executor acquires these at construction; no case here prepares a repository.
+/** A fresh in-memory edge cache per executor, for the repeat guard. */
+const memoryEdgeCache = Layer.sync(EdgeCacheService, () => makeEdgeCacheService(makeMemoryBackend()))
+
 const unusedRepositoryServices = Layer.mergeAll(
+	memoryEdgeCache,
 	Layer.mock(RepoSandboxService, {}),
 	Layer.mock(VcsSourceService, {}),
 	Layer.mock(ExternalDataSourceService, {}),
@@ -708,6 +713,7 @@ describe("McpToolExecutor repository preparation", () => {
 			}),
 			Layer.mock(ExternalDataSourceService, {}),
 			OrganizationFeatureFlagsService.allEnabled,
+			memoryEdgeCache,
 		)
 
 		return Effect.gen(function* () {

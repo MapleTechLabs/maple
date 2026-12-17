@@ -54,6 +54,7 @@
         "@maple/agent-sessions": "workspace:*",
         "@maple/ai-platform": "workspace:*",
         "@maple/backend": "workspace:*",
+        "@maple/cache": "workspace:*",
         "@maple/data-sources": "workspace:*",
         "@maple/domain": "workspace:*",
         "@maple/infra": "workspace:*",
