@@ -13,7 +13,7 @@ import { Array as Arr, Effect, Fiber, Layer, Ref, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { ProductId } from "@maple/domain/product"
-import { LinearOAuthService } from "@maple/backend/services/auth/LinearOAuthService"
+import { ALL_LINEAR_FEATURES, LinearOAuthService } from "@maple/backend/services/auth/LinearOAuthService"
 import {
 	type LinearIssue,
 	type LinearIssueDraft,
@@ -135,7 +135,7 @@ const makeHarness = (
 						workspaceName: "Acme",
 						connectedByUserId: tenant.userId,
 						revoked: false,
-						features: { openIssues: true, updateComments: true, reopenIssues: true },
+						features: ALL_LINEAR_FEATURES,
 					}),
 				listTeams: () =>
 					Effect.succeed([

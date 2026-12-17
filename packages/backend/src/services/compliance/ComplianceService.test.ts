@@ -49,7 +49,7 @@ const config = {
 const orgId = Schema.decodeSync(OrgId)("org_compliance")
 const userId = Schema.decodeSync(UserId)("user_compliance")
 const region = Schema.decodeSync(AwsRegion)("us-east-1")
-const tenant: TenantContext = { orgId, userId, roles: [], authMode: "self_hosted" }
+const tenant: TenantContext = { orgId, userId, roles: [], permissions: [], authMode: "self_hosted" }
 
 // The warehouse is down in every test: telemetry is reported unavailable and the rest still reads.
 const warehouseDown = makeWarehouseServiceStub({
@@ -74,11 +74,6 @@ const makeWorld = (flags = OrganizationFeatureFlagsService.allEnabled, plan = fa
 	)
 	return { testDb, layer }
 }
-
-const insert = Effect.fn(function* <T extends PG.AnyTable>(table: T, values: PG.InsertRowOf<T>) {
-	const database = yield* Database
-	yield* database.execute((db) => db.run(PG.insertInto(table).values(values)))
-})
 
 const seedCloud = Effect.gen(function* () {
 	const store = yield* CloudSecurityStore
@@ -167,81 +162,102 @@ const scanId = Schema.decodeSync(DependencyScanId)("7d3c2b1a-0f9e-4d8c-8b7a-6f5e
 const sha = Schema.decodeSync(GitCommitSha)(Str.repeat(40)("a"))
 
 const seedMaple = Effect.gen(function* () {
-	yield* insert(DependencyScans, {
-		id: scanId,
-		orgId,
-		repositoryId,
-		commitSha: sha,
-		ref: "main",
-		trigger: "push",
-		defaultBranchHead: true,
-		status: "completed",
-		lockfiles: [],
-		startedAt: 1,
-		finishedAt: 2,
-	})
-	yield* insert(DependencyFindings, {
-		id: Schema.decodeSync(DependencyFindingId)("0123456789abcdef0123456789abcdef"),
-		orgId,
-		repositoryId,
-		lockfilePath: "bun.lock",
-		ecosystem: "npm",
-		packageName: "lodash",
-		advisoryId: "GHSA-35jh-r3h4-6jhm",
-		aliases: ["CVE-2021-23337"],
-		severity: "high",
-		summary: "Command injection in lodash",
-		versions: ["4.17.20"],
-		fixedIn: "4.17.21",
-		relation: "direct",
-		firstSeenScanId: scanId,
-		lastSeenScanId: scanId,
-		firstSeenSha: sha,
-		lastSeenSha: sha,
-		createdAt: 1,
-		updatedAt: 1,
-	})
-	yield* insert(DevicePolicyFindings, {
-		orgId,
-		source: "fleet",
-		connectionId: "fleet-1",
-		policyId: "7",
-		name: "Disk encryption enabled",
-		groupName: null,
-		description: null,
-		resolution: null,
-		critical: true,
-		platform: "darwin",
-		failingDeviceCount: 2,
-		passingDeviceCount: 10,
-		failingDevices: [],
-		countedAt: 1,
-		url: "https://fleet.example.com/policies/7",
-		firstSeenAt: 1,
-		lastSeenAt: 1,
-	})
-	yield* insert(OrgSsoConnections, {
-		orgId,
-		clerkConnectionId: "samlc_1",
-		clerkDirectoryId: null,
-		createdAt: 1,
-		createdBy: userId,
-		updatedAt: 1,
-	})
-	yield* insert(AlertDestinations, {
-		id: Schema.decodeSync(AlertDestinationId)("5c4b3a29-1807-4f6e-9d5c-4b3a29180716"),
-		orgId,
-		name: "On-call",
-		type: "slack",
-		configJson: {},
-		secretCiphertext: "c",
-		secretIv: "i",
-		secretTag: "t",
-		createdAt: 1,
-		updatedAt: 1,
-		createdBy: "user_compliance",
-		updatedBy: "user_compliance",
-	})
+	const database = yield* Database
+	yield* database.execute((db) =>
+		db.run(
+			PG.insertInto(DependencyScans).values({
+				id: scanId,
+				orgId,
+				repositoryId,
+				commitSha: sha,
+				ref: "main",
+				trigger: "push",
+				defaultBranchHead: true,
+				status: "completed",
+				lockfiles: [],
+				startedAt: 1,
+				finishedAt: 2,
+			}),
+		),
+	)
+	yield* database.execute((db) =>
+		db.run(
+			PG.insertInto(DependencyFindings).values({
+				id: Schema.decodeSync(DependencyFindingId)("0123456789abcdef0123456789abcdef"),
+				orgId,
+				repositoryId,
+				lockfilePath: "bun.lock",
+				ecosystem: "npm",
+				packageName: "lodash",
+				advisoryId: "GHSA-35jh-r3h4-6jhm",
+				aliases: ["CVE-2021-23337"],
+				severity: "high",
+				summary: "Command injection in lodash",
+				versions: ["4.17.20"],
+				fixedIn: "4.17.21",
+				relation: "direct",
+				firstSeenScanId: scanId,
+				lastSeenScanId: scanId,
+				firstSeenSha: sha,
+				lastSeenSha: sha,
+				createdAt: 1,
+				updatedAt: 1,
+			}),
+		),
+	)
+	yield* database.execute((db) =>
+		db.run(
+			PG.insertInto(DevicePolicyFindings).values({
+				orgId,
+				source: "fleet",
+				connectionId: "fleet-1",
+				policyId: "7",
+				name: "Disk encryption enabled",
+				groupName: null,
+				description: null,
+				resolution: null,
+				critical: true,
+				platform: "darwin",
+				failingDeviceCount: 2,
+				passingDeviceCount: 10,
+				failingDevices: [],
+				countedAt: 1,
+				url: "https://fleet.example.com/policies/7",
+				firstSeenAt: 1,
+				lastSeenAt: 1,
+			}),
+		),
+	)
+	yield* database.execute((db) =>
+		db.run(
+			PG.insertInto(OrgSsoConnections).values({
+				orgId,
+				clerkConnectionId: "samlc_1",
+				clerkDirectoryId: null,
+				createdAt: 1,
+				createdBy: userId,
+				updatedAt: 1,
+			}),
+		),
+	)
+	yield* database.execute((db) =>
+		db.run(
+			PG.insertInto(AlertDestinations).values({
+				id: Schema.decodeSync(AlertDestinationId)("5c4b3a29-1807-4f6e-9d5c-4b3a29180716"),
+				orgId,
+				name: "On-call",
+				type: "slack",
+				configJson: {},
+				secretCiphertext: "c",
+				secretIv: "i",
+				secretTag: "t",
+				createdAt: 1,
+				updatedAt: 1,
+				createdBy: "user_compliance",
+				updatedBy: "user_compliance",
+			}),
+		),
+	)
 })
 
 const find = <A extends { readonly id: string }>(items: ReadonlyArray<A>, id: string): A | undefined =>

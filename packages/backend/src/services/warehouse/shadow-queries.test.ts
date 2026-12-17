@@ -48,7 +48,10 @@ describe("shadow aggregate contract", () => {
 			},
 		)
 		it("scopes every " + kind + " scan and preserves long spans", async () => {
-			const q = await Effect.runPromise(queries[kind])
+			const q =
+				kind === "traces"
+					? await Effect.runPromise(queries.traces)
+					: await Effect.runPromise(queries.context)
 			expect(q.tenantScope).toBe("single-tenant")
 			expect(q.rowSchemaSource).toBe("derived")
 			expect(Str.split(q.sql, "traces.OrgId = 'org_shadow'")).toHaveLength(kind === "traces" ? 5 : 3)
