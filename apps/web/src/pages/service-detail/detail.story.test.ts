@@ -1117,7 +1117,7 @@ describe("service detail, Runtime card", () => {
 				s.expect(Locator.text("GC pause (p99)")).toExist()
 				s.expect(Locator.text("2.1ms")).toExist()
 				s.expect(Locator.text("highest in this window")).toExist()
-				s.expect(Locator.text("longest in this window")).toBeAbsent()
+				s.expect(Locator.text("longest reported")).toBeAbsent()
 				s.expect(
 					Locator.and(
 						TEMPLATE_LINK,

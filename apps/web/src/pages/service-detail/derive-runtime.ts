@@ -52,8 +52,7 @@ const tileOf = (series: RuntimeSeries): RuntimeTile => {
 	}
 	// A worst-case series leads with its worst, a rate with its average (the last bucket of a
 	// rate is still filling), and a level with where it stands now.
-	if (series.aggregation === "max")
-		return { ...base, value: format(peak), subline: "longest in this window" }
+	if (series.aggregation === "max") return { ...base, value: format(peak), subline: "longest reported" }
 	// An estimate from buckets is not a longest: the label says which percentile.
 	if (series.aggregation === "p99")
 		return { ...base, value: format(peak), subline: "highest in this window" }

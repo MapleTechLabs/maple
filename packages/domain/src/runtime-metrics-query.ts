@@ -3,10 +3,14 @@ import type { QueryBuilderQueryDraftPayload } from "@maple/query-model"
 import { combineWhere, makeQueryDraft, serviceWhereClause } from "./dashboard-templates/helpers"
 import type { RuntimePanelSeries } from "./runtime-metrics"
 
-/** The query the service page runs for one runtime series: the whole service as one line. */
+/**
+ * The query the service page runs for one runtime series: the whole service as one line. Without
+ * a service the caller scopes the built query itself, which a name the where-clause grammar
+ * cannot quote (one holding both quote kinds) needs.
+ */
 export const runtimeSeriesDraft = (
 	series: RuntimePanelSeries,
-	serviceName: string,
+	serviceName?: string,
 ): QueryBuilderQueryDraftPayload =>
 	makeQueryDraft({
 		id: `runtime-${series.id}`,

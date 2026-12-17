@@ -107,7 +107,7 @@ describe("runtimeCardOf", () => {
 		)
 		expect(card?.kind === "series" ? card.tiles[0] : null).toMatchObject({
 			value: "42.5ms",
-			subline: "longest in this window",
+			subline: "longest reported",
 		})
 	})
 

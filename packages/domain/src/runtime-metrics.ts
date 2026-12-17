@@ -307,7 +307,9 @@ const total = (metric: string, where = ""): RuntimeSeriesCandidate => ({
 })
 const worst = (metric: string, scale = 1): RuntimeSeriesCandidate => ({ metric, aggregation: "max", scale })
 
-const LONGEST_PAUSE = "The longest collection pause in each interval, on any instance."
+// A cumulative histogram's max covers the process lifetime, so the wording claims no interval.
+const LONGEST_PAUSE =
+	"The longest collection pause an instance reports. A runtime that reports running totals keeps its longest since the process started, so a pause from before the window can show."
 const P99_PAUSE =
 	"The 99th percentile of collection pauses in each interval, estimated from the histogram's buckets across instances."
 

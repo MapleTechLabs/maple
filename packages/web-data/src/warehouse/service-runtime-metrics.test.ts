@@ -111,6 +111,28 @@ describe("getServiceRuntimePanel", () => {
 		expect(first.query.filters.serviceName).toBe("checkout-api")
 	})
 
+	it("scopes every series to the service, for a name the where clause cannot quote too", async () => {
+		// Both quote kinds: no quoted spelling exists, so a where clause would have dropped the filter.
+		const name = `it's "x"`
+		given({
+			runtimes: [],
+			metrics: [
+				{ metricName: "jvm.memory.used", metricType: "sum" },
+				{ metricName: "jvm.thread.count", metricType: "sum" },
+			],
+		})
+		await panel(name)
+		const sent: ReadonlyArray<{
+			query: { filters: { serviceName?: string; attributeFilters?: ReadonlyArray<unknown> } }
+		}> = Arr.map(executeQueryEngineMock.mock.calls, (call) => call[1])
+		expect(sent.length).toBeGreaterThan(0)
+		expect(Arr.map(sent, (request) => request.query.filters.serviceName)).toEqual(
+			Arr.map(sent, () => name),
+		)
+		// The heap series keeps its own attribute condition beside the service.
+		expect(JSON.stringify(sent[0]?.query.filters)).toContain("heap")
+	})
+
 	it("scales an older name into the series' unit", async () => {
 		given({
 			runtimes: [],

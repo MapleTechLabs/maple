@@ -72,16 +72,19 @@ const readSeries = Effect.fn("QueryEngine.getServiceRuntimeSeries")(function* (
 	series: RuntimePanelSeries,
 	input: typeof ServiceRuntimePanelInputSchema.Type,
 ) {
-	const built = buildTimeseriesQuerySpec(runtimeSeriesDraft(series, input.serviceName))
-	if (built.query === null) {
+	const built = buildTimeseriesQuerySpec(runtimeSeriesDraft(series))
+	if (built.query === null || built.query.kind !== "timeseries" || built.query.source !== "metrics") {
 		return yield* invalidWarehouseInput("getServiceRuntimePanel", built.error ?? "Invalid runtime query")
 	}
+	// Set on the spec, not written into the where clause: a name the clause grammar cannot quote
+	// would leave the query unscoped and read every service.
+	const scoped = { ...built.query, filters: { ...built.query.filters, serviceName: input.serviceName } }
 	const request = yield* decodeInput(
 		QueryEngineExecuteRequest,
 		{
 			startTime: input.startTime,
 			endTime: input.endTime,
-			query: resolveTimeseriesBucketSpec(built.query, input.startTime, input.endTime),
+			query: resolveTimeseriesBucketSpec(scoped, input.startTime, input.endTime),
 		},
 		"getServiceRuntimePanel.request",
 	)
