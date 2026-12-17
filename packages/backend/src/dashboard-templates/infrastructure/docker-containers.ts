@@ -1,3 +1,4 @@
+import { quoteWhereValue } from "@maple/domain/where-clause"
 import {
 	CHART_DISPLAY_AREA,
 	CHART_DISPLAY_LINE,
@@ -15,7 +16,10 @@ function widgets(host?: string): WidgetDef[] {
 	// query-builder reaches it via the `resource.` prefix. kubeletstats
 	// per-container rows also carry container.* names (on a 0..1 scale); the
 	// pod-name guard keeps them out, same as the containers page queries.
-	const where = combineWhere('resource.k8s.pod.name = ""', host ? `resource.host.name = "${host}"` : "")
+	const where = combineWhere(
+		'resource.k8s.pod.name = ""',
+		host ? `resource.host.name = ${quoteWhereValue(host)}` : "",
+	)
 	const groupBy = ["resource.container.name"]
 	return [
 		{

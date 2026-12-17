@@ -9,7 +9,7 @@ import {
 import { parseWhereClause } from "@maple/domain/where-clause"
 import { serviceWhereClause } from "./helpers"
 import type { WidgetDef } from "./types"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import { at } from "../testing/indexed"
 
 const PREVIEW_KINDS = new Set<string>(DashboardTemplatePreviewKind.literals)
@@ -281,6 +281,35 @@ describe("unspellableTemplateParameters", () => {
 		expect(unspellableTemplateParameters(overview, { metric_name: BOTH, service_name: BOTH })).toEqual([
 			"service_name",
 		])
+	})
+
+	// Every `whereClause` string anywhere in a built dashboard: the replacer sees each key once.
+	const whereClausesOf = (document: unknown): ReadonlyArray<string> => {
+		const found: Array<string> = []
+		JSON.stringify(document, (key, inner: unknown) => {
+			if (key === "whereClause" && typeof inner === "string") found.push(inner)
+			return inner
+		})
+		return found
+	}
+
+	it.each(
+		Arr.flatMap(DASHBOARD_TEMPLATES, (candidate) =>
+			Arr.map(
+				Arr.filter(candidate.parameters, (parameter) => !Str.startsWith("metric_")(parameter.key)),
+				(parameter) => [candidate.id, parameter.key] as const,
+			),
+		),
+	)("%s writes %s into filters that parse, for a value holding one quote kind", (id, key) => {
+		const warnings = Arr.flatMap(['a"b', "o'brien"], (value) =>
+			Arr.flatMap(whereClausesOf(template(id).build({ [key]: value })), (clause) =>
+				Arr.map(parseWhereClause(clause, { orGroups: true }).warnings, (warning) => [
+					clause,
+					warning,
+				]),
+			),
+		)
+		expect(warnings).toEqual([])
 	})
 
 	it("ignores a parameter the template does not take", () => {

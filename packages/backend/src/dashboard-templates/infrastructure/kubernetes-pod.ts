@@ -1,3 +1,4 @@
+import { quoteWhereValue } from "@maple/domain/where-clause"
 import {
 	CHART_DISPLAY_AREA,
 	CHART_DISPLAY_BAR,
@@ -14,7 +15,7 @@ import type { TemplateDefinition, WidgetDef } from "@maple/backend/dashboard-tem
 function widgets(namespace?: string): WidgetDef[] {
 	// Pod/namespace identity lives on ResourceAttributes — the metrics
 	// query-builder reaches it via the `resource.` prefix.
-	const where = combineWhere(namespace ? `resource.k8s.namespace.name = "${namespace}"` : "")
+	const where = combineWhere(namespace ? `resource.k8s.namespace.name = ${quoteWhereValue(namespace)}` : "")
 	const groupBy = ["resource.k8s.pod.name"]
 	return [
 		{

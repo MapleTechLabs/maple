@@ -1,3 +1,4 @@
+import { quoteWhereValue } from "@maple/domain/where-clause"
 import {
 	CHART_DISPLAY_AREA,
 	CHART_DISPLAY_BAR,
@@ -14,7 +15,9 @@ import type { TemplateDefinition, WidgetDef } from "@maple/backend/dashboard-tem
 function widgets(clusterName?: string): WidgetDef[] {
 	// Node/namespace/cluster identity lives on ResourceAttributes — the metrics
 	// query-builder reaches it via the `resource.` prefix.
-	const where = combineWhere(clusterName ? `resource.k8s.cluster.name = "${clusterName}"` : "")
+	const where = combineWhere(
+		clusterName ? `resource.k8s.cluster.name = ${quoteWhereValue(clusterName)}` : "",
+	)
 	return [
 		{
 			id: "node-count",
