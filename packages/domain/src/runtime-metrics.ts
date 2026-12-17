@@ -1,5 +1,5 @@
-import { Array as Arr, Option, String as Str } from "effect"
-import type { RuntimeProduct } from "./runtime-posture"
+import { Array as Arr, Option, Order, String as Str } from "effect"
+import { normalizeRuntimeVersion, runtimeProductOf, type RuntimeProduct } from "./runtime-posture"
 // Language runtime metrics: the names Maple reads per runtime, each with the instrumentation that
 // emits it, and the few series the service page shows. Pure, so the templates, the API and the web
 // bundle share it. Names were read from the sources below on 2026-12-17, never written from memory.
@@ -206,6 +206,63 @@ export const runtimeOfMetricNames = (names: ReadonlyArray<string>): RuntimeId | 
 		),
 	)
 
+/** A runtime a service's spans reported, as `service_runtimes_hourly` rolls it up. */
+export interface ReportedRuntime {
+	readonly runtimeName: string
+	readonly runtimeVersion: string
+	readonly sdkLanguage: string
+	readonly spans: number
+}
+
+export interface ServiceRuntimeIdentity {
+	readonly runtime: RuntimeId
+	/** The one version its spans report, or "" for none or several (a rollout in progress). */
+	readonly version: string
+}
+
+/**
+ * The runtime a service runs on: what its busiest spans name, else what its metric names mark.
+ * Null for a runtime with no metrics to chart (Ruby, PHP, Bun, Deno) and for a service that
+ * names none.
+ */
+export const serviceRuntimeIdentity = (
+	reported: ReadonlyArray<ReportedRuntime>,
+	metricNames: ReadonlyArray<string>,
+): ServiceRuntimeIdentity | null => {
+	const known = Arr.filter(
+		Arr.map(reported, (row) => ({
+			row,
+			product: runtimeProductOf(row.runtimeName, row.sdkLanguage),
+		})),
+		(entry) => entry.product !== undefined,
+	)
+	const busiest = Option.getOrUndefined(
+		Arr.head(
+			Arr.sort(
+				known,
+				Order.flip(Order.mapInput(Order.Number, (e: (typeof known)[number]) => e.row.spans)),
+			),
+		),
+	)
+	// Spans that name a product are the answer even when it has no metrics: a Bun service that
+	// also sends `nodejs.*` names is still Bun.
+	if (busiest !== undefined) {
+		const runtime = runtimeOfProduct(busiest.product)
+		if (runtime === null) return null
+		// `go1.25.4` and `v22.11.0` read as their dotted version.
+		const sameProduct = Arr.filter(known, (entry) => entry.product === busiest.product)
+		const versions = Arr.dedupe(
+			Arr.flatMap(sameProduct, (entry): ReadonlyArray<string> => {
+				const version = normalizeRuntimeVersion(entry.row.runtimeVersion)
+				return version === undefined ? [] : [version]
+			}),
+		)
+		return { runtime, version: versions.length === 1 ? (versions[0] ?? "") : "" }
+	}
+	const runtime = runtimeOfMetricNames(metricNames)
+	return runtime === null ? null : { runtime, version: "" }
+}
+
 // THE SERVICE PAGE'S SERIES
 
 export type RuntimeSeriesUnit = "bytes" | "seconds" | "count" | "ratio" | "bytes_per_second" | "per_second"
@@ -404,6 +461,9 @@ export const RUNTIME_SERIES = {
 	],
 } as const satisfies Record<RuntimeId, ReadonlyArray<RuntimeSeries>>
 
+/** A runtime's series, widened from the literal table. */
+export const runtimeSeriesOf = (runtime: RuntimeId): ReadonlyArray<RuntimeSeries> => RUNTIME_SERIES[runtime]
+
 /** How many series the service page shows: the first that have a reported candidate. */
 export const RUNTIME_PANEL_SIZE = 3
 
@@ -437,6 +497,8 @@ const REPORTED_AS = {
 	sum: ["sum", "gauge"],
 } as const satisfies Record<RuntimeMetric["type"], ReadonlyArray<QueryMetricType>>
 
+const RATE_AS: ReadonlyArray<QueryMetricType> = ["sum"]
+
 const resolveCandidate = (
 	runtime: RuntimeId,
 	series: RuntimeSeries,
@@ -446,7 +508,8 @@ const resolveCandidate = (
 	Option.flatMap(Option.fromUndefinedOr(runtimeMetric(runtime, candidate.metric)), (known) =>
 		Option.map(
 			// The catalog's own kind first, so a name reported as two kinds reads the expected one.
-			Arr.findFirst(REPORTED_AS[known.type], (type: QueryMetricType) =>
+			// A rate is only read off a counter: a gauge has no increase to divide.
+			Arr.findFirst(candidate.aggregation === "rate" ? RATE_AS : REPORTED_AS[known.type], (type) =>
 				Arr.some(reported, (m) => m.metricName === candidate.metric && m.metricType === type),
 			),
 			(metricType) => ({
@@ -474,7 +537,7 @@ export const runtimePanelSeries = (
 ): ReadonlyArray<RuntimePanelSeries> =>
 	Arr.take(
 		Arr.getSomes(
-			Arr.map(RUNTIME_SERIES[runtime] satisfies ReadonlyArray<RuntimeSeries>, (series) =>
+			Arr.map(runtimeSeriesOf(runtime), (series) =>
 				Arr.findFirst(series.candidates, (candidate) =>
 					resolveCandidate(runtime, series, candidate, reported),
 				),

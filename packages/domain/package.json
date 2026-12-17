@@ -29,6 +29,7 @@
 		"./runtime-advisories": "./src/runtime-advisories.ts",
 		"./package-advisories": "./src/package-advisories.ts",
 		"./runtime-metrics": "./src/runtime-metrics.ts",
+		"./runtime-metrics-query": "./src/runtime-metrics-query.ts",
 		"./runtime-posture": "./src/runtime-posture.ts",
 		"./service-identity": "./src/service-identity.ts",
 		"./security-telemetry": "./src/security-telemetry.ts",
