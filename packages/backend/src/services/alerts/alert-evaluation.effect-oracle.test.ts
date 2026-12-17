@@ -507,7 +507,7 @@ Oracle.testLayer(
 			{
 				name: "a resolve notification for a silent reopen",
 				history: "a reopen inside the renotify interval",
-				corrupt: (o) => ({
+				corrupt: (o): Outcome => ({
 					...o,
 					notifications: [...o.notifications, { incident: 1, type: "resolve" }],
 				}),

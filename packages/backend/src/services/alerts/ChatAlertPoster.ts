@@ -139,6 +139,7 @@ const make: Effect.Effect<ChatAlertPosterApi, never, Database | Env | HttpClient
 				readonly orgId: OrgId
 				readonly workspaceId: ChatWorkspaceId
 				readonly blocks: ReadonlyArray<ChatBlock>
+				readonly timeoutMs?: number
 			},
 			targetOf: (
 				transport: ChatOutboundTransport,
@@ -202,6 +203,7 @@ const make: Effect.Effect<ChatAlertPosterApi, never, Database | Env | HttpClient
 				cached ?? (yield* chatOutboundTransport(workspace.value, outboundConfig, httpClient))
 			if (cached === undefined)
 				yield* Ref.update(transports, (map) => new Map(map).set(transportKey, transport))
+			const timeoutMs = request.timeoutMs ?? runtime.deliveryTimeoutMs()
 			const imageless = withoutImages(request.blocks)
 			const posted = yield* targetOf(transport, externalWorkspaceId).pipe(
 				Effect.flatMap((target) =>
@@ -231,11 +233,11 @@ const make: Effect.Effect<ChatAlertPosterApi, never, Database | Env | HttpClient
 				),
 				Effect.mapError(chatDeliveryFailure),
 				Effect.timeoutOrElse({
-					duration: Duration.millis(runtime.deliveryTimeoutMs()),
+					duration: Duration.millis(timeoutMs),
 					orElse: () =>
 						Effect.fail(
 							deliveryError(
-								`${connector.manifest.name} delivery timed out after ${runtime.deliveryTimeoutMs()}ms`,
+								`${connector.manifest.name} delivery timed out after ${timeoutMs}ms`,
 							),
 						),
 				}),

@@ -25,7 +25,7 @@ import {
 	WarehouseQueryService,
 	type WarehouseQueryServiceApi,
 } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { configResolvingWarehouse, makeOrgConfigProbe } from "@maple/backend/testing/org-config-probe"
 import { AnomalyDetectionService } from "./AnomalyDetectionService"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
@@ -75,7 +75,7 @@ const makeLayer = (testDb: TestDb) => {
 		Layer.provide(
 			Layer.mergeAll(
 				Layer.succeed(WarehouseQueryService, warehouseStub),
-				OrgClickHouseSettingsService.layer,
+				OrgClickHouseRuntimeConfig.layer,
 			),
 		),
 		Layer.provide(
@@ -267,7 +267,7 @@ describe("AnomalyDetectionService.runTick baseline cache", () => {
 			Layer.provide(
 				Layer.mergeAll(
 					Layer.succeed(WarehouseQueryService, warehouse),
-					OrgClickHouseSettingsService.layer,
+					OrgClickHouseRuntimeConfig.layer,
 				),
 			),
 			Layer.provide(
@@ -331,7 +331,7 @@ describe("AnomalyDetectionService.runTick baseline cache", () => {
 			Layer.provide(
 				Layer.mergeAll(
 					Layer.succeed(WarehouseQueryService, warehouse),
-					OrgClickHouseSettingsService.layer,
+					OrgClickHouseRuntimeConfig.layer,
 				),
 			),
 			Layer.provide(
@@ -419,7 +419,7 @@ describe("AnomalyDetectionService.runTick org config priming", () => {
 			const layer = Layer.effect(AnomalyDetectionService, AnomalyDetectionService.make).pipe(
 				Layer.provide(InvestigationStarter.layer),
 				Layer.provide(warehouse),
-				Layer.provideMerge(probe.orgChSettingsLive),
+				Layer.provideMerge(probe.orgChRuntimeConfigLive),
 				Layer.provide(
 					Layer.mergeAll(
 						testDb.layer,
@@ -556,7 +556,7 @@ describe("AnomalyDetectionService.runTick outbound budget", () => {
 				Layer.provide(
 					Layer.mergeAll(
 						Layer.succeed(WarehouseQueryService, warehouse),
-						OrgClickHouseSettingsService.layer,
+						OrgClickHouseRuntimeConfig.layer,
 					),
 				),
 				Layer.provide(
@@ -862,7 +862,7 @@ describe("AnomalyDetectionService.runTick baseline resolve races", () => {
 			Layer.provide(
 				Layer.mergeAll(
 					Layer.succeed(WarehouseQueryService, warehouse),
-					OrgClickHouseSettingsService.layer,
+					OrgClickHouseRuntimeConfig.layer,
 				),
 			),
 			Layer.provide(
@@ -1037,7 +1037,7 @@ describe("AnomalyDetectionService.runTick re-keyed fingerprint baseline", () => 
 			Layer.provide(
 				Layer.mergeAll(
 					Layer.succeed(WarehouseQueryService, warehouse),
-					OrgClickHouseSettingsService.layer,
+					OrgClickHouseRuntimeConfig.layer,
 				),
 			),
 			Layer.provide(

@@ -52,12 +52,13 @@ import { AnomalyAlertSource } from "@maple/backend/services/alerts/anomaly/Anoma
 import { SloAlertSource } from "@maple/backend/services/slos/SloAlertSource"
 import { AuditTrailService } from "@maple/backend/services/audit-trail/AuditTrailService"
 import { CostBudgetSource } from "@maple/backend/services/cost/CostBudgetSource"
+import { AlertDestinationDelivery } from "@maple/backend/services/alerts/AlertDestinationDelivery"
 import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
 import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
 import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
 import { LinearOAuthService } from "@maple/backend/services/auth/LinearOAuthService"
 import { LinearIssueTracker } from "@maple/backend/services/alerts/LinearIssueTracker"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
@@ -150,8 +151,18 @@ const makeHarness = () => {
 	const investigationsLive = InvestigationService.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, testDb.layer)),
 	)
-	const orgChSettingsLive = OrgClickHouseSettingsService.layer.pipe(
+	const orgChSettingsLive = OrgClickHouseRuntimeConfig.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, testDb.layer, edgeCacheLive)),
+	)
+	const destinationDeliveryLive = Layer.effect(
+		AlertDestinationDelivery,
+		AlertDestinationDelivery.make,
+	).pipe(
+		Layer.provide(FetchHttpClient.layer),
+		Layer.provide(ChatAlertPoster.layer),
+		Layer.provide(
+			Layer.mergeAll(envLive, testDb.layer, runtimeLive, linearIssuesLive, emailLive, orgProductLive),
+		),
 	)
 	const alertDestinationsLive = Layer.effect(AlertDestinationsService, AlertDestinationsService.make).pipe(
 		Layer.provide(FetchHttpClient.layer),
@@ -162,10 +173,8 @@ const makeHarness = () => {
 				testDb.layer,
 				runtimeLive,
 				linearOAuthLive,
-				linearIssuesLive,
-				emailLive,
-				orgProductLive,
 				orgMembersLive,
+				destinationDeliveryLive,
 			),
 		),
 	)
@@ -198,9 +207,8 @@ const makeHarness = () => {
 				queryEngineLive,
 				warehouseLive,
 				runtimeLive,
+				destinationDeliveryLive,
 				linearOAuthLive,
-				linearIssuesLive,
-				emailLive,
 				orgProductLive,
 				orgMembersLive,
 				orgChSettingsLive,

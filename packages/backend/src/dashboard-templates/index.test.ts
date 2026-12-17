@@ -7,7 +7,7 @@ import {
 	unspellableTemplateParameters,
 } from "./index"
 import { parseWhereClause } from "@maple/domain/where-clause"
-import { serviceWhereClause } from "./helpers"
+import { paramKey, serviceWhereClause } from "./helpers"
 import type { WidgetDef } from "./types"
 import { Array as Arr, Option, String as Str } from "effect"
 import { at } from "../testing/indexed"
@@ -268,19 +268,27 @@ describe("unspellableTemplateParameters", () => {
 
 	it("names a filter parameter holding both quote kinds, and no other", () => {
 		const go = template("go-runtime")
-		expect(unspellableTemplateParameters(go, { service_name: BOTH })).toEqual(["service_name"])
-		expect(unspellableTemplateParameters(go, { service_name: "o'brien-api" })).toEqual([])
+		expect(unspellableTemplateParameters(go, { [paramKey("service_name")]: BOTH })).toEqual([
+			"service_name",
+		])
+		expect(unspellableTemplateParameters(go, { [paramKey("service_name")]: "o'brien-api" })).toEqual([])
 		expect(unspellableTemplateParameters(go, {})).toEqual([])
 	})
 
 	it("leaves a metric selector alone: it never enters filter text", () => {
 		const overview = template("metric-overview")
-		expect(unspellableTemplateParameters(overview, { metric_name: BOTH, metric_type: "gauge" })).toEqual(
-			[],
-		)
-		expect(unspellableTemplateParameters(overview, { metric_name: BOTH, service_name: BOTH })).toEqual([
-			"service_name",
-		])
+		expect(
+			unspellableTemplateParameters(overview, {
+				[paramKey("metric_name")]: BOTH,
+				[paramKey("metric_type")]: "gauge",
+			}),
+		).toEqual([])
+		expect(
+			unspellableTemplateParameters(overview, {
+				[paramKey("metric_name")]: BOTH,
+				[paramKey("service_name")]: BOTH,
+			}),
+		).toEqual(["service_name"])
 	})
 
 	// Every `whereClause` string anywhere in a built dashboard: the replacer sees each key once.
@@ -313,6 +321,8 @@ describe("unspellableTemplateParameters", () => {
 	})
 
 	it("ignores a parameter the template does not take", () => {
-		expect(unspellableTemplateParameters(template("go-runtime"), { database: BOTH })).toEqual([])
+		expect(
+			unspellableTemplateParameters(template("go-runtime"), { [paramKey("database")]: BOTH }),
+		).toEqual([])
 	})
 })

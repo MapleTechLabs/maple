@@ -10,7 +10,7 @@ import type {
 	WarehouseTrustedRouteError,
 } from "@maple/query-engine/execution"
 import { orgScopedReadsApply } from "@maple/backend/platform/Env"
-import { resolveClickHouseAccessHeaders } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { resolveClickHouseAccessHeaders } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import type { RetentionServiceApi } from "@maple/backend/services/retention/RetentionService"
 import { effectiveDataScope } from "./data-scope"
 import { makeLimitedRoute } from "./limited-route"

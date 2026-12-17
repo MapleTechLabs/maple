@@ -37,7 +37,7 @@ import { createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { ErrorActorsService } from "./ErrorActorsService"
 import { ErrorIssueReadModelsService } from "./ErrorIssueReadModelsService"
 import { ErrorIssueWorkflowService } from "./ErrorIssueWorkflowService"
@@ -224,7 +224,7 @@ export const makeErrorsLayer = (
 				)
 	const errorsLive = Layer.effect(ErrorsService, ErrorsService.make).pipe(
 		Layer.provide(InvestigationStarter.layer),
-		Layer.provide(OrgClickHouseSettingsService.layer),
+		Layer.provide(OrgClickHouseRuntimeConfig.layer),
 		Layer.provide(envLive),
 		Layer.provide(databaseLive),
 		Layer.provide(warehouseLive),
@@ -253,7 +253,7 @@ export const makeTickLayerOver = (
 	testDb: TestDb,
 	warehouse:
 		| WarehouseQueryServiceApi
-		| Layer.Layer<WarehouseQueryService, never, OrgClickHouseSettingsService>,
+		| Layer.Layer<WarehouseQueryService, never, OrgClickHouseRuntimeConfig>,
 	extras: {
 		readonly edgeBackend?: EdgeCacheBackend
 		readonly dispatcher?: (typeof NotificationDispatcher)["Service"]
@@ -291,7 +291,7 @@ export const makeTickLayerOver = (
 		Layer.provide(
 			"compiledQuery" in warehouse ? Layer.succeed(WarehouseQueryService, warehouse) : warehouse,
 		),
-		Layer.provide(OrgClickHouseSettingsService.layer),
+		Layer.provide(OrgClickHouseRuntimeConfig.layer),
 		Layer.provide(envLive),
 		Layer.provide(databaseLive),
 		Layer.provide(

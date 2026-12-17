@@ -3,21 +3,20 @@ import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuth
 import { ConfigProvider, Duration, Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
-import { CreateScrapeTargetRequest, OrgId, UserId } from "@maple/domain/http"
+import { CreateScrapeTargetRequest, UpdateScrapeTargetRequest, OrgId, UserId } from "@maple/domain/http"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { PlanetScaleDiscoveryService } from "./PlanetScaleDiscoveryService"
 import { PlanetScaleOAuthService } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { ScrapeTargetsService } from "./ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "./ScrapeTargetRuntimeService"
 
 const trackedDbs: TestDb[] = []
 const originalFetch = globalThis.fetch
 
-// create() forks a detached probe that uses the global fetch; stub it before
-// EVERY test (afterEach restores the real fetch, so a module-level stub would
-// only protect the first test) so the tests never touch the real network.
+// Keep vendor traffic local even when a test does not provide a custom response.
 beforeEach(() => {
-	globalThis.fetch = (async () => new Response("ok", { status: 200 })) as typeof fetch
+	globalThis.fetch = async () => new Response("ok", { status: 200 })
 })
 
 afterEach(async () => {
@@ -42,20 +41,18 @@ const makeConfig = () =>
 		}),
 	)
 
-// Single memoized discovery layer shared by both services, mirroring app.ts.
+// Management and discovery must share the same cache instance.
 // `fetchStub` (when given) is provided as the FetchHttpClient.Fetch reference at
 // layer scope so it also reaches the OAuth service's layer-built client.
 const makeLayer = (testDb: TestDb, fetchStub?: typeof globalThis.fetch) => {
 	const oauthLive = PlanetScaleOAuthService.layer
-	const discoveryLive = Layer.effect(PlanetScaleDiscoveryService, PlanetScaleDiscoveryService.make).pipe(
-		Layer.provide(FetchHttpClient.layer),
-		Layer.provide(oauthLive),
-	)
+	const discoveryLive = PlanetScaleDiscoveryService.layer
 	const composed = Layer.mergeAll(
 		discoveryLive,
-		Layer.effect(ScrapeTargetsService, ScrapeTargetsService.make).pipe(
+		ScrapeTargetsService.layer,
+		Layer.effect(ScrapeTargetRuntimeService, ScrapeTargetRuntimeService.make).pipe(
 			Layer.provide(FetchHttpClient.layer),
-			Layer.provide(Layer.mergeAll(discoveryLive, oauthLive, SupabaseOAuthService.layer)),
+			Layer.provide(Layer.mergeAll(oauthLive, SupabaseOAuthService.layer)),
 		),
 		oauthLive,
 	).pipe(Layer.provide(testDb.layer), Layer.provide(EnvTestLive), Layer.provide(makeConfig()))
@@ -108,6 +105,7 @@ const createPlanetScaleTargetRow = (
 ) =>
 	Effect.gen(function* () {
 		const service = yield* ScrapeTargetsService
+		const runtime = yield* ScrapeTargetRuntimeService
 		const created = yield* service.create(
 			asOrgId("org_1"),
 			new CreateScrapeTargetRequest({
@@ -123,7 +121,7 @@ const createPlanetScaleTargetRow = (
 					: undefined),
 			}),
 		)
-		const rows = yield* service.listAllEnabled()
+		const rows = yield* runtime.listAllEnabled()
 		const row = Arr.findFirst(rows, (candidate) => candidate.id === created.id)
 		if (Option.isNone(row)) return yield* Effect.die("created row not found")
 		return row.value
@@ -370,6 +368,7 @@ describe("PlanetScaleDiscoveryService", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const targets = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const discovery = yield* PlanetScaleDiscoveryService
 			const created = yield* targets.create(
 				asOrgId("org_1"),
@@ -380,7 +379,7 @@ describe("PlanetScaleDiscoveryService", () => {
 					authType: "planetscale_oauth",
 				}),
 			)
-			const rows = yield* targets.listAllEnabled()
+			const rows = yield* runtime.listAllEnabled()
 			const found = Arr.findFirst(rows, (candidate) => candidate.id === created.id)
 			if (Option.isNone(found)) return yield* Effect.die("created row not found")
 			const row = found.value
@@ -513,6 +512,7 @@ describe("PlanetScaleDiscoveryService", () => {
 		return Effect.gen(function* () {
 			const oauth = yield* PlanetScaleOAuthService
 			const targets = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const discovery = yield* PlanetScaleDiscoveryService
 
 			// Store a grant for the org, then create a managed (credential-less) row.
@@ -532,7 +532,7 @@ describe("PlanetScaleDiscoveryService", () => {
 					authType: "planetscale_oauth",
 				}),
 			)
-			const rows = yield* targets.listAllEnabled()
+			const rows = yield* runtime.listAllEnabled()
 			const found = Arr.findFirst(rows, (candidate) => candidate.id === created.id)
 			if (Option.isNone(found)) return yield* Effect.die("created row not found")
 			const row = found.value
@@ -574,6 +574,7 @@ describe("PlanetScaleDiscoveryService", () => {
 		return Effect.gen(function* () {
 			const oauth = yield* PlanetScaleOAuthService
 			const targets = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const discovery = yield* PlanetScaleDiscoveryService
 			const connect = Effect.gen(function* () {
 				const { state } = yield* oauth.startConnect(asOrgId("org_1"), asUserId("user_1"), {
@@ -595,7 +596,7 @@ describe("PlanetScaleDiscoveryService", () => {
 				}),
 			)
 			const found = Arr.findFirst(
-				yield* targets.listAllEnabled(),
+				yield* runtime.listAllEnabled(),
 				(candidate) => candidate.id === created.id,
 			)
 			if (Option.isNone(found)) return yield* Effect.die("created row not found")
@@ -617,6 +618,32 @@ describe("PlanetScaleDiscoveryService", () => {
 				["branch-1", "branch-2"],
 			)
 		}).pipe(Effect.provideService(FetchHttpClient.Fetch, stub), Effect.provide(makeLayer(testDb, stub)))
+	})
+
+	it.effect("target management evicts the cache used by the discovery layer", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded: Array<RecordedRequest> = []
+		return Effect.gen(function* () {
+			const discovery = yield* PlanetScaleDiscoveryService
+			const targets = yield* ScrapeTargetsService
+			const row = yield* createPlanetScaleTargetRow("my-org")
+			const discover = discovery.discover(row).pipe(
+				Effect.provideService(
+					FetchHttpClient.Fetch,
+					stubFetch(recorded, () => Response.json(SD_PAYLOAD)),
+				),
+			)
+			yield* discover
+			yield* discover
+			assert.strictEqual(recorded.length, 1)
+			yield* targets.update(
+				row.orgId,
+				row.id,
+				new UpdateScrapeTargetRequest({ includeBranches: ["main"] }),
+			)
+			yield* discover
+			assert.strictEqual(recorded.length, 2)
+		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
 	it.effect("invalidate drops the cache so the next discover refetches", () => {

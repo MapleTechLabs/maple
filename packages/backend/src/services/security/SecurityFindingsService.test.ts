@@ -1,6 +1,6 @@
 import * as Policy from "@maple/domain/policy"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect, Exit, Layer, Schema, String as Str } from "effect"
+import { Array as Arr, Context, Effect, Exit, Layer, Schema, String as Str } from "effect"
 import type { CloudSecurityFindingRow } from "@maple/db/tables"
 import {
 	ENABLED_ORGANIZATION_FEATURE_FLAGS,
@@ -38,7 +38,7 @@ import { ErrorActorsService } from "../errors/ErrorActorsService"
 import { OrganizationFeatureFlagsService } from "../org/OrganizationFeatureFlagsService"
 import { SecurityProductAccess } from "./SecurityProductAccess"
 import { OrgMembersService } from "../org/OrgMembersService"
-import { SecurityAuditStore } from "../security-audit/SecurityAuditStore"
+import { type SecurityAuditOrgStore, SecurityAuditStore } from "../security-audit/SecurityAuditStore"
 import { WarehouseQueryService } from "../warehouse/WarehouseQueryService"
 import { RuntimeAdvisoryCatalog } from "./RuntimeAdvisoryCatalog"
 import { RuntimeReleaseCatalog } from "./RuntimeReleaseCatalog"
@@ -57,6 +57,14 @@ const tenant: TenantContext = {
 	authMode: "self_hosted",
 }
 const connectionId = Schema.decodeSync(AwsConnectionId)("5ec0a0d1-0000-4000-8000-0000000000aa")
+
+/** An org store whose every member fails as unimplemented: these tests never read code findings. */
+class UnusedOrgStore extends Context.Service<UnusedOrgStore, SecurityAuditOrgStore>()(
+	"test/UnusedOrgStore",
+) {}
+const unusedOrgStore = Effect.runSync(
+	Effect.service(UnusedOrgStore).pipe(Effect.provide(Layer.mock(UnusedOrgStore)({}))),
+)
 
 const cloudRow = (overrides: Partial<CloudSecurityFindingRow> = {}): CloudSecurityFindingRow => ({
 	orgId,
@@ -81,6 +89,9 @@ const cloudRow = (overrides: Partial<CloudSecurityFindingRow> = {}): CloudSecuri
 	lastSeenAt: 2_000,
 	providerUpdatedAt: 2_000,
 	closedAt: null,
+	securityControlId: null,
+	relatedRequirements: [],
+	complianceStatus: null,
 	detail: null,
 	syncedAt: 2_000,
 	...overrides,
@@ -188,7 +199,7 @@ const serviceOf = (world: World) =>
 					),
 				),
 				// Code, dependencies and telemetry are covered where their worlds are seeded (apps/ai security tools).
-				Layer.mock(SecurityAuditStore)({}),
+				Layer.mock(SecurityAuditStore)({ forOrg: () => unusedOrgStore }),
 				Layer.mock(DependencyScanReader)({
 					listRepositories: () =>
 						Effect.fail(new DependencyScanPersistenceError({ message: "not seeded" })),

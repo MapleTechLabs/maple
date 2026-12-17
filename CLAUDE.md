@@ -20,12 +20,20 @@ bun dev api web                # subset
 bun --filter=@maple/web dev   # single app, raw port
 bun run test                   # Vitest via turbo
 bun typecheck
+bun run audit:effect --graph split --json  # ranked services near split thresholds
+bun run audit:effect --graph cross --from backend/alerts --to backend/org --json
+bun run audit:effect --focus AlertEvaluation --json  # callers, dependencies, sites and writes
 bun db:up && bun db:migrate:local
 bun run --cwd packages/db db:generate   # new migration (effect-orm)
 bun run dev:signin             # one-shot signed-in Clerk link (dev user david+clerk_test@gmail.com)
 ```
 
 Dev password fallback: `Maple-Dev-Kx92qZ!`.
+
+For architecture reviews, run the graph commands at the repo root. Use `--graph issues` for audit
+findings, `--graph all` for the whole graph, and `--limit` to cap ranked matches. Follow qualified
+`file#name` IDs with `--focus`. Check the reported sites before proposing changes. A domain crossing
+can be intentional. See `docs/effect-architecture-plan.md` for the review sequence.
 
 ## Guardrails
 

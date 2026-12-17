@@ -13,8 +13,8 @@ import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { makePersistenceError } from "./alert-persistence"
+import { AlertIncidentLifecycle } from "./AlertIncidentLifecycle"
 import { AlertRuntime } from "./AlertRuntime"
-import { AlertsService } from "./AlertsService"
 import { PG_WORKFLOW_LEASE_MS } from "./pg-workflow-engine"
 import { makeFlowCompletion } from "./alert-flow-completion"
 import { makeFlowRunInputs } from "./alert-flow-run-inputs"
@@ -50,7 +50,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 		make: Effect.gen(function* () {
 			const database = yield* Database
 			const runtime = yield* AlertRuntime
-			const alerts = yield* AlertsService
+			const alerts = yield* AlertIncidentLifecycle
 			const starter = yield* InvestigationStarter
 			const warehouse = yield* WarehouseQueryService
 			const dbExecute = makeDbExecute(database, "AlertFlowRunner", makePersistenceError)
@@ -209,8 +209,13 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 		}),
 	},
 ) {
-	/** Needs `AlertsService` from the caller, so it shares the tick's instance. */
 	static readonly layer = Layer.effect(this, this.make).pipe(
-		Layer.provide(Layer.mergeAll(InvestigationStarter.layer, WarehouseQueryService.layer)),
+		Layer.provide(
+			Layer.mergeAll(
+				InvestigationStarter.layer,
+				WarehouseQueryService.layer,
+				AlertIncidentLifecycle.layer,
+			),
+		),
 	)
 }

@@ -20,6 +20,10 @@ import { DateTime, Number as Num, Effect, Array as Arr } from "effect"
 import { auditDiff, redactAuditUrl } from "@/routes/v2/audit-changes"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
+import {
+	ScrapeTargetRuntimeService,
+	createAndProbeScrapeTarget,
+} from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
 import * as Policy from "@maple/domain/policy"
 import { timestampMs } from "@maple/backend/platform/time"
 
@@ -86,6 +90,7 @@ const targetAuditDiff = auditDiff({
 export const HttpV2ScrapeTargetsLive = HttpApiBuilder.group(MapleApiV2, "scrapeTargets", (handlers) =>
 	Effect.gen(function* () {
 		const service = yield* ScrapeTargetsService
+		const runtime = yield* ScrapeTargetRuntimeService
 
 		return handlers
 			.handle("list", ({ query }) =>
@@ -114,7 +119,9 @@ export const HttpV2ScrapeTargetsLive = HttpApiBuilder.group(MapleApiV2, "scrapeT
 					yield* Policy.check(tenant.permissions, "scrape_targets:manage", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
-					const created = yield* service.create(
+					const created = yield* createAndProbeScrapeTarget(
+						service,
+						runtime,
 						tenant.orgId,
 						new CreateScrapeTargetRequest({
 							name: payload.name,
@@ -248,7 +255,7 @@ export const HttpV2ScrapeTargetsLive = HttpApiBuilder.group(MapleApiV2, "scrapeT
 					yield* Policy.check(tenant.permissions, "scrape_targets:manage", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
-					const result = yield* service.probe(tenant.orgId, params.id)
+					const result = yield* runtime.probe(tenant.orgId, params.id)
 
 					return {
 						object: "scrape_target.probe_result" as const,

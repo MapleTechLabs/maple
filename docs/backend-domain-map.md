@@ -70,7 +70,7 @@ The updated [runtime](../packages/query-engine/src/runtime/query-engine.ts) disp
 
 ## Shared database writes
 
-The scan found **22 table symbols with direct mutations from multiple service directories**. They fall into the following sets. A shared write is a prompt to inspect ownership. Cleanup and the primary writer often belong together in a transaction.
+The original scan found **22 table symbols with direct mutations from multiple service directories**. The table below records that baseline. For the current writers and source locations, filter the `writes` array from `bun run audit:effect --json` by table name or start `bun run audit:effect --serve` and select a service in the [local dashboard](http://127.0.0.1:4545/#nodes). A shared write is a prompt to inspect ownership. Cleanup and the primary writer often belong together in a transaction.
 
 | Tables | Service directories | Interpretation |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ The scan found **22 table symbols with direct mutations from multiple service di
 | `Investigations` | alerts, errors, org | The [flow runner](../packages/backend/src/services/alerts/AlertFlowRunner.ts#L538) checks the attempt and attaches the investigation atomically. [Diagnosis](../packages/backend/src/services/errors/InvestigationService.ts#L854) wakes the run. Org deletion queues conversation erasure. Preserve the shared quota check. |
 | `Sources` | org, integrations, retention | Separate identity and lifecycle, provider linkage, and retention overrides. Restrict changes to the fields each owns. Test that a failed disconnect leaves a recoverable source. |
 | `ApiKeys`, `OnboardingAgentRuns` | auth with org or onboarding | Device approval, grant issuance, key lifecycle and pairing cross boundaries. Test revocation and approval racing. |
-| `AlertDestinations`, `DigestSubscriptions`, `MobileDevices`, `LiveActivities`, `DashboardShares`, `ChatIdentities` | auth with alerts, digest, push, dashboards or integrations | [Membership revocation](../packages/backend/src/services/auth/MembershipRevocationService.ts#L383) coordinates access removal. Preserve atomic invalidation when moving code. |
+| `AlertDestinations`, `DigestSubscriptions`, `MobileDevices`, `LiveActivities`, `DashboardShares`, `ChatIdentities` | auth with alerts, digest, push, dashboards or integrations | [Membership revocation](../packages/backend/src/services/auth/MembershipRevocationService.ts) coordinates access removal. The alerts domain owns destination disabling and email recipient updates. |
 | `SearchConsoleSites`, `PlanetscaleConnections`, `OAuthConnections` | auth, integrations | Provider grants and connected resources have different lifetimes. Use the existing [OAuth helpers](../packages/backend/src/services/auth/oauth/connection-helpers.ts) for token state and keep vendor-specific teardown explicit. |
 | `CloudSecurityFindings`, `CloudSecurityServiceStates` | cloud-security, integrations | Feed ingestion and connector cleanup. Verify disabling a feed while a poll is running. |
 | `PrReviews`, `PrReviewReplies` | pr-review, org | Normal operation and deletion of rows that identify conversations. Preserve the erasure outbox ordering. |

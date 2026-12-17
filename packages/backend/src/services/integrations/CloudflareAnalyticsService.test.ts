@@ -62,7 +62,7 @@ import {
 import { SourceId } from "@maple/primitives"
 import { CloudflareAnalyticsService, hasAnalyticsScopes } from "./CloudflareAnalyticsService"
 import { CloudflareOAuthService } from "@maple/backend/services/auth/CloudflareOAuthService"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import type { OtlpMetricsPayload } from "./cloudflare-analytics/otlp"
 
@@ -528,7 +528,7 @@ const makeLayer = (
 		Layer.provideMerge(CloudflareOAuthService.layer),
 		Layer.provideMerge(OrgIngestKeysService.layer),
 		Layer.provideMerge(
-			OrgClickHouseSettingsService.layer.pipe(
+			OrgClickHouseRuntimeConfig.layer.pipe(
 				Layer.provide(EdgeCacheService.layer.pipe(Layer.provide(MemoryCacheBackendLive))),
 			),
 		),

@@ -26,7 +26,7 @@ import { Array as Arr, Effect, Option } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { type RetentionPolicy, RetentionService } from "@maple/backend/services/retention/RetentionService"
 import { Env } from "@maple/backend/platform/Env"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { diffAuditChanges } from "@/routes/v2/audit-changes"
 
 const toDays = (days: RetentionDaysBySignal): V2RetentionDays => ({
@@ -83,7 +83,7 @@ const auditChanges = (before: RetentionOverrides, after: RetentionOverrides) =>
 export const HttpV2RetentionLive = HttpApiBuilder.group(MapleApiV2, "retention", (handlers) =>
 	Effect.gen(function* () {
 		const retention = yield* RetentionService
-		const warehouses = yield* OrgClickHouseSettingsService
+		const warehouses = yield* OrgClickHouseRuntimeConfig
 
 		/** An org on its own ClickHouse keeps that cluster's retention; Maple's periods do not apply. */
 		const env = yield* Env

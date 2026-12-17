@@ -14,10 +14,11 @@ import {
 } from "@maple/backend/testing/test-pglite"
 import { PlanetScaleOAuthService } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { PlanetScaleConnectionService } from "./PlanetScaleConnectionService"
-import { PlanetScaleDiscoveryService } from "./PlanetScaleDiscoveryService"
+import { PlanetScaleDiscoveryCache } from "./PlanetScaleDiscoveryService"
 import { PlanetScaleService } from "./PlanetScaleService"
 import { PlanetScaleWebhookService } from "./PlanetScaleWebhookService"
 import { ScrapeTargetsService } from "./ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "./ScrapeTargetRuntimeService"
 
 const trackedDbs: TestDb[] = []
 const originalFetch = globalThis.fetch
@@ -53,17 +54,18 @@ const makeConfig = () =>
 
 const makeLayer = (testDb: TestDb) => {
 	const oauthLive = PlanetScaleOAuthService.layer
-	const discoveryLive = Layer.effect(PlanetScaleDiscoveryService, PlanetScaleDiscoveryService.make).pipe(
-		Layer.provide(FetchHttpClient.layer),
-		Layer.provide(oauthLive),
-	)
+	const discoveryCacheLive = PlanetScaleDiscoveryCache.layer
 	const webhooksLive = Layer.effect(PlanetScaleWebhookService, PlanetScaleWebhookService.make).pipe(
 		Layer.provide(FetchHttpClient.layer),
 		Layer.provide(oauthLive),
 	)
-	const scrapeTargetsLive = Layer.effect(ScrapeTargetsService, ScrapeTargetsService.make).pipe(
+	const scrapeTargetsLive = ScrapeTargetsService.layer
+	const scrapeTargetRuntimeLive = Layer.effect(
+		ScrapeTargetRuntimeService,
+		ScrapeTargetRuntimeService.make,
+	).pipe(
 		Layer.provide(FetchHttpClient.layer),
-		Layer.provide(Layer.mergeAll(discoveryLive, oauthLive, SupabaseOAuthService.layer)),
+		Layer.provide(Layer.mergeAll(oauthLive, SupabaseOAuthService.layer)),
 	)
 	return Layer.mergeAll(
 		Layer.effect(PlanetScaleService, PlanetScaleService.make).pipe(
@@ -72,7 +74,15 @@ const makeLayer = (testDb: TestDb) => {
 		),
 		Layer.effect(PlanetScaleConnectionService, PlanetScaleConnectionService.make).pipe(
 			Layer.provide(FetchHttpClient.layer),
-			Layer.provide(Layer.mergeAll(scrapeTargetsLive, discoveryLive, webhooksLive, oauthLive)),
+			Layer.provide(
+				Layer.mergeAll(
+					scrapeTargetsLive,
+					scrapeTargetRuntimeLive,
+					discoveryCacheLive,
+					webhooksLive,
+					oauthLive,
+				),
+			),
 		),
 		webhooksLive,
 		oauthLive,
@@ -108,7 +118,7 @@ const fakePlanetScale = (options: {
 	const webhooks = new Map(options.webhooks)
 	let nextId = 1
 	globalThis.fetch = dispatchFetch
-	currentFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+	currentFetch = async (input: string | URL | Request, init?: RequestInit) => {
 		const request = input instanceof Request ? input : new Request(input, init)
 		const url = new URL(request.url)
 		const json = (body: unknown, status = 200) =>
@@ -146,7 +156,7 @@ const fakePlanetScale = (options: {
 				if (options.refuseCreate?.includes(database)) {
 					return json({ code: "unprocessable", message: "Webhook limit reached" }, 422)
 				}
-				const body = (await request.json()) as { url: string; enabled: boolean; events: string[] }
+				const body = await request.json<{ url: string; enabled: boolean; events: string[] }>()
 				const created = {
 					id: `wh_${nextId++}`,
 					url: body.url,
@@ -169,7 +179,7 @@ const fakePlanetScale = (options: {
 				return new Response(null, { status: 204 })
 			}
 			if (request.method === "PATCH") {
-				const body = (await request.json()) as Partial<FakeWebhook>
+				const body = await request.json<Partial<FakeWebhook>>()
 				const updated = { ...nth(list, index), ...body }
 				list[index] = updated
 				return json(updated)
@@ -182,7 +192,7 @@ const fakePlanetScale = (options: {
 			})
 		}
 		return json([])
-	}) as typeof fetch
+	}
 	return webhooks
 }
 

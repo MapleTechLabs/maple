@@ -169,7 +169,9 @@ const resolve = (h: History): Plan => {
 		request: new OnCallScheduleCreateRequest({
 			name: "Oracle",
 			timeZone: "Europe/Berlin",
-			layers: [{ name: "Primary", participants: Arr.map(USERS, asUserId), rotation, startsAt }],
+			layers: [
+				{ name: "Primary", participants: Arr.map(USERS, (id) => asUserId(id)), rotation, startsAt },
+			],
 		}),
 		overrides: Arr.map(
 			overrides,
@@ -278,25 +280,26 @@ const run = (plan: Plan) =>
 			)
 		}
 		const ids = Arr.map(made, (o, i) => [String(o.id), `o${i}`] as const)
-		const shiftOf = (shift: OnCallShiftDocument | null): ModelShift | null =>
-			shift === null
-				? null
-				: {
-						userId: shift.userId,
-						startMs: Date.parse(shift.startsAt),
-						endMs: Date.parse(shift.endsAt),
-						source:
-							shift.source.kind === "layer"
-								? shift.source
-								: {
-										kind: "override",
-										// Ours by creation order; the raw-inserted expired rows are all "filler".
-										overrideId: Option.match(
-											Arr.findFirst(ids, ([id]) => id === shift.source.overrideId),
-											{ onNone: () => "filler", onSome: ([, name]) => name },
-										),
-									},
-					}
+		const shiftOf = (shift: OnCallShiftDocument | null): ModelShift | null => {
+			if (shift === null) return null
+			const { source } = shift
+			return {
+				userId: shift.userId,
+				startMs: Date.parse(shift.startsAt),
+				endMs: Date.parse(shift.endsAt),
+				source:
+					source.kind === "layer"
+						? source
+						: {
+								kind: "override",
+								// Ours by creation order; the raw-inserted expired rows are all "filler".
+								overrideId: Option.match(
+									Arr.findFirst(ids, ([id]) => id === source.overrideId),
+									{ onNone: () => "filler", onSome: ([, name]) => name },
+								),
+							},
+			}
+		}
 		return yield* Effect.forEach(plan.instants, (atMs) =>
 			Effect.gen(function* () {
 				const at = yield* schedules.onCallAt(ORG, schedule.id, atMs)

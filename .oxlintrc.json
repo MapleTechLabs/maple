@@ -1031,8 +1031,38 @@
 								"message": "Destinations do not query the warehouse."
 							},
 							{
-								"regex": "/(QueryEngineService|WarehouseQueryService|OrgClickHouseSettingsService|AnomalyDetectionService|ErrorsService)$",
+								"regex": "/(QueryEngineService|WarehouseQueryService|OrgClickHouseSettingsService|OrgClickHouseRuntimeConfig|AnomalyDetectionService|ErrorsService)$",
 								"message": "Destinations stay independent of alert evaluation and warehouse services."
+							},
+							{
+								"group": ["**/vendor/*", "**/vendor/*/**"],
+								"message": "VCS provider implementations are private. Import through the provider-agnostic VCS services."
+							}
+						]
+					}
+				]
+			}
+		},
+		// Incident cleanup and flow execution queue notifications without constructing transports.
+		{
+			"files": [
+				"packages/backend/src/services/alerts/AlertFlowRunner.ts",
+				"packages/backend/src/services/alerts/AlertFlowsService.ts",
+				"packages/backend/src/services/alerts/AlertFlowBacktestService.ts",
+				"packages/backend/src/services/alerts/AlertIncidentLifecycle.ts",
+				"packages/backend/src/services/alerts/AlertIncidentResolver.ts",
+				"packages/backend/src/services/alerts/AlertNotificationPayload.ts",
+				"packages/backend/src/services/alerts/AlertDestinationRevocation.ts"
+			],
+			"rules": {
+				"no-restricted-imports": [
+					"error",
+					{
+						"patterns": [
+							{
+								"regex": "/(AlertsService|alert-evaluation|alert-delivery|AlertDestinationDelivery|AlertDestinationsService|NotificationDispatcher|EmailService|ChatAlertPoster|LinearIssueTracker)$",
+								"allowTypeImports": true,
+								"message": "Keep flow execution, incident resolution and destination cleanup independent of evaluation and delivery providers."
 							},
 							{
 								"group": ["**/vendor/*", "**/vendor/*/**"],
@@ -1052,7 +1082,7 @@
 					{
 						"patterns": [
 							{
-								"regex": "/(AlertDestinationsService|AlertRuntime|EmailService|Env|OrgClickHouseSettingsService|QueryEngineService)$",
+								"regex": "/(AlertDestinationsService|AlertDestinationDelivery|AlertRuntime|EmailService|Env|OrgClickHouseSettingsService|OrgClickHouseRuntimeConfig|QueryEngineService)$",
 								"message": "Read models must not depend on scheduler or delivery capabilities."
 							},
 							{

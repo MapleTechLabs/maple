@@ -27,14 +27,7 @@
 				font-variant-numeric: tabular-nums;
 			}
 			main {
-				max-width: 1080px;
-				margin: auto;
 				overflow-wrap: anywhere;
-			}
-			@media (min-width: 1080px) {
-				main {
-					margin-block: 28px;
-				}
 			}
 			button,
 			input,
@@ -185,6 +178,9 @@
 			#links path.active {
 				stroke-width: 2.5;
 				opacity: 1;
+			}
+			#links path.layer-edge {
+				stroke-dasharray: 5 4;
 			}
 			.stack {
 				display: grid;
@@ -445,7 +441,7 @@
 			}
 			#atlas {
 				position: relative;
-				height: 380px;
+				height: clamp(340px, 48vh, 680px);
 			}
 			[data-family="apps"] {
 				--family: var(--teal);
@@ -522,6 +518,16 @@
 			#breakdown {
 				display: grid;
 			}
+			.write-owners {
+				display: flex;
+				flex-wrap: wrap;
+				justify-content: flex-end;
+				gap: 4px;
+			}
+			.write-owners button {
+				white-space: normal;
+				overflow-wrap: anywhere;
+			}
 			#scope-tabs {
 				flex-wrap: wrap;
 			}
@@ -585,19 +591,220 @@
 					gap: 8px;
 				}
 			}
+			/* overview styles */
 		</style>
 	</head>
 	<body>
 		<main>
-			<header>
-				<div>
-					<h1>Effect audit</h1>
-					<div id="summary" class="muted"></div>
+			<header id="masthead">
+				<div class="brand">
+					<!--maple-mark-->
+					<h1>Maple <span>Effect audit</span></h1>
 				</div>
 				<div id="views" role="group" aria-label="View">
-					<button id="show-code">Codebase</button><button id="show-service">Service graph</button>
+					<button id="show-overview">Overview</button>
+					<button id="show-nodes">Node graph</button>
+					<button id="show-code">Codebase</button>
+					<button id="show-service">Service graph</button>
+				</div>
+				<div class="tools" id="snapshot">
+					<small id="timestamp"></small>
+					<button id="rescan" hidden>
+						<svg
+							width="15"
+							height="15"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							aria-hidden="true"
+						>
+							<path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6" />
+						</svg>
+						<span>Rescan</span>
+					</button>
 				</div>
 			</header>
+			<p id="scan-error" role="alert" hidden></p>
+			<section id="overview" aria-label="Repository overview" hidden>
+				<div id="totals"></div>
+				<div id="panels">
+					<section id="network" class="panel">
+						<header>
+							<h2>Dependency map</h2>
+							<div class="tools">
+								<label
+									>Group by
+									<select id="grouping">
+										<option value="domain">Domain</option>
+										<option value="workspace">Workspace</option>
+									</select>
+								</label>
+								<button
+									id="expand"
+									aria-label="Expand map"
+									aria-pressed="false"
+									title="Expand map"
+								>
+									<svg
+										width="16"
+										height="16"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="2"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										aria-hidden="true"
+									>
+										<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4" />
+									</svg>
+								</button>
+							</div>
+						</header>
+						<div id="canvas">
+							<svg
+								id="wheel"
+								viewBox="-410 -275 820 550"
+								role="group"
+								aria-label="Effect keys and directed dependencies"
+							></svg>
+							<div id="hint" hidden></div>
+						</div>
+						<footer>
+							<span>Each tick is an Effect key</span>
+							<span id="flow">Lines use the caller’s color</span>
+							<span id="directions" hidden><span>Incoming</span> · <span>Outgoing</span></span>
+							<span>Choose a group to filter</span>
+						</footer>
+					</section>
+					<section class="panel" id="directory">
+						<header>
+							<h2>Service index <small id="count"></small></h2>
+							<button id="clear" hidden>Clear filters ×</button>
+						</header>
+						<div id="filters">
+							<input
+								type="search"
+								id="query"
+								placeholder="Search keys or paths…"
+								aria-label="Search keys or paths"
+							/>
+							<select id="area" aria-label="Filter by group"></select>
+						</div>
+						<div class="index-row" id="sort">
+							<button data-field="name">Name</button>
+							<button data-field="in" title="Distinct services using this key">Used by</button>
+							<button data-field="out" title="Distinct dependencies">Deps</button>
+						</div>
+						<div id="index" aria-label="All services"></div>
+					</section>
+				</div>
+				<div id="rankings">
+					<section class="panel">
+						<header>
+							<h2>Reads by workspace</h2>
+							<small>Read sites</small>
+						</header>
+						<div id="workspace-reads"></div>
+					</section>
+					<section class="panel">
+						<header>
+							<h2>Largest implementations</h2>
+							<small>Lines</small>
+						</header>
+						<div id="implementations"></div>
+					</section>
+					<section class="panel">
+						<header>
+							<h2>Write sites by table</h2>
+							<small>Write sites</small>
+						</header>
+						<div id="tables"></div>
+					</section>
+				</div>
+			</section>
+			<section id="nodes" aria-label="Connected services" hidden>
+				<div id="review-tools" class="tools">
+					<select id="lens" aria-label="Review mode">
+						<option value="split">Split review</option>
+						<option value="cross">Cross-domain dependencies</option>
+						<option value="issues">Audit findings</option>
+						<option value="writes">Shared table writes</option>
+						<option value="all">All services</option>
+					</select>
+					<div id="limits" class="tools">
+						<label
+							>At least
+							<input
+								id="min-deps"
+								type="number"
+								min="1"
+								value="8"
+								aria-label="Minimum dependencies"
+							/>
+							dependencies</label
+						>
+						<label
+							>or
+							<input
+								id="min-lines"
+								type="number"
+								min="1"
+								value="900"
+								aria-label="Minimum lines"
+							/>
+							lines</label
+						>
+					</div>
+					<select id="from-domain" aria-label="Caller domain"></select>
+					<select id="to-domain" aria-label="Dependency domain" hidden></select>
+					<input
+						type="search"
+						id="node-search"
+						placeholder="Filter callers or paths…"
+						aria-label="Search node graph"
+					/>
+				</div>
+				<div id="node-panels">
+					<section id="topology" class="panel">
+						<header>
+							<h2>Node graph <small id="node-count"></small></h2>
+							<div class="tools">
+								<button id="zoom-out" aria-label="Zoom out">−</button>
+								<button id="fit">Fit</button>
+								<button id="zoom-in" aria-label="Zoom in">+</button>
+							</div>
+						</header>
+						<div id="plot">
+							<svg id="connections" role="group" aria-label="Caller to dependency graph"></svg>
+							<div id="node-empty" hidden></div>
+							<div id="node-tip" hidden></div>
+						</div>
+						<footer id="dependency-legend">
+							<span><i></i> Caller → dependency</span>
+							<span><i></i> Cross-domain</span>
+							<span><i></i> Audit finding</span>
+							<span><i class="layer-swatch"></i> Layer provision</span>
+							<span>Size by direct dependencies</span>
+						</footer>
+						<footer id="write-legend" hidden>
+							<span><i></i> Writer → table</span>
+							<span><i class="table-swatch"></i> Shared table</span>
+							<span>Circle size reflects direct dependencies</span>
+						</footer>
+					</section>
+					<section id="review" class="panel" aria-label="Review details">
+						<header>
+							<h2 id="review-title"></h2>
+							<button id="unpin" hidden>Back to list</button>
+						</header>
+						<div id="review-body"></div>
+					</section>
+				</div>
+			</section>
 			<section id="code" aria-label="Codebase map">
 				<div id="location">
 					<div id="crumbs" aria-label="Current path"></div>
@@ -679,11 +886,24 @@
 			</section>
 		</main>
 		<script type="application/json" id="report"><!--audit-data--></script>
-		<script>
-			const { files, services, consumers, writes, findings, root, scanned, otherFiles } = JSON.parse(
-				document.getElementById("report").textContent,
-			)
-			const byId = new Map(services.map((service) => [service.id, service]))
+		<script type="module">
+			/* graph queries */
+			const {
+				files,
+				services: rawServices,
+				consumers,
+				writes,
+				findings,
+				limitations = null,
+				root,
+				scanned,
+				otherFiles,
+				served,
+				scannedAt,
+			} = JSON.parse(document.getElementById("report").textContent)
+			const graphIndex = indexGraph(rawServices, findings, writes)
+			const { services, byId } = graphIndex
+			const sharedTablesByName = new Map(graphIndex.sharedTables.map((t) => [t.table, t]))
 			const labels = {
 				split: "Split candidates",
 				"shared-write": "Shared writes",
@@ -710,24 +930,20 @@
 			const names = new Map()
 			const input = $("search").querySelector("input")
 			for (const s of services) {
-				s.callers = new Map()
-				s.dependencies = new Map()
-				s.largest = s.implementations.toSorted((a, b) => b.lines - a.lines)[0]
-				s.issues = findings.filter((f) => f.serviceId === s.id)
 				names.set(s.name, names.has(s.name) ? null : s)
 			}
-			let edges = 0
+			const edges = graphIndex.directLinkCount
 			for (const s of services.toSorted((a, b) => a.name.localeCompare(b.name))) {
 				$("services").append(new Option(s.file, names.get(s.name) ? s.name : s.id))
-				for (const access of s.accesses) {
-					if (s.dependencies.has(access.target)) continue
-					s.dependencies.set(access.target, access)
-					byId.get(access.target).callers.set(s.id, access)
-					edges++
-				}
 			}
 			$("graph-summary").textContent =
-				format(services.length) + " keys · " + format(edges) + " dependencies"
+				format(services.length) +
+				" keys · " +
+				format(edges) +
+				" dependencies" +
+				(graphIndex.provisionOnlyLinkCount
+					? " · +" + format(graphIndex.provisionOnlyLinkCount) + " layer"
+					: "")
 			const groups = new Map()
 			for (const [rule, label] of Object.entries(labels)) {
 				const matches = findings.filter((f) => f.rule === rule)
@@ -742,7 +958,7 @@
 			const trail = []
 			let current,
 				selectedSite,
-				tab = "Findings",
+				tab = findings.length ? "Findings" : "Reads",
 				page = 0
 			function visit(id, site, remember = true) {
 				if (remember && current && current.id !== id) trail.push(current.id)
@@ -774,6 +990,10 @@
 				lane("left", "callers", "Used by", 0)
 				lane("right", "dependencies", "Depends on", 0)
 				if (tab !== "Findings") page = 0
+				if (tab === "Writes" && site?.operation) {
+					const index = writes.filter((w) => w.owner === current.id).indexOf(site)
+					page = index - (index % pageSize)
+				}
 				details()
 				draw()
 			}
@@ -795,7 +1015,11 @@
 				}
 			}
 			function lane(side, id, label, offset) {
-				const entries = [...current[id]]
+				const provKey = id === "callers" ? "provisionOnlyCallers" : "provisionOnlyDependencies"
+				const entries = [
+					...[...current[id]].map(([key, access]) => [key, access, false]),
+					...[...current[provKey]].map(([key, access]) => [key, access, true]),
+				]
 				const header = $(side),
 					stack = $(id)
 				const title = element("span", label + " ")
@@ -814,10 +1038,17 @@
 				)
 				stack.replaceChildren()
 				if (!entries.length) stack.append(element("small", "No service " + id))
-				for (const [key, access] of entries.slice(offset, offset + 7)) {
+				for (const [key, access, layerOnly] of entries.slice(offset, offset + 7)) {
 					const s = byId.get(key)
 					const b = button(named(s.name), () => visit(key), "node")
-					b.title = s.id + "\n" + access.via + " · " + locationOf(access)
+					if (layerOnly) b.classList.add("layer-edge")
+					b.title =
+						s.id +
+						"\n" +
+						access.via +
+						" · " +
+						locationOf(access) +
+						(layerOnly ? " (layer provision only)" : "")
 					b.setAttribute("aria-label", s.name + " in " + s.file)
 					if (s.issues.length) b.classList.add("flag")
 					b.onpointerenter = b.onfocus = () => {
@@ -856,6 +1087,7 @@
 					const line = document.createElementNS(svg.namespaceURI, "path")
 					line.setAttribute("d", `M${x},${y} ${curve} m${tip},-3 l${-tip},3 ${tip},3`)
 					line.style.stroke = getComputedStyle(node).getPropertyValue("--hue")
+					if (node.classList.contains("layer-edge")) line.classList.add("layer-edge")
 					if (node === active) line.classList.add("active")
 					svg.append(line)
 				}
@@ -879,10 +1111,20 @@
 						serviceId: a.target,
 						title: "→ " + byId.get(a.target).name,
 					})),
+					...current.provisions.map((p) => ({
+						...p,
+						serviceId: p.target,
+						title: "→ " + byId.get(p.target).name + " (layer)",
+					})),
 					...services.flatMap((s) =>
 						s.accesses
 							.filter((a) => a.target === current.id)
 							.map((a) => ({ ...a, serviceId: s.id, title: "← " + s.name })),
+					),
+					...services.flatMap((s) =>
+						s.provisions
+							.filter((p) => p.target === current.id)
+							.map((p) => ({ ...p, serviceId: s.id, title: "← " + s.name + " (layer)" })),
 					),
 					...consumers
 						.filter((a) => a.target === current.id)
@@ -908,7 +1150,7 @@
 				for (const item of list.slice(page, page + pageSize)) {
 					const s = byId.get(item.serviceId)
 					const row = s ? button("", () => visit(s.id, item), "row") : element("div", "", "row")
-					if (item.rule && (selectedSite?.rule ? selectedSite === item : s === current))
+					if (item === selectedSite || (item.rule && !selectedSite?.rule && s === current))
 						row.setAttribute("aria-current", "true")
 					if (item.rule === "split") {
 						row.classList.add("split")
@@ -925,14 +1167,30 @@
 						)
 						row.title = locationOf(item)
 					} else {
+						const writeLabel = item.operation
+							? (item.source === "raw-sql" ? "raw SQL " : "") +
+								item.operation +
+								" · " +
+								item.table +
+								(item.helper ? " · via " + item.helper : "")
+							: ""
 						const body = element(
 							"span",
-							item.message ||
-								(item.via
-									? item.title + " · " + item.via
-									: item.operation + " · " + item.table),
+							item.message || (item.via ? item.title + " · " + item.via : writeLabel),
 						)
-						body.append(element("code", locationOf(item)))
+						const chainText = item.callChain?.length
+							? " ← " + item.callChain.map(locationOf).join(" → ")
+							: ""
+						body.append(element("code", locationOf(item) + chainText))
+						const shared = item.table && sharedTablesByName.get(item.table)
+						if (shared && item.operation) {
+							body.append(
+								element(
+									"small",
+									`${shared.classification} · ${shared.writerCount} writers: ${shared.writers.map((w) => w.serviceName).join(", ")}`,
+								),
+							)
+						}
 						row.append(body)
 					}
 					rows.append(row)
@@ -980,6 +1238,7 @@
 						scanned: 0,
 						keys: [],
 						reads: [],
+						writes: [],
 						issues: [],
 					}
 					paths.set(path, node)
@@ -999,6 +1258,7 @@
 			for (const service of services) record(service.file, (n) => n.keys.push(service))
 			for (const read of [...consumers, ...services.flatMap((s) => s.accesses)])
 				record(read.file, (n) => n.reads.push(read))
+			for (const write of graphIndex.writeSites) record(write.file, (n) => n.writes.push(write))
 			for (const finding of findings) record(finding.file, (n) => n.issues.push(finding))
 
 			const repo = pathInfo("")
@@ -1022,16 +1282,19 @@
 				category = "files",
 				offset = 0,
 				entries = []
-			function showView(code) {
-				$("code").hidden = !code
-				$("explorer").hidden = code
-				$("show-code").setAttribute("aria-pressed", code)
-				$("show-service").setAttribute("aria-pressed", !code)
-				if (code) drawMap()
-				else draw()
+			const views = { overview: "overview", nodes: "nodes", code: "code", service: "explorer" }
+			function showView(view) {
+				for (const [name, id] of Object.entries(views)) {
+					$(id).hidden = name !== view
+					$("show-" + name).setAttribute("aria-pressed", name === view)
+				}
+				if (served && (view === "nodes" || location.hash === "#nodes"))
+					history.replaceState(null, "", view === "nodes" ? "#nodes" : "/")
+				if (view === "code") drawMap()
+				if (view === "service") draw()
+				window.scrollTo(0, 0)
 			}
-			$("show-code").onclick = () => showView(true)
-			$("show-service").onclick = () => showView(false)
+			for (const name of Object.keys(views)) $("show-" + name).onclick = () => showView(name)
 			function selectPath(n) {
 				scope = n
 				const trail = []
@@ -1161,7 +1424,7 @@
 				offset = 0
 				$("scope-filter").value = ""
 				$("scope-tabs").replaceChildren()
-				for (const [id, label] of Object.entries(metrics)) {
+				for (const [id, label] of Object.entries({ ...metrics, writes: "Write sites" })) {
 					const b = button(
 						(id === "files" ? "Paths" : label) +
 							" " +
@@ -1182,13 +1445,17 @@
 				const rows = $("breakdown")
 				rows.replaceChildren()
 				const isPath = category === "files"
-				const list = (isPath ? entries : scope[category]).filter(
-					(n) =>
+				const list = (isPath ? entries : scope[category]).filter((n) => {
+					if (category === "writes" && query.startsWith("table:"))
+						return n.table.toLowerCase() === query.slice(6)
+					return (
 						!query ||
-						[n.path, n.name, n.file, n.target, n.message].some((s) =>
+						n.attributions?.some((w) => w.owner?.toLowerCase().includes(query)) ||
+						[n.path, n.name, n.file, n.target, n.message, n.table, n.operation].some((s) =>
 							s?.toLowerCase().includes(query),
-						),
-				)
+						)
+					)
+				})
 				if (!list.length) {
 					rows.append(
 						element(
@@ -1199,7 +1466,7 @@
 									? scope.scanned
 										? "Scanned source file."
 										: "Outside the Effect scan."
-									: "No " + metrics[category].toLowerCase() + " here.",
+									: "No " + (metrics[category] || category).toLowerCase() + " here.",
 							"muted",
 						),
 					)
@@ -1222,12 +1489,40 @@
 						}
 						rows.append(row)
 					} else {
+						if (category === "writes") {
+							const row = element("div", "", "row")
+							const label =
+								(n.source === "raw-sql" ? "raw SQL " : "") +
+								n.operation +
+								" · " +
+								n.table +
+								(n.helper ? " · via " + n.helper : "")
+							const body = element("span", label)
+							body.append(element("code", locationOf(n)))
+							const owners = element("span", "", "write-owners")
+							for (const write of n.attributions) {
+								const owner = byId.get(write.owner)
+								if (!owner) continue
+								owners.append(
+									button((names.get(owner.name) ? owner.name : owner.id) + " →", () => {
+										tab = "Writes"
+										visit(owner.id, write)
+										showView("service")
+									}),
+								)
+							}
+							if (!owners.childElementCount) owners.textContent = "No static service owner"
+							row.append(body, owners)
+							rows.append(row)
+							continue
+						}
 						const service = byId.get(n.id || n.target || n.serviceId)
 						const row = button(
 							"",
 							() => {
+								tab = category === "issues" ? "Findings" : "Reads"
 								visit(service.id, n)
-								showView(false)
+								showView("service")
 							},
 							"row",
 						)
@@ -1258,15 +1553,13 @@
 					"results",
 				)
 			}
-			$("summary").textContent =
-				format(repo.files) +
-				" files · " +
-				format(files) +
-				" scanned · " +
-				format(findings.length) +
-				" findings"
 			selectPath(repo)
-			showView(!root)
+			/* overview script */
+			/* node graph */
+			showView(location.hash === "#nodes" ? "nodes" : root ? "service" : "overview")
+			window.addEventListener("hashchange", () => {
+				if (location.hash === "#nodes") showView("nodes")
+			})
 		</script>
 	</body>
 </html>

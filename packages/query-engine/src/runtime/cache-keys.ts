@@ -68,7 +68,7 @@ export function snapWindowForQueryKind(kind: string): number {
 }
 
 /** The TTL matches the snap window for each query kind. */
-export const cacheTtlForQueryKind = snapWindowForQueryKind
+export const cacheTtlForQueryKind = (kind: string): number => snapWindowForQueryKind(kind)
 
 // Numeric route policies and discovery queries can snap more coarsely than
 // the requested range. Two disjoint ranges could then have identical keys.

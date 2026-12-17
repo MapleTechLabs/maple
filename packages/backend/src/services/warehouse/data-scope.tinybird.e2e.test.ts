@@ -208,7 +208,7 @@ const viaApi = async (token: string, query: string): Promise<Answer> => {
 		body: new URLSearchParams({ q: `${query} FORMAT JSON` }),
 	})
 	if (!response.ok) return { ok: false, status: response.status, ids: [] }
-	const body = (await response.json()) as { readonly data: ReadonlyArray<{ readonly TraceId: string }> }
+	const body = await responseJson<{ readonly data: ReadonlyArray<{ readonly TraceId: string }> }>(response)
 	return { ok: true, status: response.status, ids: Arr.map(body.data, (row) => row.TraceId).sort() }
 }
 

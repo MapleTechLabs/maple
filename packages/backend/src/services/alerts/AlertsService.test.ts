@@ -1628,7 +1628,7 @@ describe("AlertsService", () => {
 				}),
 			] as ReadonlyArray<Record<string, unknown>>,
 		}
-		const failingFetch: typeof fetch = (async () => new Response("boom", { status: 500 })) as typeof fetch
+		const failingFetch: typeof fetch = async () => new Response("boom", { status: 500 })
 
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)

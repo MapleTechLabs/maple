@@ -14,7 +14,7 @@ import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import { publicSourceId } from "@maple/backend/services/integrations/integration-sources"
 import { PlanetScaleDiscoveryService } from "@maple/backend/services/integrations/PlanetScaleDiscoveryService"
-import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
 import { ScraperInternalRouter } from "./scraper-internal.http"
 
 const die = () => Effect.die(new Error("not used by the scraper target list"))
@@ -78,17 +78,10 @@ const makeHarness = Effect.fnUntraced(function* (rowCount: number) {
 	const layer = ScraperInternalRouter.pipe(
 		Layer.provide(Layer.succeed(PlanetScaleDiscoveryService, discovery)),
 		Layer.provide(
-			Layer.succeed(ScrapeTargetsService, {
-				list: die,
-				get: die,
-				create: die,
-				update: die,
-				delete: die,
-				deleteManaged: die,
+			Layer.succeed(ScrapeTargetRuntimeService, {
 				listAllEnabled: () => Effect.succeed(rows),
 				authHeaders: die,
 				recordScrapeResults: die,
-				listChecks: die,
 				probe: die,
 			}),
 		),

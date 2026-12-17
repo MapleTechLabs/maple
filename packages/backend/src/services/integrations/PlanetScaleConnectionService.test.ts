@@ -18,6 +18,7 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { FetchHttpClient } from "effect/http"
+import { makeGate } from "@maple/backend/testing/gate"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import {
 	cleanupTestDbs,
@@ -27,10 +28,11 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import { PlanetScaleConnectionService } from "./PlanetScaleConnectionService"
-import { PlanetScaleDiscoveryService } from "./PlanetScaleDiscoveryService"
+import { PlanetScaleDiscoveryCache } from "./PlanetScaleDiscoveryService"
 import { PlanetScaleWebhookService } from "./PlanetScaleWebhookService"
 import { PlanetScaleOAuthService } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { ScrapeTargetsService } from "./ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "./ScrapeTargetRuntimeService"
 
 const trackedDbs: TestDb[] = []
 const originalFetch = globalThis.fetch
@@ -58,25 +60,35 @@ const makeConfig = () =>
 
 const makeLayer = (testDb: TestDb) => {
 	const oauthLive = PlanetScaleOAuthService.layer
-	const discoveryLive = Layer.effect(PlanetScaleDiscoveryService, PlanetScaleDiscoveryService.make).pipe(
-		Layer.provide(FetchHttpClient.layer),
-		Layer.provide(oauthLive),
-	)
+	const discoveryCacheLive = PlanetScaleDiscoveryCache.layer
 	const webhooksLive = Layer.effect(PlanetScaleWebhookService, PlanetScaleWebhookService.make).pipe(
 		Layer.provide(FetchHttpClient.layer),
 		Layer.provide(oauthLive),
 	)
-	const scrapeTargetsLive = Layer.effect(ScrapeTargetsService, ScrapeTargetsService.make).pipe(
+	const scrapeTargetsLive = ScrapeTargetsService.layer
+	const scrapeTargetRuntimeLive = Layer.effect(
+		ScrapeTargetRuntimeService,
+		ScrapeTargetRuntimeService.make,
+	).pipe(
 		Layer.provide(FetchHttpClient.layer),
-		Layer.provide(Layer.mergeAll(discoveryLive, oauthLive, SupabaseOAuthService.layer)),
+		Layer.provide(Layer.mergeAll(oauthLive, SupabaseOAuthService.layer)),
 	)
 	return Layer.mergeAll(
 		Layer.effect(PlanetScaleConnectionService, PlanetScaleConnectionService.make).pipe(
 			Layer.provide(FetchHttpClient.layer),
-			Layer.provide(Layer.mergeAll(scrapeTargetsLive, discoveryLive, webhooksLive, oauthLive)),
+			Layer.provide(
+				Layer.mergeAll(
+					scrapeTargetsLive,
+					scrapeTargetRuntimeLive,
+					discoveryCacheLive,
+					webhooksLive,
+					oauthLive,
+				),
+			),
 		),
 		webhooksLive,
 		scrapeTargetsLive,
+		scrapeTargetRuntimeLive,
 		oauthLive,
 	).pipe(Layer.provide(testDb.layer), Layer.provide(EnvTestLive), Layer.provide(makeConfig()))
 }
@@ -94,6 +106,7 @@ const CALLBACK_URL = "https://api.example.com/api/integrations/planetscale/callb
  */
 const stubPlanetScaleApi = (options?: {
 	readonly deny?: Record<string, number>
+	readonly onRequest?: (url: string) => void
 	readonly calls?: Array<{ url: string; authorization: string | null }>
 	readonly organizations?: ReadonlyArray<{ id: string; name: string }>
 	/**
@@ -121,6 +134,7 @@ const stubPlanetScaleApi = (options?: {
 			init?.headers ?? (typeof input === "object" && "headers" in input ? input.headers : undefined),
 		)
 		options?.calls?.push({ url: requestUrl, authorization: headers.get("authorization") })
+		options?.onRequest?.(requestUrl)
 		if (Str.includes("/oauth/token")(requestUrl)) {
 			return new Response(
 				JSON.stringify({
@@ -876,7 +890,7 @@ describe("PlanetScaleConnectionService", () => {
 
 		return Effect.gen(function* () {
 			const service = yield* PlanetScaleConnectionService
-			const scrapeTargets = yield* ScrapeTargetsService
+			const scrapeTargetRuntime = yield* ScrapeTargetRuntimeService
 			const orgId = asOrgId("org_1")
 			yield* storeGrant(orgId)
 			const bound = yield* service.finalizeOrgSelection(orgId, { organization: "acme" })
@@ -884,7 +898,7 @@ describe("PlanetScaleConnectionService", () => {
 			yield* Effect.promise(() =>
 				executeSql(testDb, "UPDATE scrape_targets SET enabled = true WHERE id = $1", [targetId]),
 			)
-			const scraped = scrapeTargets
+			const scraped = scrapeTargetRuntime
 				.listAllEnabled()
 				.pipe(Effect.map((rows) => Arr.some(rows, (row) => row.id === targetId)))
 			assert.isTrue(yield* scraped)
@@ -1000,6 +1014,41 @@ describe("PlanetScaleConnectionService", () => {
 				assert.isNotNull(after.secret)
 				assert.isAbove((after.secret ?? "").length, 0)
 				assert.match(after.path ?? "", /^\/api\/integrations\/planetscale\/webhook\//)
+			}).pipe(
+				Effect.provideService(FetchHttpClient.Fetch, stub),
+				Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
+			)
+		},
+	)
+
+	it.effect(
+		"finalizeOrgSelection fires exactly one initial probe for a newly created managed target",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const calls: Array<{ url: string; authorization: string | null }> = []
+			const metricsRequested = makeGate()
+			const isMetrics = Str.includes("/v1/organizations/acme/metrics")
+			const stub = stubPlanetScaleApi({
+				calls,
+				onRequest: (url) => {
+					if (isMetrics(url)) metricsRequested.resolve()
+				},
+			})
+
+			return Effect.gen(function* () {
+				const service = yield* PlanetScaleConnectionService
+				const orgId = asOrgId("org_1")
+
+				yield* storeGrant(orgId)
+				const status = yield* service.finalizeOrgSelection(orgId, { organization: "acme" })
+				assert.isNotNull(status.scrapeTarget)
+				assert.isFalse(status.scrapeTarget?.enabled ?? true)
+
+				yield* Effect.promise(() => metricsRequested.promise)
+
+				const metricsCalls = Arr.filter(calls, (call) => isMetrics(call.url))
+				assert.strictEqual(metricsCalls.length, 1)
+				assert.strictEqual(metricsCalls[0]?.authorization, "Bearer ps-access-token")
 			}).pipe(
 				Effect.provideService(FetchHttpClient.Fetch, stub),
 				Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),

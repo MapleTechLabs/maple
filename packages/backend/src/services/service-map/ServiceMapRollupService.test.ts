@@ -8,7 +8,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { EdgeCacheService, makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import { Env } from "@maple/backend/platform/Env"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { configResolvingWarehouse, makeOrgConfigProbe } from "@maple/backend/testing/org-config-probe"
 import {
@@ -132,7 +132,7 @@ describe("ServiceMapRollupService", () => {
 						Layer.provide(
 							Layer.mergeAll(
 								Layer.succeed(WarehouseQueryService, warehouse),
-								OrgClickHouseSettingsService.layer,
+								OrgClickHouseRuntimeConfig.layer,
 							),
 						),
 						Layer.provide(
@@ -184,7 +184,7 @@ describe("ServiceMapRollupService", () => {
 				Effect.provide(
 					Layer.effect(ServiceMapRollupService, ServiceMapRollupService.make).pipe(
 						Layer.provide(warehouse),
-						Layer.provideMerge(probe.orgChSettingsLive),
+						Layer.provideMerge(probe.orgChRuntimeConfigLive),
 						Layer.provide(Layer.mergeAll(testDb.layer, envLive, probe.edgeCacheLive)),
 					),
 				),

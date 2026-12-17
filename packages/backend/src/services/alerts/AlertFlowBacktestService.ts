@@ -31,8 +31,9 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { validateAlertFlow } from "./alert-flow-validation"
 import { makePersistenceError } from "./alert-persistence"
-import { AlertFlowsService } from "./AlertFlowsService"
 import { AlertRuntime } from "./AlertRuntime"
 
 const DAY_MS = 86_400_000
@@ -81,7 +82,7 @@ export class AlertFlowBacktestService extends Context.Service<
 		const database = yield* Database
 		const warehouse = yield* WarehouseQueryService
 		const runtime = yield* AlertRuntime
-		const flows = yield* AlertFlowsService
+		const featureFlags = yield* OrganizationFeatureFlagsService
 		const dbExecute = makeDbExecute(database, "AlertFlowBacktestService", makePersistenceError)
 
 		/** New versions of the gated services, or null when they cannot be read (the gate then passes). */
@@ -148,7 +149,7 @@ export class AlertFlowBacktestService extends Context.Service<
 				"maple.alert_flow.nodes": graph.nodes.length,
 				"maple.alert_flow.backtest_days": window,
 			})
-			const validation = yield* flows.validate(orgId, graph)
+			const validation = yield* validateAlertFlow(dbExecute, featureFlags, orgId, graph)
 			if (!validation.valid)
 				return yield* new AlertFlowInvalidError({
 					message: `The flow has ${validation.issues.length} problem${validation.issues.length === 1 ? "" : "s"}; fix them before backtesting.`,
@@ -252,7 +253,5 @@ export class AlertFlowBacktestService extends Context.Service<
 		return { backtest } satisfies AlertFlowBacktestServiceApi
 	}),
 }) {
-	static readonly layer = Layer.effect(this, this.make).pipe(
-		Layer.provide(Layer.mergeAll(WarehouseQueryService.layer, AlertFlowsService.layer)),
-	)
+	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(WarehouseQueryService.layer))
 }

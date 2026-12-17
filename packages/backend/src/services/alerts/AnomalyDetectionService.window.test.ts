@@ -24,7 +24,7 @@ import { formatWarehouseDateTime } from "@maple/query-engine"
 import { Env } from "@maple/backend/platform/Env"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { compiledQueryOf } from "@maple/query-engine/execution"
 import { AnomalyDetectionService } from "./AnomalyDetectionService"
@@ -77,10 +77,7 @@ const makeLayer = (testDb: TestDb, warehouse: WarehouseQueryServiceApi) =>
 	Layer.effect(AnomalyDetectionService, AnomalyDetectionService.make).pipe(
 		Layer.provide(InvestigationStarter.layer),
 		Layer.provide(
-			Layer.mergeAll(
-				Layer.succeed(WarehouseQueryService, warehouse),
-				OrgClickHouseSettingsService.layer,
-			),
+			Layer.mergeAll(Layer.succeed(WarehouseQueryService, warehouse), OrgClickHouseRuntimeConfig.layer),
 		),
 		Layer.provide(
 			Layer.mergeAll(

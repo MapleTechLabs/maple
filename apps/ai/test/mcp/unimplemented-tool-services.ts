@@ -7,6 +7,7 @@ import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
 import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
 import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
 import { AlertIncidentAckService } from "@maple/backend/services/alerts/AlertIncidentAckService"
+import { AlertIncidentResolver } from "@maple/backend/services/alerts/AlertIncidentResolver"
 import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
 import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
 import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
@@ -33,6 +34,7 @@ import { ExternalDataSourceService } from "@maple/backend/services/data-sources/
 import { RailwayMetricsService } from "@maple/backend/services/integrations/RailwayMetricsService"
 import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
 import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
 import { SearchConsoleService } from "@maple/backend/services/integrations/SearchConsoleService"
 import { VcsCommitService } from "@maple/backend/services/integrations/vcs/VcsCommitService"
 import { VcsSourceService } from "@maple/backend/services/integrations/vcs/VcsSourceService"
@@ -66,6 +68,7 @@ export const unimplementedMcpToolServices = Layer.mergeAll(
 	Layer.mock(AlertDestinationsService)({}),
 	Layer.mock(AlertReadModelsService)({}),
 	Layer.mock(AlertIncidentAckService)({}),
+	Layer.mock(AlertIncidentResolver)({}),
 	Layer.mock(AlertIncidentPagesService)({}),
 	Layer.mock(AlertRulesService)({}),
 	Layer.mock(EscalationChainsService)({}),
@@ -92,6 +95,7 @@ export const unimplementedMcpToolServices = Layer.mergeAll(
 	Layer.mock(RailwayMetricsService)({}),
 	Layer.mock(VercelIntegrationService)({}),
 	Layer.mock(ScrapeTargetsService)({}),
+	Layer.mock(ScrapeTargetRuntimeService)({}),
 	Layer.mock(SearchConsoleService)({}),
 	Layer.mock(VcsCommitService)({}),
 	Layer.mock(VcsSourceService)({}),

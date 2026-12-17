@@ -48,7 +48,7 @@ import { InvestigationStarter } from "@maple/backend/services/errors/Investigati
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { issueSeverityFromAlert } from "@maple/backend/services/errors/severity-map"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
@@ -174,11 +174,11 @@ export interface AnomalyDetectionServiceApi {
 const make: Effect.Effect<
 	AnomalyDetectionServiceApi,
 	never,
-	Database | WarehouseQueryService | OrgClickHouseSettingsService | EdgeCacheService | InvestigationStarter
+	Database | WarehouseQueryService | OrgClickHouseRuntimeConfig | EdgeCacheService | InvestigationStarter
 > = Effect.gen(function* () {
 	const database = yield* Database
 	const warehouse = yield* WarehouseQueryService
-	const orgChSettings = yield* OrgClickHouseSettingsService
+	const orgChSettings = yield* OrgClickHouseRuntimeConfig
 	const edgeCache = yield* EdgeCacheService
 	// Starts the investigation agent when an incident opens (org opt-in).
 	const starter = yield* InvestigationStarter
@@ -618,7 +618,7 @@ export class AnomalyDetectionService extends Context.Service<
 		Layer.provide(
 			Layer.mergeAll(
 				WarehouseQueryService.layer,
-				OrgClickHouseSettingsService.layer,
+				OrgClickHouseRuntimeConfig.layer,
 				InvestigationStarter.layer,
 			),
 		),

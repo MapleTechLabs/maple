@@ -521,7 +521,8 @@ describe("AlertsService new group open", () => {
 })
 
 describe("AlertsService group batch failure", () => {
-	const lost = Exit.fail(
+	type BatchExit = Exit.Exit<void, AlertRuleClaimLostError | DatabaseError>
+	const lost: BatchExit = Exit.fail(
 		new AlertRuleClaimLostError({
 			message: "re-claimed",
 			ruleId: Schema.decodeSync(AlertRuleId)("00000000-0000-4000-8000-000000000020"),
@@ -529,7 +530,7 @@ describe("AlertsService group batch failure", () => {
 			currentClaimAt: 2,
 		}),
 	)
-	const broken = Exit.fail(new DatabaseError({ message: "write failed", cause: null }))
+	const broken: BatchExit = Exit.fail(new DatabaseError({ message: "write failed", cause: null }))
 
 	it("raises a lost claim over an earlier sibling's failure, so the new owner's state gets no error", () => {
 		assert.deepStrictEqual(batchFailure([Exit.void, broken, lost]), Option.some(lost))

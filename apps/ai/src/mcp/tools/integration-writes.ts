@@ -12,6 +12,10 @@ import { ScrapeIntervalSeconds } from "@maple/primitives"
 import { redactUrlSecrets } from "@maple/domain/url-redaction"
 import { RailwayMetricsService } from "@maple/backend/services/integrations/RailwayMetricsService"
 import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
+import {
+	ScrapeTargetRuntimeService,
+	createAndProbeScrapeTarget,
+} from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
 import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
 import { McpInvalidInputError, McpQueryError, McpUnavailableError, type McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
@@ -345,6 +349,7 @@ export function registerIntegrationWriteTools(server: McpToolRegistrar) {
 			handler: Effect.fn("McpTool.createScrapeTarget")(function* (params) {
 				const tenant = yield* CurrentMcpTenant
 				const targets = yield* ScrapeTargetsService
+				const runtime = yield* ScrapeTargetRuntimeService
 				const interval =
 					params.interval_seconds === undefined
 						? undefined
@@ -357,38 +362,38 @@ export function registerIntegrationWriteTools(server: McpToolRegistrar) {
 										}),
 								),
 							)
-				const created = yield* targets
-					.create(
-						tenant.orgId,
-						new CreateScrapeTargetRequest({
-							name: params.name,
-							url: params.url,
-							targetType: "prometheus",
-							authType: "none",
-							...(params.service === undefined ? undefined : { serviceName: params.service }),
-							...(interval === undefined ? undefined : { scrapeIntervalSeconds: interval }),
-						}),
-					)
-					.pipe(
-						Effect.catchTags({
-							"@maple/http/errors/ScrapeTargetValidationError": (error) =>
-								Effect.fail(
-									new McpInvalidInputError({ message: error.message, parameter: "url" }),
-								),
-							"@maple/http/errors/ScrapeTargetLimitReachedError": (error) =>
-								Effect.fail(
-									new McpUnavailableError({
-										message: error.message,
-										capability: "scrape_target_limit",
-									}),
-								),
-						}),
-						Effect.mapError((error) =>
-							Schema.is(McpInvalidInputError)(error) || Schema.is(McpUnavailableError)(error)
-								? error
-								: queryError("manage_scrape_target")(error),
-						),
-					)
+				const created = yield* createAndProbeScrapeTarget(
+					targets,
+					runtime,
+					tenant.orgId,
+					new CreateScrapeTargetRequest({
+						name: params.name,
+						url: params.url,
+						targetType: "prometheus",
+						authType: "none",
+						...(params.service === undefined ? undefined : { serviceName: params.service }),
+						...(interval === undefined ? undefined : { scrapeIntervalSeconds: interval }),
+					}),
+				).pipe(
+					Effect.catchTags({
+						"@maple/http/errors/ScrapeTargetValidationError": (error) =>
+							Effect.fail(
+								new McpInvalidInputError({ message: error.message, parameter: "url" }),
+							),
+						"@maple/http/errors/ScrapeTargetLimitReachedError": (error) =>
+							Effect.fail(
+								new McpUnavailableError({
+									message: error.message,
+									capability: "scrape_target_limit",
+								}),
+							),
+					}),
+					Effect.mapError((error) =>
+						Schema.is(McpInvalidInputError)(error) || Schema.is(McpUnavailableError)(error)
+							? error
+							: queryError("manage_scrape_target")(error),
+					),
+				)
 				return { action: "created" as const, target: toRow(created) }
 			}),
 			render: (output) => renderTarget(`Scrape target ${output.action}`, output.target),

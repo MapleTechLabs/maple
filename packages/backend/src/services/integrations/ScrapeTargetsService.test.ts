@@ -1,8 +1,24 @@
 import { FetchHttpClient } from "effect/http"
+import { makeGate } from "@maple/backend/testing/gate"
 import { nth } from "@maple/backend/testing/nth"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str, DateTime, Option } from "effect"
+import {
+	Array as Arr,
+	ConfigProvider,
+	DateTime,
+	Deferred,
+	Effect,
+	Exit,
+	Fiber,
+	Layer,
+	Logger,
+	Option,
+	References,
+	Schema,
+	Scope,
+	String as Str,
+} from "effect"
 import { TestClock } from "effect/testing"
 import {
 	CreateScrapeTargetRequest,
@@ -21,22 +37,21 @@ import {
 	makeStatementRecorder,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import { PlanetScaleDiscoveryService } from "./PlanetScaleDiscoveryService"
+import { PlanetScaleDiscoveryCache } from "./PlanetScaleDiscoveryService"
 import { PlanetScaleOAuthService } from "@maple/backend/services/auth/PlanetScaleOAuthService"
+import { MAX_SCRAPE_TARGETS_PER_ORG, ScrapeTargetsService } from "./ScrapeTargetsService"
 import {
-	MAX_SCRAPE_TARGETS_PER_ORG,
-	ScrapeTargetsService,
+	ScrapeTargetRuntimeService,
+	createAndProbeScrapeTarget,
 	summarizeScrapeResults,
-} from "./ScrapeTargetsService"
+} from "./ScrapeTargetRuntimeService"
 
 const trackedDbs: TestDb[] = []
 const originalFetch = globalThis.fetch
 
-// create() forks a detached probe that uses the global fetch; stub it before
-// EVERY test (afterEach restores the real fetch, so a module-level stub would
-// only protect the first test) so the tests never touch the real network.
+// Keep probe traffic local unless a test supplies its own fetch implementation.
 beforeEach(() => {
-	globalThis.fetch = (async () => new Response("ok", { status: 200 })) as typeof fetch
+	globalThis.fetch = async () => new Response("ok", { status: 200 })
 })
 
 afterEach(async () => {
@@ -61,18 +76,33 @@ const makeConfig = () =>
 
 const makeLayer = (testDb: TestDb) => {
 	const oauthLive = PlanetScaleOAuthService.layer
-	return Layer.effect(ScrapeTargetsService, ScrapeTargetsService.make).pipe(
+	const targetsLive = ScrapeTargetsService.layer
+	const runtimeLive = Layer.effect(ScrapeTargetRuntimeService, ScrapeTargetRuntimeService.make).pipe(
 		Layer.provide(FetchHttpClient.layer),
-		Layer.provide(
-			Layer.mergeAll(
-				Layer.effect(PlanetScaleDiscoveryService, PlanetScaleDiscoveryService.make).pipe(
-					Layer.provide(FetchHttpClient.layer),
-					Layer.provide(oauthLive),
-				),
-				oauthLive,
-				SupabaseOAuthService.layer,
-			),
-		),
+		Layer.provide(Layer.mergeAll(oauthLive, SupabaseOAuthService.layer)),
+	)
+	return Layer.mergeAll(targetsLive, runtimeLive).pipe(
+		Layer.provide(testDb.layer),
+		Layer.provide(EnvTestLive),
+		Layer.provide(makeConfig()),
+	)
+}
+
+/** Management-only layer: zero provider OAuth services and zero HTTP probe clients. */
+const makeManagementOnlyLayer = (testDb: TestDb, invalidated: Array<string>) => {
+	const observedCache = Layer.effect(
+		PlanetScaleDiscoveryCache,
+		Effect.gen(function* () {
+			const cache = yield* PlanetScaleDiscoveryCache.make
+			return {
+				...cache,
+				invalidate: (id: string) =>
+					cache.invalidate(id).pipe(Effect.tap(() => Effect.sync(() => void invalidated.push(id)))),
+			}
+		}),
+	)
+	return Layer.effect(ScrapeTargetsService, ScrapeTargetsService.make).pipe(
+		Layer.provide(observedCache),
 		Layer.provide(testDb.layer),
 		Layer.provide(EnvTestLive),
 		Layer.provide(makeConfig()),
@@ -88,6 +118,7 @@ describe("ScrapeTargetsService", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const target = yield* service.create(
 				asOrgId("org_1"),
 				new CreateScrapeTargetRequest({
@@ -99,10 +130,10 @@ describe("ScrapeTargetsService", () => {
 				}),
 			)
 			const row = Option.getOrThrow(
-				Arr.findFirst(yield* service.listAllEnabled(), (candidate) => candidate.id === target.id),
+				Arr.findFirst(yield* runtime.listAllEnabled(), (candidate) => candidate.id === target.id),
 			)
 
-			const headers = yield* service.authHeaders(row)
+			const headers = yield* runtime.authHeaders(row)
 			assert.deepStrictEqual(headers, { Authorization: "Bearer stored-token" })
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
@@ -213,6 +244,7 @@ describe("ScrapeTargetsService", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const create = (name: string) =>
 				service.create(
 					asOrgId("org_1"),
@@ -232,7 +264,7 @@ describe("ScrapeTargetsService", () => {
 				),
 			)
 			assert.deepStrictEqual(
-				Arr.map(yield* service.listAllEnabled(), (row) => row.id),
+				Arr.map(yield* runtime.listAllEnabled(), (row) => row.id),
 				[live.id],
 			)
 		}).pipe(Effect.provide(makeLayer(testDb)))
@@ -242,6 +274,7 @@ describe("ScrapeTargetsService", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const target = yield* service.create(
 				asOrgId("org_1"),
 				new CreateScrapeTargetRequest({
@@ -256,7 +289,7 @@ describe("ScrapeTargetsService", () => {
 					target.id,
 				]),
 			)
-			const rows = yield* service.listAllEnabled()
+			const rows = yield* runtime.listAllEnabled()
 			assert.deepStrictEqual(
 				Arr.map(rows, (row) => [row.id, row.labelsJson]),
 				[[target.id, { team: 7 }]],
@@ -268,6 +301,7 @@ describe("ScrapeTargetsService", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const orgId = asOrgId("org_1")
 			const target = yield* service.create(
 				orgId,
@@ -279,7 +313,7 @@ describe("ScrapeTargetsService", () => {
 			)
 
 			const scrapedAt = 1750000000000
-			yield* service.recordScrapeResults([{ targetId: target.id, scrapedAt, error: null }])
+			yield* runtime.recordScrapeResults([{ targetId: target.id, scrapedAt, error: null }])
 
 			const updated = yield* service.get(orgId, target.id)
 			assert.strictEqual(updated.lastScrapeAt, DateTime.formatIso(DateTime.makeUnsafe(scrapedAt)))
@@ -291,6 +325,7 @@ describe("ScrapeTargetsService", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const orgId = asOrgId("org_1")
 			const target = yield* service.create(
 				orgId,
@@ -302,10 +337,10 @@ describe("ScrapeTargetsService", () => {
 			)
 
 			const goodScrapeAt = 1750000000000
-			yield* service.recordScrapeResults([
+			yield* runtime.recordScrapeResults([
 				{ targetId: target.id, scrapedAt: goodScrapeAt, error: null },
 			])
-			yield* service.recordScrapeResults([
+			yield* runtime.recordScrapeResults([
 				{ targetId: target.id, scrapedAt: goodScrapeAt + 15_000, error: "HTTP 503" },
 			])
 
@@ -314,7 +349,7 @@ describe("ScrapeTargetsService", () => {
 			assert.strictEqual(updated.lastScrapeError, "HTTP 503")
 
 			// A later success clears the error again.
-			yield* service.recordScrapeResults([
+			yield* runtime.recordScrapeResults([
 				{ targetId: target.id, scrapedAt: goodScrapeAt + 30_000, error: null },
 			])
 			const recovered = yield* service.get(orgId, target.id)
@@ -330,6 +365,7 @@ describe("ScrapeTargetsService", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const orgId = asOrgId("org_1")
 			const create = (name: string) =>
 				service.create(
@@ -354,13 +390,13 @@ describe("ScrapeTargetsService", () => {
 					),
 				).pipe(Effect.map((result) => nth(result.rows, 0)))
 
-			yield* service.recordScrapeResults([{ targetId: api.id, scrapedAt: 1750000000000, error: null }])
+			yield* runtime.recordScrapeResults([{ targetId: api.id, scrapedAt: 1750000000000, error: null }])
 			const healthy = yield* readSource()
 			assert.isNotNull(healthy.last_poll_ok_at)
 			assert.isNull(healthy.last_poll_error)
 			assert.isNull(healthy.poll_resources)
 
-			yield* service.recordScrapeResults([
+			yield* runtime.recordScrapeResults([
 				{ targetId: api.id, scrapedAt: 1750000015000, error: "HTTP 503" },
 			])
 			assert.strictEqual((yield* readSource()).last_poll_error, "HTTP 503")
@@ -372,7 +408,7 @@ describe("ScrapeTargetsService", () => {
 					[api.id, worker.id],
 				),
 			)
-			yield* service.recordScrapeResults([
+			yield* runtime.recordScrapeResults([
 				{ targetId: api.id, scrapedAt: 1750000030000, error: null },
 				{ targetId: worker.id, scrapedAt: 1750000030000, error: "HTTP 401" },
 			])
@@ -380,7 +416,7 @@ describe("ScrapeTargetsService", () => {
 			assert.strictEqual(shared.last_poll_error, "worker: HTTP 401")
 			assert.deepStrictEqual(shared.poll_resources, { total: 2, unhealthy: 1 })
 
-			yield* service.recordScrapeResults([
+			yield* runtime.recordScrapeResults([
 				{ targetId: worker.id, scrapedAt: 1750000045000, error: null },
 			])
 			const recovered = yield* readSource()
@@ -394,7 +430,7 @@ describe("ScrapeTargetsService", () => {
 					[worker.id],
 				),
 			)
-			yield* service.recordScrapeResults([
+			yield* runtime.recordScrapeResults([
 				{ targetId: worker.id, scrapedAt: 1750000200000, error: "HTTP 500" },
 			])
 			assert.isNull((yield* readSource()).last_poll_error)
@@ -408,7 +444,7 @@ describe("ScrapeTargetsService", () => {
 			)
 			const before = yield* readSource()
 			yield* TestClock.adjust("2 minutes")
-			yield* service.recordScrapeResults([{ targetId: api.id, scrapedAt: 1750000300000, error: null }])
+			yield* runtime.recordScrapeResults([{ targetId: api.id, scrapedAt: 1750000300000, error: null }])
 			assert.deepStrictEqual(yield* readSource(), before)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
@@ -417,6 +453,7 @@ describe("ScrapeTargetsService", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const orgId = asOrgId("org_1")
 			const target = yield* service.create(
 				orgId,
@@ -429,7 +466,7 @@ describe("ScrapeTargetsService", () => {
 
 			const unknownId = Schema.decodeSync(ScrapeTargetId)("99999999-9999-4999-8999-999999999999")
 			const scrapedAt = 1750000000000
-			yield* service.recordScrapeResults([
+			yield* runtime.recordScrapeResults([
 				{ targetId: unknownId, scrapedAt, error: null },
 				{ targetId: target.id, scrapedAt, error: null },
 			])
@@ -444,13 +481,12 @@ describe("ScrapeTargetsService", () => {
 		const recorder = makeStatementRecorder()
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const orgId = asOrgId("org_1")
 			// One source for all six, as a PlanetScale connection's branch targets share one.
 			const sourceId = yield* Effect.promise(() =>
 				insertTestSource(testDb, { orgId, platform: "prometheus" }),
 			)
-			// Seeded with SQL, not create(), whose background probe would run its own
-			// recordScrapeResults alongside the one under test.
 			const targets = yield* Effect.forEach(
 				["ok", "failing", "stale", "t4", "t5", "t6"],
 				(name, index) => {
@@ -487,7 +523,7 @@ describe("ScrapeTargetsService", () => {
 				]),
 			)
 
-			yield* service
+			yield* runtime
 				.recordScrapeResults([
 					{ targetId: ok.id, scrapedAt, error: null },
 					{ targetId: failing.id, scrapedAt, error: null },
@@ -521,7 +557,6 @@ describe("ScrapeTargetsService", () => {
 
 	it.effect("creates a PlanetScale target with a derived discovery URL and forced token auth", () => {
 		const testDb = createTestDb(trackedDbs)
-		globalThis.fetch = (async () => new Response("ok", { status: 200 })) as typeof fetch
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
 			const target = yield* service.create(
@@ -598,9 +633,9 @@ describe("ScrapeTargetsService", () => {
 
 	it.effect("prefixes sub-target failures with the branch key in lastScrapeError", () => {
 		const testDb = createTestDb(trackedDbs)
-		globalThis.fetch = (async () => new Response("ok", { status: 200 })) as typeof fetch
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const orgId = asOrgId("org_1")
 			const target = yield* service.create(
 				orgId,
@@ -612,7 +647,7 @@ describe("ScrapeTargetsService", () => {
 				}),
 			)
 
-			yield* service.recordScrapeResults([
+			yield* runtime.recordScrapeResults([
 				{
 					targetId: target.id,
 					scrapedAt: 1750000000000,
@@ -624,7 +659,7 @@ describe("ScrapeTargetsService", () => {
 			assert.strictEqual(failed.lastScrapeError, "[branch:branch-1] HTTP 503")
 
 			// Any branch success clears the rollup error.
-			yield* service.recordScrapeResults([
+			yield* runtime.recordScrapeResults([
 				{ targetId: target.id, scrapedAt: 1750000015000, error: null, subTargetKey: "branch-2" },
 			])
 			const recovered = yield* service.get(orgId, target.id)
@@ -636,6 +671,7 @@ describe("ScrapeTargetsService", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const orgId = asOrgId("org_1")
 			const target = yield* service.create(
 				orgId,
@@ -648,7 +684,7 @@ describe("ScrapeTargetsService", () => {
 
 			const scrapedAt = 1750000000000
 			yield* TestClock.setTime(scrapedAt + 30_000)
-			yield* service.recordScrapeResults([
+			yield* runtime.recordScrapeResults([
 				{
 					targetId: target.id,
 					scrapedAt,
@@ -700,6 +736,7 @@ describe("ScrapeTargetsService", () => {
 		const fetchStub = (async () => new Response("up 1\n", { status: 200 })) as typeof fetch
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const orgId = asOrgId("org_1")
 			const target = yield* service.create(
 				orgId,
@@ -711,7 +748,7 @@ describe("ScrapeTargetsService", () => {
 			)
 
 			yield* TestClock.setTime(1750000000000)
-			const probed = yield* service
+			const probed = yield* runtime
 				.probe(orgId, target.id)
 				.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub))
 			assert.isTrue(probed.success)
@@ -726,6 +763,7 @@ describe("ScrapeTargetsService", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const orgId = asOrgId("org_1")
 			const target = yield* service.create(
 				orgId,
@@ -740,12 +778,13 @@ describe("ScrapeTargetsService", () => {
 				throw new Error("socket exploded")
 			}) as typeof fetch
 
-			const probed = yield* service
+			const probed = yield* runtime
 				.probe(orgId, target.id)
 				.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub))
 			assert.isFalse(probed.success)
 			assert.strictEqual(probed.lastScrapeError, "socket exploded")
 			assert.notInclude(probed.lastScrapeError ?? "", "ScrapeTargetsService.ts")
+			assert.notInclude(probed.lastScrapeError ?? "", "ScrapeTargetRuntimeService.ts")
 
 			const checks = yield* service.listChecks(orgId, target.id, {})
 			assert.lengthOf(checks, 0)
@@ -756,6 +795,7 @@ describe("ScrapeTargetsService", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const orgId = asOrgId("org_1")
 			const target = yield* service.create(
 				orgId,
@@ -766,9 +806,8 @@ describe("ScrapeTargetsService", () => {
 				}),
 			)
 
-			globalThis.fetch = (async () =>
-				new Response("<html>login</html>", { status: 200 })) as typeof fetch
-			const probed = yield* service.probe(orgId, target.id)
+			globalThis.fetch = async () => new Response("<html>login</html>", { status: 200 })
+			const probed = yield* runtime.probe(orgId, target.id)
 			assert.isFalse(probed.success)
 			assert.strictEqual(probed.lastScrapeError, "Response contained no Prometheus metrics")
 		}).pipe(Effect.provide(makeLayer(testDb)))
@@ -778,6 +817,7 @@ describe("ScrapeTargetsService", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const orgId = asOrgId("org_1")
 			const target = yield* service.create(
 				orgId,
@@ -801,7 +841,7 @@ describe("ScrapeTargetsService", () => {
 					}),
 					{ status: 200 },
 				)) as typeof fetch
-			const probed = yield* service
+			const probed = yield* runtime
 				.probe(orgId, target.id)
 				.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub))
 			assert.isTrue(probed.success)
@@ -813,6 +853,7 @@ describe("ScrapeTargetsService", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const orgId = asOrgId("org_1")
 			const target = yield* service.create(
 				orgId,
@@ -825,7 +866,7 @@ describe("ScrapeTargetsService", () => {
 
 			const now = 1750000000000
 			yield* TestClock.setTime(now)
-			yield* service.recordScrapeResults([
+			yield* runtime.recordScrapeResults([
 				{ targetId: target.id, scrapedAt: now - 25 * 60 * 60 * 1000, error: null },
 				{ targetId: target.id, scrapedAt: now - 60 * 60 * 1000, error: null },
 			])
@@ -847,6 +888,7 @@ describe("ScrapeTargetsService", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const orgId = asOrgId("org_1")
 			const target = yield* service.create(
 				orgId,
@@ -862,7 +904,7 @@ describe("ScrapeTargetsService", () => {
 			// Sequential application semantics: the last success sets lastScrapeAt and
 			// clears the error, then a later failure re-sets the error while leaving
 			// lastScrapeAt on the last good scrape.
-			yield* service.recordScrapeResults([
+			yield* runtime.recordScrapeResults([
 				{ targetId: target.id, scrapedAt: now - 3000, error: "first boom" },
 				{ targetId: target.id, scrapedAt: now - 2000, error: null },
 				{ targetId: target.id, scrapedAt: now - 1000, error: "later boom" },
@@ -990,6 +1032,7 @@ describe("ScrapeTargetsService", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
 			const orgId = asOrgId("org_1")
 			const target = yield* service.create(
 				orgId,
@@ -1049,9 +1092,9 @@ describe("ScrapeTargetsService", () => {
 			assert.strictEqual(moved.url, "https://other.example.com/metrics")
 			assert.isTrue(moved.hasCredentials)
 			const row = Option.getOrThrow(
-				Arr.findFirst(yield* service.listAllEnabled(), (candidate) => candidate.id === target.id),
+				Arr.findFirst(yield* runtime.listAllEnabled(), (candidate) => candidate.id === target.id),
 			)
-			assert.deepStrictEqual(yield* service.authHeaders(row), { Authorization: "Bearer fresh-token" })
+			assert.deepStrictEqual(yield* runtime.authHeaders(row), { Authorization: "Bearer fresh-token" })
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
@@ -1158,6 +1201,326 @@ describe("ScrapeTargetsService", () => {
 			assert.lengthOf((yield* service.list(orgId)).targets, 1)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
+
+	it.effect(
+		"constructs management and deletion without provider OAuth or a probe HTTP client and preserves discovery invalidation",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const invalidated: Array<string> = []
+			const fetchCalls: Array<string> = []
+			globalThis.fetch = async (input: string | URL | Request) => {
+				fetchCalls.push(
+					typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
+				)
+				return new Response("up 1\n", { status: 200 })
+			}
+
+			return Effect.gen(function* () {
+				const service = yield* ScrapeTargetsService
+				const orgId = asOrgId("org_1")
+
+				const prom = yield* service.create(
+					orgId,
+					new CreateScrapeTargetRequest({
+						name: "Isolated Prometheus",
+						url: "https://metrics.example.com/metrics",
+						authType: "bearer",
+						authCredentials: JSON.stringify({ token: "isolated-secret" }),
+					}),
+				)
+				const ps = yield* service.create(
+					orgId,
+					new CreateScrapeTargetRequest({
+						name: "Isolated PlanetScale",
+						targetType: "planetscale",
+						organization: "acme",
+						authType: "planetscale_oauth",
+						enabled: false,
+					}),
+					{ allowManaged: true },
+				)
+
+				// Management-only create performs no HTTP probe.
+				assert.deepStrictEqual(fetchCalls, [])
+				assert.lengthOf((yield* service.list(orgId)).targets, 2)
+				assert.lengthOf(yield* service.listChecks(orgId, prom.id, {}), 0)
+
+				// Updating a PlanetScale target invalidates discovery cache; updating Prometheus does not.
+				yield* service.update(orgId, prom.id, new UpdateScrapeTargetRequest({ enabled: false }))
+				assert.deepStrictEqual(invalidated, [])
+
+				yield* service.update(
+					orgId,
+					ps.id,
+					new UpdateScrapeTargetRequest({ includeBranches: ["main"] }),
+					{ allowManaged: true },
+				)
+				assert.deepStrictEqual(invalidated, [ps.id])
+
+				// Managed ownership and tenant isolation hold without runtime dependencies.
+				yield* Effect.promise(() =>
+					executeSql(testDb, "UPDATE scrape_targets SET managed_by = $1 WHERE id = $2", [
+						"planetscale:conn_iso",
+						ps.id,
+					]),
+				)
+				const crossOrgDelete = yield* service.delete(asOrgId("org_2"), prom.id).pipe(Effect.flip)
+				assert.strictEqual(crossOrgDelete._tag, "@maple/http/errors/ScrapeTargetNotFoundError")
+				const managedDelete = yield* service.delete(orgId, ps.id).pipe(Effect.flip)
+				assert.strictEqual(managedDelete._tag, "@maple/http/errors/ScrapeTargetValidationError")
+
+				// Both delete and deleteManaged invalidate discovery and remove the rows.
+				yield* service.delete(orgId, prom.id)
+				yield* service.deleteManaged(orgId, ps.id)
+				assert.deepStrictEqual(invalidated, [ps.id, prom.id, ps.id])
+				assert.lengthOf((yield* service.list(orgId)).targets, 0)
+				assert.deepStrictEqual(fetchCalls, [])
+			}).pipe(Effect.provide(makeManagementOnlyLayer(testDb, invalidated)))
+		},
+	)
+
+	it.effect(
+		"createAndProbeScrapeTarget runs exactly one initial probe for enabled, disabled, and managed targets and zero on validation failure",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const fetchCalls: Array<string> = []
+			const fetchStub = (async (input: string | URL | Request) => {
+				fetchCalls.push(
+					typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
+				)
+				return new Response("up 1\n", { status: 200 })
+			}) as typeof fetch
+
+			return Effect.gen(function* () {
+				const service = yield* ScrapeTargetsService
+				const base = yield* ScrapeTargetRuntimeService
+				const probes: Array<Promise<void>> = []
+				const runtime = {
+					probe: (orgId: OrgId, targetId: ScrapeTargetId) => {
+						// Register before the fork and wait through the database write after fetch.
+						const finished = makeGate()
+						probes.push(finished.promise)
+						return base
+							.probe(orgId, targetId)
+							.pipe(Effect.ensuring(Effect.sync(finished.resolve)))
+					},
+				}
+				const orgId = asOrgId("org_1")
+
+				const enabled = yield* createAndProbeScrapeTarget(
+					service,
+					runtime,
+					orgId,
+					new CreateScrapeTargetRequest({
+						name: "Enabled",
+						url: "https://enabled.example.com/metrics",
+					}),
+				)
+				const disabled = yield* createAndProbeScrapeTarget(
+					service,
+					runtime,
+					orgId,
+					new CreateScrapeTargetRequest({
+						name: "Disabled",
+						url: "https://disabled.example.com/metrics",
+						enabled: false,
+					}),
+				)
+				const managed = yield* createAndProbeScrapeTarget(
+					service,
+					runtime,
+					orgId,
+					new CreateScrapeTargetRequest({
+						name: "Managed",
+						url: "https://managed.example.com/metrics",
+					}),
+					{ allowManaged: true },
+				)
+
+				const invalid = yield* createAndProbeScrapeTarget(
+					service,
+					runtime,
+					orgId,
+					new CreateScrapeTargetRequest({ name: "Missing URL" }),
+				).pipe(Effect.flip)
+				assert.strictEqual(invalid._tag, "@maple/http/errors/ScrapeTargetValidationError")
+
+				assert.strictEqual(probes.length, 3)
+				yield* Effect.promise(() => Promise.all(probes))
+
+				assert.sameMembers(fetchCalls, [
+					"https://enabled.example.com/metrics",
+					"https://disabled.example.com/metrics",
+					"https://managed.example.com/metrics",
+				])
+
+				for (const target of [enabled, disabled, managed]) {
+					const stored = yield* service.get(orgId, target.id)
+					assert.isNotNull(stored.lastScrapeAt)
+					assert.isNull(stored.lastScrapeError)
+				}
+			}).pipe(
+				Effect.provideService(FetchHttpClient.Fetch, fetchStub),
+				Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, fetchStub)]),
+			)
+		},
+	)
+
+	it.effect(
+		"createAndProbeScrapeTarget logs a warning with annotations when an early probe fails before recording",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const warningLogged = makeGate()
+			const warnings: Array<{
+				readonly level: string
+				readonly message: string
+				readonly annotations: Readonly<Record<string, unknown>>
+			}> = []
+			const logger = Logger.make(({ fiber, logLevel, message }) => {
+				const text = Arr.isArray(message) ? Arr.join(Arr.map(message, String), " ") : String(message)
+				warnings.push({
+					level: logLevel,
+					message: text,
+					annotations: fiber.getRef(References.CurrentLogAnnotations),
+				})
+				if (text === "Initial scrape probe failed") warningLogged.resolve()
+			})
+
+			return Effect.gen(function* () {
+				const service = yield* ScrapeTargetsService
+				const runtime = yield* ScrapeTargetRuntimeService
+				const orgId = asOrgId("org_1")
+
+				// planetscale_oauth with no OAuth connection fails inside authHeaders before any HTTP request or DB write.
+				const created = yield* createAndProbeScrapeTarget(
+					service,
+					runtime,
+					orgId,
+					new CreateScrapeTargetRequest({
+						name: "Unconnected PlanetScale",
+						targetType: "planetscale",
+						organization: "acme",
+						authType: "planetscale_oauth",
+						enabled: false,
+					}),
+					{ allowManaged: true },
+				)
+
+				yield* Effect.promise(() => warningLogged.promise)
+
+				const warning = Option.getOrThrow(
+					Arr.findFirst(warnings, (entry) => entry.message === "Initial scrape probe failed"),
+				)
+				assert.strictEqual(warning.level, "Warn")
+				assert.strictEqual(warning.annotations["orgId"], orgId)
+				assert.strictEqual(warning.annotations["scrapeTargetId"], created.id)
+				assert.isString(warning.annotations["error"])
+				assert.isAbove(String(warning.annotations["error"]).length, 0)
+			}).pipe(
+				Effect.provide(makeLayer(testDb)),
+				Effect.provideService(Logger.CurrentLoggers, new Set([logger])),
+			)
+		},
+	)
+
+	it.effect("createAndProbeScrapeTarget binds the initial probe to the active request scope", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const service = yield* ScrapeTargetsService
+			const orgId = asOrgId("org_1")
+			const started = yield* Deferred.make<void>()
+			const interrupted = yield* Deferred.make<void>()
+			const probeRuntime = {
+				probe: () =>
+					Deferred.succeed(started, undefined).pipe(
+						Effect.andThen(Effect.never),
+						Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
+					),
+			}
+
+			const requestScope = yield* Scope.make()
+			const created = yield* createAndProbeScrapeTarget(
+				service,
+				probeRuntime,
+				orgId,
+				new CreateScrapeTargetRequest({
+					name: "Scoped Target",
+					url: "https://scoped.example.com/metrics",
+				}),
+			).pipe(Effect.provideService(Scope.Scope, requestScope))
+
+			assert.strictEqual(created.name, "Scoped Target")
+			yield* Deferred.await(started)
+			assert.isFalse(yield* Deferred.isDone(interrupted))
+			yield* Scope.close(requestScope, Exit.void)
+			assert.isTrue(yield* Deferred.isDone(interrupted))
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
+	it.effect(
+		"a late probe reply cannot overwrite a newer scrape report because of the timestamp race guard",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			return Effect.gen(function* () {
+				const service = yield* ScrapeTargetsService
+				const runtime = yield* ScrapeTargetRuntimeService
+				const orgId = asOrgId("org_1")
+
+				const target = yield* service.create(
+					orgId,
+					new CreateScrapeTargetRequest({
+						name: "Racing Target",
+						url: "https://race.example.com/metrics",
+					}),
+				)
+
+				const probeStarted = makeGate()
+				const releaseProbe = makeGate()
+				const slowFetch = (async () => {
+					probeStarted.resolve()
+					await releaseProbe.promise
+					return new Response("stale failure", { status: 503 })
+				}) as typeof fetch
+
+				// Probe begins at T1 while the HTTP response is held in flight (T2 stays within the 10s probe timeout).
+				const t1 = 1750000010000
+				const t2 = 1750000015000
+				yield* TestClock.setTime(t1)
+				const probeFiber = yield* Effect.forkChild(
+					runtime
+						.probe(orgId, target.id)
+						.pipe(Effect.provideService(FetchHttpClient.Fetch, slowFetch)),
+					{ startImmediately: true },
+				)
+				yield* Effect.promise(() => probeStarted.promise)
+
+				// A newer scheduled report lands at T2 before the probe returns.
+				yield* TestClock.setTime(t2)
+				yield* runtime.recordScrapeResults([{ targetId: target.id, scrapedAt: t2, error: null }])
+
+				// Release the late failing probe from T1; it must not clobber T2's healthy state.
+				releaseProbe.resolve()
+				const probeResult = yield* Fiber.join(probeFiber)
+				assert.isFalse(probeResult.success)
+				assert.strictEqual(probeResult.lastScrapeAt, DateTime.formatIso(DateTime.makeUnsafe(t2)))
+				assert.isNull(probeResult.lastScrapeError)
+
+				const stored = yield* service.get(orgId, target.id)
+				assert.strictEqual(stored.lastScrapeAt, DateTime.formatIso(DateTime.makeUnsafe(t2)))
+				assert.isNull(stored.lastScrapeError)
+
+				// A late succeeding report from before T2 must not rewind lastScrapeAt or overwrite T3's error either.
+				const t3 = 1750000030000
+				yield* runtime.recordScrapeResults([
+					{ targetId: target.id, scrapedAt: t3, error: "HTTP 502" },
+				])
+				yield* runtime.recordScrapeResults([{ targetId: target.id, scrapedAt: t1, error: null }])
+				const afterLateSuccess = yield* service.get(orgId, target.id)
+				assert.strictEqual(afterLateSuccess.lastScrapeAt, DateTime.formatIso(DateTime.makeUnsafe(t2)))
+				assert.strictEqual(afterLateSuccess.lastScrapeError, "HTTP 502")
+			}).pipe(Effect.provide(makeLayer(testDb)))
+		},
+	)
 })
 
 describe("summarizeScrapeResults", () => {

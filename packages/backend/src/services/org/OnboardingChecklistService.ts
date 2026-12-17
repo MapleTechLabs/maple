@@ -19,8 +19,7 @@ import {
 } from "@maple/domain/onboarding-checklist"
 import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
 import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
-import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
+import { AlertSetupReads } from "@maple/backend/services/alerts/AlertSetupReads"
 import { AutumnClient } from "@maple/backend/services/billing/autumn-http"
 import {
 	CUSTOMER_CACHE_BUCKET,
@@ -90,8 +89,7 @@ class OnboardingStepReads extends Context.Service<OnboardingStepReads>()(
 		make: Effect.gen(function* () {
 			const signals = yield* SignalPresenceService
 			const vcs = yield* VcsRepository
-			const alertRules = yield* AlertRulesService
-			const alertDestinations = yield* AlertDestinationsService
+			const alerts = yield* AlertSetupReads
 			const members = yield* OrgMembersService
 			const apiKeys = yield* ApiKeysService
 			const autumn = yield* AutumnClient
@@ -190,19 +188,12 @@ class OnboardingStepReads extends Context.Service<OnboardingStepReads>()(
 									),
 								),
 						),
-						alertRuleCount: degrade(
-							orgId,
-							"create_alert_rule",
-							0,
-							alertRules.listRules(orgId).pipe(Effect.map((response) => response.rules.length)),
-						),
+						alertRuleCount: degrade(orgId, "create_alert_rule", 0, alerts.ruleCount(orgId)),
 						alertDestinationCount: degrade(
 							orgId,
 							"create_alert_rule",
 							0,
-							alertDestinations
-								.listDestinations(orgId)
-								.pipe(Effect.map((response) => response.destinations.length)),
+							alerts.destinationCount(orgId),
 						),
 						memberCount: degrade(
 							orgId,
@@ -425,8 +416,7 @@ export class OnboardingChecklistService extends Context.Service<
 				OnboardingService.layer,
 				SignalPresenceService.layer,
 				VcsRepository.layer,
-				AlertRulesService.layer,
-				AlertDestinationsService.layer,
+				AlertSetupReads.layer,
 				OrgMembersService.layer,
 				ApiKeysService.layer,
 				AutumnClient.layer,

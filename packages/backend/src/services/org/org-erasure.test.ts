@@ -654,18 +654,21 @@ describe("runOrgErasures", () => {
 			const bucket = replayBucket(0)
 			return Effect.gen(function* () {
 				const database = yield* Database
-				const leased = Arr.map(Arr.range(1, 55), (n) => ({
-					id: `leased-${n}`,
-					orgId: ORG_A,
-					kind: "chat_session" as const,
-					target: `${ORG_A}:inv-leased-${n}`,
-					jobId: null,
-					claimedUntil: ERASURE_LEASE_MS,
-					attempts: 0,
-					lastError: null,
-					nextAttemptAt: 0,
-					createdAt: 0,
-				}))
+				const leased: ReadonlyArray<PG.InsertRowOf<typeof OrgErasures>> = Arr.map(
+					Arr.range(1, 55),
+					(n) => ({
+						id: `leased-${n}`,
+						orgId: ORG_A,
+						kind: "chat_session",
+						target: `${ORG_A}:inv-leased-${n}`,
+						jobId: null,
+						claimedUntil: ERASURE_LEASE_MS,
+						attempts: 0,
+						lastError: null,
+						nextAttemptAt: 0,
+						createdAt: 0,
+					}),
+				)
 				yield* database.execute((db) =>
 					db.run(
 						PG.insertInto(OrgErasures).values([

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
+import { AlertFlowRunner } from "@maple/backend/services/alerts/AlertFlowRunner"
 import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
 import { ServiceMapRollupService } from "@maple/backend/services/service-map/ServiceMapRollupService"
 import { Cause, Context, Effect, Exit, Fiber, Latch, Layer, Option, Order, Array as Arr } from "effect"
@@ -46,6 +47,16 @@ describe("alerting Effect root", () => {
 				expect(Option.isSome(Context.getOption(ctx, AlertsService))).toBe(true)
 				expect(Option.isNone(Context.getOption(ctx, ErrorsService))).toBe(true)
 				expect(Option.isNone(Context.getOption(ctx, ServiceMapRollupService))).toBe(true)
+			}),
+		),
+	)
+
+	it.effect("escalation lane builds AlertFlowRunner without AlertsService", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const ctx = yield* Layer.build(layerTick("escalation", workerEnv))
+				expect(Option.isSome(Context.getOption(ctx, AlertFlowRunner))).toBe(true)
+				expect(Option.isNone(Context.getOption(ctx, AlertsService))).toBe(true)
 			}),
 		),
 	)

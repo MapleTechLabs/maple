@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, expect, it } from "@effect/vitest"
-import { ErrorIncidentId, ErrorIssueId, OrgId } from "@maple/primitives"
+import { ErrorIncidentId, ErrorIssueId, OrgId, TraceId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIncidents, ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
 import { Clock, Effect, Layer, Option, Schema, Array as Arr, DateTime, Order, String as Str } from "effect"
@@ -32,6 +32,8 @@ const readRequirements: Layer.Layer<
 const asOrgId = Schema.decodeUnknownSync(OrgId)
 const asIssueId = Schema.decodeUnknownSync(ErrorIssueId)
 const asIncidentId = Schema.decodeUnknownSync(ErrorIncidentId)
+const asTraceId = Schema.decodeUnknownSync(TraceId)
+const SAMPLE_TRACE_ID = asTraceId("0af7651916cd43dd8448eb211c80319c")
 
 const ORG = asOrgId("org_error_read_models")
 const OTHER_ORG = asOrgId("org_error_read_models_other")
@@ -253,7 +255,7 @@ describe("ErrorIssueReadModelsService", () => {
 					Option.getOrNull(trace.traceId),
 					trace.durationMicros,
 				]),
-				[["0af7651916cd43dd8448eb211c80319c", 1500]],
+				[[SAMPLE_TRACE_ID, 1500]],
 			)
 			assert.deepStrictEqual(
 				Arr.map(detail.environments, (env) => [env.name, env.count]),

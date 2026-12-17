@@ -36,7 +36,7 @@ import {
 	type ResolvedWarehouseConfig,
 } from "@maple/query-engine/execution"
 import { WarehouseQueryService, WarehouseSqlClientFactory } from "./WarehouseQueryService"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { TinybirdOrgTokenService } from "@maple/backend/services/integrations/TinybirdOrgTokenService"
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
 import type { Database } from "@maple/backend/platform/DatabaseLive"
@@ -50,7 +50,7 @@ import {
 	makeSwitchableDatabase,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import { makeOrgClickHouseSettingsStub } from "../../testing/org-clickhouse-settings-test-support"
+import { makeOrgClickHouseRuntimeConfigStub } from "../../testing/org-clickhouse-settings-test-support"
 import type { RetentionOverrides } from "@maple/domain/retention"
 import { makeTinybirdTestClient } from "./warehouse-driver-test-support"
 import { makeTenant, scopedSql } from "./warehouse-query-test-support"
@@ -119,7 +119,7 @@ const buildLayer = (testDb: TestDb, extra: Record<string, string> = {}, includeT
 	const envLive = Env.layer.pipe(Layer.provide(configLive))
 	const databaseLive = testDb.layer
 	const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(MemoryCacheBackendLive))
-	const orgSettingsLive = OrgClickHouseSettingsService.layer.pipe(
+	const orgSettingsLive = OrgClickHouseRuntimeConfig.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, databaseLive, edgeCacheLive)),
 	)
 	const tinybirdTokenLive = tokenLayers(envLive, databaseLive, testEdgeCache(testDb))
@@ -370,8 +370,8 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 		const tokenLive = tokenLayers(envLive)
 		// Only runtime config resolution is reached; every other settings method dies.
 		const orgSettingsLive = Layer.succeed(
-			OrgClickHouseSettingsService,
-			makeOrgClickHouseSettingsStub({
+			OrgClickHouseRuntimeConfig,
+			makeOrgClickHouseRuntimeConfigStub({
 				resolveRuntimeConfig: () =>
 					Effect.succeedSome({
 						backend: "clickhouse" as const,
@@ -417,8 +417,8 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 			const envLive = Env.layer.pipe(Layer.provide(configLive))
 			const tokenLive = tokenLayers(envLive)
 			const orgSettingsLive = Layer.succeed(
-				OrgClickHouseSettingsService,
-				makeOrgClickHouseSettingsStub({
+				OrgClickHouseRuntimeConfig,
+				makeOrgClickHouseRuntimeConfigStub({
 					resolveRuntimeConfig: () =>
 						Effect.succeedSome({
 							backend: "clickhouse" as const,
@@ -490,8 +490,8 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 		const envLive = Env.layer.pipe(Layer.provide(configLive))
 		const tokenLive = tokenLayers(envLive)
 		const orgSettingsLive = Layer.succeed(
-			OrgClickHouseSettingsService,
-			makeOrgClickHouseSettingsStub({
+			OrgClickHouseRuntimeConfig,
+			makeOrgClickHouseRuntimeConfigStub({
 				resolveRuntimeConfig: () => Effect.fail(source),
 				invalidateRuntimeConfig: () => Effect.succeed(false),
 			}),
@@ -543,8 +543,8 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 				const envLive = Env.layer.pipe(Layer.provide(configLive))
 				const tokenLive = tokenLayers(envLive)
 				const orgSettingsLive = Layer.succeed(
-					OrgClickHouseSettingsService,
-					makeOrgClickHouseSettingsStub({
+					OrgClickHouseRuntimeConfig,
+					makeOrgClickHouseRuntimeConfigStub({
 						resolveRuntimeConfig: () => Effect.fail(source),
 						invalidateRuntimeConfig: () => Effect.succeed(false),
 					}),

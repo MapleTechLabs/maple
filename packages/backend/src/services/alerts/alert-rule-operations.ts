@@ -67,7 +67,8 @@ import {
 } from "./AlertRuleModel"
 import type { AlertRuntimeApi } from "./AlertRuntime"
 import type { AnomalyAlertObservation, AnomalyAlertSourceApi } from "./anomaly/AnomalyAlertSource"
-import type { AlertDestinationDeliveryApi, AlertIncidentNotifications } from "./alert-incident-notifications"
+import type { AlertDestinationDeliveryApi } from "./AlertDestinationDelivery"
+import type { AlertIncidentNotifications } from "./alert-incident-notifications"
 import type { AlertIncidentResolution, AlertRulePersistenceApi } from "./alert-incident-resolution"
 import type { AlertRuleEvaluator } from "./alert-rule-evaluator"
 import {

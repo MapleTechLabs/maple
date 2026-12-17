@@ -15,8 +15,7 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
-import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
+import { AlertSetupReads } from "@maple/backend/services/alerts/AlertSetupReads"
 import { AutumnClient, type AutumnResult } from "@maple/backend/services/billing/autumn-http"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
@@ -141,29 +140,6 @@ const stubs = (world: World) =>
 					],
 				})),
 		}),
-		Layer.succeed(AlertRulesService, {
-			listRules: () =>
-				Effect.suspend(() =>
-					world.rulesFail
-						? Effect.die(new Error("rules table unreadable"))
-						: Effect.succeed({
-								rules: Array.from({ length: world.ruleCount }, () => ({}) as never),
-							}),
-				),
-			createRule: die,
-			deleteRule: die,
-		}),
-		Layer.succeed(AlertDestinationsService, {
-			listDestinations: () =>
-				Effect.sync(() => ({
-					destinations: Array.from({ length: world.destinationCount }, () => ({}) as never),
-				})),
-			createDestination: die,
-			updateDestination: die,
-			deleteDestination: die,
-			listTelegramChats: die,
-			testDestination: die,
-		}),
 		Layer.succeed(OrgMembersService, {
 			listMembers: () =>
 				Effect.suspend(() =>
@@ -227,13 +203,24 @@ const config = () =>
 		}),
 	)
 
-const makeLayer = (world: World, testDb: TestDb) => {
+const makeLayer = (world: World, testDb: TestDb, realAlerts = false) => {
 	const envLive = Env.layer.pipe(Layer.provide(config()))
 	return Layer.effect(OnboardingChecklistService, OnboardingChecklistService.make).pipe(
 		// `provideMerge` so tests can reach the real key service to mint and touch a key.
 		Layer.provideMerge(
 			Layer.mergeAll(
 				stubs(world),
+				realAlerts
+					? AlertSetupReads.layer
+					: Layer.succeed(AlertSetupReads, {
+							ruleCount: () =>
+								Effect.suspend(() =>
+									world.rulesFail
+										? Effect.die(new Error("rules table unreadable"))
+										: Effect.succeed(world.ruleCount),
+								),
+							destinationCount: () => Effect.sync(() => world.destinationCount),
+						}),
 				OnboardingService.layer.pipe(Layer.provide(ProductEventsService.noop)),
 				ApiKeysService.layer,
 				VcsRepository.layer,
@@ -290,6 +277,50 @@ const useMcpKey = Effect.gen(function* () {
 })
 
 describe("OnboardingChecklistService.read", () => {
+	it.effect("counts only this org's visible rules and validated destinations before a claim", () => {
+		const world = freshWorld()
+		const testDb = createTestDb(trackedDbs)
+		const sql = (statement: string) => Effect.promise(() => executeSql(testDb, statement, [ORG]))
+		return Effect.gen(function* () {
+			yield* useMcpKey
+			yield* connectGithub(testDb)
+			const service = yield* OnboardingChecklistService
+			const incomplete = Effect.gen(function* () {
+				const report = yield* service.read(tenant)
+				assert.strictEqual(
+					Option.getOrUndefined(
+						Arr.findFirst(report.steps, (step) => step.id === "create_alert_rule"),
+					)?.completed,
+					false,
+				)
+				const error = yield* Effect.flip(service.claim(tenant))
+				assert.strictEqual(error._tag, "@maple/http/errors/OnboardingRewardNotClaimableError")
+				assert.strictEqual(world.redeems.length, 0)
+				assert.strictEqual(yield* reservedAtInDb(testDb), null)
+			})
+			yield* sql(`INSERT INTO alert_rules
+				(id, org_id, name, enabled, severity, signal_type, comparator, threshold, window_minutes,
+				destination_ids_json, thresholds_json, reducer, no_data_behavior, created_at, updated_at, created_by, updated_by)
+				VALUES (gen_random_uuid(), $1, 'rule', true, 'warning', 'error_rate', 'gt', 5, 5,
+				'[]', '[{"severity":"warning","value":5,"upper":null,"recoveryValue":null,"destinationIds":[]}]',
+				'avg', 'skip', now(), now(), 'user_test', 'user_test')`)
+			yield* incomplete
+			yield* sql(`INSERT INTO alert_destinations
+				(id, org_id, name, type, enabled, config_json, secret_ciphertext, secret_iv, secret_tag,
+				created_at, updated_at, created_by, updated_by)
+				VALUES (gen_random_uuid(), $1 || '_other', 'disabled', 'webhook', false,
+				'{"summary":"Webhook","channelLabel":null}', '', '', '', now(), now(), 'user_test', 'user_test')`)
+			yield* incomplete
+			yield* sql("UPDATE alert_destinations SET org_id = $1 WHERE org_id = $1 || '_other'")
+			assert.strictEqual((yield* service.read(tenant)).status, "claimable")
+			yield* sql("UPDATE alert_rules SET signal_type = 'uptime' WHERE org_id = $1")
+			yield* incomplete
+			yield* sql("UPDATE alert_rules SET signal_type = 'error_rate' WHERE org_id = $1")
+			yield* sql("UPDATE alert_destinations SET config_json = '{}' WHERE org_id = $1")
+			yield* incomplete
+		}).pipe(Effect.provide(makeLayer(world, testDb, true)))
+	})
+
 	it.effect("reports every step done for a fully set-up org inside the window", () => {
 		const world = freshWorld()
 		const testDb = createTestDb(trackedDbs)
@@ -360,14 +391,20 @@ describe("OnboardingChecklistService.read", () => {
 				false,
 			)
 			assert.strictEqual(report.completedCount, 4)
+			assert.strictEqual(
+				(yield* Effect.flip(service.claim(tenant)))._tag,
+				"@maple/http/errors/OnboardingRewardNotClaimableError",
+			)
+			assert.strictEqual(world.redeems.length, 0)
 		}).pipe(Effect.provide(makeLayer(world, testDb)))
 	})
 
 	it.effect("marks the optional code review step done once a repository is reviewed", () => {
 		const world = freshWorld()
 		const testDb = createTestDb(trackedDbs)
-		const reviewStep = (report: { readonly steps: ReadonlyArray<{ id: string; completed: boolean }> }) =>
-			Option.getOrUndefined(Arr.findFirst(report.steps, (step) => step.id === "review_pull_requests"))
+		const reviewStep = <Step extends { readonly id: string }>(report: {
+			readonly steps: ReadonlyArray<Step>
+		}) => Option.getOrUndefined(Arr.findFirst(report.steps, (step) => step.id === "review_pull_requests"))
 		return Effect.gen(function* () {
 			yield* connectGithub(testDb)
 			yield* Effect.promise(() =>

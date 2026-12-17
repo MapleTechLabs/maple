@@ -7,6 +7,7 @@ import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
 import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
 import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
 import { AlertIncidentAckService } from "@maple/backend/services/alerts/AlertIncidentAckService"
+import { AlertIncidentResolver } from "@maple/backend/services/alerts/AlertIncidentResolver"
 import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
 import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
 import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
@@ -35,6 +36,7 @@ import { IngestSetupService } from "@maple/backend/services/onboarding/IngestSet
 import { OnboardingAgentRunService } from "@maple/backend/services/onboarding/OnboardingAgentRunService"
 import { RailwayMetricsService } from "@maple/backend/services/integrations/RailwayMetricsService"
 import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
 import { SearchConsoleService } from "@maple/backend/services/integrations/SearchConsoleService"
 import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
 import { SlosService } from "@maple/backend/services/slos/SlosService"
@@ -71,6 +73,7 @@ export const McpRuntimeServicesLive = Layer.mergeAll(
 	AlertDestinationsService.layer,
 	AlertReadModelsService.layer,
 	AlertIncidentAckService.layer,
+	AlertIncidentResolver.layer,
 	AlertIncidentPagesService.layer,
 	AlertRulesService.layer,
 	EscalationChainsService.layer,
@@ -104,6 +107,7 @@ export const McpRuntimeServicesLive = Layer.mergeAll(
 	// The same layer `WarehouseQueryService.layer` provides itself, so both share one horizon cache.
 	RetentionService.layer,
 	ScrapeTargetsService.layer,
+	ScrapeTargetRuntimeService.layer,
 	SearchConsoleService.layer,
 	SecurityAuditRunReader.layer,
 	// The ai Worker has no `VcsSyncQueueProducer`: dependencies read through the reader alone.

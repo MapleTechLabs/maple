@@ -35,7 +35,7 @@ import {
 import type { UserId } from "@maple/primitives"
 import type { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import type { CloudflareOAuthService } from "@maple/backend/services/auth/CloudflareOAuthService"
-import type { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import type { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { HTTP_DATASET, WORKERS_DATASET } from "./queries"
 import { ALL_CLOUDFLARE_FEATURES, disabledDatasets } from "./features"
 import * as Integrations from "@maple/query-engine-integrations"
@@ -115,7 +115,7 @@ export const makeStatusAndSettings = (
 	{ loadStateRows, loadZoneSettings, loadFeatures, updateRows }: AnalyticsState,
 	oauth: CloudflareOAuthService["Service"],
 	warehouse: WarehouseQueryService["Service"],
-	orgClickHouse: OrgClickHouseSettingsService["Service"],
+	orgClickHouse: Pick<OrgClickHouseRuntimeConfig["Service"], "isWarehouseWriteReady">,
 ) => {
 	const listHyperdriveConfigsForOrg = Effect.fn("CloudflareAnalyticsService.listHyperdriveConfigs")(
 		function* (orgId: OrgId) {

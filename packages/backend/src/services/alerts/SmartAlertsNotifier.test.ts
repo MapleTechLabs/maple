@@ -25,6 +25,7 @@ import { requestBodyText } from "@maple/backend/services/warehouse/warehouse-dri
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import { makeRecordingTracer } from "@maple/backend/testing/recording-tracer"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { AlertDestinationDelivery } from "./AlertDestinationDelivery"
 import { ChatAlertPoster } from "./ChatAlertPoster"
 import { buildChatAlertBlocks } from "./delivery/transports/chat"
 import { LinearIssueTracker } from "./LinearIssueTracker"
@@ -961,13 +962,16 @@ describe("SmartAlertsNotifier through the real dispatcher", () => {
 				return new Response("", { status: url === GOOD_URL ? 200 : 500 })
 			}
 			const base = Layer.mergeAll(createTestDb(trackedDbs).layer, EnvTestLive)
-			const dispatcher = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+			const delivery = Layer.effect(AlertDestinationDelivery, AlertDestinationDelivery.make).pipe(
 				Layer.provide(ChatAlertPoster.layer),
 				Layer.provide(LinearIssueTracker.layer),
 				Layer.provide(Layer.succeed(EmailService, { isConfigured: true, send: () => Effect.void })),
 				Layer.provide(FetchHttpClient.layer),
 				Layer.provide(OrgProductService.fixed()),
 				Layer.provide(Layer.succeed(FetchHttpClient.Fetch, receiver)),
+			)
+			const dispatcher = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+				Layer.provide(delivery),
 			)
 			const layer = Layer.effect(SmartAlertsNotifier, SmartAlertsNotifier.make).pipe(
 				Layer.provide(dispatcher),

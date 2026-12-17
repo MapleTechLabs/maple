@@ -119,6 +119,7 @@ import { OrgOpenRouterKeyService } from "@maple/backend/services/org/OrgOpenRout
 import { EnterpriseSsoService } from "@maple/backend/services/org/enterprise-sso/EnterpriseSsoService"
 import { ServiceMapWorldService } from "@maple/backend/services/service-map/ServiceMapWorldService"
 import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
 import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
 import { SlosService } from "@maple/backend/services/slos/SlosService"
 import { StatusPagesService } from "@maple/backend/services/status-pages/StatusPagesService"
@@ -180,6 +181,7 @@ import { WarehouseQueryService } from "@maple/backend/services/warehouse/Warehou
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
 import { TelemetryReadService } from "@maple/backend/services/warehouse/TelemetryReadService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { VcsSourceService } from "@maple/backend/services/integrations/vcs/VcsSourceService"
 import { CiAnalyticsService } from "@maple/backend/services/pr-review/CiAnalyticsService"
@@ -239,6 +241,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	OrgIngestKeysService.layer,
 	SourcesService.layer,
 	SourceUsageService.layer,
+	OrgClickHouseRuntimeConfig.layer,
 	OrgClickHouseSettingsService.layer,
 	OrganizationService.layer,
 	OrganizationDeletionService.layer,
@@ -252,6 +255,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	PlanetScaleWebhookQueue.layer,
 	CancellationReviewQueue.layer,
 	ScrapeTargetsService.layer,
+	ScrapeTargetRuntimeService.layer,
 	UptimeMonitorsService.layer,
 	SlosService.layer,
 	StatusPagesService.layer,
@@ -337,9 +341,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	AlertMaintenanceWindowsService.layer,
 	AlertsService.layer,
 	EscalationChainsService.layer,
-	AlertFlowsService.layer.pipe(
-		Layer.provide(Layer.mergeAll(OrganizationFeatureFlagsService.layer, AlertsService.layer)),
-	),
+	AlertFlowsService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
 	AlertFlowBacktestService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
 	OnCallSchedulesService.layer,
 	AnomalyDetectionService.layer,

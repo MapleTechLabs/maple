@@ -42,9 +42,17 @@ All 23 rows use the `split` rule. Each location is relative to `packages/`. The 
 
 ## Reading the result
 
+Run `bun run audit:effect --serve` from the repository root and open [the local dashboard](http://127.0.0.1:4545/). Use `--port 0` to choose an available port or `--tree AlertsService` to start at a service. **Rescan** refreshes the snapshot after local edits. Stop the server with Ctrl+C. For an offline copy, run `bun run audit:effect --html > effect-audit.html`.
+
+[Node graph](http://127.0.0.1:4545/#nodes) starts with an exploratory split review at eight distinct dependencies or 900 lines in the largest implementation. Adjust either number to explore the graph. The CLI's split rule stays at ten dependencies or 1,000 lines. Choose **Cross-domain dependencies** to filter by caller and destination, **Audit findings** for the CLI's actual review candidates, or **All services** for every key. Domains follow backend service folders and otherwise use workspaces. An orange arrow indicates a domain crossing, which can be intentional.
+
+Select a node to see its callers, dependencies, and links between them. The sidebar lists the first source location for each pair. **Open service graph** shows all read sites. Press Escape to return to the filtered list.
+
+The overview draws one tick per Effect key and one line per distinct caller–dependency pair. Hover over an index row to highlight its connections, select a group label to filter the index, or open a key to inspect individual reads. The domain view groups small folders together. Switch to workspace grouping to see each workspace separately. Reads include repeated access sites and code outside service factories. Counts describe the static scan, not runtime traffic.
+
 Run `bun run audit:effect` and `bun run audit:effect --json` from the root. To follow the construction of a particular service, use `bun run audit:effect --tree AlertsService`, substituting its name.
 
-The scanner assigns a write to a service only when the expression appears inside its registered factory. The service refactor preserved all 863 write expressions. Moving operations into typed helpers reduced the number directly attributed to services from 569 to 482. Retiring the token runner and the uptime rule backfill then removed four writes, leaving 859 total and 481 directly attributed. The removed writes updated `AlertFlowRuns` and `UptimeMonitors` and inserted into `Investigations` and `AlertFlowRunSteps`.
+The scanner used for this baseline attributed only writes inside registered factories. See the [architecture review](effect-architecture-plan.md) for the current scanner and how to interpret its results. The service refactor preserved all 863 write expressions. Moving operations into typed helpers reduced the number directly attributed to services from 569 to 482. Retiring the token runner and the uptime rule backfill then removed four writes, leaving 859 total and 481 directly attributed. The removed writes updated `AlertFlowRuns` and `UptimeMonitors` and inserted into `Investigations` and `AlertFlowRunSteps`.
 
 The four VCS persistence modules remain part of one repository, and the cloud security cleanup takes the caller’s transaction handle. Opening a separate database execution for cleanup could commit the deletes independently of the connector change.
 

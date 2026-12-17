@@ -24,7 +24,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
 import { NotificationDispatcher } from "@maple/backend/services/alerts/NotificationDispatcher"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { EdgeCacheService } from "@maple/cache"
 import { ErrorActorsService } from "./ErrorActorsService"
 import { ErrorIssueWorkflowService, leaseConflict } from "./ErrorIssueWorkflowService"
@@ -121,7 +121,7 @@ const make: Effect.Effect<
 	never,
 	| Database
 	| WarehouseQueryService
-	| OrgClickHouseSettingsService
+	| OrgClickHouseRuntimeConfig
 	| EdgeCacheService
 	| Env
 	| NotificationDispatcher
@@ -503,7 +503,7 @@ export class ErrorsService extends Context.Service<ErrorsService, ErrorsServiceA
 		Layer.provide(
 			Layer.mergeAll(
 				WarehouseQueryService.layer,
-				OrgClickHouseSettingsService.layer,
+				OrgClickHouseRuntimeConfig.layer,
 				ErrorActorsService.layer,
 				ErrorIssueWorkflowService.layer,
 				ErrorPolicyService.layer,

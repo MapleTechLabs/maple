@@ -2,16 +2,10 @@ import {
 	type AlertDeliveryFailure,
 	type AlertDestinationNotFoundError,
 	type AlertEvaluationResult,
-	type AlertFlowRunId,
 	type AlertForbiddenError,
-	type AlertIncidentDocument,
-	type AlertIncidentId,
-	type AlertIncidentNotFoundError,
-	type AlertIncidentResolvedError,
 	type AlertPersistenceError,
 	type AlertRuleDestinationNotFoundError,
 	type AlertRuleDocument,
-	type AlertRuleId,
 	type AlertRuleNotFoundError,
 	type AlertRulePreviewRequest,
 	type AlertRulePreviewResponse,
@@ -27,34 +21,27 @@ import {
 import { Number as Num, Context, Effect, Fiber, Layer, Metric, Option, Ref } from "effect"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { EmailService } from "@maple/backend/platform/EmailService"
 import { AuditTrailService } from "@maple/backend/services/audit-trail/AuditTrailService"
 import { CostBudgetSource } from "@maple/backend/services/cost/CostBudgetSource"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
-import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { MobilePushService } from "@maple/backend/services/push/MobilePushService"
 import { SloAlertSource } from "@maple/backend/services/slos/SloAlertSource"
-import type { FlowComponentOutcome } from "@maple/backend/services/status-pages/auto-incidents"
 import { UptimeAlertSource } from "@maple/backend/services/uptime/UptimeAlertSource"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import * as Policy from "@maple/domain/policy"
 import { withAlertEvaluationScope } from "@maple/query-engine/runtime"
-import { makeAlertFlowActions, type AlertFlowActInput, type AlertFlowAction } from "./alert-flow-actions"
-import { makeAlertIncidentResolution } from "./alert-incident-resolution"
-import { makeAlertRuleClaims } from "./alert-rule-claims"
+import { makeAlertIncidentServices } from "./alert-incident-services"
 import { isolate, type AlertDestinationStorageError } from "./alert-service-shared"
-import type { AlertIncidentActor } from "./AlertIncidentAckService"
 import { AlertMemberNotifier } from "./AlertMemberNotifier"
 import { AlertReadModelsService } from "./AlertReadModelsService"
 import type { AlertSchedulerLane } from "./AlertRuleModel"
-import { makeAlertRulePersistence } from "./AlertRulesService"
 import { AlertRuntime } from "./AlertRuntime"
 import { AnomalyAlertSource } from "./anomaly/AnomalyAlertSource"
 import { ChatAlertPoster } from "./ChatAlertPoster"
-import { LinearIssueTracker } from "./LinearIssueTracker"
+import { AlertDestinationDelivery } from "./AlertDestinationDelivery"
 import { AlertDelivery } from "./alert-delivery"
 import { AlertEvaluation } from "./alert-evaluation"
 
@@ -114,48 +101,6 @@ export interface AlertsServiceApi {
 		| QueryEngineTimeoutError
 		| WarehouseQueryPathError
 	>
-	/**
-	 * Resolves an open incident by hand: the all-clear goes to everyone it notified, and its rule
-	 * and group open nothing until one clean healthy check.
-	 */
-	readonly resolveIncident: (
-		orgId: OrgId,
-		incidentId: AlertIncidentId,
-		actor: AlertIncidentActor,
-	) => Effect.Effect<
-		AlertIncidentDocument,
-		AlertIncidentNotFoundError | AlertIncidentResolvedError | AlertPersistenceError
-	>
-	/**
-	 * An alert flow's action: opens the run's incident if it has none (one per run), then queues
-	 * the notification or starts the chain. Idempotent per run, so a retried tick acts once.
-	 */
-	readonly flowAct: (
-		input: AlertFlowActInput,
-		action: AlertFlowAction,
-	) => Effect.Effect<
-		/** `queued` counts deliveries, chains and status page writes; on a retry, a notify's first count, else null. */
-		{
-			readonly incidentId: AlertIncidentId
-			readonly queued: number | null
-			/** A status_page node's outcome; null for other actions. */
-			readonly statusPage: FlowComponentOutcome | null
-		},
-		AlertPersistenceError
-	>
-	/** Resolves any incident belonging to `runId` (looked up by `flowRunId`, including status pages on retry). */
-	readonly flowResolveRun: (
-		orgId: OrgId,
-		runId: AlertFlowRunId,
-		note: string,
-	) => Effect.Effect<void, AlertPersistenceError>
-	/** Whether a silence covers the rule's group now: a flow gate's `silence` condition. */
-	readonly flowSilenced: (
-		orgId: OrgId,
-		ruleId: AlertRuleId,
-		groupKey: string,
-		atMs: number,
-	) => Effect.Effect<{ readonly silenced: boolean; readonly maintenance: boolean }, AlertPersistenceError>
 	readonly runSchedulerTick: (lane?: AlertSchedulerLane) => Effect.Effect<
 		{
 			readonly evaluatedCount: number
@@ -186,41 +131,16 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 			const warehouse = yield* WarehouseQueryService
 			const runtime = yield* AlertRuntime
 			const now = runtime.now
-			const rulePersistence = makeAlertRulePersistence({ database, runtime })
-
-			const ruleClaims = makeAlertRuleClaims({ database, warehouse })
-
 			const deliveryFor = yield* AlertDelivery.make
-			const delivery = deliveryFor(database, runtime, warehouse, rulePersistence)
-			const { notifications, destinationDelivery, mobilePush, workerId } = delivery
-			const incidentResolution = makeAlertIncidentResolution({
+			const { env, readModels, mobilePush, destinationDelivery, workerId, makeWorkers } = deliveryFor(
 				database,
 				runtime,
-				rulePersistence,
-				ruleClaims,
-				notifications,
-			})
-			const flowActions = makeAlertFlowActions({
-				database,
-				runtime,
-				rulePersistence,
-				notifications,
-				incidentResolution,
-			})
-
+			)
+			const shared = { database, runtime, warehouse, mobilePush, destinationDelivery }
+			const incidents = makeAlertIncidentServices({ ...shared, env, readModels })
+			const delivery = makeWorkers(incidents.rulePersistence, incidents.notifications)
 			const evaluationFor = yield* AlertEvaluation.make
-			const { scheduler, ruleOperations } = evaluationFor({
-				database,
-				runtime,
-				warehouse,
-				rulePersistence,
-				ruleClaims,
-				incidentResolution,
-				notifications,
-				destinationDelivery,
-				mobilePush,
-				workerId,
-			})
+			const { scheduler, ruleOperations } = evaluationFor({ ...shared, ...incidents, workerId })
 
 			// Deliveries drain even when evaluation fails, so a broken rule pass
 			// never holds back notifications already queued. The failure is raised
@@ -277,10 +197,6 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				updateRule: ruleOperations.updateRule,
 				testRule: ruleOperations.testRule,
 				previewRule: ruleOperations.previewRule,
-				resolveIncident: incidentResolution.resolveIncident,
-				flowAct: flowActions.flowAct,
-				flowResolveRun: flowActions.flowResolveRun,
-				flowSilenced: flowActions.flowSilenced,
 				runSchedulerTick,
 			} satisfies AlertsServiceApi
 		}),
@@ -291,14 +207,12 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 			Layer.mergeAll(
 				InvestigationStarter.layer,
 				AlertMemberNotifier.layer,
-				OrgProductService.layer,
+				AlertDestinationDelivery.layer,
 				OrgMembersService.layer,
 				ChatAlertPoster.layer,
-				LinearIssueTracker.layer,
 				MobilePushService.layer,
-				OrgClickHouseSettingsService.layer,
+				OrgClickHouseRuntimeConfig.layer,
 				WarehouseQueryService.layer,
-				EmailService.layer,
 				QueryEngineService.layer,
 				AlertReadModelsService.layer,
 				UptimeAlertSource.layer,

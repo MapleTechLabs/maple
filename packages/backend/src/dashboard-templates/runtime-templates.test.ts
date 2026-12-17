@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { assert, describe, expect, it } from "@effect/vitest"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { QueryBuilderQueryDraftSchema } from "@maple/domain/http"
 import {
@@ -37,17 +37,19 @@ const readsOf = (runtime: RuntimeId, service?: string): ReadonlyArray<MetricRead
 				widget.dataSource.kind === "query" ? widget.dataSource.queries : [],
 				(raw): ReadonlyArray<MetricRead> => {
 					const draft = decodeDraft(raw)
-					return draft.dataSource === "metrics"
-						? [
-								{
-									widget: widget.id,
-									name: draft.metricName,
-									type: draft.metricType,
-									isMonotonic: draft.isMonotonic,
-									aggregation: draft.aggregation,
-								},
-							]
-						: []
+					if (draft.dataSource !== "metrics") return []
+					assert.isDefined(draft.metricName, widget.id)
+					assert.isDefined(draft.metricType, widget.id)
+					assert.isDefined(draft.isMonotonic, widget.id)
+					return [
+						{
+							widget: widget.id,
+							name: draft.metricName,
+							type: draft.metricType,
+							isMonotonic: draft.isMonotonic,
+							aggregation: draft.aggregation,
+						},
+					]
 				},
 			),
 	)
@@ -215,7 +217,9 @@ describe("the Node.js template reads the current names and the older ones", () =
 		const heap = Option.getOrThrow(
 			Arr.findFirst(templateOf("nodejs").build({}).widgets, (widget) => widget.id === "heap-used"),
 		)
-		const drafts = Arr.map(heap.dataSource.kind === "query" ? heap.dataSource.queries : [], decodeDraft)
+		const drafts = Arr.map(heap.dataSource.kind === "query" ? heap.dataSource.queries : [], (raw) =>
+			decodeDraft(raw),
+		)
 		expect(Arr.map(drafts, (draft) => [draft.name, draft.legend])).toEqual([
 			["A", "v8js.memory.heap.used"],
 			["B", "process.runtime.nodejs.memory.heap.used"],

@@ -103,7 +103,7 @@ const SampleRows = Schema.Struct({
 		}),
 	),
 })
-const sampleRows = Schema.decodeUnknownSync(SampleRows)(sample).result
+const sampleRows = Schema.decodeSync(SampleRows)(sample).result
 
 /** A fake Supabase plus a fake ingest gateway that records each OTLP body it accepts. */
 const makeWorld = () => {

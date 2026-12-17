@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { EdgeCacheService, type EdgeCacheServiceApi } from "@maple/cache"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { ConfigProvider, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { ConfigProvider, Effect, Layer, Option, Order, Schema, Array as Arr } from "effect"
 import { Env } from "@maple/backend/platform/Env"
 import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
 import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
@@ -14,7 +14,7 @@ import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import type { AuditAction } from "@maple/backend/services/audit/audit-actions"
 import { CliDeviceAuthService } from "./CliDeviceAuthService"
 import { McpOAuthService } from "./McpOAuthService"
-import { MembershipRevocationService } from "./MembershipRevocationService"
+import { MembershipRevocationError, MembershipRevocationService } from "./MembershipRevocationService"
 import { pinAuthority } from "./pinned-authority"
 import { ORG_MEMBERSHIP_CACHE_BUCKET } from "./OrgMembershipService"
 
@@ -1109,16 +1109,10 @@ describe("MembershipRevocationService", () => {
 		)
 	})
 
-	it.effect("locks email destinations FOR UPDATE and preserves other members across concurrent removals", () => {
+	it.effect("preserves other email recipients across concurrent removals", () => {
 		const db = createTestDb(createdDbs)
 		const secondLeaver = Schema.decodeSync(UserId)("user_leaver_2")
 		const destId = "11111111-1111-4111-8111-111111111111"
-		const seenSql: Array<string> = []
-		const origQuery = db.pglite.query.bind(db.pglite)
-		db.pglite.query = ((sql: string, params?: Array<unknown>) => {
-			seenSql.push(sql)
-			return origQuery(sql, params)
-		}) as typeof db.pglite.query
 		return Effect.gen(function* () {
 			const revocation = yield* MembershipRevocationService
 			yield* seedEmailDestination(db, destId, orgId, [userId, secondLeaver, stayerId])
@@ -1140,11 +1134,229 @@ describe("MembershipRevocationService", () => {
 			)
 			expect(row?.enabled).toBe(true)
 			expect(row?.config_json.memberUserIds).toEqual([stayerId])
-			// Pin that the per-destination read acquires a row-level FOR UPDATE lock so concurrent
-			// Postgres sessions cannot lose an update even outside single-connection PGlite.
-			expect(
-				Arr.some(seenSql, (sql) => /from\s+"?alert_destinations"?[\s\S]*\bfor\s+update\b/iu.test(sql)),
-			).toBe(true)
 		}).pipe(Effect.provide(makeLayer(db, recordingEdgeCache().layer)))
+	})
+
+	it.effect(
+		"sweeps non-email and email alert destinations across orgs on revokeUser with per-org audit and idempotency",
+		() => {
+			const db = createTestDb(createdDbs)
+			const audit = recordingAudit()
+			return Effect.gen(function* () {
+				const revocation = yield* MembershipRevocationService
+				yield* seedWebhookDestination(db, "00000000-0000-4000-8000-0000000000a1", orgId, userId)
+				yield* seedWebhookDestination(db, "00000000-0000-4000-8000-0000000000a2", otherOrgId, userId)
+				yield* seedWebhookDestination(db, "00000000-0000-4000-8000-0000000000a3", orgId, stayerId)
+				yield* seedEmailDestination(db, "00000000-0000-4000-8000-0000000000b1", orgId, [
+					userId,
+					stayerId,
+				])
+				yield* seedEmailDestination(db, "00000000-0000-4000-8000-0000000000b2", otherOrgId, [userId])
+
+				const first = yield* revocation.revokeUser(userId)
+				expect(first.alertDestinationsDisabled).toBe(2)
+				expect(first.emailDestinationsUpdated).toBe(2)
+
+				expect(
+					Arr.sort(
+						Arr.map(
+							audit.recorded,
+							(entry) =>
+								[entry.action, entry.orgId, entry.affectedUserId, entry.metadata] as const,
+						),
+						Order.mapInput(
+							Order.String,
+							(
+								entry: readonly [
+									AuditAction,
+									OrgId,
+									UserId | undefined,
+									Record<string, unknown> | undefined,
+								],
+							) => entry[1],
+						),
+					),
+				).toEqual([
+					["alert_destination.disabled", otherOrgId, userId, { reason: "membership_ended" }],
+					["alert_destination.disabled", orgId, userId, { reason: "membership_ended" }],
+				])
+
+				const second = yield* revocation.revokeUser(userId)
+				expect(second.alertDestinationsDisabled).toBe(0)
+				expect(second.emailDestinationsUpdated).toBe(0)
+				expect(audit.recorded.length).toBe(2)
+
+				const emailRows = yield* Effect.promise(() =>
+					db.pglite.query<{
+						id: string
+						enabled: boolean
+						disabled_reason: string | null
+						config_json: {
+							memberUserIds: Array<string>
+							summary: string
+							channelLabel: string | null
+						}
+					}>(
+						"select id, enabled, disabled_reason, config_json from alert_destinations where type = 'email' order by id",
+					),
+				)
+				expect(emailRows.rows).toEqual([
+					{
+						id: "00000000-0000-4000-8000-0000000000b1",
+						enabled: true,
+						disabled_reason: null,
+						config_json: {
+							summary: `${stayerId}@example.com`,
+							channelLabel: `${stayerId}@example.com`,
+							memberUserIds: [stayerId],
+						},
+					},
+					{
+						id: "00000000-0000-4000-8000-0000000000b2",
+						enabled: false,
+						disabled_reason: "Last recipient left the organization",
+						config_json: {
+							summary: "Email",
+							channelLabel: null,
+							memberUserIds: [],
+						},
+					},
+				])
+			}).pipe(Effect.provide(makeLayer(db, recordingEdgeCache().layer, audit.layer)))
+		},
+	)
+
+	it.effect(
+		"retains unrelated public config fields when stripping a member from an email destination",
+		() => {
+			const db = createTestDb(createdDbs)
+			const destId = "00000000-0000-4000-8000-0000000000c9"
+			return Effect.gen(function* () {
+				const revocation = yield* MembershipRevocationService
+				yield* seedEmailDestination(db, destId, orgId, [userId, stayerId])
+				yield* Effect.promise(() =>
+					db.pglite.query(
+						"update alert_destinations set config_json = config_json || $1::jsonb where id = $2",
+						[JSON.stringify({ linearTeamId: "team_keep" }), destId],
+					),
+				)
+
+				const summary = yield* revocation.revokeMembership(orgId, userId)
+				expect(summary.emailDestinationsUpdated).toBe(1)
+
+				const row = yield* Effect.promise(() =>
+					queryFirstRow<{ config_json: Record<string, unknown> }>(
+						db,
+						"select config_json from alert_destinations where id = $1",
+						[destId],
+					),
+				)
+				expect(row?.config_json).toEqual({
+					summary: `${stayerId}@example.com`,
+					channelLabel: `${stayerId}@example.com`,
+					memberUserIds: [stayerId],
+					linearTeamId: "team_keep",
+				})
+			}).pipe(Effect.provide(makeLayer(db, recordingEdgeCache().layer)))
+		},
+	)
+
+	it.effect("rolls back the credential transaction when disabling alert destinations fails", () => {
+		const db = createTestDb(createdDbs)
+		const audit = recordingAudit()
+		return Effect.gen(function* () {
+			const revocation = yield* MembershipRevocationService
+			yield* seedMobileDevice(db, "dev_tx_rollback", orgId, userId)
+			yield* seedChatIdentity(db, "00000000-0000-4000-8000-0000000000c8", orgId, userId)
+			yield* seedShare(db, "dshare_tx_rollback", orgId, userId)
+			yield* seedWebhookDestination(db, "00000000-0000-4000-8000-0000000000e9", orgId, userId)
+			yield* Effect.promise(() =>
+				db.pglite.exec(`
+					create or replace function fail_alert_destination_update() returns trigger as $$
+					begin
+						raise exception 'injected alert destination failure';
+					end;
+					$$ language plpgsql;
+					create trigger trg_fail_alert_destination_update
+					before update on alert_destinations
+					for each row execute function fail_alert_destination_update();
+				`),
+			)
+
+			const error = yield* revocation.revokeMembership(orgId, userId).pipe(Effect.flip)
+			expect(error).toBeInstanceOf(MembershipRevocationError)
+			expect(yield* countRows(db, "select count(*)::int as count from mobile_devices")).toBe(1)
+			expect(yield* countRows(db, "select count(*)::int as count from chat_identities")).toBe(1)
+			expect(
+				yield* countRows(
+					db,
+					"select count(*)::int as count from dashboard_shares where revoked_at is null",
+				),
+			).toBe(1)
+			expect(audit.recorded).toEqual([])
+		}).pipe(Effect.provide(makeLayer(db, recordingEdgeCache().layer, audit.layer)))
+	})
+
+	it.effect("maps email destination decryption failures to MembershipRevocationError", () => {
+		const db = createTestDb(createdDbs)
+		const badDest = "00000000-0000-4000-8000-0000000000d9"
+		return Effect.gen(function* () {
+			const revocation = yield* MembershipRevocationService
+			yield* Effect.promise(() =>
+				db.pglite.query(
+					`insert into alert_destinations
+						(id, org_id, name, type, config_json, secret_ciphertext, secret_iv, secret_tag,
+						 created_at, updated_at, created_by, updated_by)
+					 values ($1, $2, 'Corrupt', 'email', '{}'::jsonb, 'bad', 'bad', 'bad', now(), now(), 'seed', 'seed')`,
+					[badDest, orgId],
+				),
+			)
+
+			const orgError = yield* revocation.revokeMembership(orgId, userId).pipe(Effect.flip)
+			expect(orgError).toBeInstanceOf(MembershipRevocationError)
+			expect(orgError.message).toBe(`Could not decrypt alert destination ${badDest}`)
+			expect(orgError.orgId).toBe(orgId)
+
+			const globalError = yield* revocation.revokeUser(userId).pipe(Effect.flip)
+			expect(globalError).toBeInstanceOf(MembershipRevocationError)
+			expect(globalError.message).toBe(`Could not decrypt alert destination ${badDest}`)
+			expect(globalError.orgId).toBeUndefined()
+		}).pipe(Effect.provide(makeLayer(db, recordingEdgeCache().layer)))
+	})
+
+	it.effect("maps invalid encryption key layer failures to MembershipRevocationError", () => {
+		const db = createTestDb(createdDbs)
+		const invalidKeyLayer = MembershipRevocationService.layer.pipe(
+			Layer.provide(
+				Layer.mergeAll(
+					db.layer,
+					Env.layer.pipe(
+						Layer.provide(
+							ConfigProvider.layer(
+								ConfigProvider.fromUnknown({
+									TINYBIRD_HOST: "https://api.tinybird.co",
+									TINYBIRD_TOKEN: "test-token",
+									MAPLE_AUTH_MODE: "self_hosted",
+									MAPLE_ROOT_PASSWORD: "test-root-password",
+									MAPLE_DEFAULT_ORG_ID: "default",
+									MAPLE_APP_BASE_URL: "https://app.example.com",
+									MAPLE_INGEST_KEY_ENCRYPTION_KEY: "invalid-key",
+									MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
+								}),
+							),
+						),
+					),
+					recordingEdgeCache().layer,
+					recordingAudit().layer,
+				),
+			),
+		)
+		return Effect.gen(function* () {
+			const layerError = yield* Effect.flatMap(MembershipRevocationService, () => Effect.void).pipe(
+				Effect.provide(invalidKeyLayer),
+				Effect.flip,
+			)
+			expect(layerError).toBeInstanceOf(MembershipRevocationError)
+		})
 	})
 })

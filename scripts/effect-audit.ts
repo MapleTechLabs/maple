@@ -1,26 +1,61 @@
+import { createServer } from "node:http"
 import { join } from "node:path"
-import { NodeRuntime, NodeServices } from "@effect/platform-node"
-import { Console, Effect, FileSystem, Graph, Number as Num, Option, Schema } from "effect"
+import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node"
+import { Clock, Console, Effect, FileSystem, Graph, Number as Num, Option, Schema, Semaphore } from "effect"
 import { CliError, Command, Flag } from "effect/cli"
+import { HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import { audit, type Audit, type Site, type Write } from "./lib/effect-audit-scan.ts"
+import { type GraphQuery, indexGraph, isRepositoryName, queryGraph } from "./lib/effect-graph.mjs"
+import {
+	audit,
+	type Audit,
+	MAX_HELPER_DEPTH,
+	type Provision,
+	type Site,
+	type Write,
+} from "./lib/effect-audit-scan.ts"
 
 const location = (site: Site) => `${site.file}:${site.line}`
-const isRepository = (name: string) => /(?:Repository|Repo|Store)$/.test(name)
+const isRepository = isRepositoryName
 // These indices come from the same immutable graph.
 const nodeAt = (graph: Audit["graph"], index: Graph.NodeIndex) =>
 	Option.getOrThrow(Graph.getNode(graph, index))
 const edgeAt = (graph: Audit["graph"], index: Graph.EdgeIndex) =>
 	Option.getOrThrow(Graph.getEdge(graph, index))
 
+type AuditInput = Omit<Audit, "provisions"> & { provisions?: Provision[] }
+
 interface Finding extends Site {
+	serviceId: string
 	rule: string
 	message: string
 }
 
+export function auditLimitations(writes: Write[]) {
+	const unattributedWrites = writes.filter((w) => !w.owner).length
+	return {
+		helperWriteMaxDepth: MAX_HELPER_DEPTH,
+		unattributedWrites,
+		notes: [
+			`Top-level helper writes are attributed across static calls and yield* references up to ${MAX_HELPER_DEPTH} hops; dynamic/polymorphic callbacks and deeper chains remain unattributed rather than guessed.`,
+			"Multi-method helper factories conservatively attribute writes in the factory body to services that construct the factory.",
+			"Raw SQL detection matches static Orm.sql (@maple-dev/effect-orm/database) INSERT/UPDATE/DELETE statements targeting declared packages/db/src/tables PG.table names; dynamic table expressions and non-Postgres SQL are excluded.",
+			"Layer composition edges use TypeScript Layer<ROut, E, RIn> types across Layer.provide/provideMerge/merge/mergeAll; sibling merges do not add dependencies, opaque multi-service layer factories are not guessed, and provision-only edges do not inflate split counts.",
+		],
+	}
+}
+
+function formatWriteDetail(write: Write) {
+	const op = write.source === "raw-sql" ? `raw-sql ${write.operation}` : write.operation
+	const helper = write.helper
+		? ` via ${write.helper}${write.callChain && write.callChain.length > 0 ? ` (${write.callChain.map(location).join(" → ")})` : ""}`
+		: ""
+	return `${op} ${write.table} at ${location(write)}${helper}`
+}
+
 // Keep the service identity alongside each finding for navigation, including same-named keys.
-function collectFindings({ graph, consumers, writes }: Audit) {
-	const findings: (Finding & { serviceId: string })[] = []
+export function review({ graph, consumers, writes }: AuditInput) {
+	const findings: Finding[] = []
 	const byId = new Map(Array.from(graph, ([, service]) => [service.id, service]))
 	function report(rule: string, serviceId: string, { file, line }: Site, message: string) {
 		findings.push({ rule, serviceId, file, line, message })
@@ -39,6 +74,7 @@ function collectFindings({ graph, consumers, writes }: Audit) {
 		}
 	}
 	for (const [index, service] of graph) {
+		// Split counts strictly track direct service dependencies, never layer-provision-only edges.
 		const count = Graph.successors(graph, index).length
 		const largest = service.implementations.toSorted((a, b) => Num.subtract(b.lines, a.lines))[0]
 		if (largest && (count >= 10 || largest.lines >= 1000)) {
@@ -64,11 +100,14 @@ function collectFindings({ graph, consumers, writes }: Audit) {
 		}
 	}
 
-	// Overlapping writes are stronger evidence than sharing a database connection.
+	// Preserve strict Repository/Store boundary guardrails: only direct factory writes claim exclusive
+	// repository ownership, and callers invoking a transactional helper from the repository's own file
+	// stay in review evidence (`sharedTables`) rather than triggering a strict violation.
 	const repositoryWrites = new Map<string, Write>()
 	for (const write of writes) {
 		if (
 			write.owner &&
+			!write.helper &&
 			isRepository(byId.get(write.owner)?.name ?? "") &&
 			!repositoryWrites.has(write.table)
 		) {
@@ -79,15 +118,19 @@ function collectFindings({ graph, consumers, writes }: Audit) {
 	for (const write of writes) {
 		const other = repositoryWrites.get(write.table)
 		if (!write.owner || !other?.owner || other.owner === write.owner) continue
+		const repo = byId.get(other.owner)
+		if (write.helper && repo && write.file === repo.file) continue
 		const key = `${write.owner}#${write.table}`
 		if (seen.has(key)) continue
 		seen.add(key)
 		const caller = byId.get(write.owner)?.name
+		const op = write.source === "raw-sql" ? `raw SQL ${write.operation}` : write.operation
+		const via = write.helper ? ` via ${write.helper}` : ""
 		report(
 			"shared-write",
 			write.owner,
 			write,
-			`${caller} calls ${write.operation} on ${write.table}. ${byId.get(other.owner)?.name} also writes it at ${location(other)}.`,
+			`${caller} calls ${op} on ${write.table}${via}. ${repo?.name} also writes it at ${location(other)}.`,
 		)
 	}
 	// Show a concrete path per cyclic component, including single-node loops.
@@ -107,10 +150,6 @@ function collectFindings({ graph, consumers, writes }: Audit) {
 		}
 	}
 	return findings
-}
-
-export function review(result: Audit): Finding[] {
-	return collectFindings(result).map(({ rule, file, line, message }) => ({ rule, file, line, message }))
 }
 
 class AuditInputError extends Schema.TaggedError<AuditInputError>()("AuditInputError", {
@@ -150,12 +189,167 @@ export const tree = Effect.fn("EffectAudit.tree")(function* (graph: Audit["graph
 	return lines.join("\n")
 })
 
-export function jsonReport({ files, graph, consumers, writes }: Audit, findings: Finding[]) {
+// The browser builds its own index from these records. Keep derived tables and the
+// flat copy of layer provisions out of the embedded report.
+function reportData(result: AuditInput) {
+	const { files, graph, consumers, writes, provisions = [] } = result
+	const provisionsBySource = new Map<string, Provision[]>()
+	for (const provision of provisions) {
+		const list = provisionsBySource.get(provision.source) ?? []
+		list.push(provision)
+		provisionsBySource.set(provision.source, list)
+	}
 	const services = Array.from(graph, ([index, service]) => ({
 		...service,
 		accesses: Graph.outgoingEdges(graph, index).map((edge) => edgeAt(graph, edge).data),
+		provisions: provisionsBySource.get(service.id) ?? [],
 	}))
-	return { files, services, consumers, writes, findings }
+	return {
+		files,
+		services,
+		consumers,
+		writes,
+		findings: review(result),
+		limitations: auditLimitations(writes),
+	}
+}
+
+export function jsonReport(result: AuditInput) {
+	const data = reportData(result)
+	const { sharedTables, writeSites, provisionOnlyLinkCount } = indexGraph(
+		data.services,
+		data.findings,
+		data.writes,
+	)
+	return {
+		...data,
+		provisions: result.provisions ?? [],
+		sharedTables,
+		writeSiteCount: writeSites.length,
+		provisionOnlyLinkCount,
+	}
+}
+
+export const graphReport = Effect.fn("EffectAudit.graphReport")(function* (
+	result: AuditInput,
+	query: GraphQuery,
+) {
+	const { services, files, consumers, writes, limitations, findings } = reportData(result)
+	const index = indexGraph(services, findings, writes)
+	const focus =
+		query.focus === undefined
+			? undefined
+			: yield* resolveRoot(result.graph, query.focus).pipe(
+					Effect.map((index) => nodeAt(result.graph, index).id),
+				)
+	const { results, connections, sharedTables, total } = queryGraph(index, { ...query, focus })
+	const coWriters =
+		query.mode === "writes"
+			? sharedTables.flatMap((t) =>
+					t.writers
+						.map((w) => index.byId.get(w.serviceId))
+						.filter((s): s is NonNullable<typeof s> => s !== undefined),
+				)
+			: []
+	const included = new Set([...results, ...connections.flatMap((e) => [e.source, e.target]), ...coWriters])
+	return {
+		files,
+		mode: focus ? "focus" : query.mode,
+		totalMatches: total,
+		matches: results.map((s) => s.id),
+		nodes: [...included].map((s) => ({
+			id: s.id,
+			name: s.name,
+			domain: s.domain,
+			file: s.file,
+			line: s.line,
+			callers: s.callers.size,
+			dependencies: s.dependencies.size,
+			layerCallers: s.layerCallers.size,
+			layerDependencies: s.layerDependencies.size,
+			provisionOnlyDependencies: s.provisionOnlyDependencies.size,
+			writes: s.writes.length,
+			sharedTables: s.sharedTables.map((t) => ({
+				table: t.table,
+				classification: t.classification,
+				severity: t.severity,
+				writerCount: t.writerCount,
+				siteCount: t.siteCount,
+			})),
+			largest: s.largest ?? null,
+			findings: s.issues,
+		})),
+		edges: connections.map(({ source, target, sites, provisionSites, kind, cross }) => ({
+			source: source.id,
+			target: target.id,
+			cross,
+			kind,
+			sites: sites.map(({ file, line, via }) => ({ file, line, via })),
+			provisionSites: provisionSites.map(({ file, line, via }) => ({ file, line, via })),
+		})),
+		...(focus !== undefined
+			? {
+					consumers: consumers.filter((access) => access.target === focus),
+					writes: writes.filter((write) => write.owner === focus),
+				}
+			: undefined),
+		...(focus !== undefined || query.mode === "writes" ? { sharedTables } : undefined),
+		limitations,
+	}
+})
+
+function formatGraph(report: Effect.Success<ReturnType<typeof graphReport>>) {
+	const summary = [
+		`${report.matches.length} of ${report.totalMatches} matches, ${report.nodes.length} nodes, ${report.edges.length} links`,
+	]
+	const names = new Map(report.nodes.map((s) => [s.id, s.name]))
+	for (const s of report.nodes.slice(0, report.matches.length)) {
+		const layerNote = s.provisionOnlyDependencies > 0 ? ` (+${s.provisionOnlyDependencies} layer)` : ""
+		const writesNote = s.writes > 0 ? ` · ${s.writes} ${s.writes === 1 ? "write" : "writes"}` : ""
+		summary.push(
+			`${s.id}  ${s.dependencies} deps${layerNote} · ${s.callers} ${s.callers === 1 ? "caller" : "callers"} · ${s.largest?.lines ?? "—"} lines${writesNote}`,
+		)
+		for (const issue of s.findings) summary.push(`  [${issue.rule}] ${location(issue)}  ${issue.message}`)
+	}
+	if (report.mode === "focus" || report.mode === "cross") {
+		for (const { source, target, kind, sites, provisionSites } of report.edges) {
+			const parts: string[] = []
+			if (sites.length > 0) parts.push(sites.map((s) => `${s.via} ${location(s)}`).join(", "))
+			if (provisionSites.length > 0)
+				parts.push(provisionSites.map((s) => `${s.via} ${location(s)}`).join(", "))
+			const tag = kind === "direct" ? "" : ` [${kind}]`
+			summary.push(`  ${names.get(source)} → ${names.get(target)}${tag}  ${parts.join(" ; ")}`)
+		}
+	}
+	if (report.mode === "focus" && report.consumers && report.consumers.length > 0) {
+		summary.push("External consumers (" + report.consumers.length + "):")
+		for (const consumer of report.consumers) summary.push(`  ${consumer.via} ${location(consumer)}`)
+	}
+	if (report.mode === "focus" && report.writes && report.writes.length > 0) {
+		summary.push(`Writes (${report.writes.length}):`)
+		for (const write of report.writes) summary.push(`  ${formatWriteDetail(write)}`)
+	}
+	if (
+		(report.mode === "focus" || report.mode === "writes") &&
+		report.sharedTables &&
+		report.sharedTables.length > 0
+	) {
+		summary.push(`Shared tables (${report.sharedTables.length}):`)
+		for (const table of report.sharedTables) {
+			summary.push(
+				`  [${table.classification}] ${table.table} (${table.siteCount} ${table.siteCount === 1 ? "site" : "sites"}, ${table.writerCount} writers across ${table.domains.join(", ")})`,
+			)
+			for (const writer of table.writers) {
+				const sites = writer.writes.map((w) => {
+					const prefix = w.source === "raw-sql" ? "raw-sql " : ""
+					const helper = w.helper ? ` via ${w.helper}` : ""
+					return `${prefix}${w.operation} ${location(w)}${helper}`
+				})
+				summary.push(`    ${writer.serviceName} (${writer.domain}): ${sites.join(", ")}`)
+			}
+		}
+	}
+	return summary.join("\n")
 }
 
 const encodeReport = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
@@ -163,6 +357,7 @@ const encodeReport = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, {
 const htmlReport = Effect.fn("EffectAudit.htmlReport")(function* (
 	result: Effect.Success<ReturnType<typeof audit>>,
 	name: Option.Option<string>,
+	served: boolean = false,
 ) {
 	const root = Option.isSome(name)
 		? yield* resolveRoot(result.graph, name.value).pipe(
@@ -170,7 +365,13 @@ const htmlReport = Effect.fn("EffectAudit.htmlReport")(function* (
 			)
 		: null
 	const fs = yield* FileSystem.FileSystem
-	const template = yield* fs.readFileString(join(import.meta.dirname, "lib", "effect-audit.html"))
+	const asset = (file: string) => fs.readFileString(join(import.meta.dirname, "lib", file))
+	const template = yield* asset("effect-audit.html")
+	const overview = yield* asset("effect-overview.js")
+	const css = yield* asset("effect-overview.css")
+	const nodes = yield* asset("effect-nodes.js")
+	const queries = yield* asset("effect-graph.mjs")
+	const mark = yield* asset("../../apps/landing/public/favicon.svg")
 	// Only the visual report needs the Git inventory. Include local sources seen by tsrs as well.
 	const git = yield* ChildProcessSpawner.ChildProcessSpawner
 	const tracked = yield* git
@@ -181,18 +382,127 @@ const htmlReport = Effect.fn("EffectAudit.htmlReport")(function* (
 		(file) => file.length > 0 && !scanned.has(file),
 	)
 	const data = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
-		...jsonReport(result, collectFindings(result)),
+		...reportData(result),
 		scanned: result.sourceFiles,
 		otherFiles,
 		root,
+		served,
+		scannedAt: yield* Clock.currentTimeMillis,
 	})
 	// Paths and literal service keys can contain script end tags or replacement patterns.
-	return template.replace("<!--audit-data-->", () => data.replaceAll("<", "\\u003c"))
+	return template
+		.replace("<!--maple-mark-->", () => mark)
+		.replace("/* overview styles */", () => css)
+		.replace("/* overview script */", () => overview)
+		.replace("/* graph queries */", () => queries)
+		.replace("/* node graph */", () => nodes)
+		.replace("<!--audit-data-->", () => data.replaceAll("<", "\\u003c"))
 })
+
+const scanWorkspace = Effect.fn("EffectAudit.scanWorkspace")(function* () {
+	const result = yield* audit("tsconfig.effect-audit.json")
+	if (Graph.nodeCount(result.graph) === 0)
+		return yield* new AuditInputError({
+			message: "No Effect keys resolved. Check the workspace dependencies and audit config.",
+		})
+	return result
+})
+
+const serveDashboard = Effect.fn("EffectAudit.serveDashboard")(function* (
+	name: Option.Option<string>,
+	port: number,
+) {
+	if (port < 0 || port > 65535)
+		return yield* new AuditInputError({ message: "Choose a port between 0 and 65535" })
+	yield* Console.log("Scanning workspace…")
+	const initial = yield* scanWorkspace()
+	let snapshot = yield* htmlReport(initial, name, true)
+	const rescans = yield* Semaphore.make(1)
+	const refresh = Effect.gen(function* () {
+		const result = yield* scanWorkspace()
+		// A rename or a second service with the same name can invalidate the startup selection.
+		const focus = Option.filter(
+			name,
+			(key) => Graph.findNodes(result.graph, (s) => s.name === key || s.id === key).length === 1,
+		)
+		snapshot = yield* htmlReport(result, focus, true)
+	}).pipe(rescans.withPermits(1))
+	const server = yield* NodeHttpServer.make(createServer, { host: "127.0.0.1", port })
+	const url = HttpServer.formatAddress(server.address)
+	const host = new URL(url).host
+	yield* server.serve(
+		Effect.gen(function* () {
+			const request = yield* HttpServerRequest.HttpServerRequest
+			if (request.headers.host !== host) return HttpServerResponse.empty({ status: 403 })
+			if (request.method === "POST" && request.url === "/rescan") {
+				if (request.headers.origin !== url) return HttpServerResponse.empty({ status: 403 })
+				// Keep the last working snapshot available if a local edit breaks the scan.
+				return yield* refresh.pipe(
+					Effect.match({
+						onFailure: (error) => HttpServerResponse.text(error.message, { status: 500 }),
+						onSuccess: () => HttpServerResponse.empty(),
+					}),
+				)
+			}
+			if (request.url !== "/" || (request.method !== "GET" && request.method !== "HEAD"))
+				return HttpServerResponse.empty({ status: 404 })
+			return HttpServerResponse.html(snapshot).pipe(
+				HttpServerResponse.setHeaders({ "cache-control": "no-store", "x-frame-options": "DENY" }),
+			)
+		}),
+	)
+	yield* Console.log("All local users can read this dashboard. Use --html on shared hosts.")
+	yield* Console.log("Effect dashboard running at " + url)
+	return yield* Effect.never
+}, Effect.scoped)
 
 const command = Command.make(
 	"audit:effect",
 	{
+		graph: Flag.Literals("graph", ["split", "cross", "issues", "writes", "all"]).pipe(
+			Flag.withDescription(
+				"Query the node graph. Add --json for ranked IDs, nodes and read/provision sites",
+			),
+			Flag.optional,
+		),
+		focus: Flag.String("focus").pipe(
+			Flag.withDescription("Inspect a service and its direct/layer neighborhood by name or file#name"),
+			Flag.optional,
+		),
+		from: Flag.String("from").pipe(
+			Flag.withDescription("Caller domain, e.g. backend/alerts"),
+			Flag.optional,
+		),
+		to: Flag.String("to").pipe(
+			Flag.withDescription("Destination domain for --graph cross"),
+			Flag.optional,
+		),
+		search: Flag.String("search").pipe(
+			Flag.withDescription("Filter callers by key, name, path or table (in --graph writes)"),
+			Flag.optional,
+		),
+		minDeps: Flag.Int("min-deps").pipe(
+			Flag.withDescription("Split review dependency threshold (default 8)"),
+			Flag.optional,
+		),
+		minLines: Flag.Int("min-lines").pipe(
+			Flag.withDescription("Split review line threshold (default 900)"),
+			Flag.optional,
+		),
+		limit: Flag.Int("limit").pipe(
+			Flag.withDescription("Limit ranked matches, retaining linked nodes"),
+			Flag.optional,
+		),
+		serve: Flag.Boolean("serve").pipe(
+			Flag.withDefault(false),
+			Flag.withDescription(
+				"Serve the dashboard on loopback for all local users. Use --html on shared hosts",
+			),
+		),
+		port: Flag.Int("port").pipe(
+			Flag.withDescription("Dashboard port (default 4545, 0 for an available port)"),
+			Flag.optional,
+		),
 		tree: Flag.String("tree").pipe(
 			Flag.withDescription("Expand a service by name or file#name"),
 			Flag.optional,
@@ -205,35 +515,105 @@ const command = Command.make(
 		),
 		json: Flag.Boolean("json").pipe(
 			Flag.withDefault(false),
-			Flag.withDescription("Export every access site and review finding"),
+			Flag.withDescription("Export every access site, layer provision, table write and review finding"),
 		),
 	},
 	Effect.fn("EffectAudit.run")(
 		function* (flags) {
+			const mode = Option.getOrUndefined(flags.graph)
+			const focus = Option.getOrUndefined(flags.focus)
+			const minDeps = Option.getOrUndefined(flags.minDeps)
+			const minLines = Option.getOrUndefined(flags.minLines)
+			const limit = Option.getOrUndefined(flags.limit)
+			if (
+				(mode || focus !== undefined) &&
+				(flags.serve || flags.html || Option.isSome(flags.tree) || Option.isSome(flags.port))
+			)
+				return yield* new AuditInputError({
+					message: "Graph queries only support text or --json output",
+				})
+			if (mode && focus !== undefined)
+				return yield* new AuditInputError({ message: "Choose either --graph or --focus" })
+			if (!mode && (Option.isSome(flags.from) || Option.isSome(flags.search) || limit !== undefined))
+				return yield* new AuditInputError({ message: "--from, --search and --limit require --graph" })
+			if (mode !== "cross" && Option.isSome(flags.to))
+				return yield* new AuditInputError({ message: "--to requires --graph cross" })
+			if (mode !== "split" && (minDeps !== undefined || minLines !== undefined))
+				return yield* new AuditInputError({
+					message: "--min-deps and --min-lines require --graph split",
+				})
+			if ([minDeps, minLines, limit].some((n) => n !== undefined && n < 1))
+				return yield* new AuditInputError({ message: "Graph thresholds and limit must be positive" })
+			if (mode || focus !== undefined) {
+				const result = yield* scanWorkspace()
+				const report = yield* graphReport(result, {
+					mode: mode ?? "all",
+					focus,
+					minDeps,
+					minLines,
+					limit,
+					from: Option.getOrUndefined(flags.from),
+					to: Option.getOrUndefined(flags.to),
+					search: Option.getOrUndefined(flags.search),
+				})
+				const output = flags.json ? yield* encodeReport(report) : formatGraph(report)
+				return yield* Console.log(output)
+			}
+			if (flags.serve && (flags.html || flags.json))
+				return yield* new AuditInputError({ message: "Choose either --serve, --html or --json" })
+			if (flags.serve)
+				return yield* serveDashboard(
+					flags.tree,
+					Option.getOrElse(flags.port, () => 4545),
+				)
+			if (Option.isSome(flags.port))
+				return yield* new AuditInputError({ message: "--port requires --serve" })
 			if (flags.html && flags.json)
 				return yield* new AuditInputError({ message: "Choose either --html or --json" })
 			if (Option.isSome(flags.tree) && flags.json)
 				return yield* new AuditInputError({ message: "Choose either --tree or --json" })
-			const result = yield* audit("tsconfig.effect-audit.json")
+			const result = yield* scanWorkspace()
 			const { graph, files } = result
-			if (Graph.nodeCount(graph) === 0)
-				return yield* new AuditInputError({
-					message: "No Effect keys resolved. Check the workspace dependencies and audit config.",
-				})
 			if (flags.html) return yield* htmlReport(result, flags.tree).pipe(Effect.flatMap(Console.log))
 			if (Option.isSome(flags.tree))
 				return yield* tree(graph, flags.tree.value).pipe(Effect.flatMap(Console.log))
-			const findings = review(result)
-			if (flags.json)
-				return yield* encodeReport(jsonReport(result, findings)).pipe(Effect.flatMap(Console.log))
+			const report = jsonReport(result)
+			const { findings } = report
+			if (flags.json) return yield* encodeReport(report).pipe(Effect.flatMap(Console.log))
 			let edges = 0
-			for (const [index] of graph) edges = Num.sum(edges, Graph.successors(graph, index).length)
-			yield* Console.log(
-				[
-					`${files} source files, ${Graph.nodeCount(graph)} Effect keys, ${edges} service dependencies. ${findings.length} review candidates.\n`,
-					...findings.map((f) => `[${f.rule}] ${location(f)}  ${f.message}`),
-				].join("\n"),
-			)
+			for (const [nodeIdx] of graph) edges = Num.sum(edges, Graph.successors(graph, nodeIdx).length)
+			const reviewTables = report.sharedTables.filter((t) => t.severity === "review")
+			const violationTables = report.sharedTables.filter((t) => t.severity === "violation")
+			const lines = [
+				`${files} source files, ${Graph.nodeCount(graph)} Effect keys, ${edges} service dependencies. ${findings.length} review candidates.`,
+			]
+			if (report.provisionOnlyLinkCount > 0 || report.sharedTables.length > 0) {
+				const crossCount = reviewTables.filter(
+					(t) => t.classification === "cross-domain-review",
+				).length
+				const sameCount = reviewTables.filter((t) => t.classification === "same-domain-review").length
+				const unattributed = report.limitations.unattributedWrites
+				lines.push(
+					`Additional evidence: ${report.provisionOnlyLinkCount} layer-provision-only links, ${report.sharedTables.length} multi-writer tables (${violationTables.length} repository violations, ${crossCount} cross-domain review, ${sameCount} same-domain collaborators), ${unattributed} unattributed writes.`,
+				)
+			}
+			if (findings.length > 0) {
+				lines.push("")
+				for (const f of findings) lines.push(`[${f.rule}] ${location(f)}  ${f.message}`)
+			}
+			if (reviewTables.length > 0) {
+				lines.push("")
+				lines.push("Multi-writer tables (review evidence; run --graph writes for full details):")
+				for (const t of reviewTables.slice(0, 12)) {
+					lines.push(
+						`  [${t.classification}] ${t.table} — ${t.writers.map((w) => w.serviceName).join(", ")}`,
+					)
+				}
+				if (reviewTables.length > 12) {
+					lines.push(`  … and ${Num.subtract(reviewTables.length, 12)} more`)
+				}
+			}
+			yield* Console.log(lines.join("\n"))
 		},
 		Effect.mapError((error) => new CliError.UserError({ cause: error, userMessage: error.message })),
 	),

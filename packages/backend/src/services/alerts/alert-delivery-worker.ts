@@ -43,7 +43,7 @@ import {
 } from "./alert-delivery-rows"
 import { makePersistenceError } from "./alert-persistence"
 import { resolveSignalDisplay } from "./alert-signal-display"
-import { isAlertDeliveryFailure } from "./AlertDestinationDelivery"
+import { isAlertDeliveryFailure, type AlertDestinationDeliveryApi } from "./AlertDestinationDelivery"
 import { decodeStoredAlertRuleMetadata, selectStoredAlertRules, storedRuleCondition } from "./AlertRuleModel"
 import type { AlertRuntimeApi } from "./AlertRuntime"
 import type { ChatAlertPosterApi } from "./ChatAlertPoster"
@@ -51,7 +51,7 @@ import { buildChatDigestBlocks, CHAT_DIGEST_THRESHOLD, type ChatDigestItem } fro
 import { incidentAcknowledgedBy } from "./delivery/transports/chat"
 import type { WithinLease } from "./delivery/Transport"
 import { ledgerResult, makeDeliverySendLedger } from "./delivery/send-ledger"
-import type { AlertDestinationDeliveryApi, AlertIncidentNotifications } from "./alert-incident-notifications"
+import type { AlertIncidentNotifications } from "./alert-incident-notifications"
 import {
 	type AlertDestinationStorageError,
 	decodeAlertComparatorSync,

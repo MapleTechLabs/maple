@@ -73,7 +73,7 @@ import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platfo
 import { Env } from "@maple/backend/platform/Env"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { CloudflareOAuthService } from "@maple/backend/services/auth/CloudflareOAuthService"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import { makeIngestSender } from "@maple/backend/services/ingest/ingest-sender"
 import {
@@ -283,7 +283,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 		const warehouse = yield* WarehouseQueryService
 		const oauth = yield* CloudflareOAuthService
 		const ingestKeys = yield* OrgIngestKeysService
-		const orgClickHouse = yield* OrgClickHouseSettingsService
+		const orgClickHouse = yield* OrgClickHouseRuntimeConfig
 
 		const apiBaseUrl = env.MAPLE_CLOUDFLARE_API_BASE_URL
 
@@ -1144,7 +1144,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 	static readonly layer = Layer.effect(this, this.make).pipe(
 		Layer.provide(
 			Layer.mergeAll(
-				OrgClickHouseSettingsService.layer,
+				OrgClickHouseRuntimeConfig.layer,
 				WarehouseQueryService.layer,
 				CloudflareOAuthService.layer,
 				OrgIngestKeysService.layer,

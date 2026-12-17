@@ -25,11 +25,11 @@ import { DashboardPersistenceService } from "@maple/backend/services/dashboards/
 import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
 import { IngestAttributeMappingService } from "@maple/backend/services/org/IngestAttributeMappingService"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
-import { PlanetScaleDiscoveryService } from "@maple/backend/services/integrations/PlanetScaleDiscoveryService"
 import { PlanetScaleOAuthService } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import { RecommendationIssueService } from "@maple/backend/services/errors/RecommendationIssueService"
 import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import {
 	ApiV2RateLimiterAllowAllLayer,
@@ -85,11 +85,6 @@ const warehouseStub = makeWarehouseServiceStub({
 
 /** PlanetScale integrations are only reached by `planetscale` targets. */
 const planetScaleStubs = Layer.mergeAll(
-	Layer.succeed(PlanetScaleDiscoveryService, {
-		discover: die,
-		lastError: () => Effect.succeed(null),
-		invalidate: () => Effect.void,
-	}),
 	Layer.succeed(PlanetScaleOAuthService, {
 		startConnect: die,
 		completeConnect: die,
@@ -114,15 +109,27 @@ const planetScaleStubs = Layer.mergeAll(
 	}),
 )
 
-const makeHarness = () => {
+const makeHarness = (options?: { readonly onProbe?: (orgId: OrgId, targetId: ScrapeTargetId) => void }) => {
 	const testDb = createTestDb(createdDbs)
 	const audit = makeMemoryAuditLog()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, warehouseStub)
-	const scrapeTargetsLive = Layer.effect(ScrapeTargetsService, ScrapeTargetsService.make).pipe(
-		Layer.provide(FetchHttpClient.layer),
-		Layer.provide(planetScaleStubs),
-	)
+	const scrapeTargetsLive = ScrapeTargetsService.layer
+	const scrapeTargetRuntimeLive = Layer.effect(
+		ScrapeTargetRuntimeService,
+		Effect.gen(function* () {
+			const base = yield* ScrapeTargetRuntimeService.make
+			const onProbe = options?.onProbe
+			if (onProbe === undefined) return base
+			return {
+				...base,
+				probe: (orgId, targetId) =>
+					Effect.sync(() => onProbe(orgId, targetId)).pipe(
+						Effect.andThen(base.probe(orgId, targetId)),
+					),
+			}
+		}),
+	).pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(planetScaleStubs))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,
@@ -134,6 +141,7 @@ const makeHarness = () => {
 			Layer.provide(warehouseLive),
 		),
 		scrapeTargetsLive,
+		scrapeTargetRuntimeLive,
 	).pipe(Layer.provideMerge(Layer.mergeAll(envLive, testDb.layer)))
 
 	const routes = HttpApiBuilder.layer(
@@ -245,7 +253,7 @@ const makeHarness = () => {
 		const now = DateTime.nowUnsafe().epochMilliseconds
 		return runtime.runPromise(
 			Effect.gen(function* () {
-				const service = yield* ScrapeTargetsService
+				const service = yield* ScrapeTargetRuntimeService
 				yield* service.recordScrapeResults(
 					Array.from({ length: count }, (_, index) => ({
 						targetId,
@@ -937,6 +945,43 @@ describe("v2 scrape_targets over HTTP", () => {
 			recovery: "reconnect",
 		})
 		expect(JSON.stringify(response.body)).not.toContain("discovery_config_json")
+		await harness.dispose()
+	})
+
+	it("fires exactly one initial probe on POST /v2/scrape_targets, including disabled targets", async () => {
+		const probedTargets: Array<{ readonly orgId: string; readonly targetId: string }> = []
+		const harness = makeHarness({
+			onProbe: (orgId, targetId) => {
+				probedTargets.push({ orgId, targetId })
+			},
+		})
+		const key = await harness.bootstrapKey()
+
+		const enabled = await harness.request("POST", "/v2/scrape_targets", {
+			token: key.secret,
+			body: {
+				name: "api probed enabled",
+				url: "https://example.com:1/metrics",
+				target_type: "prometheus",
+			},
+		})
+		expect(enabled.status).toBe(200)
+
+		const disabled = await harness.request("POST", "/v2/scrape_targets", {
+			token: key.secret,
+			body: {
+				name: "api probed disabled",
+				url: "https://example.com:1/metrics-disabled",
+				target_type: "prometheus",
+				enabled: false,
+			},
+		})
+		expect(disabled.status).toBe(200)
+
+		expect(probedTargets).toEqual([
+			{ orgId: "org_config_e2e", targetId: decodePublicId("scrp", enabled.body.id) },
+			{ orgId: "org_config_e2e", targetId: decodePublicId("scrp", disabled.body.id) },
+		])
 		await harness.dispose()
 	})
 })

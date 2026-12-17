@@ -61,12 +61,12 @@ import { EdgeCacheService } from "@maple/cache"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
 import { Database, type DatabaseApi, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import {
-	CLICKHOUSE_MAX_RESPONSE_BYTES,
 	invalidateOrgRuntimeConfigMemo,
 	ORG_CH_CONFIG_CACHE_BUCKET,
 	resolveClickHouseAccessHeaders,
 	validateClickHouseCredentialTransport,
-} from "@maple/backend/services/org/OrgClickHouseSettingsService"
+} from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
+import { CLICKHOUSE_MAX_RESPONSE_BYTES } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { durableStep, type DurableStepConfig } from "@maple/backend/platform/durable-step"
 import {
 	DECRYPTION_KEYS_ENV,

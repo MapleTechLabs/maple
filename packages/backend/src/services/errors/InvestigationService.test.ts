@@ -227,10 +227,10 @@ describe("InvestigationService", () => {
 		// whenever a superseding diagnosis deduplicated against the first one's key.
 		const realFetch = globalThis.fetch
 		const calls: Array<string> = []
-		globalThis.fetch = (async (input: string | URL | Request) => {
+		globalThis.fetch = async (input) => {
 			calls.push(String(input instanceof Request ? input.url : input))
 			return new Response("{}", { status: 200 })
-		}) as typeof fetch
+		}
 		const harness = makeHarness({
 			AUTUMN_SECRET_KEY: "autumn-sk",
 			AUTUMN_API_URL: "https://autumn.test",

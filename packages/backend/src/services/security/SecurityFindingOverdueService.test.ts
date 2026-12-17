@@ -36,12 +36,14 @@ const finding = (key: string, dueAt: number): SecurityFindingEntry => ({
 	resource: "i-0abc",
 	services: [],
 	status: "open",
+	detail: "",
 	firstSeenAt: 0,
 	lastSeenAt: 0,
 	link: { _tag: "cloud", connectionId: "c", region: "r", source: "guardduty", findingId: key },
 	owner: null,
 	due: { at: dueAt, source: "policy" },
 	overdue: true,
+	ticket: null,
 })
 
 interface Harness {

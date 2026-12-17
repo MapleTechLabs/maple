@@ -72,15 +72,16 @@ const autumnStub = (world: World) =>
 		updateCustomerIdentity: die,
 	})
 
-const fetchStub = (world: World): typeof fetch =>
-	(async (input: string | URL | Request, init?: RequestInit) => {
+const fetchStub =
+	(world: World): typeof fetch =>
+	async (input, init) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
 		world.openRouterUrls.push(url)
 		world.openRouterCalls.push(new Headers(init?.headers).get("authorization"))
 		return Str.endsWith("/chat/completions")(url)
 			? new Response(world.euChatBody, { status: world.euChatStatus })
 			: new Response("{}", { status: world.openRouterStatus })
-	}) as typeof fetch
+	}
 
 const config = (region: World["region"]) =>
 	ConfigProvider.layer(

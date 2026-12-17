@@ -8,7 +8,7 @@ import { prepareRawSql } from "@maple/query-engine/runtime"
 import { unsafePreparedRawSqlForTests } from "@maple/query-engine/testing/raw-sql"
 import { parseStatement } from "@maple-dev/effect-orm/sql"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { TinybirdOrgTokenService } from "@maple/backend/services/integrations/TinybirdOrgTokenService"
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
 import { Env } from "@maple/backend/platform/Env"
@@ -185,7 +185,7 @@ const buildLayer = () => {
 	)
 	const envLive = Env.layer.pipe(Layer.provide(configLive))
 	const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(MemoryCacheBackendLive))
-	const orgSettingsLive = OrgClickHouseSettingsService.layer.pipe(
+	const orgSettingsLive = OrgClickHouseRuntimeConfig.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, testDb.layer, edgeCacheLive)),
 	)
 	const retentionLive = RetentionService.layer.pipe(

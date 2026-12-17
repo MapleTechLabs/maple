@@ -48,15 +48,18 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import {
+	invalidateOrgRuntimeConfigMemo,
+	OrgClickHouseRuntimeConfig,
+	validateClickHouseCredentialTransport,
+} from "./OrgClickHouseRuntimeConfig"
+import {
 	type ClickHouseExecConfig,
 	decodeSkippedEntries,
 	execClickHouse,
-	invalidateOrgRuntimeConfigMemo,
 	isRetryableUpstream,
 	OrgClickHouseSettingsService,
 	shouldHealSchemaVersion,
 	normalizeHttpUrl,
-	validateClickHouseCredentialTransport,
 	validateClickHouseDatabase,
 } from "./OrgClickHouseSettingsService"
 
@@ -485,7 +488,7 @@ describe("resolveRuntimeConfig caching", () => {
 	const buildLayer = (testDb: TestDb) => {
 		const envLive = Env.layer.pipe(Layer.provide(configLive))
 		const edgeCacheLive = Layer.succeed(EdgeCacheService)(makeEdgeCacheService(missOnlyBackend))
-		return OrgClickHouseSettingsService.layer.pipe(
+		return Layer.mergeAll(OrgClickHouseRuntimeConfig.layer, OrgClickHouseSettingsService.layer).pipe(
 			Layer.provide(Layer.mergeAll(envLive, testDb.layer, edgeCacheLive)),
 		)
 	}
@@ -493,7 +496,7 @@ describe("resolveRuntimeConfig caching", () => {
 	const buildCachedLayer = (testDb: TestDb) => {
 		const envLive = Env.layer.pipe(Layer.provide(configLive))
 		const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(MemoryCacheBackendLive))
-		return OrgClickHouseSettingsService.layer.pipe(
+		return Layer.mergeAll(OrgClickHouseRuntimeConfig.layer, OrgClickHouseSettingsService.layer).pipe(
 			Layer.provide(Layer.mergeAll(envLive, testDb.layer, edgeCacheLive)),
 		)
 	}
@@ -554,7 +557,7 @@ describe("resolveRuntimeConfig caching", () => {
 		)
 		const envLive = Env.layer.pipe(Layer.provide(ignoringConfig))
 		const edgeCacheLive = Layer.succeed(EdgeCacheService)(makeEdgeCacheService(missOnlyBackend))
-		return OrgClickHouseSettingsService.layer.pipe(
+		return OrgClickHouseRuntimeConfig.layer.pipe(
 			Layer.provide(Layer.mergeAll(envLive, testDb.layer, edgeCacheLive)),
 		)
 	}
@@ -563,7 +566,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const testDb = createTestDb(cacheTrackedDbs)
 		const orgId = "org_ch_ignored_in_dev"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, orgId, "https://byo.example"))
 			const resolved = yield* service.resolveRuntimeConfig(asOrgId(orgId))
 			expect(Option.isNone(resolved)).toBe(true)
@@ -575,7 +578,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const testDb = createTestDb(cacheTrackedDbs)
 		const orgId = "org_ch_not_ignored_in_prod"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, orgId, "https://byo.example"))
 			const resolved = yield* service.resolveRuntimeConfig(asOrgId(orgId))
 			expect(expectSome(resolved).url).toBe("https://byo.example")
@@ -586,7 +589,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const testDb = createTestDb(cacheTrackedDbs)
 		const orgId = "org_ch_invalid_saved_config"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, orgId, "ftp://clickhouse.example.test"))
 			const exit = yield* service.resolveRuntimeConfig(asOrgId(orgId)).pipe(Effect.exit)
 			const error = getError(exit)
@@ -614,7 +617,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const testDb = createTestDb(cacheTrackedDbs)
 		const orgId = "org_ch_cache"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, orgId, "https://a.example"))
 
 			const first = yield* service.resolveRuntimeConfig(asOrgId(orgId))
@@ -639,7 +642,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const byoOrg = "org_ch_prime_byo"
 		const managedOrg = "org_ch_prime_managed"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, byoOrg, "https://primed.example"))
 
 			// One call covering both orgs — the managed one has no settings row at all.
@@ -668,7 +671,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const testDb = createTestDb(cacheTrackedDbs)
 		const orgId = "org_ch_prime_fresh"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, orgId, "https://fresh.example"))
 
 			// Populate the memo, then change Postgres behind it.
@@ -695,14 +698,15 @@ describe("resolveRuntimeConfig caching", () => {
 		const orgId = "org_ch_invalidate"
 		return Effect.gen(function* () {
 			const service = yield* OrgClickHouseSettingsService
+			const runtimeConfig = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, orgId, "https://a.example"))
 
-			const before = yield* service.resolveRuntimeConfig(asOrgId(orgId))
+			const before = yield* runtimeConfig.resolveRuntimeConfig(asOrgId(orgId))
 			expect(Option.isSome(before)).toBe(true)
 
 			yield* service.delete(asOrgId(orgId), Policy.grantsOf([asRole("org:admin")]))
 
-			const after = yield* service.resolveRuntimeConfig(asOrgId(orgId))
+			const after = yield* runtimeConfig.resolveRuntimeConfig(asOrgId(orgId))
 			// Would still be a stale `Some` if the write had not busted the cache.
 			expect(Option.isNone(after)).toBe(true)
 		}).pipe(Effect.provide(buildLayer(testDb)))
@@ -719,7 +723,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const testDb = createTestDb(cacheTrackedDbs)
 		const orgId = "org_ch_edge_managed"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			// No settings row at all — the common case, and the one that caches
 			// `null`. If the envelope ever stopped round-tripping, this is the test
 			// that catches it: the majority of orgs would silently never cache.
@@ -740,7 +744,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const testDb = createTestDb(cacheTrackedDbs)
 		const orgId = "org_ch_edge_byo"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, orgId, "https://cached.example"))
 			const first = yield* service.resolveRuntimeConfig(asOrgId(orgId))
 			expect(expectSome(first).url).toBe("https://cached.example")
@@ -763,8 +767,9 @@ describe("resolveRuntimeConfig caching", () => {
 		const orgId = "org_ch_edge_invalidate"
 		return Effect.gen(function* () {
 			const service = yield* OrgClickHouseSettingsService
+			const runtimeConfig = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, orgId, "https://a.example"))
-			expect(Option.isSome(yield* service.resolveRuntimeConfig(asOrgId(orgId)))).toBe(true)
+			expect(Option.isSome(yield* runtimeConfig.resolveRuntimeConfig(asOrgId(orgId)))).toBe(true)
 
 			yield* service.delete(asOrgId(orgId), Policy.grantsOf([asRole("org:admin")]))
 
@@ -774,7 +779,7 @@ describe("resolveRuntimeConfig caching", () => {
 			// every other isolate would serve it for the full 6h TTL.
 			invalidateOrgRuntimeConfigMemo(orgId)
 
-			const after = yield* service.resolveRuntimeConfig(asOrgId(orgId))
+			const after = yield* runtimeConfig.resolveRuntimeConfig(asOrgId(orgId))
 			expect(Option.isNone(after)).toBe(true)
 		}).pipe(Effect.provide(buildCachedLayer(testDb)))
 	})
@@ -821,12 +826,12 @@ describe("resolveRuntimeConfig caching", () => {
 		const layer = (() => {
 			const envLive = Env.layer.pipe(Layer.provide(configLive))
 			const edgeCacheLive = Layer.succeed(EdgeCacheService)(makeEdgeCacheService(backend))
-			return OrgClickHouseSettingsService.layer.pipe(
+			return OrgClickHouseRuntimeConfig.layer.pipe(
 				Layer.provide(Layer.mergeAll(envLive, testDb.layer, edgeCacheLive)),
 			)
 		})()
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedPasswordRow(testDb, byoOrg, "https://wire.example"))
 
 			// Populate both shapes: the `null` envelope and a fully-populated one
@@ -880,7 +885,7 @@ describe("resolveRuntimeConfig caching", () => {
 				),
 			)
 		const deployment = (byte: number) =>
-			OrgClickHouseSettingsService.layer.pipe(
+			OrgClickHouseRuntimeConfig.layer.pipe(
 				Layer.provide(
 					Layer.mergeAll(
 						Env.layer.pipe(
@@ -929,7 +934,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const orgId = "org_ch_rotated"
 		const { deployment, store } = rotationWorld(testDb, orgId)
 		const resolve = (byte: number) =>
-			OrgClickHouseSettingsService.use((service) => service.resolveRuntimeConfig(asOrgId(orgId))).pipe(
+			OrgClickHouseRuntimeConfig.use((service) => service.resolveRuntimeConfig(asOrgId(orgId))).pipe(
 				Effect.provide(deployment(byte)),
 			)
 		return Effect.gen(function* () {
@@ -950,7 +955,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const orgId = "org_ch_repaired"
 		const { deployment, store } = rotationWorld(testDb, orgId)
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			const resolve = service.resolveRuntimeConfig(asOrgId(orgId))
 			// This deployment only holds key 2, so a row sealed by key 1 does not open.
 			yield* store(1)
@@ -990,7 +995,7 @@ describe("resolveRuntimeConfig caching", () => {
 	 * lands. Bounded, so a refresh that never lands still fails the test.
 	 */
 	const resolveUntilUrl = Effect.fnUntraced(function* (orgId: string, expected: string) {
-		const service = yield* OrgClickHouseSettingsService
+		const service = yield* OrgClickHouseRuntimeConfig
 		let last: string | undefined
 		for (let attempt = 0; attempt < 200; attempt++) {
 			const resolved = yield* service.resolveRuntimeConfig(asOrgId(orgId))
@@ -1006,7 +1011,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const testDb = createTestDb(cacheTrackedDbs)
 		const orgId = "org_ch_swr_stale"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, orgId, "https://a.example"))
 			const first = yield* service.resolveRuntimeConfig(asOrgId(orgId))
 			expect(expectSome(first).url).toBe("https://a.example")
@@ -1034,7 +1039,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const testDb = createTestDb(cacheTrackedDbs)
 		const orgId = "org_ch_swr_hard"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, orgId, "https://a.example"))
 			yield* service.resolveRuntimeConfig(asOrgId(orgId))
 
@@ -1062,7 +1067,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const testDb = createTestDb(cacheTrackedDbs)
 		const orgId = "org_ch_swr_ceiling_raised"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, orgId, "https://a.example"))
 			yield* service.resolveRuntimeConfig(asOrgId(orgId))
 
@@ -1089,7 +1094,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const testDb = createTestDb(cacheTrackedDbs)
 		const orgId = "org_ch_memo_module_bust"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, orgId, "https://a.example"))
 			const before = yield* service.resolveRuntimeConfig(asOrgId(orgId))
 			expect(expectSome(before).url).toBe("https://a.example")
@@ -1112,7 +1117,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const testDb = createTestDb(cacheTrackedDbs)
 		const orgId = "org_ch_cold_isolate"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, orgId, "https://a.example"))
 			yield* service.resolveRuntimeConfig(asOrgId(orgId))
 
@@ -1140,7 +1145,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const testDb = createTestDb(cacheTrackedDbs)
 		const orgId = "org_ch_swr_dedup"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, orgId, "https://a.example"))
 			yield* service.resolveRuntimeConfig(asOrgId(orgId))
 			yield* TestClock.adjust(SOFT_TTL_MS + 1_000)
@@ -1176,7 +1181,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const byoOrgId = "org_ch_invalidate_byo"
 		const managedOrgId = "org_ch_invalidate_managed"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedRow(testDb, byoOrgId, "https://a.example"))
 			yield* service.resolveRuntimeConfig(asOrgId(byoOrgId))
 			// A managed org memoizes `null` — "we know this org has no override".
@@ -1196,7 +1201,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const testDb = createTestDb(cacheTrackedDbs)
 		const orgId = "org_ch_legacy_http"
 		return Effect.gen(function* () {
-			const service = yield* OrgClickHouseSettingsService
+			const service = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() => seedPasswordRow(testDb, orgId, "http://clickhouse.example.test"))
 			const exit = yield* service.resolveRuntimeConfig(asOrgId(orgId)).pipe(Effect.exit)
 			const error = getError(exit)
@@ -1267,6 +1272,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const endpoint = { url: "https://clickhouse.example.test", user: "default", database: "maple" }
 		return Effect.gen(function* () {
 			const service = yield* OrgClickHouseSettingsService
+			const runtimeConfig = yield* OrgClickHouseRuntimeConfig
 			const save = (password?: string) =>
 				service
 					.upsert(
@@ -1280,11 +1286,11 @@ describe("resolveRuntimeConfig caching", () => {
 					.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl))
 
 			yield* save("s3cret-password")
-			const saved = yield* service.resolveRuntimeConfig(orgId)
+			const saved = yield* runtimeConfig.resolveRuntimeConfig(orgId)
 			expect(expectSome(saved).password).toBe("s3cret-password")
 
 			yield* save()
-			const resaved = yield* service.resolveRuntimeConfig(orgId)
+			const resaved = yield* runtimeConfig.resolveRuntimeConfig(orgId)
 			expect(expectSome(resaved).password).toBe("s3cret-password")
 		}).pipe(Effect.provide(buildLayer(testDb)))
 	})
@@ -1298,6 +1304,7 @@ describe("resolveRuntimeConfig caching", () => {
 		const endpoint = { url: "https://clickhouse.example.test", user: "default" }
 		return Effect.gen(function* () {
 			const service = yield* OrgClickHouseSettingsService
+			const runtimeConfig = yield* OrgClickHouseRuntimeConfig
 			yield* Effect.promise(() =>
 				executeSql(
 					testDb,
@@ -1322,7 +1329,7 @@ describe("resolveRuntimeConfig caching", () => {
 					.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl), Effect.exit)
 
 			expect(Exit.isSuccess(yield* save("team telemetry"))).toBe(true)
-			const rotated = expectSome(yield* service.resolveRuntimeConfig(orgId))
+			const rotated = expectSome(yield* runtimeConfig.resolveRuntimeConfig(orgId))
 			expect(rotated.password).toBe("rotated")
 			expect(rotated.database).toBe("team telemetry")
 
@@ -1388,6 +1395,7 @@ describe("resolveRuntimeConfig caching", () => {
 
 			return Effect.gen(function* () {
 				const service = yield* OrgClickHouseSettingsService
+				const runtimeConfig = yield* OrgClickHouseRuntimeConfig
 				const savedResponse = yield* service
 					.upsert(
 						orgId,
@@ -1434,7 +1442,7 @@ describe("resolveRuntimeConfig caching", () => {
 				expect(dbRow?.access_client_secret_iv).toBeTruthy()
 				expect(dbRow?.access_client_secret_tag).toBeTruthy()
 
-				const runtime = expectSome(yield* service.resolveRuntimeConfig(orgId))
+				const runtime = expectSome(yield* runtimeConfig.resolveRuntimeConfig(orgId))
 				expect(runtime.accessClientId).toBe("client-id-123.access")
 				expect(runtime.accessClientSecret).toBe("super-secret-access-token")
 
@@ -1454,7 +1462,7 @@ describe("resolveRuntimeConfig caching", () => {
 					id: "client-id-123.access",
 					secret: "super-secret-access-token",
 				})
-				const afterBlankResave = expectSome(yield* service.resolveRuntimeConfig(orgId))
+				const afterBlankResave = expectSome(yield* runtimeConfig.resolveRuntimeConfig(orgId))
 				expect(afterBlankResave.accessClientSecret).toBe("super-secret-access-token")
 
 				// Clearing accessClientId clears both stored Access fields.
@@ -1463,7 +1471,7 @@ describe("resolveRuntimeConfig caching", () => {
 					.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl))
 				expect(cleared.accessClientId).toBeNull()
 				expect(cleared.hasAccessClientSecret).toBe(false)
-				const afterClear = expectSome(yield* service.resolveRuntimeConfig(orgId))
+				const afterClear = expectSome(yield* runtimeConfig.resolveRuntimeConfig(orgId))
 				expect(afterClear.accessClientId).toBeUndefined()
 				expect(afterClear.accessClientSecret).toBeUndefined()
 			}).pipe(Effect.provide(buildLayer(testDb)))
@@ -1552,6 +1560,9 @@ describe("resolveRuntimeConfig caching", () => {
 			).pipe(
 				Layer.provide(
 					Layer.mergeAll(
+						OrgClickHouseRuntimeConfig.layer.pipe(
+							Layer.provide(Layer.mergeAll(envLive, testDb.layer, edgeCacheLive)),
+						),
 						envLive,
 						testDb.layer,
 						edgeCacheLive,
