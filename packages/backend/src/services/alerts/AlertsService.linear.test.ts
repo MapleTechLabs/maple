@@ -302,12 +302,14 @@ describe("AlertsService with a Linear destination", () => {
 						team: string
 						enabled: boolean
 						failures: number
-						cleared: boolean
+						disabledAt: string | null
+						disabledReason: string | null
+						lastFailureAt: string | null
 						threads: number
 					}>(
 						testDb,
 						`SELECT config_json->>'linearTeamId' AS team, enabled, consecutive_failures AS failures,
-				(disabled_at IS NULL AND disabled_reason IS NULL AND last_failure_at IS NULL) AS cleared,
+				disabled_at::text AS "disabledAt", disabled_reason AS "disabledReason", last_failure_at::text AS "lastFailureAt",
 				(SELECT count(*)::int FROM alert_linear_issues WHERE destination_id = $1) AS threads
 				FROM alert_destinations WHERE id = $1`,
 						[destination.id],
@@ -326,14 +328,16 @@ describe("AlertsService with a Linear destination", () => {
 						"CREATE TRIGGER block_cleanup BEFORE DELETE ON alert_linear_issues FOR EACH ROW EXECUTE FUNCTION refuse_cleanup()",
 					),
 				)
+				const before = yield* snapshot
+				assert.strictEqual(before?.team, "team_1")
+				assert.strictEqual(before?.enabled, false)
+				assert.strictEqual(before?.failures, 5)
+				assert.strictEqual(before?.threads, 1)
+				assert.isString(before?.disabledAt)
+				assert.isString(before?.lastFailureAt)
+				assert.strictEqual(before?.disabledReason, "failed")
 				yield* Effect.flip(update)
-				assert.deepStrictEqual(yield* snapshot, {
-					team: "team_1",
-					enabled: false,
-					failures: 5,
-					cleared: false,
-					threads: 1,
-				})
+				assert.deepStrictEqual(yield* snapshot, before)
 				yield* Effect.promise(() =>
 					executeSql(testDb, "DROP TRIGGER block_cleanup ON alert_linear_issues"),
 				)
@@ -342,7 +346,9 @@ describe("AlertsService with a Linear destination", () => {
 					team: "team_2",
 					enabled: true,
 					failures: 0,
-					cleared: true,
+					disabledAt: null,
+					disabledReason: null,
+					lastFailureAt: null,
 					threads: 0,
 				})
 			}).pipe(

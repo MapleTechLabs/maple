@@ -1,10 +1,11 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Schema } from "effect"
+import { Array as Arr, Effect, Schema } from "effect"
 import {
 	AlertDestinationCreateRequest,
 	AlertDestinationUpdateRequest,
 	AlertDestinationId,
 	OrgId,
+	type UserId,
 	ChatConnectorId,
 } from "@maple/domain/http"
 import { emailPublicConfig, emailSecretConfig, makeAlertDestinationConfig } from "./AlertDestinationConfig"
@@ -14,8 +15,15 @@ const id = Schema.decodeSync(AlertDestinationId)("11111111-1111-4111-8111-111111
 const createRequest = Schema.decodeUnknownSync(AlertDestinationCreateRequest)
 const updateRequest = Schema.decodeUnknownSync(AlertDestinationUpdateRequest)
 const lookups = {
-	resolveMembers: () =>
-		Effect.succeed([{ userId: "user_ops", email: "ops@example.com", name: "Ops", imageUrl: null }]),
+	resolveMembers: (_org: typeof org, ids: ReadonlyArray<UserId>) =>
+		Effect.succeed(
+			Arr.map(ids, (userId) => ({
+				userId,
+				email: userId === "user_ops" ? "ops@example.com" : "lead@example.com",
+				name: userId === "user_ops" ? "Ops" : "Lead",
+				imageUrl: null,
+			})),
+		),
 	findChannel: () =>
 		Effect.succeed({
 			connector: Schema.decodeSync(ChatConnectorId)("slack"),
@@ -189,19 +197,24 @@ describe("Alert destination configuration", () => {
 				org,
 				createRequest({ type: "email", name: "Ops", memberUserIds: ["user_ops"] }),
 			)
+			assert.deepStrictEqual(current.publicConfig.memberUserIds, ["user_ops"])
 			const edit = yield* config.update(
 				org,
 				id,
-				updateRequest({ type: "email", memberUserIds: ["user_ops"] }),
+				updateRequest({ type: "email", memberUserIds: ["user_lead"] }),
 				{
 					...current,
 					publicConfig: { ...current.publicConfig, linearTeamId: "team_keep" },
 				},
 			)
 			assert.deepStrictEqual(edit.nextPublicConfig, {
-				summary: "Ops",
-				channelLabel: "ops@example.com",
-				memberUserIds: ["user_ops"],
+				summary: "Lead",
+				channelLabel: "lead@example.com",
+				memberUserIds: ["user_lead"],
+			})
+			assert.deepStrictEqual(edit.nextSecretConfig, {
+				type: "email",
+				members: [{ userId: "user_lead", email: "lead@example.com", name: "Lead" }],
 			})
 		}),
 	)

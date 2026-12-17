@@ -28,7 +28,13 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	executeSql,
+	queryFirstRow,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
@@ -703,6 +709,50 @@ describe("AlertFlowsService.cancelRun lifecycle integration", () => {
 			)
 		},
 	)
+
+	it.effect("the runner finishes a cancellation when only status-page cleanup failed", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const { runId, pageId } = yield* createLiveRunWithStatusPageIncident(testDb)
+			const flows = yield* AlertFlowsService
+			const runner = yield* AlertFlowRunner
+			const state = Effect.promise(() =>
+				queryFirstRow<{ run: string; alert: string; page: string }>(
+					testDb,
+					`SELECT r.status AS run, a.status AS alert, p.status AS page
+					 FROM alert_flow_runs r JOIN alert_incidents a ON a.flow_run_id = r.id
+					 JOIN status_page_incidents p ON p.alert_incident_id = a.id
+					 WHERE r.id = $1 AND r.org_id = $2 AND p.page_id = $3`,
+					[runId, orgId, pageId],
+				),
+			)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`CREATE FUNCTION refuse_resolution() RETURNS trigger AS $$
+				BEGIN RAISE EXCEPTION 'status page unavailable'; END; $$ LANGUAGE plpgsql`,
+				),
+			)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					"CREATE TRIGGER block_resolution BEFORE UPDATE ON status_page_incidents FOR EACH ROW EXECUTE FUNCTION refuse_resolution()",
+				),
+			)
+			yield* Effect.flip(flows.cancelRun(orgId, adminGrants, runId))
+			assert.deepStrictEqual(yield* state, {
+				run: "incident_open",
+				alert: "resolved",
+				page: "investigating",
+			})
+
+			yield* Effect.promise(() =>
+				executeSql(testDb, "DROP TRIGGER block_resolution ON status_page_incidents"),
+			)
+			yield* runner.runTick
+			assert.deepStrictEqual(yield* state, { run: "cancelled", alert: "resolved", page: "resolved" })
+		}).pipe(Effect.provide(makeNarrowLayer(testDb)))
+	})
 
 	it.effect(
 		"cancelRun on an already-cancelled run still invokes flowResolveRun to finish status-page cleanup, and bumps attempt if claimed mid-cancel",

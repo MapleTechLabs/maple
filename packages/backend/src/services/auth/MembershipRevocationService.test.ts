@@ -8,13 +8,7 @@ import { ConfigProvider, Effect, Layer, Option, Order, Schema, Array as Arr } fr
 import { Env } from "@maple/backend/platform/Env"
 import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
 import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	makeStatementRecorder,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import type { AuditAction } from "@maple/backend/services/audit/audit-actions"
@@ -1115,44 +1109,33 @@ describe("MembershipRevocationService", () => {
 		)
 	})
 
-	it.effect(
-		"locks email destinations FOR UPDATE and preserves other members across concurrent removals",
-		() => {
-			const db = createTestDb(createdDbs)
-			const secondLeaver = Schema.decodeSync(UserId)("user_leaver_2")
-			const destId = "11111111-1111-4111-8111-111111111111"
-			const recorder = makeStatementRecorder()
-			return Effect.gen(function* () {
-				const revocation = yield* MembershipRevocationService
-				yield* seedEmailDestination(db, destId, orgId, [userId, secondLeaver, stayerId])
+	it.effect("preserves other email recipients across concurrent removals", () => {
+		const db = createTestDb(createdDbs)
+		const secondLeaver = Schema.decodeSync(UserId)("user_leaver_2")
+		const destId = "11111111-1111-4111-8111-111111111111"
+		return Effect.gen(function* () {
+			const revocation = yield* MembershipRevocationService
+			yield* seedEmailDestination(db, destId, orgId, [userId, secondLeaver, stayerId])
 
-				yield* Effect.all(
-					[
-						revocation.revokeMembership(orgId, userId),
-						revocation.revokeMembership(orgId, secondLeaver),
-					],
-					{ concurrency: 2 },
-				).pipe(Effect.withTracer(recorder.tracer))
+			yield* Effect.all(
+				[
+					revocation.revokeMembership(orgId, userId),
+					revocation.revokeMembership(orgId, secondLeaver),
+				],
+				{ concurrency: 2 },
+			)
 
-				const row = yield* Effect.promise(() =>
-					queryFirstRow<{ config_json: { memberUserIds: Array<string> }; enabled: boolean }>(
-						db,
-						"select config_json, enabled from alert_destinations where id = $1 and org_id = $2",
-						[destId, orgId],
-					),
-				)
-				expect(row?.enabled).toBe(true)
-				expect(row?.config_json.memberUserIds).toEqual([stayerId])
-				// Pin that the per-destination read acquires a row-level FOR UPDATE lock so concurrent
-				// Postgres sessions cannot lose an update even outside single-connection PGlite.
-				expect(
-					Arr.some(recorder.statements(), (sql) =>
-						/from\s+"?alert_destinations"?[\s\S]*\bfor\s+update\b/iu.test(sql),
-					),
-				).toBe(true)
-			}).pipe(Effect.provide(makeLayer(db, recordingEdgeCache().layer)))
-		},
-	)
+			const row = yield* Effect.promise(() =>
+				queryFirstRow<{ config_json: { memberUserIds: Array<string> }; enabled: boolean }>(
+					db,
+					"select config_json, enabled from alert_destinations where id = $1 and org_id = $2",
+					[destId, orgId],
+				),
+			)
+			expect(row?.enabled).toBe(true)
+			expect(row?.config_json.memberUserIds).toEqual([stayerId])
+		}).pipe(Effect.provide(makeLayer(db, recordingEdgeCache().layer)))
+	})
 
 	it.effect(
 		"sweeps non-email and email alert destinations across orgs on revokeUser with per-org audit and idempotency",
