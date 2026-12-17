@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { EMPTY_VALUE } from "@maple/ui/lib/empty-value"
 import { formatErrorRate, formatLatency, formatRate, formatThroughput } from "@maple/ui/lib/format"
 import { latencyToneClass } from "@maple/ui/lib/latency-tone"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
@@ -19,23 +20,26 @@ import type { DependencyKind } from "./derive-panels"
 import { sortRows } from "../../kit/table-sort"
 import { TRACE_DETAIL_LIMIT_SECONDS } from "./derive-tables"
 import { ServiceDetailMessage as Message } from "./messages"
-import type { Detail } from "./state"
+import { dependencyServiceHref, type Detail } from "./state"
 import type { DependencyBundle } from "./data"
 import { barCell, headLabel, rangeNote, sortColumnHead, tableSkeletonHead, tableTitle } from "./TableCells"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
+import { docsUrl } from "../../kit/docs"
 import { Badge, type BadgeOptions } from "@maple/views/kit/Display"
+import { DocsLink } from "@maple/views/kit/DocsLink"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
+import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Panel } from "@maple/views/kit/Panel"
 import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { Table, TableBody, TableCell, TableHeader, TableRow } from "@maple/views/kit/Table"
+import { RowLink, Table, TableBody, TableCell, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { ErrorRateValue, LatencyValue } from "@maple/views/kit/Values"
 
@@ -67,59 +71,111 @@ const sampledRate = (h: H, row: DependencyRow) =>
 		.class(cn(row.hasSampling && "cursor-help", "tabular-nums text-xs text-foreground"))
 		.children(row.hasSampling ? ["~"] : [], formatRate(row.callsPerSec))
 
-const dependencyRow = (h: H, row: DependencyRow, maxima: Readonly<{ calls: number; p95: number }>) =>
-	TableRow(
+const ROW_CLASS =
+	"group/row h-11 cursor-pointer border-b last:border-b-0 hover:bg-surface-sunken active:bg-surface-sunken"
+const ROW_FOCUS_CLASS =
+	"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+
+/** The p95 the rollup holds. A service edge stores an average and a max, so it shows no figure. */
+const p95Value = (h: H, row: DependencyRow) =>
+	row.p95DurationMs > 0
+		? LatencyValue(h, { ms: row.p95DurationMs, scale: "p95", className: "text-xs" })
+		: Typography(h, { size: "xs", tone: "subtle" })
+				.attr(
+					"title",
+					`No p95 is stored for this edge. Slowest call: ${formatLatency(row.maxDurationMs)}`,
+				)
+				.children(EMPTY_VALUE)
+
+/** A row's cells. `serviceHref` makes the name the row's link, for a traced service. */
+const dependencyCells = (
+	h: H,
+	row: DependencyRow,
+	maxima: Readonly<{ calls: number; p95: number }>,
+	serviceHref: string | undefined,
+) => [
+	TableCell(h, "max-w-0 py-0 pl-4 align-middle").children(
+		HStack(h, { gap: "2.5", shrink: true }).children(
+			typeBadge(h, row.kind),
+			VStack(h, { shrink: true, className: "leading-tight" }).children(
+				serviceHref !== undefined
+					? RowLink(h, { href: serviceHref, className: "flex min-w-0" }).children(
+							ServiceLabel(h, {
+								serviceName: row.name,
+								dot: "sm",
+								size: "xs",
+								tone: "foreground",
+							}),
+						)
+					: Typography(h, {
+							size: "xs",
+							tone: "foreground",
+							truncate: true,
+							className: "min-w-0",
+						})
+							.attr("title", row.name)
+							.children(row.name),
+				row.subtitle === undefined
+					? []
+					: [Typography(h, { size: "3xs", tone: "subtle", truncate: true }).children(row.subtitle)],
+			),
+		),
+	),
+	barCell(h, { value: row.callsPerSec, max: maxima.calls, tone: "calls" }, sampledRate(h, row)),
+	barCell(
 		h,
-		"group/row h-11 cursor-pointer border-b last:border-b-0 hover:bg-surface-sunken active:bg-surface-sunken focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
+		{ value: row.errorRate > 0 ? row.errorRate : 0, max: 0.05, tone: "errors" },
+		ErrorRateValue(h, { rate: row.errorRate, className: "text-xs" }),
+	),
+	TableCell(h, "hidden py-0 text-right align-middle md:table-cell").children(
+		LatencyValue(h, { ms: row.avgDurationMs, scale: "avg", className: "text-xs" }),
+	),
+	barCell(
+		h,
+		{ value: row.p95DurationMs, max: maxima.p95, tone: "latency", className: "pr-4" },
+		p95Value(h, row),
+	),
+]
+
+/** A traced service's row opens that service; any other row opens the spans behind the edge. */
+const dependencyRow = (
+	h: H,
+	model: Detail,
+	row: DependencyRow,
+	maxima: Readonly<{ calls: number; p95: number }>,
+) =>
+	row.kind === "service"
+		? TableRow(h, ROW_CLASS)
+				.key(row.id)
+				.children(dependencyCells(h, row, maxima, dependencyServiceHref(row.name, model.search)))
+		: TableRow(h, cn(ROW_CLASS, ROW_FOCUS_CLASS))
+				.attr("tabindex", "0")
+				.key(row.id)
+				.on("click", Message.ClickedDependency({ whereClause: row.whereClause }))
+				.children(dependencyCells(h, row, maxima, undefined))
+
+/** The span attributes a dependency is read from, in the order a span is typed by them. */
+const NAMING_ATTRIBUTES = [
+	"db.system.name",
+	"messaging.system",
+	"rpc.system.name",
+	"server.address",
+	"peer.service",
+] as const
+
+const dependenciesEmpty = (h: H) =>
+	EmptyMessage(h, { className: "flex flex-col items-center gap-1" }).children(
+		h.span("No downstream dependencies in this window"),
+		Typography(h, { tone: "subtle" }).children(
+			"A dependency is read from a client or producer span that carries ",
+			Arr.flatMap(NAMING_ATTRIBUTES, (attribute, index) => [
+				index === 0 ? "" : index === Num.decrement(NAMING_ATTRIBUTES.length) ? " or " : ", ",
+				InlineCode(h).children(attribute),
+			]),
+			".",
+		),
+		h.span.class("mt-1").children(DocsLink(h, docsUrl("otelConventions", "service-map"))),
 	)
-		.attr("tabindex", "0")
-		.key(row.id)
-		.on("click", Message.ClickedDependency({ whereClause: row.whereClause }))
-		.children(
-			TableCell(h, "max-w-0 py-0 pl-4 align-middle").children(
-				HStack(h, { gap: "2.5", shrink: true }).children(
-					typeBadge(h, row.kind),
-					VStack(h, { shrink: true, className: "leading-tight" }).children(
-						row.kind === "service"
-							? ServiceLabel(h, {
-									serviceName: row.name,
-									dot: "sm",
-									size: "xs",
-									tone: "foreground",
-								})
-							: Typography(h, {
-									size: "xs",
-									tone: "foreground",
-									truncate: true,
-									className: "min-w-0",
-								})
-									.attr("title", row.name)
-									.children(row.name),
-						row.subtitle === undefined
-							? []
-							: [
-									Typography(h, { size: "3xs", tone: "subtle", truncate: true }).children(
-										row.subtitle,
-									),
-								],
-					),
-				),
-			),
-			barCell(h, { value: row.callsPerSec, max: maxima.calls, tone: "calls" }, sampledRate(h, row)),
-			barCell(
-				h,
-				{ value: row.errorRate > 0 ? row.errorRate : 0, max: 0.05, tone: "errors" },
-				ErrorRateValue(h, { rate: row.errorRate, className: "text-xs" }),
-			),
-			TableCell(h, "hidden py-0 text-right align-middle md:table-cell").children(
-				LatencyValue(h, { ms: row.avgDurationMs, scale: "avg", className: "text-xs" }),
-			),
-			barCell(
-				h,
-				{ value: row.p95DurationMs, max: maxima.p95, tone: "latency", className: "pr-4" },
-				LatencyValue(h, { ms: row.p95DurationMs, scale: "p95", className: "text-xs" }),
-			),
-		)
 
 const dependencyTable = (h: H, model: Detail, rows: ReadonlyArray<DependencyRow>) => {
 	const sort = model.sorts.dependencies
@@ -137,7 +193,8 @@ const dependencyTable = (h: H, model: Detail, rows: ReadonlyArray<DependencyRow>
 		Table(h).children(
 			TableHeader(h).children(
 				TableRow(h, "border-b").children(
-					headLabel(h, ["Target"], "pl-4"),
+					// A kind badge and a name share this column: without a width the name truncates first.
+					headLabel(h, ["Target"], "w-2/5 pl-4"),
 					column("callsPerSec", "Calls /s"),
 					column("errorRate", "Errors"),
 					headLabel(h, ["Avg"], "hidden text-right md:table-cell"),
@@ -150,19 +207,10 @@ const dependencyTable = (h: H, model: Detail, rows: ReadonlyArray<DependencyRow>
 							TableRow(h).children(
 								TableCell(h, "whitespace-normal p-0")
 									.attr("colspan", "5")
-									.children(
-										EmptyMessage(h).children(
-											"No downstream dependencies in this window",
-											h.span
-												.class("mt-1 block text-foreground-subtle")
-												.children(
-													"Outgoing calls show up when client spans carry peer.service or server.address.",
-												),
-										),
-									),
+									.children(dependenciesEmpty(h)),
 							),
 						]
-					: Arr.map(sorted, (row) => dependencyRow(h, row, maxima)),
+					: Arr.map(sorted, (row) => dependencyRow(h, model, row, maxima)),
 			),
 		),
 	)

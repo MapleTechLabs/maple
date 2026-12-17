@@ -16,7 +16,10 @@ export type DependencyRow = Readonly<{
 	estimatedCalls: number
 	errorRate: number
 	avgDurationMs: number
+	/** 0 where the rollup holds no percentile: every service edge, and hours sealed before one was stored. */
 	p95DurationMs: number
+	/** The slowest call in the window. */
+	maxDurationMs: number
 	hasSampling: boolean
 	samplingWeight: number
 	whereClause: string
@@ -27,6 +30,7 @@ type EdgeStats = Readonly<{
 	estimatedCallCount: number
 	errorRate: number
 	avgDurationMs: number
+	maxDurationMs: number
 	hasSampling: boolean
 	samplingWeight: number
 }>
@@ -54,6 +58,7 @@ const rowOf = (
 	errorRate: edge.errorRate,
 	avgDurationMs: edge.avgDurationMs,
 	p95DurationMs: fields.p95,
+	maxDurationMs: edge.maxDurationMs,
 	hasSampling: edge.hasSampling,
 	samplingWeight: edge.samplingWeight,
 	whereClause: fields.whereClause,
@@ -135,6 +140,7 @@ const mergeRows = (first: DependencyRow, rest: ReadonlyArray<DependencyRow>): De
 					)
 				: first.avgDurationMs,
 		p95DurationMs: Num.ReducerMax.combineAll(Arr.map(all, (row) => row.p95DurationMs)),
+		maxDurationMs: Num.ReducerMax.combineAll(Arr.map(all, (row) => row.maxDurationMs)),
 		hasSampling: Arr.some(all, (row) => row.hasSampling),
 		samplingWeight: Num.ReducerMax.combineAll(Arr.map(all, (row) => row.samplingWeight)),
 	}
