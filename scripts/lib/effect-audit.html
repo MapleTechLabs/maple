@@ -179,6 +179,9 @@
 				stroke-width: 2.5;
 				opacity: 1;
 			}
+			#links path.layer-edge {
+				stroke-dasharray: 5 4;
+			}
 			.stack {
 				display: grid;
 				gap: 8px;
@@ -719,6 +722,7 @@
 						<option value="split">Split review</option>
 						<option value="cross">Cross-domain dependencies</option>
 						<option value="issues">Audit findings</option>
+						<option value="writes">Shared table writes</option>
 						<option value="all">All services</option>
 					</select>
 					<div id="limits" class="tools">
@@ -769,11 +773,17 @@
 							<div id="node-empty" hidden></div>
 							<div id="node-tip" hidden></div>
 						</div>
-						<footer>
+						<footer id="dependency-legend">
 							<span><i></i> Caller → dependency</span>
 							<span><i></i> Cross-domain</span>
 							<span><i></i> Audit finding</span>
-							<span>Size by dependency count</span>
+							<span><i class="layer-swatch"></i> Layer provision</span>
+							<span>Size by direct dependencies</span>
+						</footer>
+						<footer id="write-legend" hidden>
+							<span><i></i> Writer → table</span>
+							<span><i class="table-swatch"></i> Shared table</span>
+							<span>Circle size reflects direct dependencies</span>
 						</footer>
 					</section>
 					<section id="review" class="panel" aria-label="Review details">
@@ -874,14 +884,16 @@
 				consumers,
 				writes,
 				findings,
+				limitations = null,
 				root,
 				scanned,
 				otherFiles,
 				served,
 				scannedAt,
 			} = JSON.parse(document.getElementById("report").textContent)
-			const graphIndex = indexGraph(rawServices, findings)
+			const graphIndex = indexGraph(rawServices, findings, writes)
 			const { services, byId } = graphIndex
+			const sharedTablesByName = new Map(graphIndex.sharedTables.map((t) => [t.table, t]))
 			const labels = {
 				split: "Split candidates",
 				"shared-write": "Shared writes",
@@ -910,12 +922,18 @@
 			for (const s of services) {
 				names.set(s.name, names.has(s.name) ? null : s)
 			}
-			const edges = graphIndex.links.length
+			const edges = graphIndex.directLinkCount
 			for (const s of services.toSorted((a, b) => a.name.localeCompare(b.name))) {
 				$("services").append(new Option(s.file, names.get(s.name) ? s.name : s.id))
 			}
 			$("graph-summary").textContent =
-				format(services.length) + " keys · " + format(edges) + " dependencies"
+				format(services.length) +
+				" keys · " +
+				format(edges) +
+				" dependencies" +
+				(graphIndex.provisionOnlyLinkCount
+					? " · +" + format(graphIndex.provisionOnlyLinkCount) + " layer"
+					: "")
 			const groups = new Map()
 			for (const [rule, label] of Object.entries(labels)) {
 				const matches = findings.filter((f) => f.rule === rule)
@@ -987,7 +1005,11 @@
 				}
 			}
 			function lane(side, id, label, offset) {
-				const entries = [...current[id]]
+				const provKey = id === "callers" ? "provisionOnlyCallers" : "provisionOnlyDependencies"
+				const entries = [
+					...[...current[id]].map(([key, access]) => [key, access, false]),
+					...[...current[provKey]].map(([key, access]) => [key, access, true]),
+				]
 				const header = $(side),
 					stack = $(id)
 				const title = element("span", label + " ")
@@ -1006,10 +1028,17 @@
 				)
 				stack.replaceChildren()
 				if (!entries.length) stack.append(element("small", "No service " + id))
-				for (const [key, access] of entries.slice(offset, offset + 7)) {
+				for (const [key, access, layerOnly] of entries.slice(offset, offset + 7)) {
 					const s = byId.get(key)
 					const b = button(named(s.name), () => visit(key), "node")
-					b.title = s.id + "\n" + access.via + " · " + locationOf(access)
+					if (layerOnly) b.classList.add("layer-edge")
+					b.title =
+						s.id +
+						"\n" +
+						access.via +
+						" · " +
+						locationOf(access) +
+						(layerOnly ? " (layer provision only)" : "")
 					b.setAttribute("aria-label", s.name + " in " + s.file)
 					if (s.issues.length) b.classList.add("flag")
 					b.onpointerenter = b.onfocus = () => {
@@ -1048,6 +1077,7 @@
 					const line = document.createElementNS(svg.namespaceURI, "path")
 					line.setAttribute("d", `M${x},${y} ${curve} m${tip},-3 l${-tip},3 ${tip},3`)
 					line.style.stroke = getComputedStyle(node).getPropertyValue("--hue")
+					if (node.classList.contains("layer-edge")) line.classList.add("layer-edge")
 					if (node === active) line.classList.add("active")
 					svg.append(line)
 				}
@@ -1071,10 +1101,20 @@
 						serviceId: a.target,
 						title: "→ " + byId.get(a.target).name,
 					})),
+					...current.provisions.map((p) => ({
+						...p,
+						serviceId: p.target,
+						title: "→ " + byId.get(p.target).name + " (layer)",
+					})),
 					...services.flatMap((s) =>
 						s.accesses
 							.filter((a) => a.target === current.id)
 							.map((a) => ({ ...a, serviceId: s.id, title: "← " + s.name })),
+					),
+					...services.flatMap((s) =>
+						s.provisions
+							.filter((p) => p.target === current.id)
+							.map((p) => ({ ...p, serviceId: s.id, title: "← " + s.name + " (layer)" })),
 					),
 					...consumers
 						.filter((a) => a.target === current.id)
@@ -1117,14 +1157,30 @@
 						)
 						row.title = locationOf(item)
 					} else {
+						const writeLabel = item.operation
+							? (item.source === "raw-sql" ? "raw SQL " : "") +
+								item.operation +
+								" · " +
+								item.table +
+								(item.helper ? " · via " + item.helper : "")
+							: ""
 						const body = element(
 							"span",
-							item.message ||
-								(item.via
-									? item.title + " · " + item.via
-									: item.operation + " · " + item.table),
+							item.message || (item.via ? item.title + " · " + item.via : writeLabel),
 						)
-						body.append(element("code", locationOf(item)))
+						const chainText = item.callChain?.length
+							? " ← " + item.callChain.map(locationOf).join(" → ")
+							: ""
+						body.append(element("code", locationOf(item) + chainText))
+						const shared = item.table && sharedTablesByName.get(item.table)
+						if (shared && item.operation) {
+							body.append(
+								element(
+									"small",
+									`${shared.classification} · ${shared.writerCount} writers: ${shared.writers.map((w) => w.serviceName).join(", ")}`,
+								),
+							)
+						}
 						row.append(body)
 					}
 					rows.append(row)
@@ -1435,11 +1491,17 @@
 										"row",
 									)
 								: element("div", "", "row")
-							const body = element("span", n.operation + " · " + n.table)
+							const label =
+								(n.source === "raw-sql" ? "raw SQL " : "") +
+								n.operation +
+								" · " +
+								n.table +
+								(n.helper ? " · via " + n.helper : "")
+							const body = element("span", label)
 							body.append(element("code", locationOf(n)))
 							row.append(
 								body,
-								element("span", service ? service.name + " →" : "No factory owner"),
+								element("span", service ? service.name + " →" : "No static service owner"),
 							)
 							rows.append(row)
 							continue

@@ -16,6 +16,11 @@
 				.map((e) => e.target.domain)
 				.filter((name) => !to.value || to.value === name),
 		)
+	const classificationMeta = {
+		"repository-violation": ["Repository violation", "issue"],
+		"cross-domain-review": ["Cross-domain review", "cross"],
+		"same-domain-review": ["Same-domain review", "review"],
+	}
 	from.append(new Option("All callers", ""))
 	to.append(new Option("All destinations", ""))
 	for (const name of [...new Set(services.map((s) => s.domain))].sort((a, b) => a.localeCompare(b))) {
@@ -26,27 +31,33 @@
 	const modes = {
 		split: [
 			"Split review",
-			"Review the largest implementation and distinct dependencies. The audit flags implementations at 1,000 lines or 10 dependencies. These filters only change this view.",
+			"Review the largest implementation and direct dependencies. The audit flags implementations at 1,000 lines or 10 direct dependencies. These filters only change this view.",
 		],
 		cross: [
 			"Across domains",
-			"Ranked by the number of other domains each service reads. Check whether a caller should go through a public service. Shared infrastructure can be intentional.",
+			"Ranked by the number of other domains each service reaches. Solid lines show direct reads. Dashed lines show dependencies supplied through layers.",
 		],
 		issues: [
 			"Audit findings",
-			"These services have findings from the CLI. Select a service to see the rule, source location and dependency context.",
+			"These services have strict guardrail findings from the CLI. Select a service to see the rule, source location and dependency context.",
+		],
+		writes: [
+			"Shared table writes",
+			"Arrows point from each service to the tables it writes. Select a square to isolate one table, or a circle to inspect a service. Audit findings flag repository violations.",
 		],
 		all: [
 			"All services",
-			"Each node is an Effect key. Select one to inspect its callers and dependencies. Drag to pan and scroll to zoom.",
+			"Each node is an Effect key. Solid lines show direct reads. Dashed lines show dependencies supplied through layers. Drag to pan and scroll to zoom.",
 		],
 	}
-	let results, visible, connections, pinned
+	let results, visible, connections, activeSharedTables, pinned
 	let scale = 1,
 		dx = 0,
 		dy = 0
 	function update() {
 		const mode = lens.value
+		search.placeholder =
+			mode === "writes" ? "Filter tables, writers or paths…" : "Filter callers or paths…"
 		$("limits").hidden = mode !== "split"
 		to.hidden = mode !== "cross"
 		const selection = queryGraph(graphIndex, {
@@ -59,20 +70,40 @@
 		})
 		results = selection.results
 		connections = selection.connections
+		activeSharedTables = selection.sharedTables || []
 		pinned = undefined
 		list()
 		drawNodes(new Set(results))
 		$("node-empty").textContent =
 			mode === "issues" && !findings.length
 				? "No audit findings in this scan."
-				: "No matches. Change the filters or choose All services."
+				: mode === "writes" && !graphIndex.sharedTables.length
+					? "No multi-writer tables in this scan."
+					: "No matches. Change the filters or choose All services."
 	}
 	function drawNodes(roots) {
 		$("node-tip").hidden = true
+		const writes = lens.value === "writes" && (!pinned || Boolean(pinned.table))
+		$("write-legend").hidden = !writes
+		$("dependency-legend").hidden = writes
+		graph.setAttribute(
+			"aria-label",
+			writes ? "Services writing shared tables" : "Caller to dependency graph",
+		)
+		// Shared storage is a relationship with a table. It says nothing about calls between writers.
+		if (writes) {
+			connections = activeSharedTables.flatMap((target) =>
+				target.writers.map((writer) => ({
+					source: byId.get(writer.serviceId),
+					target,
+					kind: "write",
+				})),
+			)
+		}
 		const included = new Set([...roots, ...connections.flatMap((e) => [e.source, e.target])])
 		visible = new Map(
 			[...included].map((s, i) => {
-				const r = 5 + Math.sqrt(s.dependencies.size) * 3
+				const r = s.table ? 10 : 5 + Math.sqrt(s.dependencies.size) * 3
 				const angle = i * 2.4
 				const distance = Math.sqrt(i) * 45
 				return [
@@ -87,20 +118,36 @@
 				]
 			}),
 		)
+		const layerCount = connections.filter((e) => e.kind === "layer-provision").length
+		const linkSummary =
+			`${connections.length} ${connections.length === 1 ? "link" : "links"}` +
+			(layerCount ? ` (${layerCount} layer)` : "")
 		$("node-count").textContent =
 			(pinned ? "Neighborhood · " : "") +
-			`${visible.size} ${visible.size === 1 ? "node" : "nodes"} · ${connections.length} ${connections.length === 1 ? "link" : "links"}`
+			`${visible.size} ${visible.size === 1 ? "node" : "nodes"} · ${linkSummary}`
 		$("node-empty").hidden = visible.size > 0
 		layout()
 		fit()
 	}
 
 	function serviceSummary(s) {
-		return [
-			s.dependencies.size + " deps",
+		if (s.table) return s.writerCount + " writers · " + s.domains.join(", ")
+		const parts = [
+			s.dependencies.size +
+				" deps" +
+				(s.provisionOnlyDependencies.size ? ` (+${s.provisionOnlyDependencies.size} layer)` : ""),
 			lines(s) ? format(lines(s)) + " lines" : "No factory",
 			outside(s).length + " cross-domain",
-		].join(" · ")
+		]
+		if (s.writes.length) parts.push(`${s.writes.length} ${s.writes.length === 1 ? "write" : "writes"}`)
+		return parts.join(" · ")
+	}
+	function formatWriteLocation(w) {
+		const op = (w.source === "raw-sql" ? "raw SQL " : "") + w.operation
+		const helper = w.helper
+			? ` · via ${w.helper}${w.callChain?.length ? ` (${w.callChain.map(locationOf).join(" → ")})` : ""}`
+			: ""
+		return `${op} · ${locationOf(w)}${helper}`
 	}
 	function row(s, action) {
 		const b = button("", action)
@@ -110,11 +157,50 @@
 		body.append(b)
 		return b
 	}
+	function appendLimitationsNote() {
+		if (!limitations) return
+		const parts = [
+			`Helper calls tracked up to ${limitations.helperWriteMaxDepth} levels`,
+			limitations.unattributedWrites
+				? `${limitations.unattributedWrites} writes without a known owner`
+				: "0 unattributed writes",
+		]
+		body.append(element("p", parts.join(" · ") + ".", "limitation-note"))
+	}
 	function list() {
 		const [title, help] = modes[lens.value]
-		$("review-title").textContent = title + " · " + results.length
-		$("unpin").hidden = true
+		$("review-title").textContent =
+			pinned?.table ||
+			title + " · " + (lens.value === "writes" ? activeSharedTables.length : results.length)
+		$("unpin").hidden = !pinned
 		body.replaceChildren(element("p", help, "muted"))
+		if (lens.value === "writes" && activeSharedTables.length) {
+			for (const t of activeSharedTables) {
+				const [label, cls] = classificationMeta[t.classification] || [t.classification, "review"]
+				const head = pinned
+					? element("div", "", "shared-head")
+					: button("", () => select(t), "shared-head")
+				head.onpointerenter = head.onfocus = () => highlight(t)
+				head.onpointerleave = head.onblur = () => highlight(pinned)
+				const heading = element("strong", t.table)
+				heading.append(element("span", label, "badge " + cls))
+				head.append(heading, element("small", `${t.writerCount} writers · ${t.domains.join(", ")}`))
+				body.append(head)
+				for (const writer of t.writers) {
+					const target = byId.get(writer.serviceId)
+					if (!target) continue
+					const b = row(target, () => select(target))
+					const first = writer.writes[0]
+					if (first) {
+						const more = writer.writes.length > 1 ? ` (+${writer.writes.length - 1} more)` : ""
+						b.append(element("code", formatWriteLocation(first) + more))
+					}
+				}
+			}
+			appendLimitationsNote()
+			body.scrollTop = 0
+			return
+		}
 		for (const s of results) {
 			const b = row(s, () => select(s))
 			if (lens.value === "cross") {
@@ -122,17 +208,52 @@
 				b.append(element("small", "→ " + targets.join(", "), "cross"))
 			} else b.append(element("small", serviceSummary(s)))
 			if (s.issues.length) b.append(element("small", s.issues[0].message, "issue"))
+			else if (s.sharedTables.length) {
+				const top = s.sharedTables[0]
+				const [label, cls] = classificationMeta[top.classification] || [top.classification, "review"]
+				b.append(
+					element(
+						"small",
+						`${label}: ${top.table} (${top.writerCount} writers)` +
+							(s.sharedTables.length > 1 ? ` +${s.sharedTables.length - 1} more` : ""),
+						cls,
+					),
+				)
+			}
 		}
+		appendLimitationsNote()
 		body.scrollTop = 0
 	}
 	function inspect(s, site) {
-		tab = "Reads"
+		tab = site?.operation ? "Writes" : "Reads"
 		visit(s.id, site)
 		showView("service")
+	}
+	function renderLinkRow(link, other) {
+		const neighbor = link[other]
+		const b = row(neighbor, () => select(neighbor))
+		if (link.cross) b.querySelector("small").className = "cross"
+		if (link.sites.length) {
+			const first = link.sites[0]
+			const more = link.sites.length > 1 ? ` (+${link.sites.length - 1})` : ""
+			b.append(element("code", first.via + " · " + locationOf(first) + more))
+		}
+		if (link.provisionSites.length) {
+			const first = link.provisionSites[0]
+			const more = link.provisionSites.length > 1 ? ` (+${link.provisionSites.length - 1})` : ""
+			const prefix = link.sites.length ? "+ " : ""
+			b.append(element("code", prefix + first.via + " · " + locationOf(first) + more, "provision-note"))
+		}
 	}
 	function select(s) {
 		if (!s) return update()
 		pinned = s
+		if (s.table) {
+			activeSharedTables = [s]
+			list()
+			drawNodes(new Set([s]))
+			return
+		}
 		$("unpin").hidden = false
 		connections = queryGraph(graphIndex, { focus: s.id }).connections
 		drawNodes(new Set([s]))
@@ -146,16 +267,70 @@
 			b.append(element("code", locationOf(f)))
 			body.append(b)
 		}
+		const sortLinks = (items) => items.toSorted((a, b) => Number(b.cross) - Number(a.cross))
+		const directOut = sortLinks((outgoing.get(s) || []).filter((l) => l.kind !== "layer-provision"))
+		const layerOut = sortLinks((outgoing.get(s) || []).filter((l) => l.kind === "layer-provision"))
+		const directIn = sortLinks((incoming.get(s) || []).filter((l) => l.kind !== "layer-provision"))
+		const layerIn = sortLinks((incoming.get(s) || []).filter((l) => l.kind === "layer-provision"))
+
 		for (const [label, items, other] of [
-			["Depends on", outgoing.get(s) || [], "target"],
-			["Used by", incoming.get(s) || [], "source"],
+			["Depends on", directOut, "target"],
+			["Used by", directIn, "source"],
 		]) {
 			body.append(element("h3", label + " · " + items.length))
-			for (const link of items.toSorted((a, b) => Number(b.cross) - Number(a.cross))) {
-				const neighbor = link[other]
-				const b = row(neighbor, () => select(neighbor))
-				if (link.cross) b.querySelector("small").className = "cross"
-				b.append(element("code", link.site.via + " · " + locationOf(link.site)))
+			for (const link of items) renderLinkRow(link, other)
+		}
+		if (layerOut.length) {
+			body.append(element("h3", "Layer-provisioned · " + layerOut.length))
+			body.append(
+				element(
+					"p",
+					"Provision evidence from Layer composition — excluded from split counts.",
+					"muted",
+				),
+			)
+			for (const link of layerOut) renderLinkRow(link, "target")
+		}
+		if (layerIn.length) {
+			body.append(element("h3", "Provisioned by · " + layerIn.length))
+			for (const link of layerIn) renderLinkRow(link, "source")
+		}
+		if (s.sharedTables.length) {
+			body.append(element("h3", "Shared tables · " + s.sharedTables.length))
+			for (const t of s.sharedTables) {
+				const [label, cls] = classificationMeta[t.classification] || [t.classification, "review"]
+				const head = element("div", "", "shared-head")
+				const heading = element("strong", t.table)
+				heading.append(element("span", label, "badge " + cls))
+				head.append(heading, element("small", `${t.writerCount} writers · ${t.domains.join(", ")}`))
+				body.append(head)
+				for (const writer of t.writers) {
+					if (writer.serviceId === s.id) continue
+					const other = byId.get(writer.serviceId)
+					if (!other) continue
+					const b = row(other, () => select(other))
+					const first = writer.writes[0]
+					if (first) {
+						const more = writer.writes.length > 1 ? ` (+${writer.writes.length - 1} more)` : ""
+						b.append(element("code", formatWriteLocation(first) + more))
+					}
+				}
+			}
+		}
+		if (s.writes.length) {
+			body.append(element("h3", "Table writes · " + s.writes.length))
+			for (const w of s.writes) {
+				const b = button("", () => inspect(s, w))
+				const head = element(
+					"strong",
+					(w.source === "raw-sql" ? "raw SQL " : "") + w.operation + " · " + w.table,
+				)
+				b.append(head, element("code", locationOf(w)))
+				if (w.helper) {
+					const chain = w.callChain?.length ? ` (${w.callChain.map(locationOf).join(" → ")})` : ""
+					b.append(element("small", "via " + w.helper + chain))
+				}
+				body.append(b)
 			}
 		}
 		body.scrollTop = 0
@@ -282,7 +457,7 @@
 		$("node-tip").hidden = true
 		graph.replaceChildren()
 		const defs = svg("defs", {}, graph)
-		for (const color of ["cross", "violet"]) {
+		for (const color of ["cross", "violet", "layer"]) {
 			const arrow = svg(
 				"marker",
 				{
@@ -312,25 +487,28 @@
 			const x = b.cx - a.cx,
 				y = b.cy - a.cy
 			// Bend reciprocal links apart so both arrowheads stay visible.
-			const bend = e.target.dependencies.has(e.source.id) ? 0.21 : 0
+			const reciprocal =
+				!e.target.table &&
+				(e.target.dependencies.has(e.source.id) || e.target.layerDependencies.has(e.source.id))
+			const bend = reciprocal ? 0.21 : 0
 			const mx = a.cx + x / 2 - y * bend
 			const my = a.cy + y / 2 + x * bend
 			const offset = (b.radius + 2) / Math.max(1, Math.hypot(b.cx - mx, b.cy - my))
-			const color = e.cross ? "cross" : "violet"
+			const isProvisionOnly = e.kind === "layer-provision"
+			const color = e.cross ? "cross" : isProvisionOnly ? "layer" : "violet"
 			const d =
 				a === b
 					? `M${a.cx},${a.cy} c-40,-42 40,-42 0,${-a.radius}`
 					: `M${a.cx},${a.cy} Q${mx},${my} ${b.cx - (b.cx - mx) * offset},${b.cy - (b.cy - my) * offset}`
-			e.path = svg(
-				"path",
-				{
-					d,
-					fill: "none",
-					stroke: "var(--" + color + ")",
-					"marker-end": "url(#arrow-" + color + ")",
-				},
-				graph,
-			)
+			const attrs = {
+				d,
+				fill: "none",
+				stroke: "var(--" + color + ")",
+				"marker-end": "url(#arrow-" + color + ")",
+				"data-kind": e.kind,
+			}
+			if (isProvisionOnly) attrs["stroke-dasharray"] = "5 4"
+			e.path = svg("path", attrs, graph)
 		}
 		// Prefer labels for the selected service, its neighbors, then the
 		// ranked callers. Keep the labels at reading size at every zoom level.
@@ -342,17 +520,33 @@
 				{
 					transform: `translate(${cx} ${cy})`,
 					role: "button",
-					"aria-label": s.name + " in " + s.file,
+					"aria-label": s.table
+						? s.table + " table, " + s.writerCount + " writers"
+						: s.name + " in " + s.file,
 					tabindex: 0,
 					class: pinned === s ? "pinned" : "",
 				},
 				graph,
 			)
-			const color = s.issues.length ? "var(--issue)" : a.primary ? "var(--violet)" : "var(--sub)"
-			svg("circle", { r: radius, stroke: "var(--paper)", "stroke-width": 1.5, fill: color }, a.group)
+			const name = s.table || s.name
+			const color = s.table
+				? "var(--teal)"
+				: s.issues.length
+					? "var(--issue)"
+					: a.primary || pinned?.table
+						? "var(--violet)"
+						: "var(--sub)"
+			const dimensions = s.table
+				? { x: -radius, y: -radius, width: radius * 2, height: radius * 2, rx: 3 }
+				: { r: radius }
+			svg(
+				s.table ? "rect" : "circle",
+				{ ...dimensions, stroke: "var(--paper)", "stroke-width": 1.5, fill: color },
+				a.group,
+			)
 			a.text = svg("text", { "text-anchor": "middle" }, a.group)
-			a.text.textContent = s.name
-			const half = s.name.length * 3.55 + 3
+			a.text.textContent = name
+			const half = name.length * 3.55 + 3
 			const left = Math.max(half + 2, Math.min(w - half - 2, cx))
 			a.text.setAttribute("x", left - cx)
 			a.showLabel = false
@@ -374,7 +568,7 @@
 			}
 			a.group.onpointerenter = a.group.onfocus = () => {
 				highlight(s)
-				$("node-tip").textContent = s.name + " · " + serviceSummary(s)
+				$("node-tip").textContent = name + " · " + serviceSummary(s)
 				$("node-tip").hidden = false
 			}
 			a.group.onpointerleave = a.group.onblur = () => {

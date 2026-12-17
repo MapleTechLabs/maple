@@ -417,6 +417,8 @@ body:has(#network.expanded) {
 #nodes {
 	--cross: light-dark(#c26b1c, #ffae59);
 	--issue: light-dark(#be3158, #ff7195);
+	--layer: var(--teal);
+	--review: light-dark(#0a726c, #63d8cb);
 }
 #review-tools {
 	flex-wrap: wrap;
@@ -492,8 +494,8 @@ body:has(#network.expanded) {
 	cursor: pointer;
 	outline: none;
 }
-#connections g[role="button"]:focus-visible circle,
-#connections .pinned circle {
+#connections g[role="button"]:focus-visible :is(circle, rect),
+#connections .pinned :is(circle, rect) {
 	stroke: var(--ink);
 	stroke-width: 2;
 }
@@ -545,11 +547,23 @@ body:has(#network.expanded) {
 	background: var(--violet);
 	margin-right: 3px;
 }
+#topology #write-legend .table-swatch {
+	border-radius: 2px;
+	background: var(--teal);
+}
 #topology span:nth-child(2) i {
 	background: var(--cross);
 }
 #topology span:nth-child(3) i {
 	background: var(--issue);
+}
+#topology .layer-swatch {
+	width: 16px;
+	height: 0;
+	border-radius: 0;
+	background: none;
+	border-top: 2px dashed var(--layer);
+	vertical-align: middle;
 }
 #review-body {
 	overflow-y: auto;
@@ -580,6 +594,37 @@ body:has(#network.expanded) {
 }
 #review-body .issue {
 	color: var(--issue);
+}
+#review-body .layer,
+#review-body .review {
+	color: var(--review);
+}
+#review-body .provision-note {
+	color: var(--layer);
+}
+#review-body .write-item {
+	padding: 10px 16px;
+	border-bottom: 1px solid var(--line);
+}
+#review-body .shared-head {
+	padding: 10px 16px 6px;
+	border-bottom: 1px solid var(--line);
+	background: color-mix(in srgb, var(--sub) 3%, transparent);
+}
+#review-body .badge {
+	display: inline-block;
+	margin-left: 6px;
+	padding: 1px 6px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 550;
+	border: 1px solid currentColor;
+	vertical-align: baseline;
+}
+#review-body .limitation-note {
+	font-size: 12px;
+	color: var(--sub);
+	margin: 12px 16px;
 }
 #review-body h3 {
 	font-size: 13px;

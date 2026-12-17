@@ -174,3 +174,100 @@ test("cross-domain view filters directed pairs and keeps qualified service ident
 	expect(await page.locator("#connections circle").count()).toBe(0)
 	await page.close()
 })
+
+test("node graph surfaces shared table writes, raw SQL/helper attribution, and dashed layer-provision edges", async () => {
+	const dir = mkdtempSync(join(root, ".effect-audit-"))
+	try {
+		copyFileSync(join(root, "tsconfig.effect-audit.json"), join(dir, "tsconfig.effect-audit.json"))
+		mkdirSync(join(dir, "packages/db/src/tables"), { recursive: true })
+		mkdirSync(join(dir, "packages/backend/src/services/integrations"), { recursive: true })
+		writeFileSync(
+			join(dir, "packages/db/src/tables/scrape.ts"),
+			`import * as PG from "@maple-dev/effect-orm/postgres"
+export const ScrapeTargets = PG.table("scrape_targets", {})`,
+		)
+		writeFileSync(
+			join(dir, "packages/backend/src/services/integrations/scrape.ts"),
+			`import { Context, Effect, Layer } from "effect"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import * as Orm from "@maple-dev/effect-orm/database"
+import { ScrapeTargets } from "../../../../db/src/tables/scrape"
+
+export class AuthDep extends Context.Service<AuthDep>()("auth-dep", {
+	make: Effect.succeed({ ok: true }),
+}) {
+	static readonly layer = Layer.effect(this, this.make)
+}
+
+const readAuth = Effect.gen(function* () {
+	return yield* AuthDep
+})
+
+const writeViaHelper = () => PG.insertInto(ScrapeTargets)
+
+export class ScrapeTargetsService extends Context.Service<ScrapeTargetsService>()("scrape-targets", {
+	make: Effect.gen(function* () {
+		writeViaHelper()
+		return {}
+	}),
+}) {
+	static readonly layer = Layer.effect(this, this.make)
+}
+
+export class ScrapeTargetRuntimeService extends Context.Service<ScrapeTargetRuntimeService>()("scrape-runtime", {
+	make: Effect.gen(function* () {
+		yield* readAuth
+		Orm.sql\`UPDATE scrape_targets AS t SET updated_at = now()\`
+		return {}
+	}),
+}) {
+	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(AuthDep.layer))
+}
+`,
+		)
+		const richHtml = execFileSync(node, [...cli, "--html"], { cwd: dir, encoding: "utf8" })
+		const page = await browser.newPage({ offline: true })
+		await page.setContent(richHtml)
+		await page.getByRole("button", { name: "Node graph" }).click()
+
+		// Shared table writes mode shows multi-writer review evidence without a Repository/Store.
+		await page.getByLabel("Review mode").selectOption("writes")
+		expect(await page.locator("#review-title").innerText()).toContain("Shared table writes · 1")
+		expect(await page.locator('#connections path[data-kind="write"]').count()).toBe(2)
+		expect(await page.locator("#write-legend").isVisible()).toBe(true)
+		await page.getByRole("button", { name: "ScrapeTargets table, 2 writers" }).click()
+		expect(await page.locator("#review-title").innerText()).toBe("ScrapeTargets")
+		expect(await page.locator("#connections circle").count()).toBe(2)
+		const listText = await page.locator("#review-body").innerText()
+		expect(listText).toContain("ScrapeTargets")
+		expect(listText).toContain("Same-domain review")
+		expect(listText).toContain("raw SQL update")
+		expect(listText).toContain("via writeViaHelper")
+
+		// Selecting ScrapeTargetRuntimeService shows dashed layer-provision edge + shared tables + raw SQL.
+		await page
+			.locator("#review-body")
+			.getByRole("button", { name: /ScrapeTargetRuntimeService/ })
+			.click()
+		expect(
+			await page.locator('#connections path[data-kind="layer-provision"][stroke-dasharray]').count(),
+		).toBe(1)
+		const detailText = await page.locator("#review-body").innerText()
+		expect(await page.locator("#write-legend").isVisible()).toBe(false)
+		expect(detailText).toContain("Depends on · 0")
+		expect(detailText).toContain("Layer-provisioned · 1")
+		expect(detailText).toContain("Layer.provide")
+		expect(detailText).toContain("Shared tables · 1")
+		expect(detailText).toContain("raw SQL update · ScrapeTargets")
+
+		// Split review must not inflate direct dependency counts with layer-provision-only links.
+		await page.keyboard.press("Escape")
+		await page.getByLabel("Review mode").selectOption("split")
+		await page.getByLabel("Minimum dependencies").fill("1")
+		expect(await page.locator("#node-empty").innerText()).toContain("No matches")
+
+		await page.close()
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+}, 30_000)

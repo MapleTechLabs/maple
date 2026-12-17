@@ -349,13 +349,25 @@ Maple or connecting to a database.
 
 ```bash
 bun run audit:effect
+bun run audit:effect --serve
+bun run audit:effect --graph split --json
+bun run audit:effect --graph writes --search ScrapeTargets --json
+bun run audit:effect --graph cross --from backend/auth --to backend/alerts --json
+bun run audit:effect --focus AlertFlowRunner --json
 bun run audit:effect --tree ErrorsService
 bun run audit:effect --json > /tmp/maple-effect.json
 bun run audit:effect --html > /tmp/maple-effect.html
 bun test scripts/effect-audit.test.ts
 ```
 
-Open the HTML file in a browser to explore the codebase offline. The map includes paths from
+Open the [local node graph](http://127.0.0.1:4545/#nodes) with `--serve`. Use **Rescan** after
+editing services. Restart the server after changing the scanner. The CLI scans on every run.
+Use `--graph split` to explore services with eight dependencies or a 900-line factory, and
+`--graph issues` to see the stricter audit findings. For a service of interest, `--focus` includes
+its neighbors, access sites, external consumers and writes. The [architecture review](docs/effect-architecture-plan.md)
+shows which dependencies changed and how to verify the boundaries.
+
+Open the exported HTML file in a browser to explore the codebase offline. The map includes paths from
 `git ls-files` plus local files in the TypeScript audit. Without a Git inventory it shows only
 scanned files. Size tiles by file count, Effect keys, service reads or findings. Select a folder
 to drill down. Counts use the declaration, read or finding location. A dash means that the
@@ -370,6 +382,11 @@ and audit metadata, so keep it private if those are sensitive.
 To test the generated report offline, install Chromium once with `bun run playwright install chromium`
 and run `bun test scripts/effect-audit.browser.test.ts`.
 
+Use `--graph writes` to see which services change the same table. Search by table or service.
+Follow the write locations to distinguish intentional collaboration from competing writes.
+The scanner recognizes ORM mutations, static Postgres mutations in `Orm.sql` and calls to
+top-level helpers. The JSON report lists the limits of this analysis in `limitations`.
+
 The report points to route, handler and MCP code that accesses storage directly, repositories
 that depend on services, overlapping writes to Maple tables, and dependency cycles. It recognizes
 repository names ending in `Repository`, `Repo` or `Store`. The split check flags 10 or more distinct
@@ -379,7 +396,8 @@ the exit code at zero.
 The audit scans TypeScript in `apps/*/src`, `packages/*/src` and `lib/*/src` with the exclusions in
 `tsconfig.effect-audit.json`. It follows literal-key `Context.Service` and `Context.Reference`
 declarations, their `make` factories and explicit `Layer.effect` and `Layer.succeed` implementations.
-Each service is a node and each access is an edge. The tree and split check count each distinct
+Reads include service keys passed directly to `Effect.map` and `Effect.flatMap`, as well as
+`yield*`, `.use` and `Effect.serviceOption`. The tree and split check count each distinct
 dependency once. Use `path/to/file.ts#Name` for ambiguous names. JSON keeps individual access sites,
 including reads outside recognized factories in `consumers`. For each group of mutually reachable
 services the audit shows one example cycle. It also reports self-loops.

@@ -1,8 +1,10 @@
 # Effect service architecture review
 
-All five changes are implemented. The graph covers 6,903 source files, 458 Effect keys and 838 directed dependencies. Twelve services meet the exploratory split thresholds, down from sixteen at baseline and fourteen after the first three changes. The stricter audit still has zero findings.
+The first five changes narrowed onboarding, alert configuration, SCIM, ClickHouse routing and scraping. At `e157564c58`, the audit covered 6,903 source files, 458 Effect keys and 838 directed dependencies. Twelve services met the exploratory split thresholds, down from sixteen at baseline. The strict audit reported zero findings.
 
-The two latest changes give warehouse routing and scrape target management narrower dependencies. The total edge count increased as the graph gained explicit services for routing, scrape execution and discovery caching.
+The next review followed the dependencies behind alert delivery, flow cancellation and membership revocation. A shared table or a large dependency count is a reason to inspect the code. Each change below addresses a concrete responsibility that crossed a service boundary.
+
+After the three alerting changes, ten services meet the exploratory thresholds. Direct dependencies fell from nine to seven for `AlertDestinationsService`, eight to six for `AlertDelivery` and seven to three for `NotificationDispatcher`. The flow runner, manual resolver and backtests no longer reach evaluation or destination delivery through their service reads.
 
 ## Reproduce the review
 
@@ -10,9 +12,17 @@ Run these from the repository root with dependencies installed. Each command sca
 
 ```bash
 bun run audit:effect --graph split --json
+bun run audit:effect --graph writes --search ScrapeTargets --json
+bun run audit:effect --graph cross --from backend/auth --to backend/alerts --json
 bun run audit:effect --graph cross --from backend/org --to backend/alerts --json
 bun run audit:effect --focus OnboardingStepReads --json
 bun run audit:effect --focus AlertDestinationsService --json
+bun run audit:effect --focus NotificationDispatcher --json
+bun run audit:effect --focus AlertFlowRunner --json
+bun run audit:effect --focus AlertIncidentResolver --json
+bun run audit:effect --focus AlertFlowBacktestService --json
+bun run audit:effect --focus MembershipRevocationService --json
+bun run audit:effect --focus AlertDestinationRevocation --json
 bun run audit:effect --focus EnterpriseSsoService --json
 bun run audit:effect --focus OrgClickHouseSettingsService --json
 bun run audit:effect --focus OrgClickHouseRuntimeConfig --json
@@ -23,7 +33,14 @@ bun run audit:effect --graph issues --json
 bun run audit:effect --graph all --json > /tmp/maple-graph.json
 ```
 
-Omit `--json` for text. In JSON, `totalMatches` counts callers before `--limit`, `matches` lists the ranked IDs, and `nodes` also includes their linked services. Node counts describe the whole scan. Each directed edge has all its read `sites`. Use `--search` for a name, key or path substring. Pass a qualified `file#name` ID to `--focus` for ambiguous names. Focus includes the links among neighbors, external reads of the selected key in `consumers`, and its attributed `writes`. The unfiltered `--json` report also includes writes outside recognized factories.
+Omit `--json` for text. In JSON, `totalMatches` counts matching services before `--limit`, `matches` lists the ranked IDs, and `nodes` also includes linked services. Node counts describe the whole scan. Use `--search` for a name, key or path substring. Pass a qualified `file#name` ID to `--focus` for ambiguous names. Focus includes links among neighbors, external reads in `consumers`, attributed `writes` and `sharedTables`.
+
+### Reading the evidence
+
+- **Service reads** appear in `sites`. **Layer wiring** appears in `provisionSites`. The edge `kind` is `direct`, `layer-provision` or `both`. Dashed arrows show dependencies found only through layer wiring. Only direct reads count toward the split thresholds. Merging two layers side by side does not supply one to the other.
+- **Shared table writes** connects service circles to table squares in the [node graph](http://127.0.0.1:4545/#nodes). Select a table to isolate its writers. Select a service to inspect its dependencies and write locations. For example, `ScrapeTargets` combines management writes, runtime health updates in raw SQL and managed-target updates through integration helpers.
+- **Classification** distinguishes `repository-violation` from `cross-domain-review` and `same-domain-review`. Only the first triggers the shared-write audit rule. Check which fields each service updates, whether the transaction crosses service boundaries and who owns the operation.
+- **Limits** are in `limitations`. The scanner follows up to six helper calls and sixteen levels of layer composition. A helper factory can expose several methods and a caller may use only one. Computed table names, dynamic callbacks and opaque layers can hide relationships. Check the unfiltered `--json` report for writes without a known owner.
 
 ## Baseline
 
@@ -45,7 +62,7 @@ Keep the validated reads for now. A raw existence check would allow malformed ro
 
 [Provider configuration](../packages/backend/src/services/alerts/AlertDestinationConfig.ts#L228) handles creation, updates, omitted and cleared values, and Linear team changes. [Provider tests](../packages/backend/src/services/alerts/AlertDestinationConfig.test.ts) exercise all ten types without constructing delivery or database layers.
 
-[AlertDestinationsService](../packages/backend/src/services/alerts/AlertDestinationsService.ts#L168) retains authorization, encryption, delivery and all five writes. The factory went from 772 to 446 lines. Its nine dependencies still merit review if a provider needs more infrastructure. The [transaction](../packages/backend/src/services/alerts/AlertDestinationsService.ts#L390) updates the destination and clears stale Linear threads together. A [database test](../packages/backend/src/services/alerts/AlertsService.linear.test.ts) forces cleanup to fail, checks rollback, then verifies that a successful edit clears the automatic failure state.
+[AlertDestinationsService](../packages/backend/src/services/alerts/AlertDestinationsService.ts#L168) retained authorization, encryption, delivery and all five writes in this step. The factory went from 772 to 446 lines. Three of its nine dependencies were used only to assemble delivery providers. The [transaction](../packages/backend/src/services/alerts/AlertDestinationsService.ts#L390) updates the destination and clears stale Linear threads together. A [database test](../packages/backend/src/services/alerts/AlertsService.linear.test.ts) forces cleanup to fail, checks rollback, then verifies that a successful edit clears the automatic failure state.
 
 ### 3. Isolate SCIM directory lifecycle
 
@@ -69,26 +86,40 @@ Keep the validated reads for now. A raw existence check would allow malformed ro
 
 Direct management `create` calls only persist the target. [API](../apps/api/src/routes/v2/scrape-targets.http.ts#L122), [MCP](../apps/ai/src/mcp/tools/integration-writes.ts#L365) and [managed PlanetScale](../packages/backend/src/services/integrations/PlanetScaleConnectionService.ts#L553) creation use [createAndProbeScrapeTarget](../packages/backend/src/services/integrations/ScrapeTargetRuntimeService.ts#L571). It starts exactly one probe after persistence, including for disabled targets. The probe stays within the request scope because it uses the request's database connection. [Tests](../packages/backend/src/services/integrations/ScrapeTargetsService.test.ts#L1283) cover early failure, interruption, ownership and late reports.
 
-## Decisions for the other twelve candidates
+### 6. Share alert delivery providers
 
-| Service                   | Decision    | Reason or trigger to revisit                                                                                                                                                                                                                                                        |
-| ------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AlertDestinationsService  | Defer       | [Test sends](../packages/backend/src/services/alerts/AlertDestinationsService.ts#L183) and [scheduled delivery](../packages/backend/src/services/alerts/alert-delivery.ts#L78) construct the same delivery helper. Share that wiring if another provider change would duplicate it. |
-| AlertMemberNotifier       | Investigate | Check whether [workspace selection](../packages/backend/src/services/alerts/AlertMemberNotifier.ts#L495) duplicates chat routing policy before moving it.                                                                                                                           |
-| SetupAuditService         | Investigate | Check [configuration reads](../packages/backend/src/services/org/SetupAuditService.ts#L163) for drift from the owning domains. Group projections internally if their schemas change together.                                                                                       |
-| ExternalDataSourceService | Investigate | Separate catalog and query helpers only if both can share the same cooldowns and connection version checks.                                                                                                                                                                         |
-| VercelIntegrationService  | Investigate | Isolate [polling](../packages/backend/src/services/integrations/VercelIntegrationService.ts#L987) if lease handling and connection changes start interfering.                                                                                                                       |
-| CostSyncService           | Keep        | The [provider registry](../packages/backend/src/services/cost/CostSyncService.ts#L200) uses one lease and backoff algorithm.                                                                                                                                                        |
-| CancellationReportBuilder | Keep        | Specialized readers already gather the evidence. The builder assembles one report.                                                                                                                                                                                                  |
-| VcsSyncService            | Keep        | The dispatcher shares one installation-disconnect policy across specialized handlers.                                                                                                                                                                                               |
-| SecurityFindingSources    | Keep        | The [source adapters](../packages/backend/src/services/security/SecurityFindingsService.ts#L289) apply a common unavailable-source policy.                                                                                                                                          |
-| AlertEvaluation           | Keep        | [Preview and scheduled evaluation](../packages/backend/src/services/alerts/alert-evaluation.ts#L23) should continue to use the same evaluator.                                                                                                                                      |
-| AlertDelivery             | Keep        | The factory shares the worker identity and runtime across paging and delivery.                                                                                                                                                                                                      |
-| OnCallSchedulesService    | Keep        | Schedule math is already separate. The remaining operations share a directory cache and rule locks.                                                                                                                                                                                 |
+[Destination delivery](../packages/backend/src/services/alerts/AlertDestinationDelivery.ts) assembles the providers for test sends, scheduled delivery and [notification dispatch](../packages/backend/src/services/alerts/NotificationDispatcher.ts). The dispatcher keeps the send ledger, concurrency limit and retry behavior. [Payload construction](../packages/backend/src/services/alerts/AlertNotificationPayload.ts) only needs the dashboard base URL and organization branding. Incident writers can prepare notifications without constructing email, chat or Linear clients.
+
+### 7. Make incident cleanup a required dependency
+
+The [flow runner](../packages/backend/src/services/alerts/AlertFlowRunner.ts), [flow cancellation](../packages/backend/src/services/alerts/AlertFlowsService.ts) and [manual resolver](../packages/backend/src/services/alerts/AlertIncidentResolver.ts) use [the incident lifecycle service](../packages/backend/src/services/alerts/AlertIncidentLifecycle.ts). Previously, cancellation looked up an optional `AlertsService`. Merging it alongside the flow service in the MCP root left that lookup empty. MCP did not expose cancellation, but the same wiring could skip cleanup in a new caller.
+
+Cancellation fences the current attempt, resolves the incident and its status pages, then finishes the run. The runner can recover interrupted cleanup. [Backtests](../packages/backend/src/services/alerts/AlertFlowBacktestService.ts) share [graph validation](../packages/backend/src/services/alerts/alert-flow-validation.ts) with the management service and need no incident actions.
+
+### 8. Keep destination revocation in alerts
+
+[Membership revocation](../packages/backend/src/services/auth/MembershipRevocationService.ts) coordinates access removal and emits the audit records. [Destination revocation](../packages/backend/src/services/alerts/AlertDestinationRevocation.ts) disables non-email destinations in the caller's credential transaction. It then locks each email destination in its own transaction before updating the encrypted recipients and public summary. Removing the last recipient disables the destination so existing rule references stay valid.
+
+[Revocation tests](../packages/backend/src/services/alerts/AlertDestinationRevocation.test.ts) exercise rollback, concurrent removals, organization scoping and repeated requests. The service requires only the database and environment.
+
+## Decisions for the remaining original candidates
+
+| Service                   | Decision    | Reason or trigger to revisit                                                                                                                                                                  |
+| ------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AlertMemberNotifier       | Keep        | [Workspace selection](../packages/backend/src/services/alerts/AlertMemberNotifier.ts#L495) checks current delivery policy. The earlier enqueue step checks whether a connector exists.        |
+| SetupAuditService         | Investigate | Check [configuration reads](../packages/backend/src/services/org/SetupAuditService.ts#L163) for drift from the owning domains. Group projections internally if their schemas change together. |
+| ExternalDataSourceService | Investigate | Separate catalog and query helpers only if both can share the same cooldowns and connection version checks.                                                                                   |
+| VercelIntegrationService  | Investigate | Isolate [polling](../packages/backend/src/services/integrations/VercelIntegrationService.ts#L987) if lease handling and connection changes start interfering.                                 |
+| CostSyncService           | Keep        | The [provider registry](../packages/backend/src/services/cost/CostSyncService.ts#L200) uses one lease and backoff algorithm.                                                                  |
+| CancellationReportBuilder | Keep        | Specialized readers already gather the evidence. The builder assembles one report.                                                                                                            |
+| VcsSyncService            | Keep        | The dispatcher shares one installation-disconnect policy across specialized handlers.                                                                                                         |
+| SecurityFindingSources    | Keep        | The [source adapters](../packages/backend/src/services/security/SecurityFindingsService.ts#L289) apply a common unavailable-source policy.                                                    |
+| AlertEvaluation           | Keep        | [Preview and scheduled evaluation](../packages/backend/src/services/alerts/alert-evaluation.ts#L23) should continue to use the same evaluator.                                                |
+| OnCallSchedulesService    | Keep        | Schedule math is already separate. The remaining operations share a directory cache and rule locks.                                                                                           |
 
 ### Smaller onboarding follow-up
 
-[Onboarding](../packages/backend/src/services/org/OnboardingChecklistService.ts#L138) only needs [support channel status](../packages/backend/src/services/support/SupportChannelService.ts#L161). A narrow read could avoid constructing invitation and membership services. Preserve the Slack configuration check and distinguish unavailable, uncreated and active channels in both checklist and claim tests. A support-owned reader would still leave an org-to-support edge. The benefit is fewer dependencies behind the read.
+[Onboarding](../packages/backend/src/services/org/OnboardingChecklistService.ts#L138) only needs [support channel status](../packages/backend/src/services/support/SupportChannelService.ts#L161). The checklist already uses organization and membership services in other steps. A narrow read could remove the Slack client from this path. Preserve the Slack configuration check and distinguish unavailable, uncreated and active channels in both checklist and claim tests. A support-owned reader would still leave an org-to-support edge. The benefit is fewer dependencies behind the read.
 
 ## Verify each change
 
@@ -97,14 +128,18 @@ Use one independently revertible change per section. Compare the same focused gr
 ```bash
 bun run --cwd packages/backend test src/services/org/OnboardingChecklistService.test.ts src/services/alerts/AlertRulesService.test.ts src/services/alerts/AlertDestinationHydration.test.ts src/services/org/enterprise-sso/EnterpriseSsoService.test.ts
 bun run --cwd packages/backend test src/services/alerts/AlertDestinationConfig.test.ts src/services/alerts/AlertsService.{linear,rules,delivery,google-chat,teams-incidentio}.test.ts
+bun run --cwd packages/backend test src/services/alerts/{AlertDestinationDelivery,AlertDeliveryDispatch,AlertDeliveryDispatch.providers,NotificationDispatcher,EscalationService,SmartAlertsNotifier}.test.ts
+bun run --cwd packages/backend test src/services/alerts/{AlertIncidentLifecycle,AlertFlowRunner,AlertFlowsService,AlertFlowBacktestService,AlertsService.flows}.test.ts
+bun run --cwd packages/backend test src/services/{alerts/AlertDestinationRevocation,auth/MembershipRevocationService,roles/RolesService}.test.ts
 bun run --cwd packages/backend test src/services/org/{OrgClickHouseRuntimeConfig,OrgClickHouseSettingsService,SetupAuditService}.test.ts src/services/warehouse/{WarehouseQueryService,WarehouseQueryService.data-scope,route-resolution}.test.ts
 bun run --cwd packages/backend test src/services/integrations/{ScrapeTargetsService,SourceRemovalService,PlanetScaleConnectionService,PlanetScaleDiscoveryService,PlanetScaleMetricsService,PlanetScaleService,PlanetScaleWebhookService,supabase/scrape-targets}.test.ts
 bun run --cwd apps/api test src/routes/scraper-internal{,.router}.test.ts src/routes/v2/{alerts.http,retention.http,config-resources.http,alchemy-provider.integration}.test.ts src/workflows/ClickHouseSchemaApplyWorkflow.run.test.ts
-bun run --cwd apps/ai test src/mcp/tools/__tests__/integration-tools.test.ts
+bun run --cwd apps/ai test src/mcp/tools/__tests__/{integration-tools,alert-tools}.test.ts
 bun run --cwd apps/alerting test src/scheduled.test.ts
 bun run --cwd apps/pollers test src/scheduled.test.ts
 bun run --cwd packages/domain test src/onboarding-checklist.test.ts
 bun run --cwd packages/backend typecheck
+bun run --cwd packages/backend typecheck:test
 bun test scripts/effect-audit.test.ts scripts/effect-audit.browser.test.ts
 ```
 

@@ -5,24 +5,62 @@ import { Clock, Console, Effect, FileSystem, Graph, Number as Num, Option, Schem
 import { CliError, Command, Flag } from "effect/cli"
 import { HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import { type GraphQuery, indexGraph, queryGraph } from "./lib/effect-graph.mjs"
-import { audit, type Audit, type Site, type Write } from "./lib/effect-audit-scan.ts"
+import {
+	type GraphQuery,
+	indexGraph,
+	isRepositoryName,
+	queryGraph,
+	serviceDomain,
+	summarizeSharedTables,
+} from "./lib/effect-graph.mjs"
+import {
+	audit,
+	type Audit,
+	MAX_HELPER_DEPTH,
+	type Provision,
+	type Site,
+	type Write,
+} from "./lib/effect-audit-scan.ts"
 
 const location = (site: Site) => `${site.file}:${site.line}`
-const isRepository = (name: string) => /(?:Repository|Repo|Store)$/.test(name)
+const isRepository = isRepositoryName
 // These indices come from the same immutable graph.
 const nodeAt = (graph: Audit["graph"], index: Graph.NodeIndex) =>
 	Option.getOrThrow(Graph.getNode(graph, index))
 const edgeAt = (graph: Audit["graph"], index: Graph.EdgeIndex) =>
 	Option.getOrThrow(Graph.getEdge(graph, index))
 
+type AuditInput = Omit<Audit, "provisions"> & { provisions?: Provision[] }
+
 interface Finding extends Site {
 	rule: string
 	message: string
 }
 
+export function auditLimitations(writes: Write[]) {
+	const unattributedWrites = writes.filter((w) => !w.owner).length
+	return {
+		helperWriteMaxDepth: MAX_HELPER_DEPTH,
+		unattributedWrites,
+		notes: [
+			`Top-level helper writes are attributed across static calls and yield* references up to ${MAX_HELPER_DEPTH} hops; dynamic/polymorphic callbacks and deeper chains remain unattributed rather than guessed.`,
+			"Multi-method helper factories conservatively attribute writes in the factory body to services that construct the factory.",
+			"Raw SQL detection matches static Orm.sql (@maple-dev/effect-orm/database) INSERT/UPDATE/DELETE statements targeting declared packages/db/src/tables PG.table names; dynamic table expressions and non-Postgres SQL are excluded.",
+			"Layer composition edges use TypeScript Layer<ROut, E, RIn> types across Layer.provide/provideMerge/merge/mergeAll; sibling merges do not add dependencies, opaque multi-service layer factories are not guessed, and provision-only edges do not inflate split counts.",
+		],
+	}
+}
+
+function formatWriteDetail(write: Write) {
+	const op = write.source === "raw-sql" ? `raw-sql ${write.operation}` : write.operation
+	const helper = write.helper
+		? ` via ${write.helper}${write.callChain && write.callChain.length > 0 ? ` (${write.callChain.map(location).join(" → ")})` : ""}`
+		: ""
+	return `${op} ${write.table} at ${location(write)}${helper}`
+}
+
 // Keep the service identity alongside each finding for navigation, including same-named keys.
-function collectFindings({ graph, consumers, writes }: Audit) {
+function collectFindings({ graph, consumers, writes }: AuditInput) {
 	const findings: (Finding & { serviceId: string })[] = []
 	const byId = new Map(Array.from(graph, ([, service]) => [service.id, service]))
 	function report(rule: string, serviceId: string, { file, line }: Site, message: string) {
@@ -42,6 +80,7 @@ function collectFindings({ graph, consumers, writes }: Audit) {
 		}
 	}
 	for (const [index, service] of graph) {
+		// Split counts strictly track direct service dependencies, never layer-provision-only edges.
 		const count = Graph.successors(graph, index).length
 		const largest = service.implementations.toSorted((a, b) => Num.subtract(b.lines, a.lines))[0]
 		if (largest && (count >= 10 || largest.lines >= 1000)) {
@@ -67,11 +106,14 @@ function collectFindings({ graph, consumers, writes }: Audit) {
 		}
 	}
 
-	// Overlapping writes are stronger evidence than sharing a database connection.
+	// Preserve strict Repository/Store boundary guardrails: only direct factory writes claim exclusive
+	// repository ownership, and callers invoking a transactional helper from the repository's own file
+	// stay in review evidence (`sharedTables`) rather than triggering a strict violation.
 	const repositoryWrites = new Map<string, Write>()
 	for (const write of writes) {
 		if (
 			write.owner &&
+			!write.helper &&
 			isRepository(byId.get(write.owner)?.name ?? "") &&
 			!repositoryWrites.has(write.table)
 		) {
@@ -82,15 +124,19 @@ function collectFindings({ graph, consumers, writes }: Audit) {
 	for (const write of writes) {
 		const other = repositoryWrites.get(write.table)
 		if (!write.owner || !other?.owner || other.owner === write.owner) continue
+		const repo = byId.get(other.owner)
+		if (write.helper && repo && write.file === repo.file) continue
 		const key = `${write.owner}#${write.table}`
 		if (seen.has(key)) continue
 		seen.add(key)
 		const caller = byId.get(write.owner)?.name
+		const op = write.source === "raw-sql" ? `raw SQL ${write.operation}` : write.operation
+		const via = write.helper ? ` via ${write.helper}` : ""
 		report(
 			"shared-write",
 			write.owner,
 			write,
-			`${caller} calls ${write.operation} on ${write.table}. ${byId.get(other.owner)?.name} also writes it at ${location(other)}.`,
+			`${caller} calls ${op} on ${write.table}${via}. ${repo?.name} also writes it at ${location(other)}.`,
 		)
 	}
 	// Show a concrete path per cyclic component, including single-node loops.
@@ -112,7 +158,7 @@ function collectFindings({ graph, consumers, writes }: Audit) {
 	return findings
 }
 
-export function review(result: Audit): Finding[] {
+export function review(result: AuditInput): Finding[] {
 	return collectFindings(result).map(({ rule, file, line, message }) => ({ rule, file, line, message }))
 }
 
@@ -153,26 +199,52 @@ export const tree = Effect.fn("EffectAudit.tree")(function* (graph: Audit["graph
 	return lines.join("\n")
 })
 
-export function jsonReport({ files, graph, consumers, writes }: Audit, findings: Finding[]) {
+export function jsonReport(
+	{ files, graph, consumers, writes, provisions = [] }: AuditInput,
+	findings: Finding[],
+) {
+	const provisionsBySource = new Map<string, Provision[]>()
+	for (const provision of provisions) {
+		const list = provisionsBySource.get(provision.source) ?? []
+		list.push(provision)
+		provisionsBySource.set(provision.source, list)
+	}
 	const services = Array.from(graph, ([index, service]) => ({
 		...service,
 		accesses: Graph.outgoingEdges(graph, index).map((edge) => edgeAt(graph, edge).data),
+		provisions: provisionsBySource.get(service.id) ?? [],
 	}))
-	return { files, services, consumers, writes, findings }
+	const byId = new Map(
+		services.map((s) => [s.id, { id: s.id, name: s.name, file: s.file, domain: serviceDomain(s.file) }]),
+	)
+	const sharedTables = summarizeSharedTables(byId, writes)
+	const limitations = auditLimitations(writes)
+	return { files, services, consumers, writes, provisions, sharedTables, findings, limitations }
 }
 
-export const graphReport = Effect.fn("EffectAudit.graphReport")(function* (result: Audit, query: GraphQuery) {
+export const graphReport = Effect.fn("EffectAudit.graphReport")(function* (
+	result: AuditInput,
+	query: GraphQuery,
+) {
 	const findings = collectFindings(result)
-	const { services, files, consumers, writes } = jsonReport(result, findings)
-	const index = indexGraph(services, findings)
+	const { services, files, consumers, writes, limitations } = jsonReport(result, findings)
+	const index = indexGraph(services, findings, writes)
 	const focus =
 		query.focus === undefined
 			? undefined
 			: yield* resolveRoot(result.graph, query.focus).pipe(
 					Effect.map((index) => nodeAt(result.graph, index).id),
 				)
-	const { results, connections, total } = queryGraph(index, { ...query, focus })
-	const included = new Set([...results, ...connections.flatMap((e) => [e.source, e.target])])
+	const { results, connections, sharedTables, total } = queryGraph(index, { ...query, focus })
+	const coWriters =
+		query.mode === "writes"
+			? sharedTables.flatMap((t) =>
+					t.writers
+						.map((w) => index.byId.get(w.serviceId))
+						.filter((s): s is NonNullable<typeof s> => s !== undefined),
+				)
+			: []
+	const included = new Set([...results, ...connections.flatMap((e) => [e.source, e.target]), ...coWriters])
 	return {
 		files,
 		mode: focus ? "focus" : query.mode,
@@ -186,21 +258,35 @@ export const graphReport = Effect.fn("EffectAudit.graphReport")(function* (resul
 			line: s.line,
 			callers: s.callers.size,
 			dependencies: s.dependencies.size,
+			layerCallers: s.layerCallers.size,
+			layerDependencies: s.layerDependencies.size,
+			provisionOnlyDependencies: s.provisionOnlyDependencies.size,
+			writes: s.writes.length,
+			sharedTables: s.sharedTables.map((t) => ({
+				table: t.table,
+				classification: t.classification,
+				severity: t.severity,
+				writerCount: t.writerCount,
+			})),
 			largest: s.largest ?? null,
 			findings: s.issues,
 		})),
-		edges: connections.map(({ source, target, sites, cross }) => ({
+		edges: connections.map(({ source, target, sites, provisionSites, kind, cross }) => ({
 			source: source.id,
 			target: target.id,
 			cross,
+			kind,
 			sites: sites.map(({ file, line, via }) => ({ file, line, via })),
+			provisionSites: provisionSites.map(({ file, line, via }) => ({ file, line, via })),
 		})),
-		...(focus
+		...(focus !== undefined
 			? {
 					consumers: consumers.filter((access) => access.target === focus),
 					writes: writes.filter((write) => write.owner === focus),
 				}
 			: undefined),
+		...(focus !== undefined || query.mode === "writes" ? { sharedTables } : undefined),
+		limitations,
 	}
 })
 
@@ -210,14 +296,45 @@ function formatGraph(report: Effect.Success<ReturnType<typeof graphReport>>) {
 	]
 	const names = new Map(report.nodes.map((s) => [s.id, s.name]))
 	for (const s of report.nodes.slice(0, report.matches.length)) {
+		const layerNote = s.provisionOnlyDependencies > 0 ? ` (+${s.provisionOnlyDependencies} layer)` : ""
+		const writesNote = s.writes > 0 ? ` · ${s.writes} ${s.writes === 1 ? "write" : "writes"}` : ""
 		summary.push(
-			`${s.id}  ${s.dependencies} deps · ${s.callers} ${s.callers === 1 ? "caller" : "callers"} · ${s.largest?.lines ?? "—"} lines`,
+			`${s.id}  ${s.dependencies} deps${layerNote} · ${s.callers} ${s.callers === 1 ? "caller" : "callers"} · ${s.largest?.lines ?? "—"} lines${writesNote}`,
 		)
 		for (const issue of s.findings) summary.push(`  [${issue.rule}] ${location(issue)}  ${issue.message}`)
 	}
 	if (report.mode === "focus" || report.mode === "cross") {
-		for (const { source, target, sites } of report.edges) {
-			summary.push(`  ${names.get(source)} → ${names.get(target)}  ${sites.map(location).join(", ")}`)
+		for (const { source, target, kind, sites, provisionSites } of report.edges) {
+			const parts: string[] = []
+			if (sites.length > 0) parts.push(sites.map((s) => `${s.via} ${location(s)}`).join(", "))
+			if (provisionSites.length > 0)
+				parts.push(provisionSites.map((s) => `${s.via} ${location(s)}`).join(", "))
+			const tag = kind === "direct" ? "" : ` [${kind}]`
+			summary.push(`  ${names.get(source)} → ${names.get(target)}${tag}  ${parts.join(" ; ")}`)
+		}
+	}
+	if (report.mode === "focus" && report.writes && report.writes.length > 0) {
+		summary.push(`Writes (${report.writes.length}):`)
+		for (const write of report.writes) summary.push(`  ${formatWriteDetail(write)}`)
+	}
+	if (
+		(report.mode === "focus" || report.mode === "writes") &&
+		report.sharedTables &&
+		report.sharedTables.length > 0
+	) {
+		summary.push(`Shared tables (${report.sharedTables.length}):`)
+		for (const table of report.sharedTables) {
+			summary.push(
+				`  [${table.classification}] ${table.table} (${table.writerCount} writers across ${table.domains.join(", ")})`,
+			)
+			for (const writer of table.writers) {
+				const sites = writer.writes.map((w) => {
+					const prefix = w.source === "raw-sql" ? "raw-sql " : ""
+					const helper = w.helper ? ` via ${w.helper}` : ""
+					return `${prefix}${w.operation} ${location(w)}${helper}`
+				})
+				summary.push(`    ${writer.serviceName} (${writer.domain}): ${sites.join(", ")}`)
+			}
 		}
 	}
 	return summary.join("\n")
@@ -322,12 +439,14 @@ const serveDashboard = Effect.fn("EffectAudit.serveDashboard")(function* (
 const command = Command.make(
 	"audit:effect",
 	{
-		graph: Flag.Literals("graph", ["split", "cross", "issues", "all"]).pipe(
-			Flag.withDescription("Query the node graph. Add --json for ranked IDs, nodes and read sites"),
+		graph: Flag.Literals("graph", ["split", "cross", "issues", "writes", "all"]).pipe(
+			Flag.withDescription(
+				"Query the node graph. Add --json for ranked IDs, nodes and read/provision sites",
+			),
 			Flag.optional,
 		),
 		focus: Flag.String("focus").pipe(
-			Flag.withDescription("Inspect a service and its direct neighborhood by name or file#name"),
+			Flag.withDescription("Inspect a service and its direct/layer neighborhood by name or file#name"),
 			Flag.optional,
 		),
 		from: Flag.String("from").pipe(
@@ -339,7 +458,7 @@ const command = Command.make(
 			Flag.optional,
 		),
 		search: Flag.String("search").pipe(
-			Flag.withDescription("Filter callers by key, name or path"),
+			Flag.withDescription("Filter callers by key, name, path or table (in --graph writes)"),
 			Flag.optional,
 		),
 		minDeps: Flag.Int("min-deps").pipe(
@@ -374,7 +493,7 @@ const command = Command.make(
 		),
 		json: Flag.Boolean("json").pipe(
 			Flag.withDefault(false),
-			Flag.withDescription("Export every access site and review finding"),
+			Flag.withDescription("Export every access site, layer provision, table write and review finding"),
 		),
 	},
 	Effect.fn("EffectAudit.run")(
@@ -437,16 +556,43 @@ const command = Command.make(
 			if (Option.isSome(flags.tree))
 				return yield* tree(graph, flags.tree.value).pipe(Effect.flatMap(Console.log))
 			const findings = review(result)
-			if (flags.json)
-				return yield* encodeReport(jsonReport(result, findings)).pipe(Effect.flatMap(Console.log))
+			const report = jsonReport(result, findings)
+			if (flags.json) return yield* encodeReport(report).pipe(Effect.flatMap(Console.log))
+			const index = indexGraph(report.services, collectFindings(result), report.writes)
 			let edges = 0
-			for (const [index] of graph) edges = Num.sum(edges, Graph.successors(graph, index).length)
-			yield* Console.log(
-				[
-					`${files} source files, ${Graph.nodeCount(graph)} Effect keys, ${edges} service dependencies. ${findings.length} review candidates.\n`,
-					...findings.map((f) => `[${f.rule}] ${location(f)}  ${f.message}`),
-				].join("\n"),
-			)
+			for (const [nodeIdx] of graph) edges = Num.sum(edges, Graph.successors(graph, nodeIdx).length)
+			const reviewTables = report.sharedTables.filter((t) => t.severity === "review")
+			const violationTables = report.sharedTables.filter((t) => t.severity === "violation")
+			const lines = [
+				`${files} source files, ${Graph.nodeCount(graph)} Effect keys, ${edges} service dependencies. ${findings.length} review candidates.`,
+			]
+			if (index.provisionOnlyLinkCount > 0 || report.sharedTables.length > 0) {
+				const crossCount = reviewTables.filter(
+					(t) => t.classification === "cross-domain-review",
+				).length
+				const sameCount = reviewTables.filter((t) => t.classification === "same-domain-review").length
+				const unattributed = report.limitations.unattributedWrites
+				lines.push(
+					`Additional evidence: ${index.provisionOnlyLinkCount} layer-provision-only links, ${report.sharedTables.length} multi-writer tables (${violationTables.length} repository violations, ${crossCount} cross-domain review, ${sameCount} same-domain collaborators), ${unattributed} unattributed writes.`,
+				)
+			}
+			if (findings.length > 0) {
+				lines.push("")
+				for (const f of findings) lines.push(`[${f.rule}] ${location(f)}  ${f.message}`)
+			}
+			if (reviewTables.length > 0) {
+				lines.push("")
+				lines.push("Multi-writer tables (review evidence; run --graph writes for full details):")
+				for (const t of reviewTables.slice(0, 12)) {
+					lines.push(
+						`  [${t.classification}] ${t.table} — ${t.writers.map((w) => w.serviceName).join(", ")}`,
+					)
+				}
+				if (reviewTables.length > 12) {
+					lines.push(`  … and ${Num.subtract(reviewTables.length, 12)} more`)
+				}
+			}
+			yield* Console.log(lines.join("\n"))
 		},
 		Effect.mapError((error) => new CliError.UserError({ cause: error, userMessage: error.message })),
 	),

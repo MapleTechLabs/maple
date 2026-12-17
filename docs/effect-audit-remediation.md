@@ -52,7 +52,7 @@ The overview draws one tick per Effect key and one line per distinct caller–de
 
 Run `bun run audit:effect` and `bun run audit:effect --json` from the root. To follow the construction of a particular service, use `bun run audit:effect --tree AlertsService`, substituting its name.
 
-The scanner assigns a write to a service only when the expression appears inside its registered factory. The service refactor preserved all 863 write expressions. Moving operations into typed helpers reduced the number directly attributed to services from 569 to 482. Retiring the token runner and the uptime rule backfill then removed four writes, leaving 859 total and 481 directly attributed. The removed writes updated `AlertFlowRuns` and `UptimeMonitors` and inserted into `Investigations` and `AlertFlowRunSteps`.
+The scanner used for this baseline attributed only writes inside registered factories. See the [architecture review](effect-architecture-plan.md) for the current scanner and how to interpret its results. The service refactor preserved all 863 write expressions. Moving operations into typed helpers reduced the number directly attributed to services from 569 to 482. Retiring the token runner and the uptime rule backfill then removed four writes, leaving 859 total and 481 directly attributed. The removed writes updated `AlertFlowRuns` and `UptimeMonitors` and inserted into `Investigations` and `AlertFlowRunSteps`.
 
 The four VCS persistence modules remain part of one repository, and the cloud security cleanup takes the caller’s transaction handle. Opening a separate database execution for cleanup could commit the deletes independently of the connector change.
 

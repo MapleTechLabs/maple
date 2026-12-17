@@ -91,13 +91,17 @@ function svg(tag, attributes, parent = $("wheel")) {
 			.sort((a, b) => b.largest.lines - a.largest.lines)
 			.map((s) => [s.name, s.largest.lines, () => openService(s), locationOf(s.largest)]),
 	)
+	const sharedByTable = new Map(graphIndex.sharedTables.map((t) => [t.table, t]))
 	ranking(
 		"tables",
-		grouped(writes, (w) => w.table).map(([name, sites]) => [
-			name,
-			sites.length,
-			() => openPath(repo, "writes", "table:" + name),
-		]),
+		grouped(writes, (w) => w.table).map(([name, sites]) => {
+			const shared = sharedByTable.get(name)
+			const label = shared ? `${name} (${shared.writerCount}w)` : name
+			const title = shared
+				? `${name} · ${shared.writerCount} service writers (${shared.classification})`
+				: name
+			return [label, sites.length, () => openPath(repo, "writes", "table:" + name), title]
+		}),
 	)
 
 	const wheel = $("wheel")
