@@ -165,7 +165,7 @@
     },
     "apps/cli": {
       "name": "@maple/cli",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "bin": {
         "maple": "./src/bin.ts",
       },
@@ -682,7 +682,7 @@
     },
     "packages/alchemy-maple": {
       "name": "@maple-dev/alchemy",
-      "version": "0.10.0",
+      "version": "0.10.1",
       "dependencies": {
         "@maple-dev/effect-sdk": "workspace:*",
       },
@@ -941,7 +941,7 @@
     },
     "packages/effect-sdk": {
       "name": "@maple-dev/effect-sdk",
-      "version": "0.19.0",
+      "version": "0.19.1",
       "devDependencies": {
         "@effect/vitest": "catalog:effect",
         "@maple/browser-session": "workspace:*",

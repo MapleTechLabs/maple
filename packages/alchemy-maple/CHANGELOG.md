@@ -1,5 +1,12 @@
 # @maple-dev/alchemy
 
+## 0.10.1
+
+### Patch Changes
+
+- Updated dependencies [7bb9d8a]
+    - @maple-dev/effect-sdk@0.19.1
+
 ## 0.10.0
 
 ### Minor Changes
