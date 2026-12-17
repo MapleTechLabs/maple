@@ -1293,7 +1293,18 @@ describe("ScrapeTargetsService", () => {
 
 			return Effect.gen(function* () {
 				const service = yield* ScrapeTargetsService
-				const runtime = yield* ScrapeTargetRuntimeService
+				const base = yield* ScrapeTargetRuntimeService
+				const probes: Array<Promise<void>> = []
+				const runtime = {
+					probe: (orgId: OrgId, targetId: ScrapeTargetId) => {
+						// Register before the fork and wait through the database write after fetch.
+						const finished = makeGate()
+						probes.push(finished.promise)
+						return base
+							.probe(orgId, targetId)
+							.pipe(Effect.ensuring(Effect.sync(finished.resolve)))
+					},
+				}
 				const orgId = asOrgId("org_1")
 
 				const enabled = yield* createAndProbeScrapeTarget(
@@ -1334,11 +1345,10 @@ describe("ScrapeTargetsService", () => {
 				).pipe(Effect.flip)
 				assert.strictEqual(invalid._tag, "@maple/http/errors/ScrapeTargetValidationError")
 
-				// Let the forked probes finish against our stubbed fetch.
-				yield* Effect.yieldNow
-				yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 25)))
+				assert.strictEqual(probes.length, 3)
+				yield* Effect.promise(() => Promise.all(probes))
 
-				assert.deepStrictEqual(fetchCalls, [
+				assert.sameMembers(fetchCalls, [
 					"https://enabled.example.com/metrics",
 					"https://disabled.example.com/metrics",
 					"https://managed.example.com/metrics",
@@ -1360,17 +1370,20 @@ describe("ScrapeTargetsService", () => {
 		"createAndProbeScrapeTarget logs a warning with annotations when an early probe fails before recording",
 		() => {
 			const testDb = createTestDb(trackedDbs)
+			const warningLogged = makeGate()
 			const warnings: Array<{
 				readonly level: string
 				readonly message: string
 				readonly annotations: Readonly<Record<string, unknown>>
 			}> = []
 			const logger = Logger.make(({ fiber, logLevel, message }) => {
+				const text = Arr.isArray(message) ? Arr.join(Arr.map(message, String), " ") : String(message)
 				warnings.push({
 					level: logLevel,
-					message: Arr.isArray(message) ? Arr.join(Arr.map(message, String), " ") : String(message),
+					message: text,
 					annotations: fiber.getRef(References.CurrentLogAnnotations),
 				})
+				if (text === "Initial scrape probe failed") warningLogged.resolve()
 			})
 
 			return Effect.gen(function* () {
@@ -1393,8 +1406,7 @@ describe("ScrapeTargetsService", () => {
 					{ allowManaged: true },
 				)
 
-				yield* Effect.yieldNow
-				yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 25)))
+				yield* Effect.promise(() => warningLogged.promise)
 
 				const warning = Option.getOrThrow(
 					Arr.findFirst(warnings, (entry) => entry.message === "Initial scrape probe failed"),

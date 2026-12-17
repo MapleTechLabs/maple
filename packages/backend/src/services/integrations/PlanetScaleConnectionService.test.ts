@@ -18,6 +18,7 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { FetchHttpClient } from "effect/http"
+import { makeGate } from "@maple/backend/testing/gate"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import {
 	cleanupTestDbs,
@@ -105,6 +106,7 @@ const CALLBACK_URL = "https://api.example.com/api/integrations/planetscale/callb
  */
 const stubPlanetScaleApi = (options?: {
 	readonly deny?: Record<string, number>
+	readonly onRequest?: (url: string) => void
 	readonly calls?: Array<{ url: string; authorization: string | null }>
 	readonly organizations?: ReadonlyArray<{ id: string; name: string }>
 	/**
@@ -132,6 +134,7 @@ const stubPlanetScaleApi = (options?: {
 			init?.headers ?? (typeof input === "object" && "headers" in input ? input.headers : undefined),
 		)
 		options?.calls?.push({ url: requestUrl, authorization: headers.get("authorization") })
+		options?.onRequest?.(requestUrl)
 		if (Str.includes("/oauth/token")(requestUrl)) {
 			return new Response(
 				JSON.stringify({
@@ -1023,7 +1026,14 @@ describe("PlanetScaleConnectionService", () => {
 		() => {
 			const testDb = createTestDb(trackedDbs)
 			const calls: Array<{ url: string; authorization: string | null }> = []
-			const stub = stubPlanetScaleApi({ calls })
+			const metricsRequested = makeGate()
+			const isMetrics = Str.includes("/v1/organizations/acme/metrics")
+			const stub = stubPlanetScaleApi({
+				calls,
+				onRequest: (url) => {
+					if (isMetrics(url)) metricsRequested.resolve()
+				},
+			})
 
 			return Effect.gen(function* () {
 				const service = yield* PlanetScaleConnectionService
@@ -1034,13 +1044,9 @@ describe("PlanetScaleConnectionService", () => {
 				assert.isNotNull(status.scrapeTarget)
 				assert.isFalse(status.scrapeTarget?.enabled ?? true)
 
-				// Wait for the request-scoped background probe fiber to settle.
-				yield* Effect.yieldNow
-				yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 25)))
+				yield* Effect.promise(() => metricsRequested.promise)
 
-				const metricsCalls = Arr.filter(calls, (call) =>
-					Str.includes("/v1/organizations/acme/metrics")(call.url),
-				)
+				const metricsCalls = Arr.filter(calls, (call) => isMetrics(call.url))
 				assert.strictEqual(metricsCalls.length, 1)
 				assert.strictEqual(metricsCalls[0]?.authorization, "Bearer ps-access-token")
 			}).pipe(
