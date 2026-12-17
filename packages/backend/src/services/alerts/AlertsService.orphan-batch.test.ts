@@ -2,6 +2,8 @@ import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Duration, Effect, Layer, Option, Ref, String as Str, Tracer } from "effect"
 import { TestClock } from "effect/testing"
 import { AlertRuleUpsertRequest, WebhookAlertDestinationConfig } from "@maple/domain/http"
+import type { DatabaseError, RowSchema, StatementInput } from "@maple-dev/effect-orm/database"
+import type { CompiledQueryDecodeError } from "@maple-dev/effect-orm/postgres"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import type { MapleDb } from "@maple/db/client"
 import { Database } from "@maple/backend/platform/DatabaseLive"
@@ -18,7 +20,7 @@ import {
 	okFetch,
 	tracesRow,
 } from "./alerts-service-test-support"
-import { resolveStubCompiled } from "./alerts-warehouse-test-support"
+import { aroundWarehouseQueries, resolveStubCompiled } from "./alerts-warehouse-test-support"
 
 const trackedDbs: TestDb[] = []
 
@@ -41,9 +43,9 @@ const steadyLiveness = {
 }
 
 const insideSpan = (span: Tracer.AnySpan | undefined, name: string): boolean =>
-	span === undefined
+	span === undefined || span._tag !== "Span"
 		? false
-		: (span._tag === "Span" && span.name === name) || insideSpan(Option.getOrUndefined(span.parent), name)
+		: span.name === name || insideSpan(Option.getOrUndefined(span.parent), name)
 
 /**
  * A grouped error-rate rule over GROUPS services: the first tick opens one incident per service,
@@ -64,7 +66,17 @@ const runOrphanTicks = (
 	// 0: no probe yet, 1: probed, 2: `onChart` ran.
 	const chartHook = Ref.makeUnsafe(0)
 	const stub: WarehouseQueryServiceApi = {
-		...base,
+		...aroundWarehouseQueries(base, ({ method }, effect) =>
+			method !== "compiledQuery"
+				? effect
+				: Effect.gen(function* () {
+						const span = yield* Effect.currentSpan.pipe(Effect.orElseSucceed(() => undefined))
+						if (insideSpan(span, ORPHAN_SPAN)) yield* Ref.update(orphanChartReads, (n) => n + 1)
+						const fire = yield* Ref.modify(chartHook, (n) => [n === 1, n === 1 ? 2 : n])
+						if (fire) yield* onChart(testDb)
+						return yield* effect
+					}),
+		),
 		compiledQueryFirst: (tenant, compiled, options) => {
 			const query = resolveStubCompiled(compiled)
 			return Str.includes("service_operations_minutely")(query.sql)
@@ -77,28 +89,34 @@ const runOrphanTicks = (
 					)
 				: base.compiledQueryFirst(tenant, compiled, options)
 		},
-		compiledQuery: (tenant, compiled, options) =>
-			Effect.gen(function* () {
-				const span = yield* Effect.currentSpan.pipe(Effect.orElseSucceed(() => undefined))
-				if (insideSpan(span, ORPHAN_SPAN)) yield* Ref.update(orphanChartReads, (n) => n + 1)
-				const fire = yield* Ref.modify(chartHook, (n) => [n === 1, n === 1 ? 2 : n])
-				if (fire) yield* onChart(testDb)
-				return yield* base.compiledQuery(tenant, compiled, options)
-			}),
 	}
 	// Counts the SQL statements orphan resolution runs: each `db.run` or raw `db.query` in its span.
 	const orphanStatements = Ref.makeUnsafe(0)
 	const countStatements = (db: MapleDb): MapleDb => {
-		const run: MapleDb["run"] = (query) =>
+		const run: MapleDb["run"] = (query, params) =>
 			Effect.andThen(
 				Ref.update(orphanStatements, (n) => n + 1),
-				db.run(query),
+				params === undefined ? db.run(query) : db.run(query, params),
 			)
-		const query: MapleDb["query"] = (statement) =>
-			Effect.andThen(
-				Ref.update(orphanStatements, (n) => n + 1),
-				db.query(statement),
-			)
+		function query(
+			statement: StatementInput,
+		): Effect.Effect<ReadonlyArray<Record<string, unknown>>, DatabaseError>
+		function query<A>(
+			statement: StatementInput,
+			schema: RowSchema<A>,
+		): Effect.Effect<ReadonlyArray<A>, DatabaseError | CompiledQueryDecodeError>
+		function query<A>(
+			statement: StatementInput,
+			schema?: RowSchema<A>,
+		): Effect.Effect<
+			ReadonlyArray<Record<string, unknown>> | ReadonlyArray<A>,
+			DatabaseError | CompiledQueryDecodeError
+		> {
+			const count = Ref.update(orphanStatements, (n) => n + 1)
+			return schema === undefined
+				? Effect.andThen(count, db.query(statement))
+				: Effect.andThen(count, db.query(statement, schema))
+		}
 		return { ...db, run, query }
 	}
 	const countingDb: TestDb = {

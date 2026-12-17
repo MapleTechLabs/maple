@@ -1208,7 +1208,7 @@ describe("AlertsService claim fence", () => {
 						[rule.id],
 					),
 				)
-				assert.sameDeepMembers(
+				assert.sameDeepMembers<{ groupKey: string | null; at: string | null }>(
 					Arr.map(states.rows, (state) => ({
 						groupKey: state.groupKey,
 						at:
