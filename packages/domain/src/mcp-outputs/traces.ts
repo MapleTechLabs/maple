@@ -55,6 +55,7 @@ export const SearchTracesFilters = Schema.Struct({
 	/** Predicates any span of the trace may satisfy, each on its own. */
 	anySpanFilters: Schema.optionalKey(Schema.Array(TraceAttributeFilterOutput)),
 	environment: Schema.optionalKey(Schema.String),
+	environments: Schema.optionalKey(Schema.Array(Schema.String)),
 	rootOnly: Schema.Boolean,
 })
 

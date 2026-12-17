@@ -39,11 +39,11 @@ await test("Maple MCP App", async (t) => {
 				window.deferredId = id
 				return
 			}
-			if (method === "tools/call")
-				window.tell({
-					id,
-					result: { structuredContent: { found: true, spanName: "Full span details" } },
-				})
+			if (method === "tools/call") {
+				const structuredContent = window.nextResult ?? { found: true, spanName: "Full span details" }
+				window.nextResult = undefined
+				window.tell({ id, result: { structuredContent } })
+			}
 			if (method === "ui/update-model-context") {
 				if (window.rejectSelection)
 					window.tell({ id, error: { code: -32000, message: "Selection denied" } })
@@ -327,6 +327,32 @@ await test("Maple MCP App", async (t) => {
 		name: "search_traces",
 		arguments: { ...scope, span_level: true, span_name: undefined },
 	})
+	const environments = ["prod", "staging"]
+	await show({ ...query, queryContext: { ...query.queryContext, environments } })
+	await page.evaluate(
+		(result) => {
+			window.nextResult = result
+		},
+		{
+			...search,
+			timeRange: { start, end },
+			filters: { service: "checkout", environments, rootOnly: false },
+		},
+	)
+	await drill.click()
+	await frame.getByText("Environment · prod, staging").waitFor()
+	const multiScope = {
+		service: "checkout",
+		environments,
+		start_time: start,
+		end_time: end,
+		span_level: true,
+	}
+	assert.deepEqual(await lastSearch(), multiScope)
+	await frame.getByText("Next page →").click()
+	await frame.getByText("Full span details").waitFor()
+	assert.deepEqual(await lastSearch(), { ...multiScope, limit: 20, offset: 47 })
+
 	await show({
 		...query,
 		queryContext: { ...query.queryContext, rootSpansOnly: true, spanName: "GET /cart" },

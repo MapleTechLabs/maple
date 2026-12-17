@@ -2,7 +2,7 @@ import type { McpToolOutputs } from "@maple/domain/mcp-outputs"
 
 export type Output<T extends keyof typeof McpToolOutputs> = (typeof McpToolOutputs)[T]["Type"]
 export type ReadTool = "inspect_trace" | "inspect_span" | "search_traces" | "inspect_chart_data"
-export type Args = Record<string, string | number | boolean | undefined>
+export type Args = Record<string, string | number | boolean | readonly string[] | undefined>
 export interface Host {
 	read?: (name: ReadTool, args: Args) => Promise<Record<string, unknown>>
 	select?: (traceId: string, spanId: string) => Promise<void>

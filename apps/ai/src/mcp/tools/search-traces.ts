@@ -68,6 +68,9 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				"Only this service (exact `service.name`), matched on the entry span, or on every span in span-level searches",
 			),
 			environment: P.environment(),
+			environments: P.optionalList(
+				"Match any of these deployment environments. Use instead of environment.",
+			),
 			has_error: P.optionalFlag(
 				"true: only spans with status Error. false: only spans without it. Omit for both",
 			),
@@ -144,6 +147,13 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				})
 			}
 
+			const environments = (params.environments?.length ?? 0) > 0 ? params.environments : undefined
+			if (environments !== undefined && params.environment !== undefined)
+				return yield* new McpInvalidInputError({
+					message: "Pass either environment or environments, not both.",
+					parameter: "environments",
+				})
+			const environment = environments ?? params.environment
 			const rootOnly = params.root_only ?? false
 			const spanLevel = (params.span_name !== undefined || params.span_level === true) && !rootOnly
 			const window = { startTime: st, endTime: et }
@@ -233,9 +243,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 						...(params.service === undefined ? undefined : { service: params.service }),
 						...(params.span_name === undefined ? undefined : { spanName: params.span_name }),
 						...(spanNameMatch === undefined ? undefined : { spanNameMatchMode: spanNameMatch }),
-						...(params.environment === undefined
-							? undefined
-							: { environment: params.environment }),
+						...(environment === undefined ? undefined : { environment }),
 						...(params.has_error === undefined ? undefined : { hasError: params.has_error }),
 						...(params.min_duration_ms === undefined
 							? undefined
@@ -303,8 +311,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 					? yield* emptyResultHints(
 							{
 								service: params.service,
-								environments:
-									params.environment === undefined ? undefined : [params.environment],
+								environments: typeof environment === "string" ? [environment] : environment,
 								attributeKey: params.attribute_key,
 							},
 							window,
@@ -363,6 +370,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 						? { anySpanFilters: Arr.map(anySpanFilters, echoedFilter) }
 						: undefined),
 					...(params.environment === undefined ? undefined : { environment: params.environment }),
+					...(environments === undefined ? undefined : { environments }),
 					rootOnly,
 				},
 				spanLevel,
@@ -375,7 +383,10 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			const scope: ReadonlyArray<readonly [string, string | undefined]> = [
 				["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 				["Service", filters.service],
-				["Environment", filters.environment],
+				[
+					"Environment",
+					filters.environments ? Arr.join(filters.environments, ", ") : filters.environment,
+				],
 				[
 					"Status",
 					filters.hasError === undefined

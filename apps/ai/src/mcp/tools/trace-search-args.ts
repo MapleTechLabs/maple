@@ -5,6 +5,11 @@ type TraceSearch = (typeof McpToolOutputs)["search_traces"]["Type"]
 export const MAX_TRACE_SEARCH_OFFSET = 10_000
 export const TRACE_PAGE_LIMIT_NOTICE = "Paging limit reached. Narrow the time range to see more results."
 
+export function traceEnvironmentArgs(environments: readonly string[] = []) {
+	if (environments.length > 1) return { environments }
+	return { environment: environments[0] }
+}
+
 const filterListArg = (filters: ReadonlyArray<unknown> | undefined) =>
 	filters === undefined || filters.length === 0 ? undefined : JSON.stringify(filters)
 
@@ -17,6 +22,7 @@ export function traceSearchArgs(output: TraceSearch, offset: number, end = outpu
 		end_time: end,
 		service: filters.service,
 		environment: filters.environment,
+		environments: filters.environments,
 		has_error: filters.hasError,
 		min_duration_ms: filters.minDurationMs,
 		max_duration_ms: filters.maxDurationMs,

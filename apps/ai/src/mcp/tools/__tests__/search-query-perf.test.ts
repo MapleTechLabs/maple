@@ -149,6 +149,42 @@ const call = (name: string, params: Record<string, unknown>) =>
 const window = { start_time: chTime(TRACE_MS - 1_800_000), end_time: chTime(TRACE_MS + 1_800_000) }
 
 describe("search_traces bucket scope", () => {
+	it("keeps the chart environments in the suggested trace search", async () => {
+		const result = await call("query_data", {
+			...window,
+			source: "traces",
+			kind: "timeseries",
+			metric: "count",
+			environments: ["prod", "staging"],
+		})
+		expect(markdown(result)).toMatch(/search_traces .*environments=\["prod","staging"\]/)
+	})
+
+	it.each([true, false])(
+		"preserves the environment list in SQL and paging with span_level=%s",
+		async (span_level) => {
+			exactRows = [spanRow("db.query")]
+			const environments = ["prod", "staging,west"]
+			const result = await call("search_traces", { ...window, environments, span_level, limit: 1 })
+			const output = Schema.decodeUnknownSync(SearchTracesOutput)(result.structuredContent)
+			expect(output.filters.environments).toEqual(environments)
+			const sql = Arr.filter(seen, span_level ? isSpanSearch : Str.includes("AS rootSpanId"))[0]
+			expect(sql).toContain("IN ('prod', 'staging,west')")
+			expect(markdown(result)).toContain('environments=["prod","staging,west"]')
+		},
+	)
+
+	it("rejects ambiguous deployment environment filters before querying", async () => {
+		const result = await call("search_traces", {
+			...window,
+			environment: "prod",
+			environments: ["staging"],
+		})
+		expect(result.isError).toBe(true)
+		expect(markdown(result)).toContain("Pass either environment or environments")
+		expect(seen).toHaveLength(0)
+	})
+
 	it("searches child spans without a span name and preserves the scope on the next page", async () => {
 		exactRows = [spanRow("db.query")]
 		const result = await call("search_traces", { ...window, service: "api", span_level: true, limit: 1 })

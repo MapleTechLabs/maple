@@ -131,6 +131,8 @@ const paramText = (value: unknown): string | undefined => {
 const splitCsv = (value: string | undefined): Array<string> | undefined =>
 	value === undefined ? undefined : A.filter(Str.split(",")(value), Str.isNonEmpty)
 
+const isEnvironmentList = Schema.is(Schema.Array(Schema.String))
+
 /**
  * Erase the specific output type for the generic pipe dispatcher.
  *
@@ -386,6 +388,9 @@ export function compilePipeQuery(
 		const value = str(key)
 		return value === undefined ? undefined : [value]
 	}
+	// Trace searches also take a list. A comma in an environment name is literal.
+	const traceEnvironments = () =>
+		isEnvironmentList(params.deployment_env) ? params.deployment_env : strList("deployment_env")
 
 	/** The filters every log pipe takes: one set, so a page and its count read the same rows. */
 	const logFilterOpts = (): Effect.Effect<LogsListOpts, QueryBuilderError> =>
@@ -484,7 +489,7 @@ export function compilePipeQuery(
 								errorsOnly: spanListHasError,
 								minDurationMs,
 								maxDurationMs,
-								environments: strList("deployment_env"),
+								environments: traceEnvironments(),
 								traceId: str("trace_id"),
 								matchModes: {
 									serviceName:
@@ -1318,7 +1323,7 @@ export function compilePipeQuery(
 								errorsOnly: spanListHasError,
 								minDurationMs,
 								maxDurationMs,
-								environments: strList("deployment_env"),
+								environments: traceEnvironments(),
 								attributeFilters,
 								resourceAttributeFilters,
 								traceId: str("trace_id"),

@@ -38,6 +38,8 @@ function traces(data: Output<"find_slow_traces"> | Output<"search_traces">, acti
 			(coveredFrom ?? data.timeRange.start) + " – " + data.timeRange.end + " UTC",
 		),
 	)
+	const environments = search?.filters?.environments?.join(", ") ?? search?.filters?.environment
+	if (environments) box.append(div("muted", "Environment · " + environments))
 	if (search && coveredFrom) {
 		box.append(
 			warning(

@@ -1,3 +1,4 @@
+import { traceEnvironmentArgs } from "../src/mcp/tools/trace-search-args"
 import {
 	required,
 	button,
@@ -267,7 +268,7 @@ export function chart(q: Query, actions: Actions) {
 						if (start_time >= end_time) return undefined
 						const args = {
 							service: ctx.serviceName,
-							environment: ctx.environments?.length === 1 ? ctx.environments[0] : undefined,
+							...traceEnvironmentArgs(ctx.environments),
 							start_time,
 							end_time,
 						}
@@ -284,7 +285,7 @@ export function chart(q: Query, actions: Actions) {
 			box.append(
 				div(
 					"muted",
-					"Trace lookup uses the time bucket, span scope, service, single environment and span name when available. Other filters are omitted.",
+					"Trace lookup uses the time bucket, span scope, service, environments and span name when available. Other filters are omitted.",
 				),
 			)
 	} else box.append(breakdown(q.result.data, format))
