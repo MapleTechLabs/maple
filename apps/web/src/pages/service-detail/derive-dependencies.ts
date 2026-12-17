@@ -177,19 +177,20 @@ export const foldHostRows = (rows: ReadonlyArray<DependencyRow>): ReadonlyArray<
 }
 
 const KIND_ORDER: ReadonlyArray<DependencyKind> = ["service", "database", "http", "messaging", "rpc"]
-const KIND_LABELS = new Map<DependencyKind, readonly [string, string]>([
-	["service", ["service", "services"]],
-	["database", ["database", "databases"]],
-	["http", ["external HTTP", "external HTTP"]],
-	["messaging", ["queue", "queues"]],
-	["rpc", ["RPC target", "RPC targets"]],
-])
+const KIND_LABELS = {
+	service: ["service", "services"],
+	database: ["database", "databases"],
+	http: ["external HTTP", "external HTTP"],
+	messaging: ["queue", "queues"],
+	rpc: ["RPC target", "RPC targets"],
+} as const satisfies Record<DependencyKind, readonly [string, string]>
 
 export type DependencySummary = Readonly<{
 	breakdown: string
 	topByCalls: DependencyRow
 	topByErrors: DependencyRow | undefined
-	topByLatency: DependencyRow
+	/** Undefined when no row holds a p95: a service edge stores an average and a max. */
+	topByLatency: DependencyRow | undefined
 }>
 
 const descBy = (f: (row: DependencyRow) => number): Order.Order<DependencyRow> =>
@@ -202,14 +203,14 @@ export const dependencySummary = (rows: ReadonlyArray<DependencyRow>): Dependenc
 		descBy((row) => row.callsPerSec),
 	)[0]
 	const topByLatency = Arr.sort(
-		rows,
+		Arr.filter(rows, (row) => row.p95DurationMs > 0),
 		descBy((row) => row.p95DurationMs),
 	)[0]
-	if (topByCalls === undefined || topByLatency === undefined) return undefined
+	if (topByCalls === undefined) return undefined
 	const breakdown = Arr.join(
 		Arr.flatMap(KIND_ORDER, (kind) => {
 			const count = Arr.filter(rows, (row) => row.kind === kind).length
-			const [singular, plural] = KIND_LABELS.get(kind) ?? [kind, kind]
+			const [singular, plural] = KIND_LABELS[kind]
 			return count === 0 ? [] : [`${count} ${count === 1 ? singular : plural}`]
 		}),
 		" · ",

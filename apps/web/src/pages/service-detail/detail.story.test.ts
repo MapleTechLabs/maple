@@ -824,6 +824,20 @@ describe("service detail tabs", () => {
 			}),
 		))
 
+	it("the summary names a slowest p95 only when a row holds one", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* drawn({ tab: "dependencies" })
+				s.loaded("dependencies", DEPENDENCIES)
+				s.expect(Locator.text("Slowest p95")).toExist()
+				// A service that calls only services: no edge stores a p95, so there is none to name.
+				s.loaded("dependencies", { ...DEPENDENCIES, dbEdges: [] })
+				s.expect(Locator.text("Busiest")).toExist()
+				s.expect(Locator.text("Slowest p95")).toBeAbsent()
+				s.expect(Locator.text("0µs")).toBeAbsent()
+			}),
+		))
+
 	it("the empty Dependencies tab names the attributes a dependency is read from and links the docs", () =>
 		ok(
 			Effect.gen(function* () {

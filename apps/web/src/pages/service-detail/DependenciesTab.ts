@@ -254,32 +254,36 @@ const summaryStrip = (h: H, summary: DependencySummary) =>
 		.children(
 			Typography(h, { tone: "subtle" }).children(summary.breakdown),
 			h.span.class("hidden grow sm:block"),
-			h.div
-				.class("flex flex-col gap-1 sm:contents")
-				.children(
-					headlineFact(
-						h,
-						"Busiest",
-						summary.topByCalls.name,
-						`${summary.topByCalls.hasSampling ? "~" : ""}${formatThroughput(summary.topByCalls.callsPerSec, "/s")}`,
-					),
-					summary.topByErrors === undefined
-						? headlineFact(h, "Errors", "none", "0%")
-						: headlineFact(
-								h,
-								"Most errors",
-								summary.topByErrors.name,
-								formatErrorRate(summary.topByErrors.errorRate),
-								cn(TONE_TEXT.crit),
-							),
-					headlineFact(
-						h,
-						"Slowest p95",
-						summary.topByLatency.name,
-						formatLatency(summary.topByLatency.p95DurationMs),
-						cn("text-foreground", latencyToneClass(summary.topByLatency.p95DurationMs, "p95")),
-					),
+			h.div.class("flex flex-col gap-1 sm:contents").children(
+				headlineFact(
+					h,
+					"Busiest",
+					summary.topByCalls.name,
+					`${summary.topByCalls.hasSampling ? "~" : ""}${formatThroughput(summary.topByCalls.callsPerSec, "/s")}`,
 				),
+				summary.topByErrors === undefined
+					? headlineFact(h, "Errors", "none", "0%")
+					: headlineFact(
+							h,
+							"Most errors",
+							summary.topByErrors.name,
+							formatErrorRate(summary.topByErrors.errorRate),
+							cn(TONE_TEXT.crit),
+						),
+				// No row with a stored p95 (a list of service edges only): the fact is left out.
+				summary.topByLatency === undefined
+					? []
+					: headlineFact(
+							h,
+							"Slowest p95",
+							summary.topByLatency.name,
+							formatLatency(summary.topByLatency.p95DurationMs),
+							cn(
+								"text-foreground",
+								latencyToneClass(summary.topByLatency.p95DurationMs, "p95"),
+							),
+						),
+			),
 		)
 
 const loadingState = (h: H) =>
