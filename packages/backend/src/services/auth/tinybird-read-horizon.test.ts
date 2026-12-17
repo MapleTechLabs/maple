@@ -90,6 +90,7 @@ describe("readBoundsOf", () => {
 				ai_trace_index: { column: "Timestamp", days: 7 },
 				ai_crawler_requests: { column: "Timestamp", days: 7 },
 				scanner_requests: { column: "Timestamp", days: 7 },
+				span_links: { column: "Timestamp", days: 7 },
 			}),
 		)
 	})

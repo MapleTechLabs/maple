@@ -18,8 +18,35 @@ import {
 	ResolveArm,
 	TrackAgentEvent,
 } from "../onboarding/quick-start/agent-messages"
-import { SendOverviewTestTrace } from "./messages"
-import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
+
+import { ReadHome, RecentAgentSessions } from "../../queries/overview-home"
+import { ListCostSources, GetCostTimeseries, GetCostTotals } from "../../queries/cost-page"
+import { ListCostBudgets } from "../../queries/cost"
+import { GithubStatus } from "../../queries/integrations"
+import { GetCodeReviewAnalytics, ListCodeReviewReviews, GetPrReviewSettings } from "../../queries/code-review"
+import { ReadInfraSource } from "../../queries/infra-overview"
+import { ListDeployments } from "../../queries/deployments"
+import { ListTopErrors } from "../../queries/analyst-home"
+import { GetAnalyticsSummary } from "../../queries/analytics"
+import { AUTO, type HomeState } from "../../data/overview-layout"
+import { NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"
+import { buildRows } from "../../lab/agent-sessions-rows"
+import { deploymentsList } from "../../lab/deployments-fixture"
+import { SUMMARY } from "../analytics/fixture-data"
+import { EMPTY_SETTINGS } from "../code-review/settings/states"
+import { TOP_ERRORS } from "./analyst-fixture-data"
+import { LAB_SOURCES, labTimeseries, labTotals } from "../../lab/cost-fixture"
+import { GITHUB, GITHUB_NOT_CONNECTED, ANALYTICS } from "../code-review/fixture-data"
+import { REVIEWS } from "../code-review/pull-requests/states"
+import { READINGS, PRESENT as INFRA_PRESENT } from "../infra/overview/fixture-data"
+import type { SourceId, SourceReading } from "../infra/overview/sources"
+import {
+	appRequestsLayer,
+	Navigate,
+	ShowToast,
+	ReadInfraSurfaces,
+	RefreshInfraSurfaces,
+} from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { Inbox, Outbox } from "../../outbox"
 import {
@@ -67,7 +94,15 @@ import {
 	SNAPSHOT,
 	USAGE,
 } from "./fixture-data"
-import { OverviewMessage, RefreshOverview, RetryOverviewReads, SaveSetupState } from "./messages"
+import {
+	SaveLayout,
+	TrackOverview,
+	SendOverviewTestTrace,
+	OverviewMessage,
+	RefreshOverview,
+	RetryOverviewReads,
+	SaveSetupState,
+} from "./messages"
 import { OperatorOverviewNoDeps } from "./OperatorOverview"
 import type { Search } from "./derive"
 
@@ -84,6 +119,17 @@ export type SetupAnswers = Readonly<{
 
 /** Each read's answer; a read left out never answers. */
 export type OverviewAnswers = Readonly<{
+	home?: HomeState
+	/** No billing source and no GitHub connection: the sections to set up. */
+	isUnconnected?: boolean
+	/** The billing sources and GitHub never answer, so the suggested cards cannot be ranked. */
+	isProbing?: boolean
+	/** The billing sources, when neither the synced set nor none. */
+	costSources?: typeof LAB_SOURCES.synced
+	/** The infrastructure sources that answer; one left out could not be checked. */
+	infraReadings?: Partial<Record<SourceId, SourceReading>>
+	/** The infrastructure surfaces reporting; left out, hosts, containers and pods. */
+	infraPresence?: typeof INFRA_PRESENT
 	facets?: Answer<OverviewFacets>
 	snapshot?: Answer<ReadonlyArray<HealthSnapshot>>
 	anomalies?: Answer<ReadonlyArray<V2AnomalyServiceCount>>
@@ -145,7 +191,45 @@ const SETUP_KEY_ANSWERS = {
 /** The page's reads answered as given, its writes dropped. */
 const fixtureData = (answers: OverviewAnswers) => {
 	const setup = answers.setup ?? null
+	const readings: Partial<Record<SourceId, SourceReading>> = answers.infraReadings ?? READINGS
+	const period = { days: 14, filters: undefined }
 	return Layer.mergeAll(
+		ReadHome.toLayer(({ key }) =>
+			Effect.succeed({ key, state: answers.home ?? { layout: AUTO, visits: [] } }),
+		),
+		RecentAgentSessions.toLayer(() => Effect.succeed(Arr.take(buildRows(OVERVIEW_NOW), 4))),
+		ListCostSources.toLayer(() =>
+			answers.isProbing
+				? Effect.never
+				: Effect.succeed(
+						answers.costSources ??
+							(answers.isUnconnected ? LAB_SOURCES.none : LAB_SOURCES.synced),
+					),
+		),
+		GetCostTimeseries.toLayer(() =>
+			Effect.succeed({
+				key: "0:provider",
+				value: labTimeseries({ ...period, limit: 3, groupBy: "provider" }),
+			}),
+		),
+		GetCostTotals.toLayer(() => Effect.succeed({ key: "0:", value: labTotals(period) })),
+		ListCostBudgets.toLayer(() => Effect.succeed({ budgets: [] })),
+		GithubStatus.toLayer(() =>
+			answers.isProbing
+				? Effect.never
+				: Effect.succeed(answers.isUnconnected ? GITHUB_NOT_CONNECTED : GITHUB),
+		),
+		GetCodeReviewAnalytics.toLayer(() => Effect.succeed(ANALYTICS)),
+		ListCodeReviewReviews.toLayer(() =>
+			Effect.succeed({ ...REVIEWS, reviews: Arr.take(REVIEWS.reviews, 3) }),
+		),
+		GetPrReviewSettings.toLayer(() => Effect.succeed(EMPTY_SETTINGS)),
+		ReadInfraSource.toLayer(({ source }) => Effect.succeed(readings[source] ?? { summary: null })),
+		ListDeployments.toLayer(() => Effect.succeed(deploymentsList)),
+		ListTopErrors.toLayer(() => Effect.succeed(TOP_ERRORS)),
+		GetAnalyticsSummary.toLayer(() => Effect.succeed(SUMMARY)),
+		SaveLayout.toLayer(() => Effect.succeed(OverviewMessage.StoredLayout({ ok: true }))),
+		TrackOverview.toLayer(() => Effect.void),
 		ReadOverviewEntry.toLayer(() => Effect.succeed({ nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })),
 		ResolveOverviewClock.toLayer(() => Effect.succeed(OVERVIEW_NOW)),
 		GetOverviewFacets.toLayer(() => Effect.map(answered(answers.facets), facetsResponse)),
@@ -203,6 +287,8 @@ const fixtureData = (answers: OverviewAnswers) => {
 export const overviewFixtureLayer = (answers: OverviewAnswers) =>
 	Layer.mergeAll(
 		fixtureData(answers),
+		ReadInfraSurfaces.toLayer(() => Effect.void),
+		RefreshInfraSurfaces.toLayer(() => Effect.void),
 		ShowToast.toLayer(() => Effect.void),
 		Navigate.toLayer(() => Effect.void),
 		Outbox.silent,
@@ -212,11 +298,31 @@ export const overviewFixtureLayer = (answers: OverviewAnswers) =>
 /** The page's props in `orgId` at UTC on a desktop viewport; Clerk mode when the setup card has answers. */
 export const overviewFixtureProps = (orgId: string, search: Search, answers: OverviewAnswers) => ({
 	search,
-	context: fixtureNativeContext({
-		orgId,
-		timeZone: OVERVIEW_TIME_ZONE,
-		requiresSession: answers.setup !== undefined && answers.setup !== null,
-	}),
+	context: {
+		...fixtureNativeContext({
+			orgId,
+			timeZone: OVERVIEW_TIME_ZONE,
+			requiresSession: answers.setup !== undefined && answers.setup !== null,
+		}),
+		...(answers.home
+			? {
+					overviewViewer: {
+						userId: "user_fixture",
+						deployments: true,
+						telemetry: true,
+						budgets: true,
+						reviews: true,
+					},
+					infra: {
+						presence: answers.infraPresence ?? INFRA_PRESENT,
+						integrations: NO_INTEGRATIONS_CONNECTED,
+						remembered: null,
+						isPresenceFailed: false,
+						isConfirmed: true,
+					},
+				}
+			: undefined),
+	},
 	media: DESKTOP_MEDIA,
 })
 
@@ -245,11 +351,62 @@ const EMPTY_FACETS: OverviewFacets = { environments: [], services: [] }
 const NO_PRODUCTION: OverviewFacets = { environments: ["staging", "dev"], services: FACETS.services }
 const waiting: QuickStartState = DEFAULT_QUICK_START_STATE
 
+const DAY_MS = 86_400_000
+/** A workspace that sent telemetry nine days ago and nothing since, with nothing else connected. */
+const QUIET: OverviewAnswers = {
+	home: { layout: AUTO, visits: [] },
+	isUnconnected: true,
+	infraPresence: [],
+	facets: ok(EMPTY_FACETS),
+	snapshot: ok([]),
+	anomalies: ok([]),
+	usage: ok({ totals: { logs: 0, traces: 0, metrics: 0 }, previous: { logs: 0, traces: 0, metrics: 0 } }),
+	series: ok([]),
+	logs: ok([]),
+	incidents: [],
+	rules: [],
+	presence: {
+		traces: { status: "present", lastSeenMs: Num.subtract(OVERVIEW_NOW, Num.multiply(9, DAY_MS)) },
+		logs: {
+			status: "present",
+			lastSeenMs: Num.subtract(OVERVIEW_NOW, Num.sum(Num.multiply(9, DAY_MS), 3_600_000)),
+		},
+	},
+}
+
 /** Each state: its name, its search and its answers. */
 export const OPERATOR_STATES: ReadonlyArray<readonly [string, Search, OverviewAnswers]> = [
 	["loading", {}, {}],
 	["facets-loaded", {}, { facets: ok(FACETS) }],
 	["loaded", {}, LOADED],
+	["personalized", {}, { ...LOADED, home: { layout: AUTO, visits: [] } }],
+	// The suggested layout while the probes that rank its cards have not answered.
+	[
+		"personalized-ranking",
+		{},
+		{ ...LOADED, home: { layout: AUTO, visits: [] }, presence: null, isProbing: true },
+	],
+	[
+		"customized",
+		{},
+		{
+			...LOADED,
+			home: {
+				layout: {
+					...AUTO,
+					order: ["cost", "infra", "reviews", "services", "telemetry"],
+					cards: [
+						{ id: "cost", size: "s", view: "provider" },
+						{ id: "infra", size: "s", view: "findings" },
+						{ id: "reviews", size: "s", view: null },
+						{ id: "services", size: "l", view: "slowest" },
+					],
+				},
+				visits: [],
+			},
+		},
+	],
+	["not-set-up", {}, { ...LOADED, isUnconnected: true, home: { layout: AUTO, visits: [] } }],
 	["staging", { environment: "staging" }, LOADED],
 	["custom-range", { startTime: "2026-09-30 00:00:00", endTime: "2026-09-30 12:00:00" }, LOADED],
 	["preset", { timePreset: "1h" }, LOADED],
@@ -302,6 +459,8 @@ export const OPERATOR_STATES: ReadonlyArray<readonly [string, Search, OverviewAn
 			presence: ABSENT,
 		},
 	],
+	["quiet", {}, QUIET],
+	["never-sent", {}, { ...QUIET, presence: ABSENT }],
 	["empty-never-waiting", {}, { facets: ok(EMPTY_FACETS), presence: ABSENT }],
 	[
 		"empty-present",

@@ -1,4 +1,4 @@
-import { Array as Arr, DateTime, Effect, Order, Schema } from "effect"
+import { Array as Arr, DateTime, Effect, Order, Record as Rec, Schema } from "effect"
 import { type AttributeFilter, MetricType } from "@maple/domain/query-engine"
 import * as CH from "../ch"
 import { formatWarehouseDateTimeMs } from "../datetime"
@@ -29,6 +29,8 @@ export interface MetricExemplar {
 	readonly traceId: string
 	readonly spanId: string
 	readonly serviceName: string
+	/** The attributes the SDK's view dropped from the datapoint, kept on the exemplar. Absent when none. */
+	readonly filteredAttributes?: Readonly<Record<string, string>>
 }
 
 /** The exemplars of a found metric, or the catalog names that matched when it was not found. */
@@ -148,6 +150,9 @@ export const metricExemplars = Effect.fn("Observability.metricExemplars")(functi
 			traceId: row.traceId,
 			spanId: row.spanId,
 			serviceName: row.serviceName,
+			...(Rec.isEmptyReadonlyRecord(row.filteredAttributes)
+				? undefined
+				: { filteredAttributes: row.filteredAttributes }),
 		})),
 	} satisfies MetricExemplarsResult
 })

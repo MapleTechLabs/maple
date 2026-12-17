@@ -1,0 +1,31 @@
+name: Semconv Drift
+
+# Fails when a semconv release renamed a metric or attribute the infra pages read to a name they do not
+# read yet (scripts/semconv-drift.ts). A red run is the cue to add the new spelling.
+
+on:
+    schedule:
+        - cron: "23 7 * * 1"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: semconv-drift
+    cancel-in-progress: true
+
+jobs:
+    drift:
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+            - uses: ./.github/actions/setup
+              with:
+                  install-filters: "@maple/domain"
+                  turbo-cache: "false"
+
+            - name: Check
+              run: bun run semconv:drift

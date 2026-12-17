@@ -12,7 +12,7 @@ import {
 	updateFilterSections,
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
-import { Number as Num, Array as Arr, Duration, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Duration, Schema, Stream, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { toggleFilterValue, toggleTraffic } from "./model/filters"
@@ -118,16 +118,20 @@ type QueryResults = Readonly<{
 /** The reads once the window resolved; none before. */
 const readsFor = (props: AnalyticsProps, model: Model, queries: QueryResults) => {
 	const window = successOf(queries.window)
-	return window === undefined
-		? undefined
-		: readsOf({
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(window), (window) =>
+			readsOf({
 				search: props.search,
 				window,
 				orgId: props.context.orgId,
 				presence: asData(queries.presence),
-				status: queries.searchStatus === undefined ? undefined : successOf(queries.searchStatus),
+				status: Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(queries.searchStatus), successOf),
+				),
 				searchSorts: model.searchSorts,
-			})
+			}),
+		),
+	)
 }
 
 const AnalyticsDef = Html.component({

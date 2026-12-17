@@ -12,7 +12,7 @@ import {
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
 import { toggledValue } from "@maple/views/kit/filters/facet-lists"
-import { Number as Num, Schema } from "effect"
+import { Number as Num, Schema, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { nextSort, SortState } from "../../../kit/table-sort"
 import { KUBERNETES_DESCRIPTION, kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
@@ -98,21 +98,26 @@ const NodesListDef = Html.component({
 			query: ListInfraNodes,
 			args: ({ props, queries }) => {
 				const window = windowFields(queries.window)
-				return window === undefined
-					? undefined
-					: {
-							orgId: props.context.orgId,
-							...window,
-							...filtersOf(props.search),
-							limit: NODE_LIST_LIMIT,
-						}
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(window), (window) => ({
+						orgId: props.context.orgId,
+						...window,
+						...filtersOf(props.search),
+						limit: NODE_LIST_LIMIT,
+					})),
+				)
 			},
 		},
 		facets: {
 			query: ListNodeFacets,
 			args: ({ props, queries }) => {
 				const window = windowFields(queries.window)
-				return window === undefined ? undefined : { orgId: props.context.orgId, ...window }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(window), (window) => ({
+						orgId: props.context.orgId,
+						...window,
+					})),
+				)
 			},
 		},
 	},

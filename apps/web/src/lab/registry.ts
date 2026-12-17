@@ -494,6 +494,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/dashboard-overlays",
+		title: "Dashboard overlays",
+		description:
+			"What a board's timeseries tiles draw over their plots, over fixture series: deploy markers on tiles scoped to one service (none on a tile across services), and exemplar dots on a metric tile that asked for them (`?item=`). A dot's trace link goes nowhere.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/dashboard-view",
 		title: "Dashboard view",
 		description:
@@ -647,9 +655,8 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 	},
 	{
 		path: "/lab/loaders",
-		title: "Chat loaders",
-		description:
-			"Every dot-matrix loader in the chat's pool, inline at both sizes it is used at, against real text.",
+		title: "Chat loader",
+		description: "The chat’s 3×3 dot animation in tool rows and inline with text.",
 		kind: "lab",
 		session: "none",
 	},
@@ -928,7 +935,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/services",
 		title: "Services",
 		description:
-			"The `/services` list (Effect UI) over fixture services: namespaces, deploys mid-rollout and with errors since, sampling, an unnamed service, alert and anomaly health; `&data=worst` is long names in many environments; one state at a time (`?item=list|releases|by-environment|unhealthy|health-gap|pinned|empty|never-received|loading|failed`). Its rows take the list keys.",
+			"The `/services` list (Effect UI) over fixture services: namespaces, deploys mid-rollout and with errors since, sampling, an unnamed service, alert and anomaly health; `&data=worst` is long names in many environments; one state at a time (`?item=list|releases|by-environment|sorted|unhealthy|health-gap|pinned|empty|never-received|loading|failed`). Its rows take the list keys.",
 		kind: "lab",
 		session: "none",
 	},

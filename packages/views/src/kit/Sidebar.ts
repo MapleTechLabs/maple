@@ -4,7 +4,6 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option } from "effect"
-import { separatorStyles } from "./separator.styles"
 import {
 	isLinkActive,
 	type LinkTarget,
@@ -23,7 +22,6 @@ import {
 	sidebarFooterStyles,
 	sidebarGapDefaultStyles,
 	sidebarGapStyles,
-	sidebarGroupActionStyles,
 	sidebarGroupContentStyles,
 	sidebarGroupLabelStyles,
 	sidebarGroupStyles,
@@ -44,7 +42,6 @@ import {
 	sidebarMobileInnerStyles,
 	sidebarMobileStyles,
 	sidebarRailStyles,
-	sidebarSeparatorStyles,
 	sidebarTriggerLabelStyles,
 	sidebarTriggerStyles,
 	sidebarWrapperStyles,
@@ -209,28 +206,6 @@ export const SidebarGroupToggle = <M>(h: Html.H<M>, options: SidebarGroupToggleO
 			}),
 		)
 
-/** `<SidebarGroupAction aria-label>`: the icon button in a group label's corner. */
-export const SidebarGroupAction = <M>(
-	h: Html.H<M>,
-	options: Readonly<{ ariaLabel: string; className?: string | undefined }>,
-) =>
-	h.button.attrs({
-		"aria-label": options.ariaLabel,
-		class: cn(...sidebarGroupActionStyles, options.className),
-		...slot("group-action"),
-		type: "button",
-	})
-
-/** `<SidebarSeparator>`: Base UI's horizontal Separator in the sidebar's border colour. */
-export const SidebarSeparator = <M>(h: Html.H<M>) =>
-	h.div.attrs({
-		"aria-orientation": "horizontal",
-		class: cn(separatorStyles, sidebarSeparatorStyles),
-		"data-orientation": "horizontal",
-		...slot("separator"),
-		role: "separator",
-	})
-
 export const SidebarMenu = <M>(h: Html.H<M>, className?: string) =>
 	h.ul.attrs({ class: cn(sidebarMenuStyles, className), ...slot("menu") })
 
@@ -288,7 +263,9 @@ const menuButtonAttributes = (options: SidebarMenuButtonOptions, linkActive: boo
 	const size = options.size ?? "default"
 	const className = cn(
 		sidebarMenuButtonVariants({ size, variant: "default" }),
-		options.rail === undefined ? undefined : sidebarMenuButtonRailClass[options.rail],
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(options.rail), (rail) => sidebarMenuButtonRailClass[rail]),
+		),
 		options.className,
 	)
 	return {

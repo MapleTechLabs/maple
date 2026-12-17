@@ -1,5 +1,5 @@
 import type { V2ApiKeyCreateParams, V2Scope } from "@maple/domain/http/v2"
-import { String as Str } from "effect"
+import { String as Str, Option } from "effect"
 
 export interface ApiKeyCreateOptions {
 	expiresInSeconds?: number
@@ -17,10 +17,14 @@ export const buildApiKeyCreatePayload = (
 	return {
 		name: Str.trim(name),
 		...(trimmedDescription.length > 0 ? { description: trimmedDescription } : undefined),
-		...(kind !== undefined ? { kind } : undefined),
-		...(options.expiresInSeconds !== undefined
-			? { expires_in_seconds: options.expiresInSeconds }
-			: undefined),
+		...Option.match(Option.fromUndefinedOr(kind), {
+			onNone: () => undefined,
+			onSome: (kind) => ({ kind }),
+		}),
+		...Option.match(Option.fromUndefinedOr(options.expiresInSeconds), {
+			onNone: () => undefined,
+			onSome: (expiresInSeconds) => ({ expires_in_seconds: expiresInSeconds }),
+		}),
 		...(kind !== "mcp" && options.scopes !== undefined && options.scopes.length > 0
 			? { scopes: options.scopes }
 			: undefined),

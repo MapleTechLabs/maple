@@ -12,6 +12,7 @@ import { DateTime, Context, Effect, Layer, Option, Schema, Array as Arr } from "
 import { HttpClient } from "effect/http"
 import { dispatchDelivery as dispatchDeliveryImpl } from "./delivery/dispatch"
 import type { DispatchContext } from "./delivery/context"
+import type { SignalDisplay } from "./alert-signal-display"
 import { hydrateDestinationRow } from "./AlertDestinationHydration"
 import { secretKeyringFromEnv } from "@maple/backend/platform/SecretBox"
 import { ChatAlertPoster } from "./ChatAlertPoster"
@@ -23,10 +24,15 @@ import { emailDeliverySender } from "./AlertDestinationDelivery"
 import { AlertRuntime } from "./AlertRuntime"
 import { rebaseAppUrl } from "@maple/backend/platform/app-origins"
 import { emailBrandOf, OrgProductService } from "@maple/backend/services/org/OrgProductService"
+import { makeDbExecute } from "@maple/backend/platform/db-execute"
+import { makePersistenceError } from "./alert-persistence"
+import { ledgerResult, makeDeliverySendLedger } from "./delivery/send-ledger"
 
 /*
  * Shared notification dispatch for alert-adjacent features (error issues /
  * incidents). Best-effort side channel: failures are logged and swallowed.
+ * Sends go on the alert send ledger under (destination, deliveryKey), so a caller that
+ * retries after a landed send whose own success write was lost records it instead of resending.
  */
 
 const NOTIFICATION_DELIVERY_CONCURRENCY = 5
@@ -58,6 +64,10 @@ export interface NotificationRequest {
 	readonly windowMinutes: number
 	readonly value: number | null
 	readonly sampleCount: number | null
+	/** What happened in the sender's own words; signal types that carry one show it as the summary. */
+	readonly detail?: string | null
+	/** Names what was measured when `signalType` alone would name it wrongly. */
+	readonly signalDisplay?: SignalDisplay | null
 	readonly linkUrl: string
 	/**
 	 * Epoch ms fixed when the notification was queued, sent as `sentAt`: every attempt of one
@@ -81,6 +91,8 @@ export interface NotificationDispatcherApi {
 	) => Effect.Effect<{
 		readonly delivered: number
 		readonly failed: number
+		/** Of `delivered`, the destinations that chose to send nothing. Absent when none did. */
+		readonly skipped?: number
 		readonly destinations: ReadonlyArray<NotificationDestinationResult>
 	}>
 }
@@ -102,6 +114,8 @@ export interface NotificationDestinationResult {
 	readonly destinationName: string | null
 	readonly status: "delivered" | "failed" | "disabled" | "missing"
 	readonly error: string | null
+	/** A `delivered` destination that chose to send nothing: nobody received this one there. */
+	readonly skipped?: true
 }
 
 /*
@@ -130,6 +144,9 @@ const make: Effect.Effect<
 	const orgProduct = yield* OrgProductService
 
 	const keyring = yield* secretKeyringFromEnv(env, (message) => new NotificationDispatchError({ message }))
+	const sendLedger = makeDeliverySendLedger(
+		makeDbExecute(database, "NotificationDispatcher", makePersistenceError),
+	)
 
 	const dispatchOne = Effect.fn("NotificationDispatcher.dispatchOne")(function* (
 		row: AlertDestinationRow,
@@ -139,6 +156,20 @@ const make: Effect.Effect<
 			"maple.destination.id": row.id,
 			"maple.destination.type": row.type,
 		})
+		const ledgerTarget = {
+			orgId: row.orgId,
+			destinationId: row.id,
+			deliveryKeys: [request.deliveryKey],
+		} as const
+		const recorded = (yield* sendLedger.sentFor(ledgerTarget)).get(request.deliveryKey)
+		if (recorded !== undefined) {
+			yield* Effect.annotateCurrentSpan({
+				"maple.delivery.ledger_hit": true,
+				"maple.delivery.outcome": "delivered",
+			})
+			return ledgerResult(recorded)
+		}
+		const attemptedAt = yield* runtime.now
 		const hydrated = yield* hydrateDestinationRow(row, keyring, {
 			onPublicConfigInvalid: () =>
 				new NotificationDispatchError({ message: "Stored destination config is invalid" }),
@@ -167,6 +198,8 @@ const make: Effect.Effect<
 			windowMinutes: request.windowMinutes,
 			value: request.value,
 			sampleCount: request.sampleCount,
+			detail: request.detail ?? null,
+			signalDisplay: request.signalDisplay ?? null,
 		}
 		// Links are composed on Maple's dashboard; a product's org opens them in its own app, and its
 		// emails carry the product's name.
@@ -195,6 +228,7 @@ const make: Effect.Effect<
 				value: request.value,
 				sampleCount: request.sampleCount,
 			},
+			...(request.detail != null ? { detail: request.detail } : undefined),
 			linkUrl,
 			chatUrl,
 			sentAt: DateTime.formatIso(DateTime.makeUnsafe(request.occurredAtMs)),
@@ -223,6 +257,14 @@ const make: Effect.Effect<
 			Effect.provideService(HttpClient.HttpClient, httpClient),
 			Effect.tapError(() => Effect.annotateCurrentSpan({ "maple.delivery.outcome": "failed" })),
 		)
+		// Nothing was sent, so there is nothing a retry could repeat: it asks the destination again.
+		if (result.skipped === true) {
+			yield* Effect.annotateCurrentSpan({ "maple.delivery.outcome": "skipped" })
+			return result
+		}
+		// No all-clear follows these notices, so a late send needs none.
+		const sentAt = yield* runtime.now
+		yield* sendLedger.recordSent(ledgerTarget, { attemptedAt, sentAt, resolveIfLate: false }, result)
 		yield* Effect.annotateCurrentSpan({
 			"maple.delivery.outcome": "delivered",
 			...(result.responseCode != null
@@ -297,11 +339,12 @@ const make: Effect.Effect<
 						})
 					}
 					return dispatchOne(row, context).pipe(
-						Effect.map((): NotificationDestinationResult => ({
+						Effect.map((result): NotificationDestinationResult => ({
 							destinationId: row.id,
 							destinationName: row.name,
 							status: "delivered",
 							error: null,
+							...(result.skipped === true ? { skipped: true as const } : undefined),
 						})),
 						Effect.tapError((error) =>
 							Effect.logError("NotificationDispatcher: delivery failed").pipe(
@@ -321,9 +364,11 @@ const make: Effect.Effect<
 				{ concurrency: NOTIFICATION_DELIVERY_CONCURRENCY },
 			)
 
+			const skipped = Arr.filter(results, (result) => result.skipped === true).length
 			return {
 				delivered: Arr.filter(results, (result) => result.status === "delivered").length,
 				failed: Arr.filter(results, (result) => result.status === "failed").length,
+				...(skipped > 0 ? { skipped } : undefined),
 				destinations: results,
 			}
 		},

@@ -17,7 +17,7 @@ import {
 	DataTable,
 	DataTableEmpty,
 	headSort,
-	ROW_LINK_CLASS,
+	DataTableRowLink,
 	SkeletonRows,
 } from "../../../kit/DataTable"
 import { CaptionedMeter, HostStatusBadge, MetaLine } from "../../../kit/InfraRowParts"
@@ -93,12 +93,8 @@ export type NodesTableInputs<M> = Readonly<{
 }>
 
 const NodeLink = <M>(h: Html.H<M>, node: NodeRow, inputs: NodesTableInputs<M>) =>
-	h.a
+	DataTableRowLink(h, hrefOf(AppRoute.InfraKubernetesNode({ nodeName: node.nodeName, search: {} })))
 		.key(node.nodeName)
-		.attrs({
-			href: hrefOf(AppRoute.InfraKubernetesNode({ nodeName: node.nodeName, search: {} })),
-			class: ROW_LINK_CLASS,
-		})
 		.children(
 			Column(h, { min: "64" }).children(
 				HStack(h, { gap: "2" }).children(

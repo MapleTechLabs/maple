@@ -10,6 +10,7 @@ import * as AsyncData from "@maple/views/data/async-data"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
+import { AUTO } from "../../data/overview-layout"
 import { TEST_TRACE_SERVICE } from "../../kit/own-services"
 import { DEFAULT_QUICK_START_STATE } from "../onboarding/model/quick-start-state"
 import { STATES } from "./analyst-fixture-data"
@@ -29,6 +30,8 @@ import {
 
 const SERIES_POINT = Arr.getUnsafe(SERIES, 0)
 import { LOADED, type OverviewAnswers, overviewFixtureLayer, overviewFixtureProps } from "./fixtures"
+import { LAB_SOURCES } from "../../lab/cost-fixture"
+import { NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"
 import { OperatorOverviewNoDeps } from "./OperatorOverview"
 import { MetricsGrid } from "./Metrics"
 import type { OverviewPoint } from "./data"
@@ -72,6 +75,275 @@ const failed = Result.fail(toLoadFailure("boom"))
 
 beforeAll(() => Effect.runPromise(awaitHighlighter))
 
+describe("personalized overview", () => {
+	it("shows data when the optional sections are added in the lab", async () => {
+		const text = textOf(
+			await operator({
+				...LOADED,
+				home: { layout: { ...AUTO, order: ["web", "agents", "deployments", "errors"] }, visits: [] },
+			}),
+		)
+		expect(text).toContain("Visitors")
+		expect(text).toContain("tokens")
+		expect(text).toContain("event")
+		expect(text).toContain("Deployments")
+		expect(text).toContain("billing-worker")
+		expect(text).not.toContain("No deployments recorded")
+	})
+
+	it("says at page level that alerts could not be read when Services is hidden", async () => {
+		const hidden = { layout: { ...AUTO, order: ["reviews"] }, visits: [] } as const
+		const text = textOf(await operator({ ...LOADED, incidents: "failed", home: hidden }))
+		expect(text).toContain("Couldn't load alert status")
+		expect(text).toContain("Firing alerts are not shown.")
+		expect(textOf(await operator({ ...LOADED, home: hidden }))).not.toContain(
+			"Couldn't load alert status",
+		)
+	})
+
+	it("says alerts could not be read when the Services card cannot, because its snapshot failed too", async () => {
+		const text = textOf(await operator({ ...LOADED, incidents: "failed", snapshot: failed }))
+		expect(text).toContain("Firing alerts are not shown.")
+	})
+
+	it("says alerts could not be read while the Services card still waits for its rows", async () => {
+		const text = textOf(await operator({ ...LOADED, incidents: "failed", snapshot: null }))
+		expect(text).toContain("Couldn't load alert status")
+	})
+
+	it("waits for a live infrastructure answer before pitching its setup", async () => {
+		const answers = { ...LOADED, home: { layout: { ...AUTO, order: ["services"] }, visits: [] } } as const
+		const props = overviewFixtureProps("org_view", {}, answers)
+		const withInfra = (presence: [] | null, isConfirmed: boolean) =>
+			componentHtml(
+				OperatorOverviewNoDeps,
+				{
+					...props,
+					context: {
+						...props.context,
+						infra: {
+							presence,
+							isPresenceFailed: false,
+							isConfirmed,
+							integrations: NO_INTEGRATIONS_CONNECTED,
+							remembered: [],
+						},
+					},
+				},
+				overviewFixtureLayer(answers),
+			)
+		// Only what the last visit remembered: the probe has not answered yet.
+		expect(textOf(await withInfra(null, false))).not.toContain("Connect infrastructure")
+		// A lookup or a refresh failed: the empty answer that stands does not say nothing is connected.
+		expect(textOf(await withInfra([], false))).not.toContain("Connect infrastructure")
+		expect(textOf(await withInfra([], true))).toContain("Connect infrastructure")
+	})
+
+	it("says what the infrastructure discovery could not tell, and waits for it over a remembered list", async () => {
+		const answers = { ...LOADED, home: { layout: { ...AUTO, order: ["infra"] }, visits: [] } } as const
+		const props = overviewFixtureProps("org_view", {}, answers)
+		const card = async (presence: ReadonlyArray<"hosts"> | null, isConfirmed: boolean) =>
+			textOf(
+				await componentHtml(
+					OperatorOverviewNoDeps,
+					{
+						...props,
+						context: {
+							...props.context,
+							infra: {
+								presence,
+								isPresenceFailed: false,
+								isConfirmed,
+								integrations: NO_INTEGRATIONS_CONNECTED,
+								remembered: [],
+							},
+						},
+					},
+					overviewFixtureLayer(answers),
+				),
+			)
+		const partial = "Couldn't check every infrastructure source."
+		const none = "No infrastructure sources reported in the last hour."
+		expect(await card([], false)).toContain(partial)
+		expect(await card([], true)).toContain(none)
+		// The empty list is only what the last visit remembered: the probe has not answered.
+		const waiting = await card(null, false)
+		expect(waiting).not.toContain(none)
+		expect(waiting).not.toContain(partial)
+		// Hosts answered, but a status lookup beside them failed.
+		const some = await card(["hosts"], false)
+		expect(some).toContain("Hosts")
+		expect(some).toContain(partial)
+		expect(await card(["hosts"], true)).not.toContain(partial)
+	})
+
+	it("explains the suggested cards when the saved order names none this viewer may see", async () => {
+		const answers = {
+			...LOADED,
+			home: { layout: { ...AUTO, order: ["deployments"] }, visits: [] },
+		} as const
+		const props = overviewFixtureProps("org_view", {}, answers)
+		const viewer = {
+			userId: "member",
+			telemetry: true,
+			deployments: false,
+			budgets: false,
+			reviews: false,
+		}
+		const html = await componentHtml(
+			OperatorOverviewNoDeps,
+			{ ...props, context: { ...props.context, overviewViewer: viewer } },
+			overviewFixtureLayer(answers),
+		)
+		const text = textOf(html)
+		expect(text).toContain("Why these sections?")
+		expect(text).not.toContain("Your layout, saved in this browser.")
+	})
+
+	it("does not call a size saved for a card the viewer may no longer see their layout", async () => {
+		const layout = {
+			...AUTO,
+			order: ["deployments"],
+			cards: [{ id: "deployments", size: "l", view: null }],
+		} as const
+		const answers = { ...LOADED, home: { layout, visits: [] } } as const
+		const props = overviewFixtureProps("org_view", {}, answers)
+		const viewer = {
+			userId: "member",
+			telemetry: true,
+			deployments: false,
+			budgets: false,
+			reviews: false,
+		}
+		const text = textOf(
+			await componentHtml(
+				OperatorOverviewNoDeps,
+				{ ...props, context: { ...props.context, overviewViewer: viewer } },
+				overviewFixtureLayer(answers),
+			),
+		)
+		expect(text).toContain("Why these sections?")
+		expect(text).not.toContain("Your layout, saved in this browser.")
+	})
+
+	it("keeps Code reviews a card to add for a viewer who may not set it up", async () => {
+		const answers = {
+			...LOADED,
+			isUnconnected: true,
+			home: { layout: { ...AUTO, order: ["services"] }, visits: [] },
+		} as const
+		const props = overviewFixtureProps("org_view", {}, answers)
+		const viewer = {
+			userId: "member",
+			telemetry: true,
+			deployments: true,
+			budgets: false,
+			reviews: false,
+		}
+		const html = await componentHtml(
+			OperatorOverviewNoDeps,
+			{ ...props, context: { ...props.context, overviewViewer: viewer } },
+			overviewFixtureLayer(answers),
+		)
+		expect(html).toContain('aria-label="Add Code reviews"')
+		expect(textOf(html)).not.toContain("Set up code reviews")
+	})
+
+	it("shows the provider breakdown the Cloud cost card was switched to", async () => {
+		const layout = { ...AUTO, cards: [{ id: "cost", size: null, view: "provider" }] } as const
+		const html = await operator({ ...LOADED, home: { layout, visits: [] } })
+		expect(html).toContain('aria-label="Cloud cost options"')
+		expect(html).not.toContain('aria-label="Daily cloud cost by provider"')
+	})
+
+	it("offers a linked billing source that has not synced as a card to add, not as setup", async () => {
+		const home = { layout: { ...AUTO, order: ["reviews"] }, visits: [] } as const
+		const html = await operator({ ...LOADED, costSources: LAB_SOURCES.pending, home })
+		expect(html).toContain('aria-label="Add Cloud cost"')
+		// The tile's name is its label, so its description is tied on for a screen reader.
+		expect(html).toContain('aria-describedby="overview-add-cost-about"')
+		expect(html).toContain('id="overview-add-cost-about"')
+		expect(textOf(html)).not.toContain("Connect a billing source")
+	})
+
+	it("respects muted suggestions and keeps open incidents visible when rules fail", async () => {
+		const text = textOf(
+			await operator({
+				...LOADED,
+				rules: "failed",
+				home: { layout: { ...AUTO, suggestions: false }, visits: [] },
+			}),
+		)
+		expect(text).toContain("Checkout errors")
+		expect(text).not.toContain("Preview budget alerts")
+		expect(text).not.toContain("Explore the service map")
+	})
+
+	it("shows connected sources and one contextual suggestion", async () => {
+		const html = await operator({ ...LOADED, home: { layout: AUTO, visits: [] } })
+		const text = textOf(html)
+		expect(text).toContain("Why these sections?")
+		expect(text).toContain("Preview budget alerts")
+		expect(text).toContain("6 hosts")
+		expect(text).toContain("PRs reviewed")
+		expect(text).toContain("Status reflects active alerts")
+		expect(text).not.toContain("Explore the service map")
+		expect(text).not.toContain("Total logs")
+		expect(hrefOfLink(html, "Cloud cost")).toContain("timePreset=2w")
+		expect(hrefOfLink(html, "Code reviews")).toContain("timePreset=30d")
+	})
+	it("holds the suggested cards until the probes that rank them answer, so none jump in later", async () => {
+		const html = await operator({ ...LOADED, presence: null, home: { layout: AUTO, visits: [] } })
+		const text = textOf(html)
+		expect(text).not.toContain("Cloud cost")
+		expect(text).not.toContain("Code reviews")
+		expect(html).toContain('aria-busy="true"')
+		// A saved order needs no ranking, so it draws at once.
+		const saved = textOf(
+			await operator({
+				...LOADED,
+				presence: null,
+				home: { layout: { ...AUTO, order: ["cost", "reviews"] }, visits: [] },
+			}),
+		)
+		expect(saved).toContain("Cloud cost")
+		expect(saved).toContain("Code reviews")
+	})
+	it("names the infrastructure sources it could not check instead of reporting no findings", async () => {
+		const html = await operator({
+			...LOADED,
+			infraReadings: {},
+			home: {
+				layout: {
+					...AUTO,
+					order: ["infra"],
+					cards: [{ id: "infra", size: null, view: "findings" }],
+				},
+				visits: [],
+			},
+		})
+		const text = textOf(html)
+		expect(text).toContain("Couldn't check Hosts")
+		expect(text).not.toContain("No findings in the last hour.")
+	})
+	it("honors a reviews-only layout while keeping active alerts", async () => {
+		const html = await operator({
+			...LOADED,
+			home: { layout: { ...AUTO, order: ["reviews"] }, visits: [] },
+		})
+		const text = textOf(html)
+		expect(text).toContain("Your layout")
+		expect(text).toContain("Go back to suggested")
+		expect(text).toContain("Code reviews")
+		expect(text).toContain("Firing now")
+		expect(text).not.toContain("Status reflects active alerts")
+		// The hidden sections are offered as cards to add, not shown.
+		expect(text).toContain("More for your Overview")
+		expect(html).toContain('aria-label="Add Cloud cost"')
+		expect(html).not.toContain('aria-label="Reorder Cloud cost"')
+		expect(html).not.toContain('aria-label="Reorder Infrastructure health"')
+	})
+})
 describe("overview alert strip and health", () => {
 	it("names the firing rule, counts the enabled rules firing and the services by health", async () => {
 		const html = await operator(LOADED)
@@ -200,8 +472,8 @@ describe("overview alert strip and health", () => {
 		expect(both).toContain(`Services ${SNAPSHOT.length}`)
 		const alerts = textOf(await operator({ ...LOADED, incidents: "failed", anomalies: ok([]) }))
 		expect(alerts).toContain("Couldn't load alert status")
-		// The notice, and the services list's caption further down.
-		expect(Str.split("Service health leaves out firing alerts.")(alerts)).toHaveLength(3)
+		// The notice says it once; the list's caption under it does not repeat it.
+		expect(Str.split("Service health leaves out firing alerts.")(alerts)).toHaveLength(2)
 		expect(alerts).not.toContain("Status reflects active alerts and baseline anomalies.")
 		const anomalies = textOf(await operator({ ...LOADED, incidents: [], anomalies: failed }))
 		expect(anomalies).toContain("Couldn't load anomalies")

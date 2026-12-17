@@ -190,6 +190,11 @@ export const AlertRuleStates = PG.table("alert_rule_states", {
 		lastValue: PG.column(PG.nullable(PG.float8), { name: "last_value" }),
 		lastSampleCount: PG.column(PG.nullable(PG.int4), { name: "last_sample_count" }),
 		lastEvaluatedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "last_evaluated_at" }),
+		/**
+		 * When a check last read data for the group. An empty window leaves it alone, so it
+		 * dates the group's silence. Null on a row no check with data has written since the column.
+		 */
+		lastReportedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "last_reported_at" }),
 		lastError: PG.column(PG.nullable(PG.text), { name: "last_error" }),
 		/** `AlertEvaluationErrorKind` of `lastError`. */
 		lastErrorKind: PG.column(PG.nullable(PG.text), { name: "last_error_kind" }),
@@ -385,6 +390,46 @@ export const AlertDeliveryEvents = PG.table("alert_delivery_events", {
 	tenantColumn: "orgId",
 })
 
+/**
+ * Notifications a provider accepted, written right after the send and apart from the delivery's
+ * own success write, so a worker that reclaims a stalled delivery does not send it again. Keyed
+ * like the delivery's idempotency key; rows are pruned after a week.
+ */
+export const AlertDeliverySends = PG.table("alert_delivery_sends", {
+	columns: {
+		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
+		destinationId: PG.column(PG.brand(PG.text, AlertDestinationId), { name: "destination_id" }),
+		deliveryKey: PG.column(PG.text, { name: "delivery_key" }),
+		/** The sending claim's time, which the delivery records as `attemptedAt` when reclaimed. */
+		attemptedAt: PG.column(PG.timestamptzMillis, { name: "attempted_at" }),
+		sentAt: PG.column(PG.timestamptzMillis, { name: "sent_at" }),
+		providerMessage: PG.column(PG.text, { name: "provider_message" }),
+		providerReference: PG.column(PG.nullable(PG.text), { name: "provider_reference" }),
+		responseCode: PG.column(PG.nullable(PG.int4), { name: "response_code" }),
+		/** False for a ticket filed after its incident resolved: it was filed resolved, so no all-clear. */
+		resolveIfLate: PG.column(PG.bool, { name: "resolve_if_late" }),
+	},
+	primaryKey: {
+		columns: ["orgId", "destinationId", "deliveryKey"],
+		name: "alert_delivery_sends_pk",
+	},
+	indexes: [
+		PG.index("alert_delivery_sends_sent_idx", ["sentAt"]),
+		// The destination cascade matches on this column alone.
+		PG.index("alert_delivery_sends_destination_idx", ["destinationId"]),
+	],
+	// A send that returns after its destination (or org) was deleted writes nothing.
+	foreignKeys: [
+		PG.foreignKey({
+			columns: ["destinationId"],
+			references: AlertDestinations,
+			foreignColumns: ["id"],
+			onDelete: "cascade",
+		}),
+	],
+	tenantColumn: "orgId",
+})
+
 const StoredSilenceMatchers = Schema.Struct({
 	ruleIds: Schema.optionalKey(Schema.Array(Schema.String)),
 	tags: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -508,5 +553,6 @@ export type AlertRuleRow = PG.SelectRowOf<typeof AlertRules>
 export type AlertRuleStateRow = PG.SelectRowOf<typeof AlertRuleStates>
 export type AlertIncidentRow = PG.SelectRowOf<typeof AlertIncidents>
 export type AlertDeliveryEventRow = PG.SelectRowOf<typeof AlertDeliveryEvents>
+export type AlertDeliverySendRow = PG.SelectRowOf<typeof AlertDeliverySends>
 export type AlertSilenceRow = PG.SelectRowOf<typeof AlertSilences>
 export type AlertMaintenanceWindowRow = PG.SelectRowOf<typeof AlertMaintenanceWindows>

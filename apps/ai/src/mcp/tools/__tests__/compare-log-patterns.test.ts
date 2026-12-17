@@ -21,6 +21,8 @@ const logRow = (body: string, severityText = "INFO") => ({
 	body,
 	traceId: "",
 	spanId: "",
+	scopeName: "",
+	scopeVersion: "",
 	recordIdentity: "0123456789ABCDEF0123456789ABCDEF",
 	logAttributes: "{}",
 	resourceAttributes: "{}",

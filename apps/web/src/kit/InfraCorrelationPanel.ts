@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Command, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
+import { INFRA_CHART_TOKENS, normalizeHostSeriesRows } from "@maple/views/charts/infra-metric-series"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { ChartError, ChartLoading, ChartPlotArea } from "@maple/views/kit/ChartState"
 import * as Chart from "@maple/views/kit/charts/Chart"
@@ -19,10 +19,7 @@ import { styleText } from "@maple/views/kit/style-text"
 import { Array as Arr, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { SeriesRequest } from "./infra-correlation/command"
-import {
-	getActiveInfraCorrelations,
-	type InfraCorrelation,
-} from "./infra-correlation/correlations"
+import { getActiveInfraCorrelations, type InfraCorrelation } from "./infra-correlation/correlations"
 import { chartIdOf, requestsOf } from "./infra-correlation/update"
 import type { SeriesData } from "./series"
 import { ReadCorrelationSeries, ResolveCorrelationWindow } from "../queries/infra-correlation"
@@ -88,7 +85,12 @@ export const HostCorrelationChart = <M>(
 					: MetricChart(h, {
 							...chart,
 							chartId: props.chartId,
-							rows: value.rows,
+							rows:
+								props.chartId === "host-cpu"
+									? normalizeHostSeriesRows("cpu", value.rows)
+									: props.chartId === "host-memory"
+										? normalizeHostSeriesRows("memory", value.rows)
+										: value.rows,
 							unit: value.unit,
 							seriesLabel: SERIES_LABELS.get(props.chartId),
 							stacked: props.isStacked,

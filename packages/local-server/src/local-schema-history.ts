@@ -69,6 +69,11 @@ import schemaV68Sql from "./schema/history/local-schema-v68.sql" with { type: "t
 import schemaV69Sql from "./schema/history/local-schema-v69.sql" with { type: "text" }
 import schemaV70Sql from "./schema/history/local-schema-v70.sql" with { type: "text" }
 import schemaV71Sql from "./schema/history/local-schema-v71.sql" with { type: "text" }
+import schemaV72Sql from "./schema/history/local-schema-v72.sql" with { type: "text" }
+import schemaV73Sql from "./schema/history/local-schema-v73.sql" with { type: "text" }
+import schemaV74Sql from "./schema/history/local-schema-v74.sql" with { type: "text" }
+import schemaV75Sql from "./schema/history/local-schema-v75.sql" with { type: "text" }
+import schemaV76Sql from "./schema/history/local-schema-v76.sql" with { type: "text" }
 import { Number as Num, Array as Arr } from "effect"
 import { buildLocalSchemaManifest, type LocalSchemaManifest } from "./schema-manifest"
 import { LEGACY_LOCAL_SCHEMA, LEGACY_LOCAL_SCHEMA_VERSION, type LocalSchemaIdentity } from "./schema-identity"
@@ -154,6 +159,11 @@ const SNAPSHOT_SQL: ReadonlyArray<string> = [
 	schemaV69Sql,
 	schemaV70Sql,
 	schemaV71Sql,
+	schemaV72Sql,
+	schemaV73Sql,
+	schemaV74Sql,
+	schemaV75Sql,
+	schemaV76Sql,
 ]
 
 export interface LocalSchemaSnapshot {

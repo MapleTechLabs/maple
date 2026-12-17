@@ -132,3 +132,31 @@ describe("the severity floor in a where clause", () => {
 		expect(applyLogsWhereClause(applied, 'body contains "x"').minSeverity).toBeUndefined()
 	})
 })
+
+describe("the instrumentation scope in a where clause", () => {
+	it("filters scope.name and scope.version under the scope's OpenTelemetry attribute keys", () => {
+		const { filters, warnings } = parseLogsWhereClause(
+			'scope.name = "job-runner" AND scope.version contains "2." AND scope.name != "http-server"',
+		)
+		expect(warnings).toEqual([])
+		expect(filters.attributeFilters).toEqual([
+			{ key: "otel.scope.name", value: "job-runner" },
+			{ key: "otel.scope.version", value: "2.", matchMode: "contains" },
+			{ key: "otel.scope.name", value: "http-server", negated: true },
+		])
+	})
+
+	it("refuses an ordered comparison, which would read a version as a number", () => {
+		const { filters, warnings } = parseLogsWhereClause('scope.version >= "2"')
+		expect(filters.attributeFilters).toEqual([])
+		expect(warnings).toEqual(["scope.version supports only =, !=, contains and exists; ignoring >="])
+	})
+
+	it("takes an OR group of scopes", () => {
+		const { filters, warnings } = parseLogsWhereClause('(scope.name = "a" OR scope.name = "b")')
+		expect(warnings).toEqual([])
+		expect(filters.attributeFilters).toEqual([
+			{ key: "otel.scope.name", value: "a", or: [{ key: "otel.scope.name", value: "b" }] },
+		])
+	})
+})

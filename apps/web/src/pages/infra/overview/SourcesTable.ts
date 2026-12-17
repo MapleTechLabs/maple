@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Sources table (Effect UI), as `page/infra/overview/view-sources`: one row per reporting source. */
+import { LaneLink } from "@maple/views/kit/LaneLink"
 import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
 import { TONE_FILL } from "@maple/ui/lib/tone"
@@ -40,7 +41,7 @@ const SEGMENT_LABEL = {
 	idle: "idle",
 } satisfies Record<HealthSegment["key"], string>
 
-const HealthBar = <M>(h: Html.H<M>, segments: ReadonlyArray<HealthSegment>) => {
+export const HealthBar = <M>(h: Html.H<M>, segments: ReadonlyArray<HealthSegment>) => {
 	const drawn = Arr.filter(segments, (segment) => segment.count > 0)
 	return VStack(h, { gap: "1.5" }).children(
 		SegmentedBar(h, {
@@ -85,7 +86,11 @@ export const SourceRow = <M>(
 	isFailureExplained = false,
 ) => {
 	const isQuietFailure = isFailureExplained && state.status === "error"
-	return h.a.attrs({ class: cn(ROW_CLASS, "py-3.5"), href: sourceHref(id, time) }).children(
+	return LaneLink(h, {
+		href: sourceHref(id, time),
+		isSelected: false,
+		className: cn(ROW_CLASS, "py-3.5"),
+	}).children(
 		HStack(h, { gap: "3", align: "center", as: "span", className: "w-52 shrink-0" }).children(
 			SourceMark(h, id, 18),
 			VStack(h, { gap: "0.5", shrink: true, as: "span" }).children(

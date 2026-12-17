@@ -3,7 +3,7 @@
 import { toExactAttributeFilters } from "@maple/views/lib/where-clause-filters"
 import { formatCompact } from "@maple/views/kit/filters/range-format"
 import { applyWhereClause, type TracesSearchLike } from "./model/advanced-filter-sync"
-import { String as Str } from "effect"
+import { String as Str, Option } from "effect"
 import type { Search } from "./list-derive"
 
 /** `applyWhereClause(search, "")`: the clause and every param a clause can set leave the URL. */
@@ -67,7 +67,8 @@ export const withSpanSearch = (search: Search, text: string): Search => {
 	}
 }
 
-const copy = (values: ReadonlyArray<string> | undefined) => (values === undefined ? undefined : [...values])
+const copy = (values: ReadonlyArray<string> | undefined) =>
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(values), (values) => [...values]))
 
 /** The URL's filters as `applyWhereClause` reads them (its arrays are mutable). */
 const asSearchLike = (search: Search): TracesSearchLike => ({

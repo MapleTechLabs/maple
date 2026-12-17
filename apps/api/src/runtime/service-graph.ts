@@ -47,6 +47,8 @@ import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSch
 import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
 import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
 import { AnomalyDetectionService } from "@maple/backend/services/alerts/AnomalyDetectionService"
+import { SmartAlertsNotifier } from "@maple/backend/services/alerts/SmartAlertsNotifier"
+import { SmartAlertsShadowService } from "@maple/backend/services/alerts/SmartAlertsShadowService"
 
 import { PlanetScaleOAuthService } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
@@ -242,6 +244,8 @@ export const HttpServicesLive = Layer.mergeAll(
 	OrganizationDeletionService.layer,
 	MobileDevicesService.layer,
 	AgentFeedbackService.layer,
+	SmartAlertsShadowService.layer,
+	SmartAlertsNotifier.layer.pipe(Layer.provide(SmartAlertsShadowService.layer)),
 	SavedViewsService.layer,
 	LiveActivitiesService.layer,
 	MobilePushService.layer,

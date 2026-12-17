@@ -174,8 +174,14 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 				logScale: axis.logScale,
 				...(axis.softMin === null ? undefined : { softMin: axis.softMin }),
 				...(axis.softMax === null ? undefined : { softMax: axis.softMax }),
-				...(axis.max === undefined ? undefined : { max: axis.max }),
-				...(axis.zeroLabel === undefined ? undefined : { zeroLabel: axis.zeroLabel }),
+				...Option.match(Option.fromUndefinedOr(axis.max), {
+					onNone: () => undefined,
+					onSome: (max) => ({ max }),
+				}),
+				...Option.match(Option.fromUndefinedOr(axis.zeroLabel), {
+					onNone: () => undefined,
+					onSome: (zeroLabel) => ({ zeroLabel }),
+				}),
 				thresholds: axis.thresholds,
 			}),
 		}),
@@ -293,6 +299,10 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 			),
 		],
 		scales: { x: timeseriesBandXAxis(axisContext, plotRows), y: yAxis.y },
+		...Option.match(Option.fromUndefinedOr(spec.marginTop), {
+			onNone: () => undefined,
+			onSome: (marginTop) => ({ margin: { top: marginTop } }),
+		}),
 		focus: "group-x",
 		maxFocusDistance: UNBOUNDED_FOCUS_DISTANCE,
 		focusRing: false,

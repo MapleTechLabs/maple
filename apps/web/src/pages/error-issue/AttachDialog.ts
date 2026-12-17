@@ -9,8 +9,6 @@ import {
 } from "@maple/domain/http"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { TONE_SOFT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import { Combobox } from "@maple/views/kit/Combobox"
 import { ComboboxView } from "@maple/views/kit/ComboboxView"
 import { Badge } from "@maple/views/kit/Display"
@@ -30,12 +28,11 @@ import { IssueMessage, type IssueModel } from "./messages"
 
 type H = Html.H<IssueMessage>
 
-const IN_FLIGHT_SOFT = "bg-severity-debug-a2 text-severity-debug"
 const PULL_REQUEST_STATE_TONE = {
-	open: IN_FLIGHT_SOFT,
-	merged: TONE_SOFT.done,
-	closed: TONE_SOFT.neutral,
-} satisfies Record<PullRequestSummary["state"], string>
+	open: "done",
+	merged: "done",
+	closed: "neutral",
+} as const satisfies Record<PullRequestSummary["state"], string>
 
 export type GithubState = Readonly<{
 	isConnected: boolean
@@ -114,7 +111,8 @@ const PullRequestItem = (h: H, pr: PullRequestSummary): ReadonlyArray<View.Conte
 			),
 			Badge(h, {
 				variant: "outline",
-				className: cn("shrink-0", PULL_REQUEST_STATE_TONE[pr.state]),
+				className: "shrink-0",
+				softTone: PULL_REQUEST_STATE_TONE[pr.state],
 			}).children(Str.capitalize(pr.isDraft && pr.state === "open" ? "draft" : pr.state)),
 		),
 		Typography(h, { size: "2xs", tone: "muted", truncate: true }).children(

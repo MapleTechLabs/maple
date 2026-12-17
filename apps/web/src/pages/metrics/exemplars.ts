@@ -29,7 +29,9 @@ type Edges = Pick<MetricDistributionRow, "lowerBound" | "upperBound">
 export const bucketKey = (row: Edges): string => `${row.lowerBound ?? "-inf"}|${row.upperBound ?? "inf"}`
 
 const edgeOf = (text: string | undefined, open: string): number | null | undefined =>
-	text === undefined ? undefined : text === open ? null : Number(text)
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(text), (text) => (text === open ? null : Number(text))),
+	)
 
 /** The edges a row key names, or null when it names none. */
 export const edgesOfKey = (key: string): Edges | null => {
@@ -157,6 +159,18 @@ export const exemplarTime = (iso: string, timeZone: string): string =>
 export const chartExemplars = (
 	exemplars: ReadonlyArray<MetricExemplarRow>,
 ): ReadonlyArray<MetricExemplarRow> => Arr.dedupeWith(exemplars, (a, b) => a.bucket === b.bucket)
+
+/** How far above the line the axis stretches for exemplars; higher ones pin to the top edge. */
+const STRETCH_OVER_LINE = 4
+
+/**
+ * The y axis's soft top when dots show: the highest exemplar, so it stays on the plot, but at most
+ * a few times the line's own top, so one outlier cannot flatten the line.
+ */
+export const exemplarSoftMax = (exemplars: ReadonlyArray<MetricExemplarRow>, lineTop: number): number => {
+	const highest = Num.ReducerMax.combineAll(Arr.map(exemplars, (row) => row.value))
+	return lineTop > 0 ? Num.ReducerMin.combine(highest, Num.multiply(lineTop, STRETCH_OVER_LINE)) : highest
+}
 
 /** A chart bucket's time in epoch ms, from the API's ISO or the warehouse's `YYYY-MM-DD HH:MM:SS`. */
 export const bucketMs = (bucket: string): number => parseWarehouseDateTime(bucket)

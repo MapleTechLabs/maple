@@ -5,7 +5,14 @@ import { Array as Arr, Option, Record as Rec } from "effect"
 import { describe, expect, test } from "vitest"
 import { ShellMessage } from "./message"
 import { enterOrg, type ShellStep } from "./reads"
-import { DashboardsData, initShell, NamespacesData, type ShellState } from "./state"
+import {
+	DashboardsData,
+	InfraPresenceData,
+	initShell,
+	NamespacesData,
+	shellProbe,
+	type ShellState,
+} from "./state"
 import { updateShell } from "./update"
 
 const flags = { isMobile: false, theme: "dark", pinnedNamespaces: {}, dashboardFavorites: [] } as const
@@ -30,6 +37,7 @@ const surfacesAnswer = (
 		orgId,
 		maybeSurfaces: Option.some(surfaces),
 		integrations: statuses(connected),
+		isComplete: true,
 	})
 
 const signedIn = (overrides: Partial<ShellState> = {}): ShellState => ({
@@ -54,10 +62,29 @@ describe("native shell update: sidebar reads", () => {
 
 	test("below md a page's `useInfraSurfaces` sends one combined read once, not the dashboards", () => {
 		const mobile = enterOrg("org_parity")(initShell({ ...flags, isMobile: true })).model
-		const asked = updateShell(mobile, ShellMessage.RequestedInfraSurfaces())
+		const asked = updateShell(mobile, ShellMessage.RequestedInfraSurfaces({ isRefresh: false }))
 		expect(names(asked)).toEqual(["LoadInfraSurfaces"])
 		expect(asked.model.hasRequestedSidebarData).toBe(false)
-		expect(names(updateShell(asked.model, ShellMessage.RequestedInfraSurfaces()))).toEqual([])
+		expect(
+			names(updateShell(asked.model, ShellMessage.RequestedInfraSurfaces({ isRefresh: false }))),
+		).toEqual([])
+	})
+
+	test("a refresh retries a failed probe and re-reads an answered one, keeping its answer if that fails", () => {
+		const ask = (model: ShellState, isRefresh: boolean) =>
+			updateShell(model, ShellMessage.RequestedInfraSurfaces({ isRefresh }))
+		const failure = ShellMessage.FailedLoadInfraSurfaces({ orgId: "org_parity" })
+		const failed = updateShell(ask(signedIn(), false).model, failure).model
+		expect(names(ask(failed, false))).toEqual([])
+		const retried = ask(failed, true)
+		expect(names(retried)).toEqual(["LoadInfraSurfaces"])
+		const answered = updateShell(retried.model, surfacesAnswer("org_parity", ["hosts"])).model
+		expect(names(ask(answered, false))).toEqual([])
+		const reread = ask(answered, true)
+		expect(names(reread)).toEqual(["LoadInfraSurfaces"])
+		expect(names(ask(reread.model, true))).toEqual([])
+		expect(shellProbe(reread.model)).toEqual(["hosts"])
+		expect(shellProbe(updateShell(reread.model, failure).model)).toEqual(["hosts"])
 	})
 })
 
@@ -135,10 +162,44 @@ describe("native shell update: infra surfaces", () => {
 				orgId: "org_parity",
 				maybeSurfaces: Option.none(),
 				integrations: statuses({ cloudflare: true }),
+				isComplete: false,
 			}),
 		).model
 		expect(probeFailed.infraPresence._tag).toBe("Failure")
 		expect(probeFailed.integrations.cloudflare).toBe(true)
+	})
+
+	test("a retry that fails keeps the statuses an earlier read answered", () => {
+		const probeFailed = updateShell(
+			signedIn(),
+			ShellMessage.SucceededLoadInfraSurfaces({
+				orgId: "org_parity",
+				maybeSurfaces: Option.none(),
+				integrations: statuses({ cloudflare: true }),
+				isComplete: false,
+			}),
+		).model
+		// Reload reads a failed probe again from scratch, so it is loading, not refreshing.
+		const retried = updateShell(
+			{ ...probeFailed, infraPresence: InfraPresenceData.Loading() },
+			ShellMessage.FailedLoadInfraSurfaces({ orgId: "org_parity" }),
+		).model
+		expect(retried.integrations.cloudflare).toBe(true)
+	})
+
+	test("only an answer in full confirms the surfaces, and a failed read after it takes that back", () => {
+		const complete = answered(signedIn(), false).model
+		expect(complete.isInfraConfirmed).toBe(true)
+		const failure = ShellMessage.FailedLoadInfraSurfaces({ orgId: "org_parity" })
+		expect(updateShell(complete, failure).model.isInfraConfirmed).toBe(false)
+		// One status lookup failed: its `false` stands in, so nothing is confirmed.
+		const partial = ShellMessage.SucceededLoadInfraSurfaces({
+			orgId: "org_parity",
+			maybeSurfaces: Option.some([]),
+			integrations: statuses(),
+			isComplete: false,
+		})
+		expect(updateShell(signedIn(), partial).model.isInfraConfirmed).toBe(false)
 	})
 
 	test("a late answer for an org the shell has left remembers nothing", () => {

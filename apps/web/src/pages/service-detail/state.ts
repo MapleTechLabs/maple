@@ -170,7 +170,10 @@ export const profileInput = (serviceName: string, search: Search, window: TimeWi
 		serviceName,
 		startTime: window.startTime,
 		endTime: window.endTime,
-		...(deploymentEnv !== undefined && { deploymentEnv }),
+		...Option.match(Option.fromUndefinedOr(deploymentEnv), {
+			onNone: () => undefined,
+			onSome: (deploymentEnv) => ({ deploymentEnv }),
+		}),
 		...whenSet(search.profileType, (sampleType) => ({ sampleType })),
 		...whenSet(search.profileUnit, (sampleUnit) => ({ sampleUnit })),
 		...whenSet(profileInstanceOf(search), (serviceInstanceId) => ({ serviceInstanceId })),
@@ -185,7 +188,10 @@ export const issuesQuery = (serviceName: string, search: Search, window: TimeWin
 	const endMs = parseWarehouseDateTime(window.endTime)
 	const isLimited = Num.subtract(endMs, parseWarehouseDateTime(window.startTime)) > ISSUES_DETAIL_LIMIT_MS
 	return buildServiceOpenIssuesQuery(serviceName, {
-		...(environment !== undefined && { environment }),
+		...Option.match(Option.fromUndefinedOr(environment), {
+			onNone: () => undefined,
+			onSome: (environment) => ({ environment }),
+		}),
 		startTime: isLimited
 			? DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(endMs, ISSUES_DETAIL_LIMIT_MS)))
 			: window.startTime,

@@ -8,7 +8,7 @@ import type { LogRecord } from "@maple/views/kit/logs/log-row-view"
 import { FIXTURE_NOW_MS, FIXTURE_WINDOW } from "@maple/views/logs/fixtures"
 import { Number as Num, Array as Arr, Effect, Layer, Result } from "effect"
 import type { SavedView } from "../../kit/saved-views/model"
-import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { appRequestsLayer } from "../../app-requests"
 import {
 	CreateSavedView,
 	DeleteSavedView,
@@ -24,7 +24,6 @@ import { ReadSignalPresence } from "../../queries/users"
 import { ReadWhereKeyValues } from "../../queries/where-values"
 import type { Search } from "./list-search"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
-import { Outbox } from "../../outbox"
 import { GetLog } from "../../queries/logs"
 import { RetryLog } from "./LogPage"
 
@@ -36,16 +35,6 @@ const logPageData = (log: FixtureLog, panels: LogFixtureAnswers["panels"]) =>
 		GetLog.toLayer(() => log ?? Effect.never),
 		RetryLog.toLayer(() => Effect.void),
 		logFixtureLayer({ panels }),
-	)
-
-/** Every service the log page needs, app requests dropped: no root to answer them. */
-export const logPageFixtureLayer = (log: FixtureLog, panels: LogFixtureAnswers["panels"] = "answered") =>
-	Layer.mergeAll(
-		logPageData(log, panels),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		CloseRailSheet.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The data with the real app requests, for the shell lab, which mounts the page as an island. */
@@ -107,17 +96,6 @@ const SAVED_VIEW_WRITES = [
 	SetSavedViewVisibility,
 	DeleteSavedView,
 ]
-
-/** Every service the list page needs, app requests dropped: no root to answer them. */
-export const logsListFixtureLayer = (fixture: LogsListFixture = {}) =>
-	Layer.mergeAll(
-		logsListData(fixture),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		CloseRailSheet.toLayer(() => Effect.void),
-		PinNamespace.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
 
 /** The data with the real app requests, for the shell lab's island. */
 export const logsListIslandLayers = (fixture: LogsListFixture = {}) =>

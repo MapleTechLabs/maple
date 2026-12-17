@@ -107,7 +107,13 @@ describe("gcpManualSteps", () => {
 			),
 		)
 		expect(sink?.title).toBe("Create the Log Router sink on the organization")
-		expect(sink === undefined ? undefined : Arr.map(sink.fields, (field) => field.value)).toEqual(
+		expect(
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(sink), (sink) =>
+					Arr.map(sink.fields, (field) => field.value),
+				),
+			),
+		).toEqual(
 			expect.arrayContaining([
 				"Other resource",
 				"pubsub.googleapis.com/projects/acme-observability/topics/maple-018f2b3c4d5e6f708192a3b4",
@@ -128,13 +134,21 @@ describe("gcpManualSteps", () => {
 			),
 		)
 		expect(scope?.consoleUrl).toContain("organizationId=123456789012")
-		expect(scope === undefined ? undefined : Arr.map(scope.fields, (field) => field.value)).not.toContain(
-			"Service Usage Consumer",
-		)
+		expect(
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(scope), (scope) =>
+					Arr.map(scope.fields, (field) => field.value),
+				),
+			),
+		).not.toContain("Service Usage Consumer")
 		expect(host?.consoleUrl).toContain("project=acme-observability")
-		expect(host === undefined ? undefined : Arr.map(host.fields, (field) => field.value)).toContain(
-			"Service Usage Consumer",
-		)
+		expect(
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(host), (host) =>
+					Arr.map(host.fields, (field) => field.value),
+				),
+			),
+		).toContain("Service Usage Consumer")
 	})
 
 	it("sends findings through their own topic, signed by the push account, after the reader can read them", () => {

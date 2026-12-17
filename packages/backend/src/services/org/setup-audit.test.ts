@@ -2368,6 +2368,15 @@ describe("MAP-02 — database identity", () => {
 		expect(result.status).toBe("pass")
 	})
 
+	// The audit read returns the current system name, so the exemption is keyed on it.
+	it("accepts DynamoDB named after its regional host, reported as aws.dynamodb", () => {
+		const result = check(
+			edges(["api", "aws.dynamodb", "dynamodb.us-east-1.amazonaws.com", 300]),
+			"MAP-02",
+		)
+		expect(result.status).toBe("pass")
+	})
+
 	it("accepts a mostly named dependency and dotted database names", () => {
 		expect(
 			check(edges(["api", "postgresql", "orders", 90], ["api", "postgresql", "", 10]), "MAP-02").status,

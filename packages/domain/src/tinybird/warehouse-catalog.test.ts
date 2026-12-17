@@ -43,7 +43,8 @@ describe("suggestWarehouseTables", () => {
 		["metrics", ["metrics_sum", "metrics_gauge", "metrics_histogram", "metrics_exponential_histogram"]],
 		["otel_profiles", ["profiles"]],
 		["span_events", ["traces"]],
-		["span_links", ["traces"]],
+		["span_links", ["span_links"]],
+		["otel_span_links", ["span_links"]],
 		["profile", ["profiles"]],
 		["nonsense", []],
 	])("maps %s to %j", (name, expected) => {

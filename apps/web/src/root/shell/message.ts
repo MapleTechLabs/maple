@@ -17,8 +17,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
 	ClickedSidebarTrigger: {},
 	/** ⌘B: snaps instead of animating the width. */
 	PressedSidebarShortcut: {},
-	/** A page reads the org's surfaces itself (the infra overview, Kubernetes workloads). */
-	RequestedInfraSurfaces: {},
+	/** A page reads the org's surfaces itself (the infra overview, Kubernetes workloads), again when `isRefresh`. */
+	RequestedInfraSurfaces: { isRefresh: Schema.Boolean },
 	/** A page links to its source: read the org's sources, again when `isRefresh`. */
 	RequestedSources: { isRefresh: Schema.Boolean },
 	ChangedViewport: { isMobile: Schema.Boolean },
@@ -50,6 +50,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
 		orgId: Schema.String,
 		maybeSurfaces: Schema.Option(Schema.Array(InfraSurfaceLiteral)),
 		integrations: Schema.Record(Integration, Schema.Boolean),
+		/** The probe and every status lookup answered: nothing in it stands in for a failure. */
+		isComplete: Schema.Boolean,
 	},
 	FailedLoadInfraSurfaces: { orgId: Schema.String },
 	SucceededLoadSources: { orgId: Schema.String, sources: Schema.Array(V2Source) },

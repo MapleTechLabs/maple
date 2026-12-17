@@ -1088,6 +1088,69 @@ describe("AlertsService.previewRule", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
 	})
 
+	it.effect("previews the end of a silent group's incident after 24 hours without data", () => {
+		const testDb = createTestDb(trackedDbs)
+		const at = (day: string, hour: string, groupName: string) =>
+			tracesRow({
+				bucket: `2026-01-${day} ${hour}:00:00`,
+				groupName,
+				count: 200,
+				errorRate: 0.5,
+				estimatedSpanCount: 200,
+			})
+		const hours = Arr.map(Arr.range(0, 23), (hour) => Str.padStart(2, "0")(String(hour)))
+		// Checkout reports every hour of both days. Payments reports once, at midnight, and
+		// again in the last hour of the second day.
+		const state = {
+			tracesAggregateRows: [
+				...Arr.flatMap(["01", "02"], (day) => Arr.map(hours, (hour) => at(day, hour, "checkout"))),
+				at("01", "00", "payments"),
+				at("02", "23", "payments"),
+			],
+		}
+
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const request = decodePreviewRequest({
+				rule: {
+					name: "Grouped absent preview, two days",
+					severity: "warning",
+					signalType: "error_rate",
+					groupBy: ["service.name"],
+					comparator: "gt",
+					threshold: 5,
+					windowMinutes: 60,
+					consecutiveBreachesRequired: 2,
+					alertOnNoData: true,
+					destinationIds: [],
+				},
+				startTime: "2026-01-01T00:00:00.000Z",
+				endTime: "2026-01-03T00:00:00.000Z",
+			})
+
+			const preview = yield* alerts.previewRule(
+				asOrgId("org_preview_grouped_expired"),
+				adminGrants,
+				request,
+			)
+			const ofPayments = Arr.filter(preview.series, (series) => series.groupKey === "payments")
+			const points = Arr.flatMap(ofPayments, (series) => series.points)
+			const payments = Arr.map(points, (point) => point.status)
+			// Seen at 00:00, then 24 hours of windows without it are breaches. From 01:00 the next
+			// day the rule no longer expects it, until it reports again in the last window.
+			assert.deepStrictEqual(payments, [
+				"healthy",
+				...Arr.replicate("breached" as const, 24),
+				...Arr.replicate("skipped" as const, 22),
+				"healthy",
+			])
+			assert.deepStrictEqual(
+				Arr.map(preview.wouldFire, (span) => [span.groupKey, span.start, span.end]),
+				[["payments", "2026-01-01T01:00:00.000Z", "2026-01-02T01:00:00.000Z"]],
+			)
+		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+	})
+
 	it.effect("dedupes rule destinations and environments, preserving order", () => {
 		const testDb = createTestDb(trackedDbs)
 		// Guards the `Arr.dedupe` calls in normalizeRule. A destination listed twice

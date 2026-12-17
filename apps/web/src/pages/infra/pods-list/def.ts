@@ -11,7 +11,7 @@ import {
 	FilterSectionsModel,
 	ReadRememberedFilterSections,
 } from "@maple/views/kit/filters/FilterSections"
-import { Number as Num, Array as Arr, Effect, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema, String as Str, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { bucketSecondsForRange } from "../kit/constants"
 import { InfraKubernetesPodsSearch } from "../../../route/search"
@@ -139,9 +139,13 @@ const peekSeries = (metric: PodMetric) => ({
 	query: ReadPodSeries,
 	args: (input: PeekQueryInput) => {
 		const scope = peekScopeOf(input)
-		return scope === undefined
-			? undefined
-			: { ...scope, metric, bucketSeconds: bucketSecondsForRange(scope.startTime, scope.endTime) }
+		return Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(scope), (scope) => ({
+				...scope,
+				metric,
+				bucketSeconds: bucketSecondsForRange(scope.startTime, scope.endTime),
+			})),
+		)
 	},
 })
 
@@ -201,22 +205,27 @@ export const PodsListDef = Html.component({
 			query: ReadPodsSummary,
 			args: ({ props, queries }) => {
 				const window = windowFields(queries.window)
-				return window === undefined
-					? undefined
-					: {
-							orgId: props.context.orgId,
-							...window,
-							clusters: props.search.clusters,
-							environments: props.search.environments,
-							namespaces: props.search.namespaces,
-						}
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(window), (window) => ({
+						orgId: props.context.orgId,
+						...window,
+						clusters: props.search.clusters,
+						environments: props.search.environments,
+						namespaces: props.search.namespaces,
+					})),
+				)
 			},
 		},
 		facets: {
 			query: ListPodFacets,
 			args: ({ props, queries }) => {
 				const window = windowFields(queries.window)
-				return window === undefined ? undefined : { orgId: props.context.orgId, ...window }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(window), (window) => ({
+						orgId: props.context.orgId,
+						...window,
+					})),
+				)
 			},
 		},
 		peekSummary: { query: ReadPodSummary, args: peekScopeOf },

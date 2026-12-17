@@ -20,9 +20,11 @@ const events: ReadonlyArray<ChatEventInput> = [
 ]
 
 const toolStates = (message: UIMessage | undefined) =>
-	message === undefined
-		? undefined
-		: Arr.flatMap(message.parts, (part) => (part._tag === "dynamic-tool" ? [part.state] : []))
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(message), (message) =>
+			Arr.flatMap(message.parts, (part) => (part._tag === "dynamic-tool" ? [part.state] : [])),
+		),
+	)
 
 describe("a turn that ends with calls unsettled", () => {
 	it("stops them in the live view, but keeps a proposal open", () => {

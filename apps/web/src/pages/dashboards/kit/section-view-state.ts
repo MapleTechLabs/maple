@@ -29,9 +29,18 @@ export interface LocalSectionView {
 }
 
 export const localSectionView = (search: SectionViewSearch): LocalSectionView => ({
-	...(search.collapsed !== undefined && { collapsed: search.collapsed }),
-	...(search.expanded !== undefined && { expanded: search.expanded }),
-	...(search.tab !== undefined && { tab: search.tab }),
+	...Option.match(Option.fromUndefinedOr(search.collapsed), {
+		onNone: () => undefined,
+		onSome: (collapsed) => ({ collapsed }),
+	}),
+	...Option.match(Option.fromUndefinedOr(search.expanded), {
+		onNone: () => undefined,
+		onSome: (expanded) => ({ expanded }),
+	}),
+	...Option.match(Option.fromUndefinedOr(search.tab), {
+		onNone: () => undefined,
+		onSome: (tab) => ({ tab }),
+	}),
 })
 
 const PAIR_SEPARATOR = ":"

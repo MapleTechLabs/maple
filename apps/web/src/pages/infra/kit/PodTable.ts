@@ -4,9 +4,8 @@
  * The pods table (Effect UI), as `page/infra/kubernetes/pod-table`: shared by the pods list, a
  * node's and a workload's pods, and the worst-case lab.
  */
+import { Typography } from "@maple/views/kit/Typography"
 import type { Html } from "effect/ui/html"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import { Column, columnClass } from "@maple/views/kit/Column"
 import { LaneLink } from "@maple/views/kit/LaneLink"
 import { MiddleTruncate } from "@maple/views/kit/MiddleTruncate"
@@ -21,12 +20,7 @@ import {
 	formatShareOfLimit,
 	formatWholePercent,
 } from "./format"
-import {
-	formatRestarts,
-	podKey,
-	type PodRestartSummary,
-	restartTone,
-} from "../model/kubernetes/pod-restarts"
+import { formatRestarts, podKey, type PodRestartSummary, restartTone } from "../model/kubernetes/pod-restarts"
 import type { SortDir } from "../../../kit/table-sort"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
@@ -124,14 +118,13 @@ const RestartMarker = <M>(h: Html.H<M>, summary: PodRestartSummary | undefined) 
 		Arr.filter([formatRestarts(summary.restarts), summary.lastTerminatedReason], Boolean),
 		" · ",
 	)
-	return h.span
-		.attrs({
-			class: cn(
-				"shrink-0 text-2xs font-medium",
-				TONE_TEXT[restartTone(summary.restarts, summary.lastTerminatedReason)],
-			),
-			title: `${label} in this window, ${summary.totalRestarts} in total`,
-		})
+	return Typography(h, {
+		size: "2xs",
+		weight: "medium",
+		statusTone: restartTone(summary.restarts, summary.lastTerminatedReason),
+		className: "shrink-0",
+	})
+		.attr("title", `${label} in this window, ${summary.totalRestarts} in total`)
 		.children(label)
 }
 
@@ -233,7 +226,8 @@ const PodLink = <M>(h: Html.H<M>, pod: PodRow, inputs: PodTableInputs<M>) => {
 						workload && `${workload.kind} ${workload.name}`,
 						pod.nodeName && `node ${pod.nodeName}`,
 						pod.qosClass && `qos ${pod.qosClass}`,
-						pod.computeType === "fargate" && h.span.class(TONE_TEXT.warn).children("fargate"),
+						pod.computeType === "fargate" &&
+							Typography(h, { tone: "warning" }).children("fargate"),
 					],
 					{ title: metaTitle(pod, workload) },
 				),

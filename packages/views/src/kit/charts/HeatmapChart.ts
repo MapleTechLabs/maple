@@ -37,13 +37,16 @@ const EmptyState = <M>(h: Html.H<M>, inputs: HeatmapChartInputs) => {
 				h.div
 					.attrs({
 						class: "grid grid-cols-8 gap-0.5 rounded-sm p-0.5",
-						style: styleText({ background: grout }),
+						style: styleText({ "--series-color": grout, background: "var(--series-color)" }),
 					})
 					.children(
 						Arr.map(Arr.range(0, 31), (index) =>
 							h.div.attrs({
 								class: "size-1.5 rounded-2xs",
-								style: styleText({ background: heatmapEmptyCell(amber, index) }),
+								style: styleText({
+									"--series-color": heatmapEmptyCell(amber, index),
+									background: "var(--series-color)",
+								}),
 							}),
 						),
 					),
@@ -63,30 +66,28 @@ const SlotTooltipBody = <M>(
 	label: (y: string) => string,
 	unit: string | undefined,
 ) =>
-	h.div
-		.class("grid gap-1.5 text-2xs")
-		.children(
-			Typography(h, {
-				tone: "foreground",
-				weight: "medium",
-				as: "div",
-				className: "border-b border-border-subtle pb-1.5",
-			}).children(
-				h.span.children(labelX(slot.x)),
-				h.span.class("px-1 text-foreground-faint").children("·"),
-				h.span.children(label(slot.y)),
-			),
-			HStack(h, { gap: "1.5", align: "center" }).children(
-				slot.value === null
-					? Typography(h, { tone: "muted", className: "italic" }).children("no data")
-					: [
-							Swatch(h, { color: colorAt(slot.value), round: true, className: "size-1.5" }),
-							Typography(h, { tone: "foreground", weight: "medium", numeric: true }).children(
-								formatScalar(slot.value, unit),
-							),
-						],
-			),
-		)
+	h.div.class("grid gap-1.5 text-2xs").children(
+		Typography(h, {
+			tone: "foreground",
+			weight: "medium",
+			as: "div",
+			className: "border-b border-border-subtle pb-1.5",
+		}).children(
+			h.span.children(labelX(slot.x)),
+			h.span.class("px-1 text-foreground-faint").children("·"),
+			h.span.children(label(slot.y)),
+		),
+		HStack(h, { gap: "1.5", align: "center" }).children(
+			slot.value === null
+				? Typography(h, { tone: "muted", className: "italic" }).children("no data")
+				: [
+						Swatch(h, { color: colorAt(slot.value), round: true, className: "size-1.5" }),
+						Typography(h, { tone: "foreground", weight: "medium", numeric: true }).children(
+							formatScalar(slot.value, unit),
+						),
+					],
+		),
+	)
 
 export const HeatmapChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & HeatmapChartInputs) =>
 	Option.match(heatmapViewModel(options.model, options), {
@@ -95,7 +96,7 @@ export const HeatmapChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & Hea
 			h.div
 				.attrs({
 					class: chartFrameClass("plot", options.className),
-					style: styleText({ animation: "tile-in 0.35s ease both" }),
+					style: styleText({ animation: "tile-in 300ms ease both" }),
 				})
 				.onMount(MeasureChartContainer().pipe(Mount.map(options.onMessage)))
 				.children(

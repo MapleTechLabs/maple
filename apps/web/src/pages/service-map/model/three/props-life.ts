@@ -1,7 +1,7 @@
 import type { MachineKind } from "./palette"
 import { type Child, group, inkLines, type Scope, type Vec3 } from "./kit"
 import { breeze, inkParts, type MapleFinish, type Part, range, variant } from "./props-kit"
-import { Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 /** A little sugar-bush worker in a plaid shirt and toque, holding a wrench or shouldering a log. */
 export function worker(
@@ -194,7 +194,7 @@ const prism = (
 	tone,
 	prism: size,
 	at,
-	...(lie !== undefined && { lie }),
+	...Option.match(Option.fromUndefinedOr(lie), { onNone: () => undefined, onSome: (lie) => ({ lie }) }),
 })
 
 /** A sheet pegged to the washing line. */
@@ -310,7 +310,9 @@ function placeBit(bit: Bit, { x, z, along }: Spot): Part {
 		return { box: along === "x" ? [sa, h, sb] : [sb, h, sa], at }
 	}
 	// A lying prism turns its axis onto world x or z, depending on how the spot runs.
-	const axis = bit.lie === undefined ? undefined : (bit.lie === "a") === (along === "x") ? "x" : "z"
+	const axis = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(bit.lie), (lie) => ((lie === "a") === (along === "x") ? "x" : "z")),
+	)
 	const turn: Vec3 =
 		axis === "x"
 			? [0, 0, Num.divideUnsafe(Math.PI, 2)]

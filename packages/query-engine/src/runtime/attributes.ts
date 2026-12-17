@@ -3,21 +3,31 @@ import {
 	type AttributeKeysQuery,
 	type AttributeValuesQuery,
 } from "@maple/domain/query-engine"
+import { ATTRIBUTE_SCOPES, type AttributeSignal } from "@maple/domain/tinybird/attribute-scopes"
 import { Array as Arr, Effect, Match } from "effect"
 import * as CH from "../ch"
 import type { QueryContext, QueryTenant } from "./ports"
 import { executeCHQuery } from "./warehouse"
 
-/** Map query engine source/scope to the MV's AttributeScope value. */
-function resolveAttributeScope(
-	source: "traces" | "logs" | "metrics" | "product_events",
+type AttributeSource = "traces" | "logs" | "metrics" | "product_events"
+
+/** The signal whose resources a `resource` scope lists; product events read through traces. */
+const resourceSignal = (source: AttributeSource): AttributeSignal =>
+	source === "product_events" ? "traces" : source
+
+/** The rollup read for a source and scope: resource keys come from the source's own signal. */
+const attributeKeysRead = (
+	source: AttributeSource,
 	// `user` / `group` are product_events scopes, answered before this is reached.
-	scope?: "span" | "resource" | "user" | "group",
-): string {
-	if (source === "metrics") return "metric"
-	if (source === "product_events") return "event"
-	if (source === "logs") return scope === "resource" ? "resource" : "log"
-	return scope === "resource" ? "resource" : "span"
+	scope: "span" | "resource" | "user" | "group" | undefined,
+	limit: number | undefined,
+) => {
+	// Product events have one scope in the rollup, whatever was asked for.
+	if (source === "product_events") return CH.attributeKeysQuery({ scope: "event", limit })
+	if (scope === "resource") return CH.resourceAttributeKeysQuery({ signal: resourceSignal(source), limit })
+	if (source === "metrics") return CH.attributeKeysQuery({ scope: ATTRIBUTE_SCOPES.metric, limit })
+	if (source === "logs") return CH.attributeKeysQuery({ scope: ATTRIBUTE_SCOPES.log, limit })
+	return CH.attributeKeysQuery({ scope: ATTRIBUTE_SCOPES.span, limit })
 }
 
 export const executeAttributeKeys = Effect.fnUntraced(function* <T extends QueryTenant>(
@@ -60,7 +70,6 @@ export const executeAttributeKeys = Effect.fnUntraced(function* <T extends Query
 		})
 	}
 
-	const scope = resolveAttributeScope(query.source, query.scope)
 	// Per-metric scoping reads the raw metric table (the hourly rollup has no
 	// MetricName column). Requires both metricName and metricType; otherwise
 	// fall back to the org-wide rollup.
@@ -77,10 +86,7 @@ export const executeAttributeKeys = Effect.fnUntraced(function* <T extends Query
 					scope: query.scope === "resource" ? "resource" : "metric",
 					limit: query.limit,
 				})
-			: CH.attributeKeysQuery({
-					scope,
-					limit: query.limit,
-				}),
+			: attributeKeysRead(query.source, query.scope, query.limit),
 		{
 			orgId: tenant.orgId,
 			startTime: request.startTime,
@@ -156,11 +162,14 @@ export const executeAttributeValues = Effect.fnUntraced(function* <T extends Que
 		query.source === "metrics" && (metricName || metricNames) && metricType
 			? { metricName, metricNames, metricType }
 			: undefined
-	const queryFn = Match.value(query.scope).pipe(
-		Match.when("resource", () => CH.resourceAttributeValuesQuery),
-		Match.when("log", () => CH.logAttributeValuesQuery),
-		Match.when("metric", () => CH.metricAttributeValuesQuery),
-		Match.orElse(() => CH.spanAttributeValuesQuery),
+	const values = { attributeKey: query.attributeKey, limit: query.limit }
+	const rollupRead = Match.value(query.scope).pipe(
+		Match.when("resource", () =>
+			CH.resourceAttributeValuesQuery({ ...values, signal: resourceSignal(query.source) }),
+		),
+		Match.when("log", () => CH.logAttributeValuesQuery(values)),
+		Match.when("metric", () => CH.metricAttributeValuesQuery(values)),
+		Match.orElse(() => CH.spanAttributeValuesQuery(values)),
 	)
 	const rows = yield* executeCHQuery(
 		warehouse,
@@ -173,7 +182,7 @@ export const executeAttributeValues = Effect.fnUntraced(function* <T extends Que
 					attributeKey: query.attributeKey,
 					limit: query.limit,
 				})
-			: queryFn({ attributeKey: query.attributeKey, limit: query.limit }),
+			: rollupRead,
 		{
 			orgId: tenant.orgId,
 			startTime: request.startTime,

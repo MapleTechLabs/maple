@@ -11,6 +11,7 @@ import { styleText } from "../style-text"
 import { HeatmapChart } from "./HeatmapChart"
 import { HistogramChart } from "./HistogramChart"
 import { InfraMetricChart, infraMetricSpec } from "./InfraMetricChart"
+import { PieChart } from "./PieChart"
 import { MountLinkedCursor } from "./LinkedCursor"
 
 // The chart kit in Chromium on the real browser host: `MountChart` draws each chart into its
@@ -48,7 +49,7 @@ const heatmapRows = (step: number) =>
 		Arr.map(["fast", "slow"], (y) => ({ x: `c${x}`, y, value: step === 0 ? x + 1 : 6 - x })),
 	)
 
-const Kind = Schema.Literals(["timeseries", "histogram", "heatmap", "linked"])
+const Kind = Schema.Literals(["timeseries", "histogram", "heatmap", "linked", "pie"])
 type Kind = typeof Kind.Type
 
 const HostMessage = UiSchema.TaggedEnum({
@@ -111,7 +112,24 @@ const host = (kind: Kind) =>
 									theme: {},
 									className: "h-full w-full",
 								})
-							: null
+							: kind === "pie"
+								? PieChart(h, {
+										model: model.a,
+										onMessage: onA,
+										chartId: "pie",
+										data: [
+											{
+												name: "api",
+												value:
+													model.step === 0 ? 75 : model.step === 1 ? null : "118",
+											},
+											{ name: "jobs", value: model.step === 1 ? 0 : 25 },
+										],
+										theme: {},
+										donut: true,
+										legend: "right",
+									})
+								: null
 			return h.div.attr("id", "frame").children(
 				h.button.attr("id", "next").on("click", HostMessage.ClickedNext()).children("Next"),
 				kind === "linked"
@@ -206,6 +224,33 @@ describe("charts in the browser", () => {
 			await vi.waitFor(() => expect(pixelSum()).toBeGreaterThan(0))
 		})
 	}
+
+	test("a donut remeasures the legend and total across compact, empty and refreshed states", async () => {
+		start("pie")
+		const side = () => document.querySelector("[data-chart-legend-row]")
+		const total = () => document.querySelector<HTMLElement>("[data-chart-overlay] .tabular-nums")
+		const legend = () =>
+			document.querySelector<HTMLElement>('div[aria-label="Share by category"]:has(> button)')
+		const swatch = () => legend()?.querySelector<HTMLElement>('[style*="--series-color"]')
+		await vi.waitFor(() => expect(total()?.textContent).toBe("100"))
+		expect(side()).not.toBeNull()
+		expect(legend()?.textContent).toContain("75%")
+		expect(swatch()?.style.backgroundColor).toBe("var(--series-color)")
+		expect(Number.parseFloat(total()?.style.fontSize ?? "")).toBeGreaterThan(0)
+		box()?.style.setProperty("width", "215.5px")
+		await vi.waitFor(() => expect(side()).toBeNull())
+		expect(legend()?.textContent).toContain("api")
+		expect(legend()?.textContent).not.toContain("%")
+		document.getElementById("next")?.click()
+		await vi.waitFor(() => expect(box()?.textContent).toContain("No data"))
+		expect(total()).toBeNull()
+		box()?.style.setProperty("width", "640px")
+		document.getElementById("next")?.click()
+		await vi.waitFor(() => expect(total()?.textContent).toBe("143"))
+		expect(side()).not.toBeNull()
+		expect(legend()?.parentElement?.style.width).toBe("240px")
+		expect(total()?.style.letterSpacing).toBe("var(--tracking-figure)")
+	})
 
 	test("hovering a bar shows the view's tooltip body in the library's tooltip shell", async () => {
 		start("histogram")

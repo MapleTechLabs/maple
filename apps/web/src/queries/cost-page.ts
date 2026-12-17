@@ -25,7 +25,7 @@ import {
 	getCostTimeseries,
 	getCostTotals,
 } from "@maple/web-data/warehouse/cost"
-import { Clock, Effect, Schema } from "effect"
+import { Clock, Effect, Schema, Option } from "effect"
 import { resolveWindow, TimeWindow } from "../data/time-range"
 import { readRecentServiceNames } from "../pages/alerts/model/shared/services"
 import { MapleInternalApiClient } from "../platform/api-clients"
@@ -105,7 +105,10 @@ export const keyedRead = <A, E, R>(
 const windowOf = (args: CostWindowArgs) => ({
 	startTime: args.startTime,
 	endTime: args.endTime,
-	...(args.filters === undefined ? undefined : { filters: args.filters }),
+	...Option.match(Option.fromUndefinedOr(args.filters), {
+		onNone: () => undefined,
+		onSome: (filters) => ({ filters }),
+	}),
 })
 
 export class GetCostTotals extends Query.Service<GetCostTotals>()("maple/GetCostTotals", {

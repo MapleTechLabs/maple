@@ -154,7 +154,9 @@ export const GCP_INFRA_COLUMNS: Record<GcpInfraServiceId, ReadonlyArray<GcpColum
 		// A point is the CPU seconds used in one minute: the mean covers the minutes it ran.
 		column("CPU cores", "cores", (m) => {
 			const seconds = m.mean(`${CONTAINER}.cpu.time`)
-			return seconds === undefined ? undefined : Num.divideUnsafe(seconds, 60)
+			return Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(seconds), (seconds) => Num.divideUnsafe(seconds, 60)),
+			)
 		}),
 		column("CPU of limit", "percent", (m) => m.mean(`${CONTAINER}.cpu.limit.utilization`)),
 		// Non-evictable memory is what counts against the limit.
@@ -342,7 +344,9 @@ export const gcpWorkloadLocation = (service: GcpInfraServiceId, keys: ReadonlyAr
 /** The region a workload runs in: its own, or its zone's. */
 export const gcpWorkloadRegion = (service: GcpInfraServiceId, keys: ReadonlyArray<string>) => {
 	const location = gcpWorkloadLocation(service, keys)
-	return location === undefined ? undefined : Str.replace(/-[a-z]$/, "")(location)
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(location), (location) => Str.replace(/-[a-z]$/, "")(location)),
+	)
 }
 
 /** The search params that carry a workload's identity after its name, by lower-cased identity label. */

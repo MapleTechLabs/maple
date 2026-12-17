@@ -262,6 +262,15 @@ export const SEMCONV_RENAMES = {
 
 export type SemconvDeprecatedKey = keyof typeof SEMCONV_RENAMES
 
+/**
+ * `rpc.system` values the current `rpc.system.name` renamed, keyed by the old value. Without
+ * the alias an rpc target is two rows while a fleet runs both SDK generations.
+ */
+export const RPC_SYSTEM_ALIASES = {
+	apache_dubbo: "dubbo",
+	connect_rpc: "connectrpc",
+} as const
+
 /** Every rename as a row, with the deprecated key alongside. */
 export const SEMCONV_RENAME_ROWS: ReadonlyArray<SemconvRename & { readonly deprecated: string }> =
 	Rec.collect(SEMCONV_RENAMES, (deprecated, rename: SemconvRename) => ({ deprecated, ...rename }))

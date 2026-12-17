@@ -58,7 +58,12 @@ const loadingCard = (h: H) =>
 
 /** The viewer's own chat account. */
 const identityRow = (h: H, model: ChatCardModel, platform: string, identity: V2ChatConnector["identity"]) => {
-	const shown = identity === undefined ? undefined : (identity.display_name ?? identity.external_user_id)
+	const shown = Option.getOrUndefined(
+		Option.map(
+			Option.fromUndefinedOr(identity),
+			(identity) => identity.display_name ?? identity.external_user_id,
+		),
+	)
 	return Item(h, { variant: "card", className: IDENTITY_ROW_CLASS }).children(
 		ItemContent(h, "gap-0.5").children(
 			ItemTitle(h).children("Your ", platform, " account"),

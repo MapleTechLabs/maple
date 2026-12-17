@@ -26,6 +26,9 @@ export interface MapleDeployment {
 	readonly region: MapleRegion
 }
 
+export const shouldMintShadowToken = (deployment: MapleDeployment, phase: string | undefined) =>
+	deployment.stage.kind === "prd" && deployment.region === "us" && phase === "run"
+
 /** The alchemy stage suffix that selects the EU instance; absent means `us`. */
 const REGION_STAGE_SUFFIX_RE = /-(eu)$/
 

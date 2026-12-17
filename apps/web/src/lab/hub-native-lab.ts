@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { defineNativePage } from "../island"
 import { hubPageSpec } from "../pages/alerts/hub"
 import { hubFixtureProps, hubIslandFixturePage } from "../pages/alerts/hub/fixtures"
@@ -15,7 +15,7 @@ import { nativeShellLab } from "./native-shell-lab"
 const LONG = " for the EU payments cluster, weekdays, weekends and the long holiday freeze"
 
 const stretched = <A>(rows: ReadonlyArray<A> | undefined, stretch: (row: A) => A) =>
-	rows === undefined ? undefined : Arr.map(rows, stretch)
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(rows), (rows) => Arr.map(rows, stretch)))
 
 /** The answers with every rule, destination and incident name stretched past the row. */
 const worstOf = (answers: HubAnswers): HubAnswers => ({

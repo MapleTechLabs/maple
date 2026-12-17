@@ -1,5 +1,9 @@
 import { trackOutboundSlot } from "@maple/cache"
-import { RawSqlValidationError, WarehouseQueryError } from "@maple/domain/http/warehouse-errors"
+import {
+	WarehouseConfigError,
+	RawSqlValidationError,
+	WarehouseQueryError,
+} from "@maple/domain/http/warehouse-errors"
 import { Number as Num, Clock, Effect, Option, Result, Schema, String as Str } from "effect"
 import { RAW_SQL_ROW_CAP_MESSAGE, type PreparedRawSqlSql } from "../runtime/raw-sql"
 import type { GetClient } from "./client-cache"
@@ -100,6 +104,16 @@ export const makeSqlExecutor = (
 					? { kind: "cross-org" }
 					: undefined,
 		)
+		if (
+			options?.requireOrgCredentials &&
+			resolved.source !== "org-byo" &&
+			resolved.source !== "org-jwt"
+		) {
+			return yield* new WarehouseConfigError({
+				pipeName: pipe,
+				message: "This read requires organization-scoped warehouse credentials",
+			})
+		}
 		// Safety net for the silent-empty-table failure: an ingest-pinned table
 		// read against an org's own BYO ClickHouse returns no rows, not an error.
 		if (purpose !== "ingest" && resolved.source === "org-byo") {

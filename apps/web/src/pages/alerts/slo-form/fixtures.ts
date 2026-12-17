@@ -8,9 +8,8 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
 import { Effect, Layer, Stream } from "effect"
 import type { AlertsSloNewSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { AlertDestinationRows, RecentServiceNames, RetrieveSlo } from "../../../queries/alerts"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { SaveSlo, TrackSloCreated } from "./messages"
@@ -43,15 +42,6 @@ const fixtureData = (answers: SloFormAnswers) =>
 		),
 		SaveSlo.toLayer(() => Effect.never),
 		TrackSloCreated.toLayer(() => Effect.void),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const sloFormFixtureLayer = (answers: SloFormAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The page's props in `orgId` at UTC on a desktop viewport; the session is read when `answers` has grants. */

@@ -75,9 +75,9 @@ export type SummaryState =
 
 const Stat = (h: H, value: number | string, label: string) =>
 	HStack(h, { gap: "1.5", align: "center", as: "span", className: "whitespace-nowrap text-sm" }).children(
-		h.span
-			.class(cn("font-medium tabular-nums"))
-			.children(typeof value === "number" ? formatNumber(value) : value),
+		Typography(h, { weight: "medium", numeric: true }).children(
+			typeof value === "number" ? formatNumber(value) : value,
+		),
 		Typography(h, { tone: "muted" }).children(label),
 	)
 
@@ -92,14 +92,11 @@ export const StatStrip = (h: H, state: SummaryState) => {
 		case "Hidden":
 			return null
 		case "Loaded":
-			return h.div
-				.attrs({
-					class: cn(
-						"flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2",
-						refreshingClass(state.isRefreshing),
-					),
-					"aria-busy": state.isRefreshing ? "true" : undefined,
-				})
+			return HStack(h, {
+				wrap: true,
+				className: cn("gap-x-4 gap-y-1 px-3 py-2", refreshingClass(state.isRefreshing)),
+			})
+				.attrs({ "aria-busy": state.isRefreshing ? "true" : undefined })
 				.children(
 					HStack(h, { gap: "4", align: "center", wrap: true, className: "gap-y-1" }).children(
 						Stat(h, state.summary.totalErrors, "error events"),

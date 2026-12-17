@@ -3,12 +3,10 @@
 // splices. Raw trace and log reads take the services and window its slices name, so the sort-key
 // prefix prunes instead of a full-range attribute bloom scan.
 
-import { Number as Num, Schema, type DateTime, Array as Arr } from "effect"
+import { Number as Num, type DateTime, Array as Arr } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { from, param, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
-import { CHNumber } from "../schema"
-import { DateTimeUtcFromWarehouse, DateTimeUtcFromWarehouse64 } from "../../datetime"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { utcHourFloor } from "./query-helpers"
@@ -70,18 +68,6 @@ export interface UserActivitySliceOutput {
 	readonly lastLogHour: DateTime.Utc
 }
 
-export const userActivitySliceRowSchema = Schema.Struct({
-	serviceName: Schema.String,
-	serviceNamespace: Schema.String,
-	spanCount: CHNumber,
-	requestCount: CHNumber,
-	logCount: CHNumber,
-	firstRequestHour: DateTimeUtcFromWarehouse,
-	lastRequestHour: DateTimeUtcFromWarehouse,
-	firstLogHour: DateTimeUtcFromWarehouse,
-	lastLogHour: DateTimeUtcFromWarehouse,
-})
-
 /**
  * Feeds `userTracesQuery` / `userLogsQuery`: their services and window come from these rows. One
  * row per service, uncapped, so a long window cannot drop a service's older hours.
@@ -120,32 +106,12 @@ export interface UserActivitySummaryOutput {
 	readonly errorLogCount: number
 	readonly topRoutes: ReadonlyArray<string>
 	readonly topRouteCounts: ReadonlyArray<number>
-	/** Requests per hour, as {@link UserActivityTotalsOutput} has them. */
+	/** Requests per hour, paired with the counts below. */
 	readonly requestHours: ReadonlyArray<number>
 	readonly requestHourCounts: ReadonlyArray<number>
 	readonly firstSeen: DateTime.Utc
 	readonly lastSeen: DateTime.Utc
 }
-
-export const userActivitySummaryRowSchema = Schema.Struct({
-	spanCount: CHNumber,
-	errorSpanCount: CHNumber,
-	requestCount: CHNumber,
-	failedRequestCount: CHNumber,
-	traceCount: CHNumber,
-	sessionCount: CHNumber,
-	p50DurationMs: CHNumber,
-	p95DurationMs: CHNumber,
-	logCount: CHNumber,
-	warnLogCount: CHNumber,
-	errorLogCount: CHNumber,
-	topRoutes: Schema.Array(Schema.String),
-	topRouteCounts: Schema.Array(CHNumber),
-	requestHours: Schema.Array(CHNumber),
-	requestHourCounts: Schema.Array(CHNumber),
-	firstSeen: DateTimeUtcFromWarehouse,
-	lastSeen: DateTimeUtcFromWarehouse,
-})
 
 // sumMap keeps only non-zero sums, so an hour with logs and no requests drops out.
 const REQUESTS_BY_HOUR_SQL = "sumMap([toUInt32(toUnixTimestamp(Hour))], [toUInt64(RequestCount)])"
@@ -217,16 +183,6 @@ export interface UserActivityServiceOutput {
 	readonly lastSeen: DateTime.Utc
 }
 
-export const userActivityServiceRowSchema = Schema.Struct({
-	serviceName: Schema.String,
-	serviceNamespace: Schema.String,
-	requestCount: CHNumber,
-	failedRequestCount: CHNumber,
-	errorSpanCount: CHNumber,
-	logCount: CHNumber,
-	lastSeen: DateTimeUtcFromWarehouse,
-})
-
 /** The services (with namespace) a user's signals reached, busiest first. */
 export function userActivityServicesQuery(opts: UserScopeOpts & { readonly limit?: number }) {
 	return from(Datasources.userActivityHourly)
@@ -249,36 +205,6 @@ export function userActivityServicesQuery(opts: UserScopeOpts & { readonly limit
 export interface UserActivityTotalsOpts extends UserNamespaceScope {
 	readonly userIds: readonly string[]
 }
-
-export interface UserActivityTotalsOutput {
-	readonly userId: string
-	readonly requestCount: number
-	readonly failedRequestCount: number
-	readonly errorSpanCount: number
-	readonly logCount: number
-	readonly errorLogCount: number
-	readonly firstSeen: DateTime.Utc
-	readonly lastSeen: DateTime.Utc
-	/** The busiest route, `''` when the user made no entry-point request. */
-	readonly topRoute: string
-	/** Requests per hour: epoch seconds of each hour with requests, ascending, and its count. */
-	readonly requestHours: ReadonlyArray<number>
-	readonly requestHourCounts: ReadonlyArray<number>
-}
-
-export const userActivityTotalsRowSchema = Schema.Struct({
-	userId: Schema.String,
-	requestCount: CHNumber,
-	failedRequestCount: CHNumber,
-	errorSpanCount: CHNumber,
-	logCount: CHNumber,
-	errorLogCount: CHNumber,
-	firstSeen: DateTimeUtcFromWarehouse,
-	lastSeen: DateTimeUtcFromWarehouse,
-	topRoute: Schema.String,
-	requestHours: Schema.Array(CHNumber),
-	requestHourCounts: Schema.Array(CHNumber),
-})
 
 export function userActivityTotalsQuery(opts: UserActivityTotalsOpts) {
 	return from(Datasources.userActivityHourly)
@@ -344,18 +270,6 @@ export interface UserTraceOutput {
 	readonly isRoot: number
 }
 
-export const userTraceRowSchema = Schema.Struct({
-	traceId: Schema.String,
-	spanId: Schema.String,
-	timestamp: DateTimeUtcFromWarehouse64,
-	serviceName: Schema.String,
-	spanName: Schema.String,
-	spanKind: Schema.String,
-	durationMs: CHNumber,
-	statusCode: Schema.String,
-	isRoot: CHNumber,
-})
-
 export interface UserTracesOpts extends UserRawReadOpts {
 	readonly errorsOnly?: boolean
 	/** Only failed requests and those at least this slow: the Activity timeline's notable ones. */
@@ -407,16 +321,6 @@ export interface UserOperationOutput {
 	readonly lastSeen: DateTime.Utc
 }
 
-export const userOperationRowSchema = Schema.Struct({
-	serviceName: Schema.String,
-	spanName: Schema.String,
-	requestCount: CHNumber,
-	errorCount: CHNumber,
-	p50DurationMs: Schema.NullOr(CHNumber),
-	p95DurationMs: Schema.NullOr(CHNumber),
-	lastSeen: DateTimeUtcFromWarehouse64,
-})
-
 /** The user's requests grouped by operation (service and display span name), busiest first. */
 export function userOperationsQuery(opts: UserRawReadOpts) {
 	return from(Datasources.traces)
@@ -453,16 +357,6 @@ export interface UserLogOutput {
 	readonly traceId: string
 	readonly spanId: string
 }
-
-export const userLogRowSchema = Schema.Struct({
-	timestamp: DateTimeUtcFromWarehouse64,
-	serviceName: Schema.String,
-	severityText: Schema.String,
-	severityNumber: CHNumber,
-	body: Schema.String,
-	traceId: Schema.String,
-	spanId: Schema.String,
-})
 
 /** The user's log lines, newest first. `minSeverity` is an OTel SeverityNumber (13 = WARN). */
 export function userLogsQuery(opts: UserRawReadOpts & { readonly minSeverity?: number }) {
@@ -517,17 +411,6 @@ export interface UserIssueOutput {
 	readonly lastSeen: DateTime.Utc
 }
 
-export const userIssueRowSchema = Schema.Struct({
-	fingerprintHash: Schema.String,
-	serviceName: Schema.String,
-	exceptionType: Schema.String,
-	exceptionMessage: Schema.String,
-	errorLabel: Schema.String,
-	hits: CHNumber,
-	firstSeen: DateTimeUtcFromWarehouse,
-	lastSeen: DateTimeUtcFromWarehouse,
-})
-
 /**
  * One user's error scope. `error_events` has no namespace, so a namespace scope arrives as the
  * services the caller resolved for it; absent is every service. No rollup is read, so a cluster
@@ -575,8 +458,6 @@ export interface UserIssueTotalsOutput {
 	readonly errorGroups: number
 }
 
-export const userIssueTotalsRowSchema = Schema.Struct({ hits: CHNumber, errorGroups: CHNumber })
-
 /** All of the user's error occurrences and distinct fingerprints, uncapped, for the profile totals. */
 export function userIssueTotalsQuery(opts: UserIssueScope) {
 	return from(Datasources.errorEventsByTime)
@@ -596,12 +477,6 @@ export interface IssueAffectedUserOutput {
 	readonly hits: number
 	readonly lastSeen: DateTime.Utc
 }
-
-export const issueAffectedUserRowSchema = Schema.Struct({
-	userId: Schema.String,
-	hits: CHNumber,
-	lastSeen: DateTimeUtcFromWarehouse,
-})
 
 /** The users an issue hit most, on `error_events`' (OrgId, FingerprintHash) prefix. */
 export function issueAffectedUsersQuery(opts: IssueAffectedUsersOpts) {
@@ -629,12 +504,6 @@ export interface IssueAffectedUserCountOutput {
 	readonly hitsWithUser: number
 	readonly hits: number
 }
-
-export const issueAffectedUserCountRowSchema = Schema.Struct({
-	affectedUsers: CHNumber,
-	hitsWithUser: CHNumber,
-	hits: CHNumber,
-})
 
 /** Distinct users an issue hit, and how many of its hits named a user at all (coverage). */
 export function issueAffectedUserCountQuery(opts: Pick<IssueAffectedUsersOpts, "fingerprintHashes">) {
@@ -665,14 +534,6 @@ export interface UserActivityDayOutput {
 	readonly errorLogCount: number
 	readonly sessionCount: number
 }
-
-export const userActivityDayRowSchema = Schema.Struct({
-	day: Schema.String,
-	requestCount: CHNumber,
-	failedRequestCount: CHNumber,
-	errorLogCount: CHNumber,
-	sessionCount: CHNumber,
-})
 
 /**
  * One row per UTC day the user was active in the window, for the activity calendar. Reads the

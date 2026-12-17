@@ -93,8 +93,25 @@ export const PrometheusBuildInfoResponse = Schema.Struct({
 
 export const PrometheusExemplarsResponse = Schema.Struct({
 	status,
-	data: Schema.Array(Schema.Unknown),
-}).annotate({ identifier: "PrometheusExemplarsResponse", title: "Prometheus exemplars" })
+	warnings,
+	data: Schema.Array(
+		Schema.Struct({
+			seriesLabels: Schema.Record(Schema.String, Schema.String),
+			exemplars: Schema.Array(
+				Schema.Struct({
+					labels: Schema.Record(Schema.String, Schema.String),
+					value: Schema.String,
+					timestamp: Schema.Number,
+				}),
+			),
+		}),
+	),
+}).annotate({
+	identifier: "PrometheusExemplarsResponse",
+	title: "Prometheus exemplars",
+	description:
+		"Each exemplar carries `trace_id` (and `span_id` when recorded) as labels, its value as a string and its time in Unix seconds.",
+})
 
 export const PrometheusFormatQueryResponse = Schema.Struct({
 	status,
@@ -145,7 +162,8 @@ const QUERY = "Evaluates an instant PromQL query at `time`."
 const RANGE = "Evaluates a PromQL query over `[start, end]` every `step`."
 const SERIES = "Lists the label sets of the series the `match[]` selectors select in `[start, end]`."
 const LABELS = "Lists label names, of the `match[]` series when given."
-const EXEMPLARS = "Exemplar queries; Maple returns none."
+const EXEMPLARS =
+	"Lists the exemplars recorded in `[start, end]` for the series the selectors of `query` select: sampled observations with the trace each was recorded in."
 const FORMAT = "Pretty-prints a PromQL expression the way Prometheus formats it."
 const NONE = "Maple evaluates no recording or alerting rules, so the list is always empty."
 

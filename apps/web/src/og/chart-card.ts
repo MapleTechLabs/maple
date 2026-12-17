@@ -41,7 +41,7 @@ import {
 	type PlotLabel,
 	type TimeLabel,
 } from "@maple/widgets/chart/static-chart"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 
 /** Registered by `render.ts`; the chart cards are monospace throughout. */
 const MONO_FONT = "Geist Mono"
@@ -141,7 +141,10 @@ const label = (value: string, size: number, color: string, weight?: number): Nod
 		fontFamily: MONO_FONT,
 		fontSize: size,
 		color,
-		...(weight === undefined ? undefined : { fontWeight: weight }),
+		...Option.match(Option.fromUndefinedOr(weight), {
+			onNone: () => undefined,
+			onSome: (weight) => ({ fontWeight: weight }),
+		}),
 		lineClamp: 1,
 	})
 

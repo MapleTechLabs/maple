@@ -8,9 +8,9 @@ import { Command, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { AttributeMappingPublicId, RecommendationPublicId, V2IngestRule } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Number as Num, Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { pollTicks } from "../../../data/poll"
+import { backoffPollTicks, pollTicks, type Presence } from "../../../data/poll"
 import {
 	readQuickStartState,
 	storageKeyOf,
@@ -54,6 +54,7 @@ import {
 	IngestionTabMessage,
 	IngestionTabModel,
 	IngestionTabProps,
+	ownServiceRows,
 	type RecommendationAction,
 } from "./model"
 import { ingestionTabView } from "./view"
@@ -602,10 +603,24 @@ const update: Update = {
 		$.evolve({ isDeletingRule: false }).run(toast("error", "Couldn't delete ingest rule", error)),
 }
 
-/** While the tab is open, the connection check reads again every 15 seconds. */
-const subscriptions: Impl["subscriptions"] = () => [
-	Subscription.make("ingestPoll", true, () =>
-		pollTicks(Duration.seconds(15)).pipe(Stream.map(() => Msg.TickedPoll())),
+/** What the overview poll serves: catching the first own service, or the banner's live rate after it. */
+export type IngestPollPhase = "waiting" | "receiving"
+
+/** Ten minutes of 15 s polls while waiting, then one a minute. */
+const WAITING_FAST_POLLS = 40
+
+const ingestPollPhaseOf = (queries: Pick<IngestionCtx["queries"], "overview">): IngestPollPhase =>
+	ownServiceRows(queries.overview).length > 0 ? "receiving" : "waiting"
+
+/** Waiting: every 15 s, slowing to a minute. Receiving: every 5 minutes, enough for a rate over the last hour. */
+export const ingestPollTicks = (phase: IngestPollPhase, presence?: Presence): Stream.Stream<void> =>
+	phase === "waiting"
+		? backoffPollTicks("15 seconds", WAITING_FAST_POLLS, "1 minute", presence)
+		: pollTicks("5 minutes", presence)
+
+const subscriptions: Impl["subscriptions"] = ($) => [
+	Subscription.make("ingestPoll", ingestPollPhaseOf($.queries), (phase) =>
+		ingestPollTicks(phase).pipe(Stream.map(() => Msg.TickedPoll())),
 	),
 ]
 

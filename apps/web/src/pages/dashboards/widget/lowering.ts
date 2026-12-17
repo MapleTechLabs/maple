@@ -17,7 +17,8 @@ import {
 	makeQueryDataSource,
 	makeStaticDataSource,
 } from "@maple/widgets/dashboard"
-import { fromPanelType, toPanelType } from "../model/kit/chart-registry"
+import { chartCategoryOf, fromPanelType, toPanelType } from "../model/kit/chart-registry"
+import { exemplarQueryOf } from "../kit/tile-overlays"
 import {
 	deriveDefaultWidgetTitle,
 	hasActiveGroupBy,
@@ -78,7 +79,9 @@ export const ROW_LIMIT_MAX = 1000
 
 export const parseRowLimit = (raw: string): number | undefined => {
 	const parsed = parsePositiveNumber(raw)
-	return parsed === undefined ? undefined : Num.ReducerMin.combine(parsed, ROW_LIMIT_MAX)
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(parsed), (parsed) => Num.ReducerMin.combine(parsed, ROW_LIMIT_MAX)),
+	)
 }
 
 const parseFiniteNumber = (raw: string): number | undefined => {
@@ -163,6 +166,7 @@ export const toInitialState = (widget: Widget): EditorState => {
 		legendPosition:
 			presentation?.legend === undefined && panel === "pie" ? "right" : legendOf(presentation?.legend),
 		seriesStatsEnabled: presentation?.seriesStats ?? false,
+		exemplarsEnabled: presentation?.exemplars ?? false,
 		pointsMode: pointsModeFromShowPoints(presentation?.showPoints),
 		thresholds: Arr.map(widget.display.thresholds ?? [], ({ value, color }) => ({ value, color })),
 		statAggregate: isScalar
@@ -185,6 +189,29 @@ export const toInitialState = (widget: Widget): EditorState => {
 type QueryCapabilities = Readonly<{ comparison: boolean; formulas: boolean }>
 
 const NO_QUERY_CAPABILITIES: QueryCapabilities = { comparison: false, formulas: false }
+
+/**
+ * Whether the builder's chart can carry exemplar dots: the rail offers them, and Apply keeps them,
+ * only then, and only on the query builder (a Raw SQL or PromQL source reads none).
+ * `logScale` is the stored widget's y axis, which the editor keeps and the dots cannot sit on.
+ */
+export const offersExemplars = (
+	state: Pick<EditorState, "visualization" | "chartId" | "stacked" | "queries" | "formulas" | "queryFixed">,
+	logScale: boolean,
+): boolean =>
+	state.visualization === "chart" &&
+	!state.queryFixed &&
+	Option.isSome(
+		exemplarQueryOf(state.queries, {
+			category: chartCategoryOf(state.chartId),
+			stacked: state.stacked,
+			logScale,
+			formulaCount: state.formulas.length,
+		}),
+	)
+
+/** The stored widget draws its y axis on a log scale. */
+export const hasLogAxis = (widget: Widget): boolean => widget.display.yAxis?.logScale === true
 
 /** What a panel's query set keeps when lowered: the rail offers comparison and formulas only here. */
 export const queryCapabilitiesOf = (
@@ -217,7 +244,10 @@ const timeseriesOf = (state: EditorState) => {
 		queries: state.queries,
 		formulas: state.formulas,
 		comparison: { mode: state.comparisonMode, includePercentChange: state.includePercentChange },
-		...(sharedTransform === undefined ? undefined : { transform: sharedTransform }),
+		...Option.match(Option.fromUndefinedOr(sharedTransform), {
+			onNone: () => undefined,
+			onSome: (sharedTransform) => ({ transform: sharedTransform }),
+		}),
 	})
 	return { base, sharedTransform }
 }
@@ -228,8 +258,14 @@ const breakdownOf = (state: EditorState, defaultLimit?: number): DataSource => {
 	return makeQueryDataSource({
 		resultShape: "breakdown",
 		queries: Arr.filter(state.queries, isVisibleQuery),
-		...(defaultLimit === undefined ? undefined : { defaultLimit }),
-		...(sharedTransform === undefined ? undefined : { transform: sharedTransform }),
+		...Option.match(Option.fromUndefinedOr(defaultLimit), {
+			onNone: () => undefined,
+			onSome: (defaultLimit) => ({ defaultLimit }),
+		}),
+		...Option.match(Option.fromUndefinedOr(sharedTransform), {
+			onNone: () => undefined,
+			onSome: (sharedTransform) => ({ transform: sharedTransform }),
+		}),
 	})
 }
 
@@ -259,7 +295,10 @@ const tableOf = (state: EditorState): DataSource => {
 		return makeQueryDataSource({
 			resultShape: "breakdown",
 			queries: visible,
-			...(limit === undefined ? undefined : { transform: { limit } }),
+			...Option.match(Option.fromUndefinedOr(limit), {
+				onNone: () => undefined,
+				onSome: (limit) => ({ transform: { limit } }),
+			}),
 		})
 	return limit === undefined ? base : { ...base, transform: { ...sharedTransform, limit } }
 }
@@ -276,7 +315,10 @@ const histogramOf = (state: EditorState): DataSource => {
 		...(visible[0]?.dataSource === "traces" || visible[0] === undefined
 			? { columns: ["durationMs"] }
 			: undefined),
-		...(sharedTransform === undefined ? undefined : { transform: sharedTransform }),
+		...Option.match(Option.fromUndefinedOr(sharedTransform), {
+			onNone: () => undefined,
+			onSome: (sharedTransform) => ({ transform: sharedTransform }),
+		}),
 	})
 }
 
@@ -506,7 +548,13 @@ const ownDisplayOf = (
 		case "paths": {
 			const { exclude, ...definition } = pathsDefinitionOf(state.paths)
 			return {
-				paths: { ...definition, ...(exclude === undefined ? undefined : { exclude: [...exclude] }) },
+				paths: {
+					...definition,
+					...Option.match(Option.fromUndefinedOr(exclude), {
+						onNone: () => undefined,
+						onSome: (exclude) => ({ exclude: [...exclude] }),
+					}),
+				},
 			}
 		}
 		case "pie":
@@ -534,6 +582,7 @@ const displayOf = (widget: Widget, state: EditorState, isSql: boolean, units: Me
 	)
 	const { chartId } = fromPanelType(panelOf(state), state.chartId)
 	const title = Str.trim(state.title)
+	const { exemplars: _exemplars, ...storedPresentation } = widget.display.chartPresentation ?? {}
 	const description = Str.trim(state.description)
 	// An absent preference is an `undefined` key here; the write's JSON round trip drops it.
 	return {
@@ -547,12 +596,19 @@ const displayOf = (widget: Widget, state: EditorState, isSql: boolean, units: Me
 					: deriveDefaultWidgetTitle(state.queries),
 		description: description === "" ? undefined : description,
 		chartPresentation: {
-			...widget.display.chartPresentation,
+			...storedPresentation,
 			legend,
 			seriesStats: state.seriesStatsEnabled,
 			showPoints,
+			// Raw SQL and PromQL keep the builder's queries in the draft, and their request has no exemplars.
+			...(!isSql && state.exemplarsEnabled && offersExemplars(state, hasLogAxis(widget))
+				? { exemplars: true }
+				: undefined),
 		},
-		...(chartId === undefined ? undefined : { chartId }),
+		...Option.match(Option.fromUndefinedOr(chartId), {
+			onNone: () => undefined,
+			onSome: (chartId) => ({ chartId }),
+		}),
 		...ownDisplayOf(widget, state, isSql, units),
 	}
 }

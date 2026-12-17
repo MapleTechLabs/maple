@@ -302,8 +302,11 @@ export const renderShareOgImage = (
 				: yield* fetchOrgLogo(card.org.imageUrl)
 		// A logo that would not load is dropped rather than left as a reference the
 		// renderer cannot resolve: the org then draws as its lettered tile.
-		const org =
-			card.org === undefined ? undefined : Option.isNone(logo) ? { name: card.org.name } : card.org
+		const org = Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(card.org), (org) =>
+				Option.isNone(logo) ? { name: org.name } : org,
+			),
+		)
 
 		const png = yield* renderOgCard(
 			ogCardNode(org === undefined ? card : { ...card, org }),

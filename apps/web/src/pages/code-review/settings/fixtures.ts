@@ -3,10 +3,9 @@
 /** The Settings tab on fixture data, for its tests and lab entries: no API, no writes. */
 import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
-import { Effect, Layer } from "effect"
-import { appRequestsLayer, ShowToast } from "../../../app-requests"
+import { Effect, Layer, Option } from "effect"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { GetPrReviewConfig, GetPrReviewSettings } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
 import { ReadSessionGrants } from "../../../queries/session-grants"
@@ -53,15 +52,6 @@ export const settingsFixtureWrites = Layer.mergeAll(
 	RefreshPrReviewConfig.toLayer(() => Effect.void),
 )
 
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const settingsFixtureLayer = (answers: SettingsAnswers) =>
-	Layer.mergeAll(
-		settingsFixtureReads(answers),
-		settingsFixtureWrites,
-		ShowToast.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The page's props in `orgId` at UTC on a desktop viewport, with the org's AI card gate. */
 export const settingsFixtureProps = (orgId: string, aiCardGate: "trial" | "no_plan" | null = null) => ({
 	context: { ...fixtureNativeContext({ orgId, timeZone: "UTC" }), aiCardGate },
@@ -77,8 +67,12 @@ export const settingsSeed = (answers: SettingsAnswers): SettingsModel => {
 	const config = settings?.defaults ?? EMPTY_CONFIG
 	const edit = answers.defaultsEdit
 	const edited = edit === undefined ? null : { ...stateFromConfig("organization", config), ...edit }
-	const busy = answers.busyRepo === undefined ? undefined : repositories[answers.busyRepo]
-	const configuring = answers.configure === undefined ? undefined : repositories[answers.configure.repo]
+	const busy = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(answers.busyRepo), (busyRepo) => repositories[busyRepo]),
+	)
+	const configuring = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(answers.configure), (configure) => repositories[configure.repo]),
+	)
 	return {
 		...ENTRY_MODEL,
 		isSavingModel: answers.isSavingModel === true,

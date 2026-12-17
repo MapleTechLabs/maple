@@ -1,4 +1,3 @@
-import type { PlotColorToken } from "./theme"
 import { scaleSequential, scaleSequentialLog, type ScaleSequentialBase } from "d3-scale"
 import { Array as Arr } from "effect"
 import { parseOklch, rampColorAt } from "../oklch"
@@ -53,38 +52,6 @@ import { resolveSequentialDomain, type SequentialScaleType } from "../sequential
  * numerically: componentwise on L and C, shorter-arc on H, which is what the CSS Color 4
  * `oklch` interpolation rule specifies.
  */
-
-/**
- * The five-stop amber ramp, byte-for-byte the tokens the production heatmap uses.
- * Both light and dark are defined in `tokens.css`, and the ramp inverts between
- * them, so this has to be resolved through `usePlotColors` (which re-resolves on a
- * theme flip) rather than read once.
- */
-export const HEATMAP_RAMP_TOKENS = {
-	s0: ["--heatmap-amber-0", "oklch(0.32 0.035 70)"],
-	s1: ["--heatmap-amber-1", "oklch(0.45 0.075 65)"],
-	s2: ["--heatmap-amber-2", "oklch(0.58 0.115 60)"],
-	s3: ["--heatmap-amber-3", "oklch(0.71 0.15 57)"],
-	s4: ["--heatmap-amber-4", "oklch(0.85 0.13 78)"],
-} as const satisfies Record<string, readonly [PlotColorToken, string]>
-
-/** The blue ramp, for the scatter density so the two spikes are distinguishable. */
-export const DENSITY_RAMP_TOKENS = {
-	s0: ["--heatmap-blues-0", "oklch(0.32 0.04 255)"],
-	s1: ["--heatmap-blues-1", "oklch(0.45 0.08 252)"],
-	s2: ["--heatmap-blues-2", "oklch(0.58 0.12 250)"],
-	s3: ["--heatmap-blues-3", "oklch(0.71 0.15 248)"],
-	s4: ["--heatmap-blues-4", "oklch(0.85 0.11 238)"],
-} as const satisfies Record<string, readonly [PlotColorToken, string]>
-
-export type RampKey = "s0" | "s1" | "s2" | "s3" | "s4"
-
-const RAMP_KEYS: readonly RampKey[] = ["s0", "s1", "s2", "s3", "s4"]
-
-/** Flatten resolved ramp colours back into ordered ramp stops. */
-export function rampStops(colors: Readonly<Record<RampKey, string>>): readonly string[] {
-	return Arr.map(RAMP_KEYS, (key) => colors[key])
-}
 
 export interface SequentialColorScaleOptions {
 	/** Resolved literal colours, low → high. `var(--token)` will NOT work. */

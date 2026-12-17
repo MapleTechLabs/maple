@@ -146,6 +146,7 @@ describe("migrations", () => {
 		} finally {
 			await pg.close()
 		}
+		// Replays every earlier migration first: under 1s locally, past 5s on a busy CI runner.
 	}, 30_000)
 
 	it("requires token runs to finish before defaulting new alert flows to the workflow engine", async () => {

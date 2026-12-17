@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { AnimationState, initAnimation } from "./overlay/popup-state.helpers"
+import { AnimationState } from "./overlay/popup-state.helpers"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -29,11 +29,3 @@ export const Model = Schema.Struct({
 	animation: AnimationState,
 })
 export type Model = typeof Model.Type
-
-/** `<Dialog defaultOpen>` is `init(id, kind, { isOpen: true })`: open with no enter transition. */
-export const init = (id: string, kind: Kind, options: Readonly<{ isOpen?: boolean }> = {}): Model => ({
-	id,
-	kind,
-	isOpen: options.isOpen ?? false,
-	animation: initAnimation({ id: popupId(id), isShowing: options.isOpen ?? false }),
-})

@@ -15,7 +15,7 @@ import { Panel } from "@maple/views/kit/Panel"
 import { Skeleton, SkeletonList } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
-import { TextLinkButton } from "@maple/views/kit/TextLink"
+import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { LatencyValue } from "@maple/views/kit/Values"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
@@ -57,18 +57,8 @@ const ActivityRow = <M>(h: Html.H<M>, event: EventEntry, clock: Clock, onBranch:
 					.class("hidden shrink-0 text-2xs text-muted-foreground sm:inline")
 					.children(event.actorLogin),
 			event.url !== null &&
-				h.a
-					.attrs({
-						"aria-label": "Open in PlanetScale",
-						class: typographyClass({
-							tone: "muted",
-							hoverTone: "foreground",
-							className: "shrink-0",
-						}),
-						href: event.url,
-						rel: "noreferrer",
-						target: "_blank",
-					})
+				TextLink(h, { href: event.url, tone: "muted", className: "shrink-0" })
+					.attrs({ "aria-label": "Open in PlanetScale", rel: "noreferrer", target: "_blank" })
 					.children(Icon(h, "ExternalLinkIcon", { size: 12 })),
 			RelativeTime(h, {
 				value: event.occurredAt,
@@ -107,11 +97,8 @@ export const ActivitySection = <M>(
 				? h.p
 						.class("py-3 text-xs text-muted-foreground")
 						.children("No deploys or branch events in this window")
-				: h.ul
-						.attrs({
-							class: cn("flex flex-col", refreshingClass(isWaiting)),
-							"aria-busy": isWaiting ? "true" : undefined,
-						})
+				: VStack(h, { as: "ul", className: refreshingClass(isWaiting) })
+						.attrs({ "aria-busy": isWaiting ? "true" : undefined })
 						.children(...Arr.map(loaded, (event) => ActivityRow(h, event, clock, onBranch)))
 	return h.section.class("space-y-2").children(
 		SectionHeading(h, {

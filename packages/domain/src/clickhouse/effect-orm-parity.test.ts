@@ -105,10 +105,11 @@ const KNOWN_DIFFERENCES = {
 /**
  * Where the emitter keeps one period per table on purpose: self-managed inserts never stamp
  * `RetentionDays`, so a row-level TTL there reads the column default. Rewrites the rendered
- * row-level layout to that form; returns `undefined` for any other table.
+ * row-level layout to that form; returns `undefined` for any other table. A primary key may name
+ * an expression (`toStartOfHour(Bucket)` on `metric_resources`), so it is matched up to ORDER BY.
  */
 const ROW_RETENTION =
-	/PARTITION BY \(RetentionDays, (toDate\(\w+\))\) ((?:PRIMARY KEY \([^)]*\) )?ORDER BY .*) TTL toDate\(\w+\) \+ toIntervalDay\(RetentionDays\) SETTINGS ttl_only_drop_parts = 1$/
+	/PARTITION BY \(RetentionDays, (toDate\(\w+\))\) ((?:PRIMARY KEY \(.*?\) )?ORDER BY .*) TTL toDate\(\w+\) \+ toIntervalDay\(RetentionDays\) SETTINGS ttl_only_drop_parts = 1$/
 const asOnePeriod = (sql: string): string | undefined =>
 	Option.getOrUndefined(
 		Option.flatMap(

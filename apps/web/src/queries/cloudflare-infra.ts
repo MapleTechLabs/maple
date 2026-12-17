@@ -130,13 +130,6 @@ export class ReadCloudflarePlatform extends Query.Service<ReadCloudflarePlatform
 /** One Worker's outcomes, latencies and Durable Object calls; Try again retries it alone. */
 export const CloudflareDetailTag = Query.Tag("infra/cloudflare/detail")
 
-export class RetryCloudflareDetail extends Command.Service<RetryCloudflareDetail>()(
-	"infra/cloudflare/RetryDetail",
-	{ invalidates: () => [CloudflareDetailTag] },
-) {
-	static readonly layer = this.toLayer(() => Effect.void)
-}
-
 export class ReadCloudflareWorkerDetail extends Query.Service<ReadCloudflareWorkerDetail>()(
 	"maple/ReadCloudflareWorkerDetail",
 	{

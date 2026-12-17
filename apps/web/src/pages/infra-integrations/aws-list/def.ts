@@ -79,14 +79,24 @@ export const AwsListDef = Html.component({
 			query: ReadAwsFleet,
 			args: ({ props, queries }) => {
 				const window = windowFields(queries.window)
-				return window === undefined ? undefined : { orgId: props.context.orgId, ...window }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(window), (window) => ({
+						orgId: props.context.orgId,
+						...window,
+					})),
+				)
 			},
 		},
 		traced: {
 			query: ReadTracedServices,
 			args: ({ props, queries }) => {
 				const window = windowFields(queries.window)
-				return window === undefined ? undefined : { orgId: props.context.orgId, ...window }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(window), (window) => ({
+						orgId: props.context.orgId,
+						...window,
+					})),
+				)
 			},
 		},
 		// Sparklines follow the shown tab, so they wait for the fleet to name it.

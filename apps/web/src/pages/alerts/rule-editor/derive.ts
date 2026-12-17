@@ -1,6 +1,6 @@
 import { encodeJson } from "@maple/views/data/request-key"
 import { breachSideFor } from "@maple/alerting-core/tiers"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import type { AlertComparator, AlertDestinationDocument, AlertQueryTiming } from "@maple/domain/http"
 import {
 	buildRuleCreateParamsV2,
@@ -174,10 +174,11 @@ export const previewIdentityKey = (form: RuleForm): string => {
 		thresholds,
 		...evaluated
 	} = buildRuleCreateParamsV2(form)
-	const tiers =
-		thresholds === undefined
-			? undefined
-			: Arr.map(thresholds, ({ destination_ids: _ids, ...tier }) => tier)
+	const tiers = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(thresholds), (thresholds) =>
+			Arr.map(thresholds, ({ destination_ids: _ids, ...tier }) => tier),
+		),
+	)
 	return encodeJson({ ...evaluated, tiers })
 }
 

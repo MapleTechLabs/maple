@@ -9,7 +9,6 @@ import { IconButton } from "@maple/views/kit/IconButton"
 import { Input } from "@maple/views/kit/Input"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import type { FieldState } from "@maple/views/kit/field.helpers"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
 import type { EditorState } from "./editor-state"
 import type { EditorH } from "./editor"
@@ -47,7 +46,7 @@ export const thresholds = (h: EditorH, state: EditorState) =>
 							variant: "outline",
 							size: "icon",
 							label: "Remove threshold",
-							className: typographyClass({ tone: "muted", hoverTone: "foreground" }),
+							tone: "muted",
 						},
 						[Icon(h, "XmarkIcon")],
 					).on("click", Msg.ClickedRemoveThreshold({ index })),

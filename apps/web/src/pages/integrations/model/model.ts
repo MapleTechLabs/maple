@@ -23,22 +23,7 @@ import { Schema } from "effect"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { IntegrationsSearch } from "../../../route/search"
-import * as Dialog from "@maple/views/kit/dialog.helpers"
-import { ChatCardModel } from "./chat"
-import { CloudflareCardModel } from "../../infra-integrations/model/cloudflare/integration/cloudflare"
-import { GithubCardModel } from "./github"
-import { PrometheusCardModel } from "./prometheus"
-import { RailwayCardModel } from "../../infra-integrations/model/railway/integration/railway"
-import { LinearCardModel } from "./linear"
-import { PlanetscaleCardModel } from "../../infra-integrations/model/planetscale/integration/planetscale"
-import { GcpCardModel } from "../../infra-integrations/model/gcp/integration/gcp"
-import { AwsCardModel } from "../../infra-integrations/model/aws/integration/aws"
-import { SupabaseCardModel } from "../../infra-integrations/model/supabase/integration/supabase"
-import { SearchConsoleCardModel } from "./search-console"
-import { ConnectModel } from "./connect"
 import { HubFilter } from "./catalog"
-import { FleetCardModel } from "./fleet/fleet"
-import { VercelCardModel } from "../../infra-integrations/model/vercel/integration/vercel-schema"
 
 const keyed = <A, AI>(schema: Schema.Codec<A, AI>) => KeyedSchema(schema, LoadFailure)
 
@@ -76,23 +61,6 @@ export const Model = Schema.Struct({
 	/** The org's `dataSources` rollout flag, read with the session (the settings rail's tab). */
 	hasDataSources: Schema.Boolean,
 	filter: HubFilter,
-	/** The OAuth popup flow of the page's integration. */
-	connect: ConnectModel,
-	/** The page's disconnect confirmation and its in-flight flag (one integration shows at a time). */
-	disconnect: Schema.Struct({ dialog: Dialog.Model, isPending: Schema.Boolean }),
-	chatCard: ChatCardModel,
-	linearCard: LinearCardModel,
-	githubCard: GithubCardModel,
-	cloudflareCard: CloudflareCardModel,
-	prometheusCard: PrometheusCardModel,
-	railwayCard: RailwayCardModel,
-	vercelCard: VercelCardModel,
-	planetscaleCard: PlanetscaleCardModel,
-	gcpCard: GcpCardModel,
-	awsCard: AwsCardModel,
-	supabaseCard: SupabaseCardModel,
-	searchConsoleCard: SearchConsoleCardModel,
-	fleetCard: FleetCardModel,
 })
 
 export type Model = typeof Model.Type

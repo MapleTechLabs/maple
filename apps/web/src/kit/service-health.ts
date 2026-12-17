@@ -1,7 +1,7 @@
 import { anomalyAffectsServiceHealth } from "@maple/web-data/anomalies/format"
 import { AlertSignalType, type AnomalySignalType } from "@maple/domain/http"
 import { V2AnomalyServiceCount } from "@maple/domain/http/v2"
-import { Schema, Array as Arr } from "effect"
+import { Schema, Array as Arr, Option } from "effect"
 import { alertIncidentCauseLabel, anomalyDirection, type ServiceHealthCause } from "./service-health-rollup"
 
 // Service health inputs the overview and the services list share: the synced alert incidents, the
@@ -90,7 +90,10 @@ export const serviceHealthCauses = (
 			return {
 				severity: row.severity,
 				label: ANOMALY_LABEL.get(row.signal_type) ?? "",
-				...(metric === undefined ? undefined : { metric }),
+				...Option.match(Option.fromUndefinedOr(metric), {
+					onNone: () => undefined,
+					onSome: (metric) => ({ metric }),
+				}),
 				direction: anomalyDirection(row.signal_type),
 			}
 		},

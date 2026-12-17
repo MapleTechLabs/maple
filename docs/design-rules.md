@@ -7,6 +7,52 @@ The rules the dashboard (`apps/web`), Maple Local (`apps/local-ui`) and their ki
 `consistency-rules.mjs`, registered in `maple.mjs`). A rule you need to break gets a new token, not
 an exception at the call site.
 
+Run `bun run lint:ui` to check all four workspaces. The element rules follow local constants,
+relative imports, `@/`, `@maple/views/` and `@maple/ui/`, including aliases and re-exports. They
+read literal records and maps indexed by state, simple helpers (including early returns and
+switch arms), conditional classes, templates, concatenation, `cn` and arrays joined with a space.
+Each possible layout is checked separately. A row that switches to a grid can stay a raw element.
+
+Keep Tailwind utilities whole. For example, choose `active ? "bg-primary" : "bg-muted"` instead
+of interpolating a colour into a utility name. `maple/no-dynamic-utility` flags common utility
+names built from fragments, even when the suffix is unknown.
+
+`maple/style-states` checks assembled classes and inline declarations at builder calls, kit
+overrides, `styleText` calls and DOM writes. It can catch a slow fade in an error state or a
+hover style combined with a transition even when no scene renders that branch. The source
+analysis never executes the view. It bounds evaluation to 64 alternatives per expression,
+24 levels of nesting and 512 node visits. Unknown values can leave a state unresolved.
+
+`bun run lint:ui` also runs `bun run ui:variants:check`. It loads the kit's `*.styles.ts` modules
+and calls the exported `variants()` builders with defaults, each named choice and explicit
+`null` selections. It combines choices that affect interaction, motion or compound selectors.
+Keep new variant builders exported from a kit styles module so the check can discover them.
+
+For values known only when a view runs, the Vite plugin in `scripts/ui-runtime-plugin.mjs`
+checks classes and inline styles in development and Vitest. It checks Effect UI builder arguments,
+kit overrides and direct DOM writes against the shared token, motion and appearance rules. A
+violation fails the test after the view finishes rendering. Development logs the source location and
+rule once without printing runtime data. Production builds omit the plugin.
+
+In development the app root is also observed for inserted elements and changes to `class` and
+`style`. The Chromium project in `packages/views` observes the test document and drains pending
+changes at teardown. This catches writes from live updates and resize callbacks, including
+intermediate values replaced in one frame. It checks authored attributes, since computed
+styles resolve tokens to literal colours. The chart library's hidden canvas paint probe and
+its tooltip shell defaults have separate handling. The tooltip content is checked normally.
+
+Add a browser test for each new data or layout path. The log stream and donut chart tests
+exercise empty batches, refreshed data and fractional widths. Source instrumentation also
+checks for invalid numbers such as `NaNpx` before the browser drops the declaration.
+Runtime checks see only paths that run and do not inspect canvas pixels, iframe contents or
+shadow trees. Source rules still decide whether every branch can use a stack or typography component.
+Keep colours that represent data in the dedicated chart, picker, model-brand or public-page
+preview properties. Ordinary UI colours, including fixed vendor marks, use the theme tokens.
+`bun run check:tokens` also compares all 48 service identity colours to their canvas fallbacks.
+
+For stylesheets, `bun run ui:css:check` checks colours, shadows, radii, tracking, weights and explicit
+motion durations. The 300 ms limit applies to UI motion. Delays and looping loaders are separate.
+
 ## Build from the kit
 
 Pages compose the kit (`packages/views/src/kit`, each app's `src/kit`; index in
@@ -79,7 +125,8 @@ only shrink (`bun run ui:patterns:check` in CI).
 - A group, column or stat label is the `eyebrow` kit: sentence case, no tracking. Uppercase is for a
   machine tag (a badge `tag`, a log level, the `mono` eyebrow) and takes `tracking-caption` (0.08em)
   or `tracking-overline` (0.12em).
-- Tracking is a token. Display type may take `tracking-tight`; nothing else is spaced.
+- Display type may use `tracking-tight`. The account wordmark and headline use
+  `tracking-headline` (−0.03em). The italic Maple Air heading uses `tracking-italic-display` (−0.05em).
   Tailwind's `tracking-wide`, `-wider`, `-widest` are banned (`maple/tracking-tokens`).
 - Spacing moves in half steps (2px). A quarter step (`gap-0.75`, `pl-3.75`) is an odd pixel; when a
   pixel offset is the point (centring a dot on a text line, meeting a rail), write it from a scale
@@ -107,18 +154,20 @@ things that move: a popup or sheet entering, a chevron turning, a height opening
 Depth comes from surfaces and the hairline. The only shadows are tokens, colour included
 (`maple/no-raw-shadow` bans sizes, arbitrary values and `shadow-black/10`-style colours):
 
-| Utility                                           | Use                                                                   |
-| ------------------------------------------------- | --------------------------------------------------------------------- |
-| `shadow-raised`                                   | A control or card lifted off its surface                              |
-| `shadow-popup`                                    | Menus, popovers, selects, dialogs, sheets, toasts                     |
-| `shadow-float`                                    | A bar floating over its page (the `actionBar` pill), deep in dark     |
-| `shadow-control`                                  | A control's 1px highlight (a shade in light, a line of light in dark) |
-| `shadow-accent-start`                             | The current row's leading accent bar                                  |
-| `shadow-overflow-up`                              | A sticky footer over scrolled content                                 |
-| `shadow-rule-bottom`                              | A sticky table header's bottom rule                                   |
-| `shadow-backdrop-below`                           | The surface continued under a floating action bar                     |
-| `shadow-key`                                      | A keycap (`kbd`): ring, lit top edge, bottom lip, 1px drop            |
-| `inset-shadow-highlight` / `inset-shadow-pressed` | A filled button at rest / pressed                                     |
+| Utility                                                   | Use                                                                   |
+| --------------------------------------------------------- | --------------------------------------------------------------------- |
+| `shadow-raised`                                           | A control or card lifted off its surface                              |
+| `shadow-popup`                                            | Menus, popovers, selects, dialogs, sheets, toasts                     |
+| `shadow-float`                                            | A bar floating over its page (the `actionBar` pill), deep in dark     |
+| `shadow-control`                                          | A control's 1px highlight (a shade in light, a line of light in dark) |
+| `shadow-accent-start`                                     | The current row's leading accent bar                                  |
+| `shadow-overflow-up`                                      | A sticky footer over scrolled content                                 |
+| `shadow-rule-bottom`                                      | A sticky table header's bottom rule                                   |
+| `shadow-backdrop-below`                                   | The surface continued under a floating action bar                     |
+| `shadow-boot-scan`                                        | Glow on the loading indicator                                         |
+| `shadow-air-control`, `shadow-air-hud`, `shadow-air-card` | Maple Air controls, instruments and end card                          |
+| `shadow-key`                                              | A keycap (`kbd`): ring, lit top edge, bottom lip, 1px drop            |
+| `inset-shadow-highlight` / `inset-shadow-pressed`         | A filled button at rest / pressed                                     |
 
 A filled button (`default`, `destructive`) carries `before:bg-sheen`: the `--fill-sheen` gradient,
 a faint light falling from the top edge. It drops when the button is pressed or disabled. Nothing

@@ -7,8 +7,10 @@ import {
 	createMapleAwsOidcKey,
 	MapleDb,
 	mapleDbEnv,
+	MapleRegion,
 	MapleStack,
 	mapleWorkerProps,
+	REGION_INFRA,
 } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
@@ -28,7 +30,7 @@ import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCl
 import { matchesRollout, rolloutFor, seedPostMerge } from "./post-merge-cluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
-import { Cause, Clock, Config, ConfigProvider, Effect, Option, Ref, Schema } from "effect"
+import { Cause, Clock, Config, ConfigProvider, Effect, Option, Ref } from "effect"
 import { FetchHttpClient, HttpClient, HttpServerResponse } from "effect/http"
 import { pollersConfiguredEnv, preserveEmptyRolloutOverrides } from "./resources/env.ts"
 import { MAX_CONCURRENT_HOPS, POLLERS_CRONS, remainingDeadlineMs, scheduleFor } from "./schedule.ts"
@@ -137,8 +139,9 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 		// Register all four classes even when scheduling is off. Removing a class on
 		// rollback would destroy its namespace. Never read deployment config at plan time.
 		const environment = yield* Cloudflare.WorkerEnvironment
-		const region = globalThis.__ALCHEMY_RUNTIME__
-			? yield* Config.schema(Schema.Literals(["eu", "us"]), "MAPLE_REGION").pipe(
+		const jurisdiction = globalThis.__ALCHEMY_RUNTIME__
+			? yield* Config.schema(MapleRegion, "MAPLE_REGION").pipe(
+					Effect.map((region) => REGION_INFRA[region].storageJurisdiction),
 					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Worker config boundary
 					Effect.provide(workerEnvLayer(environment)),
 					// oxlint-disable-next-line maple/no-effect-or-die -- invalid region must never create unrestricted objects
@@ -148,7 +151,7 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 		// @effect-diagnostics-next-line experimentalApiUsage:off -- Cloudflare adapter pinned alongside Effect
 		const cluster = yield* AlchemyCloudflareCluster.make({
 			entities: [],
-			jurisdiction: region === "eu" ? "eu" : undefined,
+			jurisdiction,
 			layer: postMergeWorkflowLayer((wake, retrying) =>
 				Effect.gen(function* () {
 					if (!(yield* cronGateFor(environment)).enabled) return null

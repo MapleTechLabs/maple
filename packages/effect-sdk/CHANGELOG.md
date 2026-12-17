@@ -1,5 +1,52 @@
 # @maple-dev/effect-sdk
 
+## 0.19.0
+
+### Minor Changes
+
+- a51d6ec: The browser `Maple.layer` now runs the same engine as `MapleFlush.make`, scoped to the layer. It sends pending telemetry when the tab is hidden or closes, which the old layer did not, so the last seconds of a session are no longer lost. It still leaves the page's global error handlers and Web Vitals alone, and `OtlpExporter.Flusher` still flushes it.
+
+    - With `privacy.requireConsent`, metrics are now exported after the grant, counting only what was recorded since. A span that started before the grant is still never exported.
+    - `tracerExportInterval` and `loggerExportInterval` set one send interval (the shorter wins, default 5s). `shutdownTimeout` bounds the final flush.
+    - `maxBatchSize`, `maxQueueSize` and `metricsExportInterval` are deprecated and ignored: requests carry at most 1000 items, buffers hold 10,000 per signal, and metrics go out with spans and logs.
+
+- 282f7ba: Detect `VERCEL_ENV` and `NODE_ENV` before falling back to `"development"` when resolving `deployment.environment.name` (priority: `MAPLE_ENVIRONMENT` > `RAILWAY_ENVIRONMENT_NAME` > `DEPLOYMENT_ENV` > `VERCEL_ENV` > `NODE_ENV` > `"development"`). Deployments that set `NODE_ENV=production` without any of those higher-priority environment variables — and without an explicit `deployment.environment.name` resource attribute — now report `"production"` instead of `"development"`; set `MAPLE_ENVIRONMENT=development` to keep the previous label.
+- 7c967c4: The flushable presets (`MapleFlush.make`, the Cloudflare `make`) no longer let one refused batch block a signal:
+
+    - A 413 halves the request until only the oversized items are dropped; the rest still arrive.
+    - Any other permanent 4xx (not 408 or 429) drops the batch instead of retrying it ahead of newer telemetry forever. It is logged once per status.
+    - A `Retry-After` on a 429 or 5xx sets the cooldown (bounded to 1s..10min) instead of the fixed 60s.
+    - Requests carry at most 1000 items.
+
+    `onDrop` is now accepted by `MapleFlush.make` (server and client) and the Cloudflare `make`, and reports spans or log records dropped because a buffer was full or the endpoint refused them. Every `ExportDrop` now carries a `reason`, `"queue_full"` or `"rejected"`. A throwing `onDrop` no longer escapes into the export.
+
+- bab6a63: Add head sampling, more OpenTelemetry environment variables and baggage attributes. All of it is opt-in: with no new option or variable set, the SDK exports what it did before.
+
+    - `traceSampleRate` on `Maple.layer`, `MapleFlush.make` and the Cloudflare `make`: the share of new traces to export, `0` to `1`. The decision is made from the trace id where a trace starts, and a span that joins a trace follows that trace's decision. Kept traces carry the W3C threshold (`tracestate: ot=th:...`), so Maple weights them by the inverse of the rate.
+    - `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` set the same sampler on `Maple.layer` and `MapleFlush.make` when the option is not passed (`always_on`, `always_off`, `traceidratio` and their `parentbased_` forms).
+    - `OTEL_EXPORTER_OTLP_HEADERS` adds headers to the trace, log, metric and profile export requests when `OTEL_EXPORTER_OTLP_ENDPOINT` is the endpoint in use. They are ignored for any other endpoint, so a credential set for another backend is never sent to Maple. The SDK's own headers win, and an ingest key replaces an `Authorization` entry.
+    - `baggageAttributes` on every preset: an allowlist of W3C Baggage keys copied onto each span as attributes. On a server they are read from the `baggage` header of the request being served; baggage set through Effect's `HttpTraceContext.CurrentBaggage` (effect 4.1.8 or later) wins. Off by default.
+
+- 55821ce: Add `Maple.profilingLayer()` for Node.js and Bun. It exports CPU profiles and links samples to spans from your existing Effect tracer while preserving its context hook. Use `Maple.profilingLayer({ serviceName: "my-app" }).pipe(Layer.provideMerge(MyTracerLive))` to keep your current OpenTelemetry provider and exporters.
+
+### Patch Changes
+
+- 4f5589f: Apply the existing length limits to bigint values sent by JavaScript callers. Identity traits keep up to 256 decimal characters and event properties keep up to 1,024.
+- 2326ab7: Observable metrics registered with `Metric.registerUnsafe` now export from `MapleFlush.make` and the Cloudflare `make`. Effect's snapshot read them, but the presets dropped them because they never record an update. A sealed buffer reads them once, and never before consent.
+- 1b02280: `MapleFlush.make` and the Cloudflare `make` now encode metrics the way `Maple.layer` (Effect's `OtlpMetrics`) does, so the same metric reads the same in Maple whichever preset sent it:
+
+    - Metrics carry their unit (`unit` / `time_unit` attributes, mapped to `ms`, `s`, `By` and so on) and a `startTimeUnixNano` from when the SDK started.
+    - Bigint counters and gauges export as integers, exact past 2^53, instead of doubles.
+    - Series of one metric are data points of one OTLP metric rather than repeated metrics.
+    - A frequency metric names its value with the `key` attribute, as Effect does (it was `value`).
+    - Bigint resource attributes are no longer rounded, and `NaN` or `Infinity` values are sent as OTLP/JSON strings instead of `null`.
+
+- c5f0085: Keep queued spans, logs and retries from crossing a consent withdrawal. The Effect client also honors consent requirements enabled later by another Maple SDK on the page. Its background exporter drops records timestamped in the millisecond of a new grant because their timestamps alone cannot establish consent.
+
+    Browser shutdown now releases only the OpenTelemetry registrations Maple installed and closes the exporter even if the final batch fails.
+
+    The Effect SDK now uses the configured Effect clock for server event timestamps, warning cooldowns and CPU profile start times.
+
 ## 0.18.0
 
 ### Minor Changes

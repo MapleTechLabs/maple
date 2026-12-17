@@ -1296,15 +1296,6 @@ export function aiSessionFacetsQuery(): CHQuery<ColumnDefs, AiSessionFacetsOutpu
 /** The session measures the list's range filters read, by the name the list row gives each. */
 export type AiSessionDistributionMeasure = "durationMs" | "cost" | "totalTokens" | "llmCalls" | "toolCalls"
 
-export interface AiSessionDistributionsOutput {
-	readonly measure: AiSessionDistributionMeasure
-	/** Sessions per non-empty bucket, keyed by the bucket's floor in the
-	 *  measure's own unit — see `DISTRIBUTION_BUCKET_FLOORS` for the spacing. */
-	readonly buckets: Record<string, number>
-	readonly p50: number
-	readonly p95: number
-}
-
 /**
  * Where each measure's bucket starts, in SQL over the column of the same name:
  * log-spaced, because every one of these is heavy-tailed. The continuous two
@@ -1393,14 +1384,6 @@ export function aiSessionDistributionsQuery() {
 		.where(() => [value.gt(0)])
 		.groupBy("measure")
 		.format("JSON")
-}
-
-export interface AiSessionWindowOutput {
-	/** Warehouse datetime literals, already padded — feed them straight back in. */
-	readonly startTime: string
-	readonly endTime: string
-	/** Zero means no such session, which the bounds cannot say on their own. */
-	readonly spanCount: number
 }
 
 /**

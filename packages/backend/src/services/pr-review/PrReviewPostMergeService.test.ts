@@ -379,19 +379,15 @@ describe("post-merge workflow wakes", () => {
 		}).pipe(Effect.provide(layerFor(testDb, posted, { failOperations: false })))
 	})
 
-	it.effect("shadow predicts rollup readiness without claiming, settling, or posting", () => {
+	it.effect("retired shadow timers leave due rows to cron", () => {
 		const testDb = createTestDb(trackedDbs)
 		const posted: Array<string> = []
 		return Effect.gen(function* () {
 			yield* seedDueReview
 			const service = yield* PrReviewPostMergeService
 			const shadow = { ...wake, mode: "shadow" } as const
-			yield* TestClock.setTime(DEPLOYED_AT)
-			const readable = DEPLOYED_AT + 65 * 60_000
-			assert.equal(yield* service.wake(shadow), readable)
-			assert.deepStrictEqual(yield* rowState, { status: "waiting", after: MERGED_AT })
-			yield* TestClock.setTime(readable)
-			assert.isNull(yield* service.wake({ ...shadow, dueAt: readable }))
+			yield* TestClock.setTime(DEPLOYED_AT + 65 * 60_000)
+			assert.isNull(yield* service.wake(shadow))
 			assert.deepStrictEqual(yield* rowState, { status: "waiting", after: MERGED_AT })
 			assert.lengthOf(posted, 0)
 			yield* service.runTick

@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The response time chart with its availability strip, and the HTTP phase breakdown. */
+import { VStack } from "@maple/views/kit/Stack"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { medianOf } from "@maple/ui/lib/number"
 import { toEpochMs } from "@maple/ui/lib/time-format"
@@ -18,7 +19,6 @@ import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { chartFrameClass } from "@maple/views/kit/chart-frame.helpers"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { styleText } from "@maple/views/kit/style-text"
 import { Number as Num, DateTime, Array as Arr, Order, Record as Rec } from "effect"
 import { checkHealth } from "../../../kit/uptime/derive"
@@ -221,9 +221,8 @@ const AvailabilityStrip = (h: H, stats: CheckStats, timeZone: string) => {
 }
 
 const Busy = (h: H, v: UptimeView) =>
-	h.div.attrs({
+	VStack(h, { gap: "2", className: refreshingClass(v.isStatsRefreshing) }).attrs({
 		"aria-busy": v.isStatsRefreshing ? "true" : undefined,
-		class: cn(vstackClass({ gap: "2" }), refreshingClass(v.isStatsRefreshing)),
 	})
 
 /** P50, P95 and P99 over the picked window, from the monitor's check spans. */

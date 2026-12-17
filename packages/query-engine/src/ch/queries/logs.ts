@@ -2,7 +2,7 @@
 //
 // DSL-based query definitions for logs timeseries and breakdown.
 
-import { Number as Num, DateTime, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 import { finiteOrZero } from "./format"
 import { compileFnCall, subqueryExpr } from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
@@ -16,9 +16,9 @@ import { likeContains } from "../like"
 import { asDateTime64, exactDateTime64, orgIdParam, utcSecondsParam } from "../tables"
 import { parseUtc } from "../../datetime"
 import { finalizeTimeseries } from "./series-cap"
-import type { AttributeFilter } from "@maple/domain/query-engine"
+import type { AttributeFilter, AttributeFilterLeaf } from "@maple/domain/query-engine"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
-import { buildAttrFilterCondition } from "../../traces-shared"
+import { buildAttrFilterCondition, valueCondition } from "../../traces-shared"
 import type { AttributeIndexMode, LogBodySearchMode } from "../../capabilities"
 import { edgeCondition, utcInteriorConditions } from "./rollup-splice"
 import {
@@ -61,10 +61,44 @@ interface LogsQueryOpts {
 	bodySearchMode?: LogBodySearchMode
 }
 
+/** The OpenTelemetry attribute spelling of the instrumentation scope, which `logs` keeps as columns. */
+const LOG_SCOPE_COLUMNS = {
+	"otel.scope.name": "ScopeName",
+	"otel.scope.version": "ScopeVersion",
+} satisfies Record<string, string>
+
+const scopeColumnOf = (key: string): Option.Option<CH.Expr<string>> =>
+	Option.map(Rec.get<string, string>(LOG_SCOPE_COLUMNS, key), (name) => CH.dynamicColumn(name))
+
+/** One predicate on a scope column: the map builder's modes, with no map index to prefilter on. */
+const scopeColumnCondition = (column: CH.Expr<string>, af: AttributeFilterLeaf): CH.Condition => {
+	// A column holds one value, so membership is equality, as it is for a span field.
+	const scalar: AttributeFilterLeaf = af.mode === "has" ? { ...af, mode: "equals" } : af
+	const positive = scalar.mode === "exists" ? column.neq("") : valueCondition(column, scalar)
+	return af.negated ? CH.not(positive) : positive
+}
+
+const logAttributeLeafCondition = (af: AttributeFilterLeaf, indexMode: AttributeIndexMode | undefined) =>
+	Option.match(scopeColumnOf(af.key), {
+		onNone: () => buildAttrFilterCondition(af, "LogAttributes", indexMode),
+		onSome: (column) => scopeColumnCondition(column, af),
+	})
+
+/** A log attribute filter. `otel.scope.*` keys read the scope columns, inside an OR group too. */
+const logAttributeCondition = (filter: AttributeFilter, indexMode: AttributeIndexMode | undefined) => {
+	const { or, ...first } = filter
+	const members = [first, ...(or ?? [])]
+	if (!Arr.some(members, (member) => Option.isSome(scopeColumnOf(member.key))))
+		return buildAttrFilterCondition(filter, "LogAttributes", indexMode)
+	if (members.length === 1) return logAttributeLeafCondition(first, indexMode)
+	// One flat OR without index prefilters, as the map builder emits for a group.
+	return CH.or(...Arr.map(members, (member) => logAttributeLeafCondition(member, "none")))
+}
+
 function logAttributeConditions(opts: LogsQueryOpts): CH.Condition[] {
 	return [
 		...Arr.map(opts.attributeFilters ?? [], (filter) =>
-			buildAttrFilterCondition(filter, "LogAttributes", opts.attributeIndexMode),
+			logAttributeCondition(filter, opts.attributeIndexMode),
 		),
 		...Arr.map(opts.resourceAttributeFilters ?? [], (filter) =>
 			buildAttrFilterCondition(filter, "ResourceAttributes", opts.attributeIndexMode),
@@ -670,6 +704,9 @@ export interface LogsListOutput {
 	readonly body: string
 	readonly traceId: string
 	readonly spanId: string
+	/** The instrumentation scope that emitted the record; empty when the SDK named none. */
+	readonly scopeName: string
+	readonly scopeVersion: string
 	readonly recordIdentity: string
 	readonly logAttributes: string
 	readonly resourceAttributes: string
@@ -828,6 +865,8 @@ export function logsListQuery(
 			body: $.Body,
 			traceId: $.TraceId,
 			spanId: $.SpanId,
+			scopeName: $.ScopeName,
+			scopeVersion: $.ScopeVersion,
 			recordIdentity: logRecordIdentity($),
 			logAttributes: CH.toJSONString($.LogAttributes),
 			resourceAttributes: CH.toJSONString($.ResourceAttributes),
@@ -872,6 +911,8 @@ export function getLogByKeyQuery(opts: LogByKeyOpts) {
 			body: $.Body,
 			traceId: $.TraceId,
 			spanId: $.SpanId,
+			scopeName: $.ScopeName,
+			scopeVersion: $.ScopeVersion,
 			recordIdentity: logRecordIdentity($),
 			logAttributes: CH.toJSONString($.LogAttributes),
 			resourceAttributes: CH.toJSONString($.ResourceAttributes),
@@ -890,13 +931,6 @@ export function getLogByKeyQuery(opts: LogByKeyOpts) {
 		])
 		.limit(1)
 		.format("JSON")
-}
-
-export interface ErrorRateByServiceOutput {
-	readonly serviceName: string
-	readonly totalLogs: number
-	readonly errorLogs: number
-	readonly errorRate: number
 }
 
 export function errorRateByServiceQuery() {

@@ -12,7 +12,6 @@ import { Panel } from "@maple/views/kit/Panel"
 import { Spinner } from "@maple/views/kit/Spinner"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import {
 	getLegacyPlanInfo,
@@ -124,7 +123,8 @@ const CheckoutReturnPanel = (h: H, ctx: BillingCtx) => {
 			return [
 				Panel(h, {
 					tone: "muted",
-					className: typographyClass({ size: "sm", tone: "muted", className: "px-4 py-3" }),
+					text: "sm-muted",
+					className: "px-4 py-3",
 				})
 					.attr("role", "status")
 					.children(

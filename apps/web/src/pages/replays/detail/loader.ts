@@ -370,7 +370,11 @@ export const neededFailure = (model: Model): LoadFailure | null => {
 export const retryAt = (model: Model, offsetMs: number): Model => {
 	const chunks = chunksOf(model)
 	const target = chunkAtOffset(chunks, offsetMs)
-	const anchor = target === undefined ? undefined : checkpointAtOrBefore(chunks, target.chunk_seq)
+	const anchor = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(target), (target) =>
+			checkpointAtOrBefore(chunks, target.chunk_seq),
+		),
+	)
 	const cleared: Model = {
 		...model,
 		loader: { ...model.loader, failedRanges: [], backgroundFailure: null },

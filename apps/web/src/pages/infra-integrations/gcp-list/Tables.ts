@@ -19,10 +19,9 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { textLinkClass } from "@maple/views/kit/text-link.helpers"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import { gcpQueryInsightsConsoleUrl, gcpSqlEngine, gcpSqlSize } from "../model/gcp/cloud-sql-signals"
 import {
 	GCP_DATABASE_RULES,
@@ -53,7 +52,7 @@ import {
 	DataTable,
 	DataTableEmpty,
 	NUMERIC_CELL,
-	ROW_LINK_CLASS,
+	DataTableRowLink,
 	SkeletonRows,
 } from "../../../kit/DataTable"
 import { MetaLine } from "../../../kit/InfraRowParts"
@@ -374,14 +373,12 @@ const quotaText = (value: number | undefined) => {
 }
 
 const quotaCell = (h: H, value: number | undefined, hidden?: string) =>
-	h.div
-		.class(cn("flex w-20 flex-col items-end gap-1", hidden))
-		.children(
-			h.span
-				.class(cn(typographyClass({ size: "xs", numeric: true }), quotaText(value)))
-				.children(value === undefined ? EMPTY_VALUE : formatPercentColumn(value)),
-			Meter(h, { value: value ?? 0, tone: quotaTone(value ?? 0), className: "w-14" }),
-		)
+	VStack(h, { align: "end", gap: "1", className: cn("w-20", hidden) }).children(
+		h.span
+			.class(cn(typographyClass({ size: "xs", numeric: true }), quotaText(value)))
+			.children(value === undefined ? EMPTY_VALUE : formatPercentColumn(value)),
+		Meter(h, { value: value ?? 0, tone: quotaTone(value ?? 0), className: "w-14" }),
+	)
 
 const replicasItem = (h: H, row: GcpDatabaseRow): MetaItem => {
 	if (row.replicas.length === 0) {
@@ -406,7 +403,7 @@ const replicasItem = (h: H, row: GcpDatabaseRow): MetaItem => {
 
 const databaseMeta = (h: H, row: GcpDatabaseRow, showProject: boolean): ReadonlyArray<MetaItem> => [
 	gcpSqlEngine(row.engine ?? null),
-	row.instance === undefined ? undefined : gcpSqlSize(row.instance),
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(row.instance), gcpSqlSize)),
 	replicasItem(h, row),
 	...placeItems(row, showProject),
 ]
@@ -501,10 +498,8 @@ const databasesFooter = (h: H, rows: ReadonlyArray<GcpDatabaseRow>): ReadonlyArr
 			),
 			HStack(h, { align: "stretch", wrap: true, as: "span", className: "gap-x-4" }).children(
 				...Arr.map(off, (row) =>
-					h.a
-						.class(textLinkClass())
+					TextLink(h, { href: gcpQueryInsightsConsoleUrl(row.project ?? "", row.name) })
 						.attrs({
-							href: gcpQueryInsightsConsoleUrl(row.project ?? "", row.name),
 							rel: "noreferrer",
 							target: "_blank",
 						})
@@ -579,15 +574,10 @@ export const serviceTableLoading = (h: H, service: GcpInfraServiceId) =>
 		genericHead(h, service),
 		SkeletonRows(h, 5, () => [
 			dotLane(h),
-			h.div
-				.class(cn(GENERIC_NAME, hstackClass({ gap: "3" })))
-				.children(
-					Skeleton(h, { className: "size-7 shrink-0 rounded-md" }),
-					h.div(
-						Skeleton(h, { className: "h-4 w-40" }),
-						Skeleton(h, { className: "mt-1.5 h-3 w-28" }),
-					),
-				),
+			HStack(h, { gap: "3", className: GENERIC_NAME }).children(
+				Skeleton(h, { className: "size-7 shrink-0 rounded-md" }),
+				h.div(Skeleton(h, { className: "h-4 w-40" }), Skeleton(h, { className: "mt-1.5 h-3 w-28" })),
+			),
 			...Arr.map(GCP_INFRA_COLUMNS[service], () => Skeleton(h, { className: cn("h-3", VALUE_WIDTH) })),
 		]),
 	)
@@ -620,42 +610,39 @@ export const serviceTable = (
 					),
 				})
 
-				return h.a
-					.class(ROW_LINK_CLASS)
-					.attr("href", workloadHref(service, row.keys, ctx.timeSearch))
-					.children(
-						healthDot(h, spec, rowHealth(GCP_WORKLOAD_RULES, row)),
-						h.div.class(cn(GENERIC_NAME, hstackClass({ gap: "3" }))).children(
-							GcpServiceIcon(h, { service }),
-							h.div.class("min-w-0 flex-1").children(
-								Typography(h, {
-									size: "xs",
-									tone: "foreground",
-									weight: "medium",
-									mono: true,
-									truncate: true,
-									as: "div",
-									className: "group-hover:text-primary",
-								}).children(row.name),
-								line,
-							),
+				return DataTableRowLink(h, workloadHref(service, row.keys, ctx.timeSearch)).children(
+					healthDot(h, spec, rowHealth(GCP_WORKLOAD_RULES, row)),
+					HStack(h, { gap: "3", className: GENERIC_NAME }).children(
+						GcpServiceIcon(h, { service }),
+						h.div.class("min-w-0 flex-1").children(
+							Typography(h, {
+								size: "xs",
+								tone: "foreground",
+								weight: "medium",
+								mono: true,
+								truncate: true,
+								as: "div",
+								className: "group-hover:text-primary",
+							}).children(row.name),
+							line,
 						),
-						...Arr.map(columns, (column, index) =>
-							h.div
-								.class(
-									cn(
-										typographyClass({
-											size: "xs",
-											numeric: true,
-											className: "text-right",
-										}),
-										VALUE_WIDTH,
-										valueClass(column, row.workload.values[index]),
-									),
-								)
-								.children(formatGcpValue(column.format, row.workload.values[index])),
-						),
-					)
+					),
+					...Arr.map(columns, (column, index) =>
+						h.div
+							.class(
+								cn(
+									typographyClass({
+										size: "xs",
+										numeric: true,
+										className: "text-right",
+									}),
+									VALUE_WIDTH,
+									valueClass(column, row.workload.values[index]),
+								),
+							)
+							.children(formatGcpValue(column.format, row.workload.values[index])),
+					),
+				)
 			}),
 			emptyMessage,
 		),

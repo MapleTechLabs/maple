@@ -7,9 +7,8 @@ import { Array as Arr, Effect, Layer, Option } from "effect"
 import { overviewOf } from "../../integrations/model/derive"
 import { defaultSourceName } from "../model/kit/platforms"
 import * as Rules from "../model/kit/rules"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ListSources } from "../../../queries/sources"
 import { INTEGRATIONS_NOW } from "../../integrations/fixture-data"
@@ -100,22 +99,22 @@ export const connectFixtureData = (c: ConnectCase) => {
 	)
 }
 
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const connectFixtureLayer = (c: ConnectCase) =>
-	Layer.mergeAll(
-		connectFixtureData(c),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The page's props at the case's route, in `orgId` at UTC on a desktop viewport. */
 export const connectFixtureProps = (orgId: string, c: ConnectCase): ConnectProps => ({
 	search: {
-		...(c.platform !== undefined && { platform: c.platform }),
-		...(c.integration !== undefined && { integration: c.integration }),
+		...Option.match(Option.fromUndefinedOr(c.platform), {
+			onNone: () => undefined,
+			onSome: (platform) => ({ platform }),
+		}),
+		...Option.match(Option.fromUndefinedOr(c.integration), {
+			onNone: () => undefined,
+			onSome: (integration) => ({ integration }),
+		}),
 	},
-	...(c.host !== undefined && { host: c.host }),
+	...Option.match(Option.fromUndefinedOr(c.host), {
+		onNone: () => undefined,
+		onSome: (host) => ({ host }),
+	}),
 	context: fixtureNativeContext({ orgId, timeZone: "UTC", requiresSession: c.grants !== undefined }),
 	media: DESKTOP_MEDIA,
 })

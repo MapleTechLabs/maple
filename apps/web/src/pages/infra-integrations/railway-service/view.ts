@@ -4,6 +4,7 @@
 import type { Html } from "effect/ui/html"
 import { formatBytes, formatPercent } from "@maple/ui/lib/format"
 import type * as Chart from "@maple/views/charts/chart"
+import type { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -94,6 +95,7 @@ export type ChartsInputs<M> = Readonly<{
 	initChart: Chart.Model
 	timeZone: string
 	onChart: (chartId: string, message: Chart.Message) => M
+	onLinkedCursor: (message: LinkedCursorMessage) => M
 	onRetry: M
 }>
 
@@ -110,6 +112,7 @@ export const Charts = <M>(h: Html.H<M>, inputs: ChartsInputs<M>) => {
 					models: inputs.charts,
 					initChart: inputs.initChart,
 					onChart: inputs.onChart,
+					onLinkedCursor: inputs.onLinkedCursor,
 					theme,
 					timeZone: inputs.timeZone,
 					isWaiting,

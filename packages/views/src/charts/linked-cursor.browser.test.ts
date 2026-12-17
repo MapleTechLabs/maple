@@ -1,6 +1,6 @@
 import { Effect, Fiber, Stream } from "effect"
 import { describe, expect, test } from "vitest"
-import { type ChartRange, linkedCursorStream } from "./linked-cursor"
+import { type ChartRange, encodeLinkedReadout, linkedCursorStream } from "./linked-cursor"
 
 const HOUR = 3_600_000
 /** The plot's box on screen: 500px wide from x=100, over a ten-hour axis. */
@@ -156,5 +156,107 @@ describe("linked zoom gesture", () => {
 			plot.dispatchEvent(new MouseEvent("click", { bubbles: true }))
 		})
 		expect(clicks).toEqual(["plain"])
+	})
+})
+
+describe("linked synced readouts", () => {
+	const setUpReadouts = () => {
+		const encoded = encodeLinkedReadout([
+			{ ms: 2 * HOUR, value: "42%", subline: "3.4 / 8 cores" },
+			{ ms: 4 * HOUR, value: "78%", subline: "6.2 / 8 cores" },
+		])
+		const group = document.createElement("div")
+		group.innerHTML = `
+			<span data-linked-cursor-time></span>
+			<div data-linked-readout='${encoded}'>
+				<div data-default-slot><span data-default-val>61%</span></div>
+				<div data-live-slot>
+					<span data-linked-readout-value></span>
+					<span data-linked-readout-subline></span>
+				</div>
+			</div>
+			<div data-linked-cursor-chart="cpu">
+				<div data-chart-plot data-chart-time-axis="0,${10 * HOUR},0,500"></div>
+				<div data-linked-cursor-overlay="cpu">
+					<div data-linked-cursor-line></div>
+					<div data-linked-zoom-band></div>
+					<span data-linked-zoom-label></span>
+				</div>
+			</div>
+			<div data-linked-cursor-chart="empty">
+				<div data-chart-plot></div>
+				<div data-linked-cursor-overlay="empty">
+					<div data-linked-cursor-line></div>
+				</div>
+			</div>`
+		document.body.append(group)
+		const find = (selector: string) =>
+			group.querySelector<HTMLElement>(selector) ?? document.createElement("div")
+		const plot = Object.assign(find('[data-linked-cursor-chart="cpu"] [data-chart-plot]'), {
+			getBoundingClientRect: () => PLOT_BOX,
+		})
+		const emptyPlot = Object.assign(find('[data-linked-cursor-chart="empty"] [data-chart-plot]'), {
+			getBoundingClientRect: () => PLOT_BOX,
+		})
+		return {
+			group,
+			plot,
+			emptyPlot,
+			timeBadge: find("[data-linked-cursor-time]"),
+			readout: find("[data-linked-readout]"),
+			defaultVal: find("[data-default-val]"),
+			liveVal: find("[data-linked-readout-value]"),
+			liveSubline: find("[data-linked-readout-subline]"),
+		}
+	}
+
+	test("hover updates live readout and snapped time without detaching default text nodes, and leave/drag/empty-axis clear cleanly", async () => {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const parts = setUpReadouts()
+				const defaultTextNode = parts.defaultVal.firstChild
+				const fiber = yield* Effect.forkChild(
+					Stream.runDrain(
+						linkedCursorStream<ChartRange | null>(parts.group, null, {
+							timeZone: "UTC",
+							selected: (range) => range,
+						}),
+					),
+				)
+				yield* Effect.sleep(10)
+
+				// Hover near 4h (x=310 => 4.2h, snaps to 4h bucket: 78% and 4:00 AM UTC).
+				parts.plot.dispatchEvent(pointer("pointermove", 310, "mouse", 0))
+				expect(parts.readout.getAttribute("data-hovering")).toBe("true")
+				expect(parts.liveVal.textContent).toBe("78%")
+				expect(parts.liveSubline.textContent).toBe("6.2 / 8 cores")
+				expect(parts.timeBadge.textContent).toContain("4:00")
+				// Renderer-owned default Text node stays attached and untouched.
+				expect(parts.defaultVal.firstChild).toBe(defaultTextNode)
+				expect(parts.defaultVal.textContent).toBe("61%")
+
+				// Hovering a plot without a time axis clears the stale readout & time badge.
+				parts.emptyPlot.dispatchEvent(pointer("pointermove", 310, "mouse", 0))
+				expect(parts.readout.hasAttribute("data-hovering")).toBe(false)
+				expect(parts.timeBadge.textContent).toBe("")
+
+				// Hover again, then drag: drag start hides hover readouts.
+				parts.plot.dispatchEvent(pointer("pointermove", 200, "mouse", 0))
+				expect(parts.readout.getAttribute("data-hovering")).toBe("true")
+				expect(parts.liveVal.textContent).toBe("42%")
+				parts.plot.dispatchEvent(pointer("pointerdown", 200))
+				parts.plot.dispatchEvent(pointer("pointermove", 320))
+				expect(parts.readout.hasAttribute("data-hovering")).toBe(false)
+				expect(parts.timeBadge.textContent).toBe("")
+				parts.plot.dispatchEvent(pointer("pointerup", 320))
+
+				// Simulate Effect UI patching its held Text node after hover/leave/drag.
+				if (defaultTextNode instanceof Text) defaultTextNode.data = "91%"
+				expect(parts.defaultVal.textContent).toBe("91%")
+
+				yield* Fiber.interrupt(fiber)
+				parts.group.remove()
+			}),
+		)
 	})
 })

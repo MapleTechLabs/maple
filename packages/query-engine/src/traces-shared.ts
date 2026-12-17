@@ -17,6 +17,7 @@ export {
 } from "@maple/query-client/traces-shared"
 
 import * as CH from "@maple-dev/effect-orm/expr"
+import { DATAPOINT_ATTRIBUTE_SPELLINGS } from "@maple/domain/infra-rollup"
 import { normalizedSpanNameExpr } from "@maple/domain/tinybird/span-display-name"
 import { currentThenDeprecated, deprecatedThenCurrent, semconvSpellings } from "@maple/domain/semconv"
 import * as T from "@maple-dev/effect-orm/clickhouse"
@@ -62,13 +63,30 @@ const RESOURCE_SEMCONV_ALIASES = {
 	"deployment.environment.name": DEPLOYMENT_ENV_KEYS,
 } satisfies Spellings
 
-// Log attributes carry the span keys (`http.*`, `db.*`, `url.*`); datapoint labels and event props do not.
+// Log attributes carry the span keys (`http.*`, `db.*`, `url.*`); `Attributes` is product-event props as
+// well as datapoint labels, so its host-key spellings are opted into by the metrics reader only.
 const SEMCONV_ALIASES_BY_MAP = {
 	SpanAttributes: SPAN_SEMCONV_ALIASES,
 	LogAttributes: SPAN_SEMCONV_ALIASES,
 	ResourceAttributes: RESOURCE_SEMCONV_ALIASES,
 	Attributes: {},
 } satisfies Record<AttributeMapName, Spellings>
+
+/** A datapoint label read in every spelling, the typed key first, as a filter on it reads it. */
+export const datapointAttributeExpr = (
+	attributes: { readonly get: (key: string) => CH.Expr<string> },
+	key: string,
+): CH.Expr<string> => {
+	const keys = Option.getOrElse(Rec.get(DATAPOINT_ATTRIBUTE_SPELLINGS, key), () => Arr.of(key))
+	return Arr.reduceRight(
+		Arr.initNonEmpty(keys),
+		attributes.get(Arr.lastNonEmpty(keys)),
+		(expr, spelling) => {
+			const candidate = attributes.get(spelling)
+			return CH.if_(candidate.neq(""), candidate, expr)
+		},
+	)
+}
 
 /** A span field filter with its values in the stored spelling. Substring matches keep the text as typed. */
 const storedSpanFieldFilter = (field: SpanField, af: AttributeFilter): AttributeFilter =>
@@ -137,7 +155,7 @@ export const jsonArrayElements = (value: CH.Expr<string>): CH.Expr<ReadonlyArray
 	)`arrayMap(x -> if(startsWith(x, '"'), JSONExtractString(x), x), JSONExtractArrayRaw(${value}))`
 
 /** The predicate a filter puts on one string value. `exists` depends on where the value lives. */
-function valueCondition(colExpr: CH.Expr<string>, af: AttributeFilter): CH.Condition {
+export function valueCondition(colExpr: CH.Expr<string>, af: AttributeFilter): CH.Condition {
 	const value = af.value ?? ""
 	if (af.mode === "contains") return CH.positionCaseInsensitive(colExpr, CH.lit(value)).gt(0)
 	if (af.mode === "has") return CH.has(jsonArrayElements(colExpr), CH.lit(value))
@@ -177,6 +195,8 @@ export function buildAttrFilterCondition(
 	af: AttributeFilter,
 	mapName: AttributeMapName,
 	requestedIndexMode: AttributeIndexMode = "none",
+	/** Overrides the map's own spellings: metrics pass the host datapoint keys' (`DATAPOINT_ATTRIBUTE_SPELLINGS`). */
+	spellings: Spellings = SEMCONV_ALIASES_BY_MAP[mapName],
 ): CH.Condition {
 	// An `(a OR b)` group. Each member keeps its own exact predicate; the index
 	// prefilters are skipped, since an OR of per-member candidates is no narrower
@@ -185,7 +205,9 @@ export function buildAttrFilterCondition(
 		const { or, ...first } = af
 		// One flat OR: a chained `.or()` per member nests past ClickHouse's max_parser_depth.
 		return CH.or(
-			...Arr.map([first, ...or], (member) => buildAttrFilterCondition(member, mapName, "none")),
+			...Arr.map([first, ...or], (member) =>
+				buildAttrFilterCondition(member, mapName, "none", spellings),
+			),
 		)
 	}
 	const spanField = mapName === "SpanAttributes" ? spanFieldOf(af.key) : Option.none()
@@ -201,7 +223,7 @@ export function buildAttrFilterCondition(
 	// Other maps have no span fields, so their keys are read as written.
 	const attributeKey = mapName === "SpanAttributes" ? attributeOfFilterKey(af.key) : af.key
 	const keys: Arr.NonEmptyReadonlyArray<string> = Option.getOrElse(
-		Rec.get<string, Arr.NonEmptyReadonlyArray<string>>(SEMCONV_ALIASES_BY_MAP[mapName], attributeKey),
+		Rec.get<string, Arr.NonEmptyReadonlyArray<string>>(spellings, attributeKey),
 		() => Arr.of(attributeKey),
 	)
 	const colExpr: CH.Expr<string> = coalescedMapGet(mapExpr, keys)

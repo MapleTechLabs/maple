@@ -3,7 +3,7 @@
 import type { FrameOptions } from "./tile-shell"
 import type { TileContext, TileWidget } from "./tiles"
 import { interpolateDisplayText } from "@maple/query-client"
-import { String as Str } from "effect"
+import { String as Str, Option } from "effect"
 import { widgetTimeRangeLabel } from "./time-range-label"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 
@@ -17,9 +17,11 @@ export const titleOf = <M>(ctx: TileContext<M>, title: string | undefined, fallb
 
 /** A tile pinned to its own window labels it in the header. */
 export const timeRangeLabelOf = <M>(ctx: TileContext<M>, widget: Widget): string | undefined =>
-	widget.timeRange === undefined
-		? undefined
-		: widgetTimeRangeLabel(widget.timeRange, ctx.timeZone, ctx.nowMs ?? 0)
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(widget.timeRange), (timeRange) =>
+			widgetTimeRangeLabel(timeRange, ctx.timeZone, ctx.nowMs ?? 0),
+		),
+	)
 
 /** The widget's description with dashboard variables filled in, or `undefined` when blank. */
 export const descriptionOf = <M>(

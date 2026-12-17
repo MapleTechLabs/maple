@@ -2,7 +2,6 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The review sheet on fixture data, for its tests, its hosts' tests and lab entries. */
 import { Effect, Layer } from "effect"
-import { Outbox } from "../../../outbox"
 import {
 	GetCodeReviewDetail,
 	ListCodeReviewCiRuns,
@@ -10,7 +9,7 @@ import {
 } from "../../../queries/code-review"
 import type { Answer } from "../analytics/states"
 import { NOW, ORG } from "../fixture-data"
-import { RefreshReviewCiRuns, RefreshReviewDetail, type ReviewSheetProps } from "./def"
+import type { ReviewSheetProps } from "./def"
 import { REVIEW } from "./fixture-data"
 import type { SheetAnswers } from "./states"
 
@@ -25,15 +24,6 @@ export const sheetFixtureData = (answers: SheetAnswers) =>
 		GetCodeReviewDetail.toLayer(() => answer(answers.detail)),
 		ReadCodeReviewSheetClock.toLayer(() => Effect.succeed(NOW)),
 		ListCodeReviewCiRuns.toLayer(() => answer(answers.runs)),
-	)
-
-/** Every service the sheet needs alone. */
-export const sheetFixtureLayer = (answers: SheetAnswers) =>
-	Layer.mergeAll(
-		sheetFixtureData(answers),
-		RefreshReviewDetail.toLayer(() => Effect.void),
-		RefreshReviewCiRuns.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The sheet open on the fixture review in UTC. */

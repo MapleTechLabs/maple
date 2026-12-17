@@ -33,9 +33,11 @@ import { type ChartSkeletonVariant } from "@maple/views/kit/chart-skeleton.helpe
 import { type ChartCategory, chartCategoryOf } from "../model/kit/chart-registry"
 import { chartRuntimeFailedState, headerLegendState, widgetEmptyState, widgetFrame } from "./tile-shell"
 import type { TileContext, TileWidget } from "./tiles"
+import { PlotLayers } from "../../../kit/ServiceMetricsGrid"
+import { type PlottedOverlays, plottedOverlays } from "./tile-overlay-view"
 import { frame } from "./tiles-frame"
 import { isServiceChart, serviceChart, serviceLegend } from "./tiles-service"
-import { Number as Num, Array as Arr, Predicate, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Option, Predicate, Record as Rec } from "effect"
 import { dataSourceEndpoint, PRODUCT_EVENTS_FUNNEL_ENDPOINT } from "@maple/widgets/dashboard"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -156,6 +158,52 @@ const axisSpecOf = (widget: Widget, theme: ThemeColors): TimeseriesAxisSpec => (
 	fitYAxisToData: widget.display.yAxis?.fitYAxisToData === true,
 })
 
+/** What the surface's overlays reserve and draw on this tile's plot; none on a tile that carries none. */
+const plottedOf = <M>(
+	h: Html.H<M>,
+	ctx: TileContext<M>,
+	widget: Widget,
+	data: Rows,
+	nowMs: number,
+): Option.Option<PlottedOverlays<M>> =>
+	Option.map(Option.fromUndefinedOr(ctx.overlays), (overlays) =>
+		plottedOverlays(h, {
+			overlays,
+			rows: primitiveRows(data),
+			scope: widget.id,
+			unit: widget.display.unit,
+			timeZone: ctx.timeZone,
+			nowMs,
+		}),
+	)
+
+/** Exemplars stretch the y axis's soft top; a soft top the widget set itself is never lowered. */
+export const stretchedAxis = (axis: TimeseriesAxisSpec, softMax: number | undefined): TimeseriesAxisSpec =>
+	softMax === undefined
+		? axis
+		: { ...axis, softMax: Num.ReducerMax.combine(softMax, axis.softMax ?? softMax) }
+
+const softMaxOf = <M>(plotted: Option.Option<PlottedOverlays<M>>): number | undefined =>
+	Option.getOrUndefined(Option.flatMapNullishOr(plotted, (drawn) => drawn.softMax))
+
+const marginTopOf = <M>(plotted: Option.Option<PlottedOverlays<M>>): number | undefined =>
+	Option.getOrUndefined(Option.flatMapNullishOr(plotted, (drawn) => drawn.marginTop))
+
+/**
+ * The layers sit beside the chart, in a box the chart fills, so the plot geometry lines up as is.
+ * A tile that reads overlays has the box from its first render: a late answer never remounts the chart.
+ */
+const withOverlays = <M>(
+	h: Html.H<M>,
+	ctx: TileContext<M>,
+	plotted: Option.Option<PlottedOverlays<M>>,
+	chart: View.Content<M>,
+): View.Content<M> =>
+	Option.match(plotted, {
+		onNone: () => chart,
+		onSome: (drawn) => PlotLayers(h, chart, drawn.layers(ctx.chart)),
+	})
+
 const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render: Render) => {
 	const display = widget.display
 	const presentation = display.chartPresentation
@@ -171,46 +219,63 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 		case "line":
 		case "area": {
 			if (theme === null || ctx.nowMs === null) return ChartSkeleton(h, render.category)
-			return AreaChart(h, {
-				...common,
-				chartId: widget.id,
-				data: primitiveRows(data),
-				theme,
-				unit: display.unit,
-				rateBasis: rateBasisOf(widget.dataSource),
-				timeZone: ctx.timeZone,
-				nowMs: ctx.nowMs,
-				className,
-				showTooltip: tooltip !== "hidden",
-				legend: render.legend ?? "hidden",
-				mark: render.category,
-				...(render.category === "area" ? { stacked: display.stacked === true } : undefined),
-				curveType: display.curveType === "monotone" ? "monotone" : "linear",
-				...(presentation?.showPoints === undefined
-					? undefined
-					: { showPoints: presentation.showPoints }),
-				seriesStats: presentation?.seriesStats === true,
-				axis: axisSpecOf(widget, theme),
-			})
+			const plotted = plottedOf(h, ctx, widget, data, ctx.nowMs)
+			return withOverlays(
+				h,
+				ctx,
+				plotted,
+				AreaChart(h, {
+					...common,
+					chartId: widget.id,
+					data: primitiveRows(data),
+					theme,
+					unit: display.unit,
+					rateBasis: rateBasisOf(widget.dataSource),
+					timeZone: ctx.timeZone,
+					nowMs: ctx.nowMs,
+					className,
+					showTooltip: tooltip !== "hidden",
+					legend: render.legend ?? "hidden",
+					mark: render.category,
+					...(render.category === "area" ? { stacked: display.stacked === true } : undefined),
+					curveType: display.curveType === "monotone" ? "monotone" : "linear",
+					...Option.match(Option.fromUndefinedOr(presentation?.showPoints), {
+						onNone: () => undefined,
+						onSome: (showPoints) => ({ showPoints }),
+					}),
+					seriesStats: presentation?.seriesStats === true,
+					axis: stretchedAxis(axisSpecOf(widget, theme), softMaxOf(plotted)),
+					reportPlot: ctx.overlays !== undefined,
+					marginTop: marginTopOf(plotted),
+				}),
+			)
 		}
 		case "bar": {
 			if (theme === null || ctx.nowMs === null) return ChartSkeleton(h, "bar")
-			return BarChart(h, {
-				...common,
-				chartId: widget.id,
-				data: primitiveRows(data),
-				theme,
-				unit: display.unit,
-				rateBasis: rateBasisOf(widget.dataSource),
-				timeZone: ctx.timeZone,
-				nowMs: ctx.nowMs,
-				stacked: display.stacked === true,
-				className,
-				showTooltip: tooltip !== "hidden",
-				legend: render.legend ?? "hidden",
-				seriesStats: presentation?.seriesStats === true,
-				axis: axisSpecOf(widget, theme),
-			})
+			const plotted = plottedOf(h, ctx, widget, data, ctx.nowMs)
+			return withOverlays(
+				h,
+				ctx,
+				plotted,
+				BarChart(h, {
+					...common,
+					chartId: widget.id,
+					data: primitiveRows(data),
+					theme,
+					unit: display.unit,
+					rateBasis: rateBasisOf(widget.dataSource),
+					timeZone: ctx.timeZone,
+					nowMs: ctx.nowMs,
+					stacked: display.stacked === true,
+					className,
+					showTooltip: tooltip !== "hidden",
+					legend: render.legend ?? "hidden",
+					seriesStats: presentation?.seriesStats === true,
+					axis: stretchedAxis(axisSpecOf(widget, theme), softMaxOf(plotted)),
+					reportPlot: ctx.overlays !== undefined,
+					marginTop: marginTopOf(plotted),
+				}),
+			)
 		}
 		case "pie":
 			return theme === null
@@ -221,19 +286,34 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 						data,
 						theme,
 						className,
-						...(render.legend === undefined ? undefined : { legend: render.legend }),
-						...(tooltip === undefined ? undefined : { tooltip }),
-						...(display.unit === undefined ? undefined : { unit: display.unit }),
-						...(display.pie?.donut === undefined ? undefined : { donut: display.pie.donut }),
-						...(display.pie?.innerRadius === undefined
-							? undefined
-							: { innerRadius: display.pie.innerRadius }),
-						...(display.pie?.showLabels === undefined
-							? undefined
-							: { showLabels: display.pie.showLabels }),
-						...(display.pie?.showPercent === undefined
-							? undefined
-							: { showPercent: display.pie.showPercent }),
+						...Option.match(Option.fromUndefinedOr(render.legend), {
+							onNone: () => undefined,
+							onSome: (legend) => ({ legend }),
+						}),
+						...Option.match(Option.fromUndefinedOr(tooltip), {
+							onNone: () => undefined,
+							onSome: (tooltip) => ({ tooltip }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.unit), {
+							onNone: () => undefined,
+							onSome: (unit) => ({ unit }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.pie?.donut), {
+							onNone: () => undefined,
+							onSome: (donut) => ({ donut }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.pie?.innerRadius), {
+							onNone: () => undefined,
+							onSome: (innerRadius) => ({ innerRadius }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.pie?.showLabels), {
+							onNone: () => undefined,
+							onSome: (showLabels) => ({ showLabels }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.pie?.showPercent), {
+							onNone: () => undefined,
+							onSome: (showPercent) => ({ showPercent }),
+						}),
 					})
 
 		case "histogram":
@@ -245,20 +325,30 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 						data,
 						theme,
 						className,
-						...(tooltip === undefined ? undefined : { tooltip }),
-						...(display.unit === undefined ? undefined : { unit: display.unit }),
-						...(display.yAxis?.logScale === undefined
-							? undefined
-							: { logScale: display.yAxis.logScale }),
-						...(display.histogram?.bucketCount === undefined
-							? undefined
-							: { bucketCount: display.histogram.bucketCount }),
-						...(display.histogram?.bucketWidth === undefined
-							? undefined
-							: { bucketWidth: display.histogram.bucketWidth }),
-						...(display.histogram?.logScaleY === undefined
-							? undefined
-							: { logScaleY: display.histogram.logScaleY }),
+						...Option.match(Option.fromUndefinedOr(tooltip), {
+							onNone: () => undefined,
+							onSome: (tooltip) => ({ tooltip }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.unit), {
+							onNone: () => undefined,
+							onSome: (unit) => ({ unit }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.yAxis?.logScale), {
+							onNone: () => undefined,
+							onSome: (logScale) => ({ logScale }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.histogram?.bucketCount), {
+							onNone: () => undefined,
+							onSome: (bucketCount) => ({ bucketCount }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.histogram?.bucketWidth), {
+							onNone: () => undefined,
+							onSome: (bucketWidth) => ({ bucketWidth }),
+						}),
+						...Option.match(Option.fromUndefinedOr(display.histogram?.logScaleY), {
+							onNone: () => undefined,
+							onSome: (logScaleY) => ({ logScaleY }),
+						}),
 					})
 
 		case "heatmap":

@@ -121,7 +121,7 @@ const run = (seed: RunSeed) => ({
 	// The default $0.02 sandbox fee per agent invocation.
 	sandboxUsd: Num.divideUnsafe(Num.round(Num.multiply(seed.spent, 2), 0), 100),
 	discoveryModel:
-		seed.profile === "quick" ? "openai/gpt-6-luna" : "deepseek/deepseek-v4.1-flash-1017:nitro",
+		seed.profile === "quick" ? "openai/gpt-6-luna" : "deepseek/deepseek-v4.1-flash-1214:nitro",
 	validationModel: "anthropic/claude-sonnet-5.5",
 	incompleteReason: seed.incompleteReason ?? null,
 	error: seed.error ?? null,
@@ -243,7 +243,7 @@ export const settingsOf = (now: number) => {
 		spentUsd: 1_184.32,
 		since: Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1),
 		resetsAt: Date.UTC(date.getUTCFullYear(), Num.increment(date.getUTCMonth()), 1),
-		discoveryModel: "deepseek/deepseek-v4.1-flash-1017:nitro",
+		discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
 		validationModel: "anthropic/claude-sonnet-5.5",
 	})
 }

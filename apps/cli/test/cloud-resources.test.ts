@@ -11,12 +11,22 @@ import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { OrgId } from "@maple/domain"
-import { Array as Arr, Order, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, DateTime, Number as Num, Order, Record as Rec, Schema, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_cloud"
 const OTHER_ORG = "org_other"
 const decode = decodeJsonEachRow(CH.cloudResourceServicesRowSchema)
+/** Recent, so the 30-day traces TTL keeps every seeded row. */
+const AT_MS = Num.subtract(
+	Num.multiply(Math.floor(Num.divideUnsafe(DateTime.nowUnsafe().epochMilliseconds, 1000)), 1000),
+	3_600_000,
+)
+const DAY_MS = 86_400_000
+const ts = (ms: number) =>
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
+const IN_WINDOW_AT = ts(AT_MS)
+const OUTSIDE_WINDOW_AT = ts(Num.subtract(AT_MS, Num.multiply(6, DAY_MS)))
 
 interface SpanSeed {
 	readonly org?: string
@@ -34,7 +44,7 @@ const row = (seed: SpanSeed, index: number) => {
 		", ",
 	)
 	const spanAttributes = seed.sampleRate === undefined ? "map()" : `map('SampleRate', '${seed.sampleRate}')`
-	return `('${seed.org ?? ORG}', '${seed.at ?? "2026-11-16 12:00:00"}', 't${index}', 's${index}', '${seed.parent ?? ""}', 'GET /', '${seed.kind ?? "Server"}', '${seed.service}', map(${map}), ${spanAttributes})`
+	return `('${seed.org ?? ORG}', '${seed.at ?? IN_WINDOW_AT}', 't${index}', 's${index}', '${seed.parent ?? ""}', 'GET /', '${seed.kind ?? "Server"}', '${seed.service}', map(${map}), ${spanAttributes})`
 }
 
 describeWithChdb("cloudResourceServicesQuery on chDB", () => {
@@ -57,7 +67,7 @@ describeWithChdb("cloudResourceServicesQuery on chDB", () => {
 			{ service: "checkout-api", kind: "Internal", parent: "p1", resource: { "host.id": "i-0abc" } },
 			// Another org's span on the same id, and one outside the window.
 			{ org: OTHER_ORG, service: "intruder", resource: { "host.id": "i-0abc" } },
-			{ service: "checkout-api", at: "2026-11-10 12:00:00", resource: { "host.id": "i-0abc" } },
+			{ service: "checkout-api", at: OUTSIDE_WINDOW_AT, resource: { "host.id": "i-0abc" } },
 			// A resource no finding names.
 			{ service: "search", resource: { "host.id": "i-0zzz" } },
 			// The same function name in another account does not count.
@@ -101,8 +111,8 @@ describeWithChdb("cloudResourceServicesQuery on chDB", () => {
 			}),
 			{
 				orgId: Schema.decodeSync(OrgId)(ORG),
-				startTime: formatWarehouseDateTime(Date.parse("2026-11-15T12:00:00Z")),
-				endTime: formatWarehouseDateTime(Date.parse("2026-11-16T13:00:00Z")),
+				startTime: formatWarehouseDateTime(Num.subtract(AT_MS, DAY_MS)),
+				endTime: formatWarehouseDateTime(Num.sum(AT_MS, 3_600_000)),
 			},
 		)
 		const rows = decode(db.query(normalizeSqlForClickHouseClient(compiled.sql)))

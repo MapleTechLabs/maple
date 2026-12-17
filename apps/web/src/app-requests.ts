@@ -87,7 +87,25 @@ export class ReadInfraSurfaces extends Command.Service<ReadInfraSurfaces>()("app
 	static readonly layer = this.toLayer(
 		Effect.map(
 			outbox,
-			(box) => () => box.report({ _tag: "Request", out: PageRequest.RequestedInfraSurfaces() }),
+			(box) => () =>
+				box.report({
+					_tag: "Request",
+					out: PageRequest.RequestedInfraSurfaces({ isRefresh: false }),
+				}),
+		),
+	)
+}
+
+/** A page's reload: the shell reads its presence probe and integration statuses again. */
+export class RefreshInfraSurfaces extends Command.Service<RefreshInfraSurfaces>()(
+	"app/RefreshInfraSurfaces",
+	{},
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			outbox,
+			(box) => () =>
+				box.report({ _tag: "Request", out: PageRequest.RequestedInfraSurfaces({ isRefresh: true }) }),
 		),
 	)
 }
@@ -136,6 +154,7 @@ export const appRequestsLayer = [
 	LeavePage.layer,
 	PinNamespace.layer,
 	ReadInfraSurfaces.layer,
+	RefreshInfraSurfaces.layer,
 	ReconnectOrgCollections.layer,
 	RefreshCustomer.layer,
 	CloseRailSheet.layer,

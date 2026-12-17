@@ -11,7 +11,9 @@ import {
 import type { TemplateDefinition, WidgetDef } from "@maple/backend/dashboard-templates/types"
 
 // Host identity (`host.name`) lives on ResourceAttributes — the metrics
-// query-builder reaches it via the `resource.` prefix.
+// query-builder reaches it via the `resource.` prefix. Datapoint keys are the
+// receiver's (`attr.state`, `attr.direction`, `attr.mountpoint`); the query engine
+// also reads their semconv spellings (`cpu.mode`, `system.memory.state`, ...).
 function hostWhere(hostName?: string): string {
 	return hostName ? `resource.host.name = "${hostName}"` : ""
 }

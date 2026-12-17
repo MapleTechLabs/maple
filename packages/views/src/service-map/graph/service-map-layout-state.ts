@@ -43,13 +43,3 @@ export function upsertSnapshot(
 	const rest = Arr.filter(layout.snapshots, (s) => s.signature !== signature)
 	return { snapshots: [update(existing), ...rest].slice(0, SNAPSHOT_LIMIT) }
 }
-
-/**
- * Declutter preferences that should survive reloads: the low-traffic threshold
- * and which namespaces are collapsed. Focus is navigational and lives elsewhere.
- */
-export interface ServiceMapViewPrefs {
-	/** 0 = off; otherwise hide edges under this % of the peak edge rate. */
-	minTrafficPct: number
-	collapsedNamespaces: ReadonlyArray<string>
-}

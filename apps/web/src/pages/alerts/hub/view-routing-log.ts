@@ -176,9 +176,11 @@ export const logRow = (h: H, model: Model, inputs: RoutingInputs, event: AlertDe
 			),
 		),
 		TableCell(h).children(
-			h.span
-				.class(cn("flex items-center gap-1.5 text-xs font-medium", TONE_TEXT[ev.tone]))
-				.children(StatusDot(h, { tone: ev.tone }), ev.label),
+			HStack(h, {
+				as: "span",
+				gap: "1.5",
+				className: cn("text-xs font-medium", TONE_TEXT[ev.tone]),
+			}).children(StatusDot(h, { tone: ev.tone }), ev.label),
 		),
 		TableCell(h).children(
 			HStack(h, { gap: "2", as: "span" }).children(

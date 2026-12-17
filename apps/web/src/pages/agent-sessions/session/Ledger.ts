@@ -178,9 +178,8 @@ const LedgerRow = (
 	const failures = Arr.filter(tool.events, (event) => event.failed)
 	const isDisclosable = tool.description !== undefined || failures.length > 0
 	const isExpanded = options.ledgerOpen === tool.name
-	return h.div
+	return VStack(h, { className: tool.failed > 0 ? "bg-severity-error-a1" : undefined })
 		.key(tool.name)
-		.class(cn("flex flex-col", tool.failed > 0 && "bg-severity-error-a1"))
 		.children(
 			HStack(h, { gap: "4", align: "center", className: "h-6" }).children(
 				isDisclosable

@@ -198,8 +198,14 @@ export const setSignalSeverity = (db: MapleDb, episode: SignalEpisode) =>
 /**
  * Episode ended: clear it and wake the runs it started, which resolve their incidents. With
  * `since`, only the episode that began then: a newer one for the group is left alone.
+ * `note` replaces the all-clear's "back within its threshold" where that would be untrue.
  */
-export const closeSignalEpisode = (db: MapleDb, episode: SignalEpisode, since: number | null = null) =>
+export const closeSignalEpisode = (
+	db: MapleDb,
+	episode: SignalEpisode,
+	since: number | null = null,
+	note: string | null = null,
+) =>
 	Effect.gen(function* () {
 		const closed = yield* db.run(
 			PG.update(AlertRuleStates)
@@ -228,7 +234,7 @@ export const closeSignalEpisode = (db: MapleDb, episode: SignalEpisode, since: n
 			orgId: episode.orgId,
 			runIds: Arr.map(woken, (row) => row.id),
 			deferred: TriggerEndedDeferred,
-			exit: Exit.succeed({ endedAtMs: episode.nowMs }),
+			exit: Exit.succeed({ endedAtMs: episode.nowMs, ...(note === null ? undefined : { note }) }),
 			nowMs: episode.nowMs,
 		})
 	})

@@ -930,11 +930,6 @@ export class AlertRuleDeleteResponse extends Schema.Class<AlertRuleDeleteRespons
 	},
 ) {}
 
-export class AlertRuleTestRequest extends Schema.Class<AlertRuleTestRequest>("AlertRuleTestRequest")({
-	rule: AlertRuleUpsertRequest,
-	sendNotification: Schema.optionalKey(Schema.Boolean),
-}) {}
-
 export class AlertEvaluationResult extends Schema.Class<AlertEvaluationResult>("AlertEvaluationResult")({
 	status: AlertEvaluationStatus,
 	value: Schema.NullOr(Schema.Number),

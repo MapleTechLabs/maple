@@ -11,7 +11,7 @@ import {
 import { getValueHue } from "@maple/ui/lib/colors"
 import { spanStartMs } from "@maple/ui/lib/span-tree"
 import type { SpanNodeData } from "@maple/views/traces/trace-data"
-import { Number as Num, DateTime, Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option } from "effect"
 
 // The timeline layout over the Model's readonly tree.
 
@@ -27,7 +27,7 @@ const wash = (color: string, percent: number): string =>
 const barBorderFromHue = (hue: number | null, isError: boolean, statusPreset: boolean): string => {
 	if (isError && !statusPreset) return ERROR_BORDER
 	if (hue === null) return NEUTRAL_BORDER
-	return `oklch(0.55 0.18 ${hue})`
+	return `oklch(from var(--timeline-bar) l c ${hue})`
 }
 
 const barFillFromHue = (hue: number | null, isError: boolean, statusPreset: boolean): string => {
@@ -189,35 +189,6 @@ export const computeTimeAxisTicks = (
 	return { ticks, intervalMs }
 }
 
-const NO_MATCHES: ReadonlySet<string> = new Set()
-const lastMatches: Array<{ bars: ReadonlyArray<Bar>; query: string; matches: ReadonlySet<string> }> = []
-
-/** The span ids matching `query`, reused while the bars and query are the same. */
-export const computeSearchMatches = (bars: ReadonlyArray<Bar>, query: string): ReadonlySet<string> => {
-	if (Str.trim(query) === "") return NO_MATCHES
-	const last = lastMatches[0]
-	if (last !== undefined && last.bars === bars && last.query === query) return last.matches
-	const matches = searchMatches(bars, query)
-	lastMatches[0] = { bars, query, matches }
-	return matches
-}
-
-const searchMatches = (bars: ReadonlyArray<Bar>, query: string): ReadonlySet<string> => {
-	const q = Str.toLowerCase(query)
-	return new Set(
-		Arr.map(
-			Arr.filter(
-				bars,
-				(bar) =>
-					Str.includes(q)(Str.toLowerCase(bar.span.spanName)) ||
-					Str.includes(q)(Str.toLowerCase(bar.span.serviceName)) ||
-					Str.includes(q)(Str.toLowerCase(bar.span.spanId)),
-			),
-			(bar) => bar.span.spanId,
-		),
-	)
-}
-
 /** `Virtualizer.getVirtualItems()` for fixed `ROW_PITCH` rows (virtual-core's range + overscan). */
 export const virtualRange = (count: number, scrollTop: number, height: number): ReadonlyArray<number> => {
 	if (count === 0 || height === 0) return []
@@ -254,8 +225,8 @@ export interface MinimapSpan {
 	readonly isError: boolean
 }
 
-const NEUTRAL_MINIMAP_BG = "oklch(0.50 0.02 0)"
-const ERROR_MINIMAP_BG = "oklch(0.62 0.22 25)"
+const NEUTRAL_MINIMAP_BG = "var(--minimap-neutral)"
+const ERROR_MINIMAP_BG = "var(--minimap-error)"
 
 export const collectMinimapSpans = (
 	rootSpans: ReadonlyArray<SpanNodeData>,
@@ -278,7 +249,7 @@ export const collectMinimapSpans = (
 				? ERROR_MINIMAP_BG
 				: hue === null
 					? NEUTRAL_MINIMAP_BG
-					: `oklch(0.50 0.14 ${hue})`
+					: `oklch(from var(--minimap-bar) l c ${hue})`
 		const clampedLeft = Num.ReducerMax.combine(0, leftPercent)
 		return {
 			spanId: node.spanId,

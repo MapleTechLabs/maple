@@ -7,9 +7,20 @@
  * The element rules read Effect UI views (markup.mjs) and name the Effect UI kit
  * (`packages/views/src/kit`, `apps/web/src/kit`).
  *
- * Every rule here is ratcheted by `ui-kit-baseline.json` (see ratchet.mjs).
+ * The original per-file allowances in `ui-kit-baseline.json` are empty.
  */
+import {
+	isLinkLook,
+	isRowLook,
+	isRawColor,
+	FADED_TEXT,
+	rawColorUtility,
+	arbitraryType,
+	ARBITRARY_SPACE,
+} from "./style-checks.mjs"
 import { classStrings, splitToken } from "./design-rules.mjs"
+import { styleStates } from "./style-states.mjs"
+import { dynamicUtility } from "./class-values.mjs"
 import { elementSites } from "./markup.mjs"
 import { ratcheted } from "./ratchet.mjs"
 
@@ -54,44 +65,27 @@ const noRawControl = ratcheted("no-raw-control", {
 			const { element } = site
 			if (Object.hasOwn(CONTROLS, element))
 				return push(site.node, { element, replacement: CONTROLS[element] })
-			const tokens = site.literalTokens()
-			if (tokens === undefined) return
-			if (element === "code" && isCodeChip(tokens))
+			const lists = site.classLists()
+			if (element === "code" && lists.some(isCodeChip))
 				push(site.node, {
 					element,
 					replacement: "`InlineCode` (kit/InlineCode), with `variant` and `className`",
 				})
 			else if (
 				(element === "ul" || element === "ol") &&
-				tokens.some((t) => splitToken(t).utility.startsWith("divide-"))
+				lists.some((tokens) => tokens.some((t) => splitToken(t).utility.startsWith("divide-")))
 			)
 				push(site.node, {
 					element,
 					replacement: "`DividedList` (kit/Rule) or `GridListRow` (src/kit/GridListRow)",
 				})
-			else if (isHairline(tokens))
+			else if (lists.some(isHairline))
 				push(site.node, {
 					element,
 					replacement: "`Separator` / `SubtleSeparator` (kit/Display)",
 				})
 		}),
 })
-
-const isLinkLook = (tokens) =>
-	tokens.some((token) => {
-		const { variants, utility } = splitToken(token)
-		return (
-			utility === "underline" ||
-			(variants.length === 0 && utility === "text-primary") ||
-			(variants.includes("hover") && utility.startsWith("text-"))
-		)
-	})
-
-const isRowLook = (tokens) =>
-	tokens.some((token) => {
-		const { variants, utility } = splitToken(token)
-		return variants.includes("hover") && utility.startsWith("bg-")
-	})
 
 const noRawLink = ratcheted("no-raw-link", {
 	description: "Links that draw a link or row look come from the kit.",
@@ -100,8 +94,7 @@ const noRawLink = ratcheted("no-raw-link", {
 	collect: (context, push) =>
 		elementSites(context, (site) => {
 			if (site.element !== "a") return
-			const tokens = site.literalTokens()
-			if (tokens === undefined) return
+			const tokens = site.chunkTokens()
 			if (isRowLook(tokens))
 				push(site.node, {
 					look: "a row (hover fill)",
@@ -214,16 +207,24 @@ const preferStack = ratcheted("prefer-stack", {
 		elementSites(context, (site) => {
 			const { element } = site
 			if (!STACK_ELEMENTS.has(element)) return
-			const tokens = site.literalTokens()
-			if (tokens === undefined) return
-			const parsed = tokens.map(splitToken)
+			const lists = site.classLists()
+			// A standalone flex token survives an unknown sibling, unlike "flex" + suffix.
+			// Require the same layout in every branch, including optional cn arguments.
+			if (!lists.every((list) => list.includes("flex") || list.includes("inline-flex"))) return
+			if (new Set(lists.map((list) => list.includes("flex-col"))).size > 1) return
+			const parsed = [...new Set(lists.flat())].map(splitToken)
 			const display = parsed.find(
 				({ variants, utility }) =>
 					variants.length === 0 && (utility === "flex" || utility === "inline-flex"),
 			)
 			if (display === undefined) return
 			// A responsive or toggled display (`hidden md:flex`) is layout the stack can't own.
-			if (parsed.some(({ utility }) => utility === "hidden" || utility === "contents")) return
+			if (
+				parsed.some(({ utility }) =>
+					/^(hidden|contents|block|grid|inline-grid|inline-block)$/.test(utility),
+				)
+			)
+				return
 			if (
 				parsed.some(
 					({ variants, utility }) =>
@@ -244,11 +245,6 @@ const preferStack = ratcheted("prefer-stack", {
 		}),
 })
 
-const RAW_COLOR_PATTERN = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(/
-/** A hand-written colour; `url(#id)` points at an SVG definition and is not one. */
-const isRawColor = (text) => RAW_COLOR_PATTERN.test(text.replace(/url\(#[^)]*\)/g, ""))
-const PALETTE =
-	/^-?(?:bg|text|border(?:-[xytrblse])?|ring(?:-offset)?|outline|divide|fill|stroke|from|via|to|decoration|caret|accent|placeholder)-(?:(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}|white|black)(?:\/\S+)?$/
 /** Style properties whose value is a colour (CSS and camelCase spellings). */
 const COLOR_PROPERTIES = new Set([
 	"color",
@@ -282,9 +278,7 @@ const noRawColor = ratcheted("no-raw-color", {
 		...classStrings((node, tokens) => {
 			for (const token of tokens) {
 				const { utility } = splitToken(token)
-				const bracket = utility.indexOf("-[")
-				if ((bracket !== -1 && isRawColor(utility.slice(bracket))) || PALETTE.test(utility))
-					push(node, { token })
+				if (rawColorUtility(utility)) push(node, { token })
 			}
 		}),
 		Property(node) {
@@ -310,11 +304,7 @@ const noArbitraryTextSize = ratcheted("no-arbitrary-text-size", {
 		classStrings((node, tokens) => {
 			for (const token of tokens) {
 				const { utility } = splitToken(token)
-				if (
-					/^text-\[(?:length:)?\d*\.?\d+(?:px|rem|em)\]/.test(utility) ||
-					/^(?:leading|tracking)-\[(?!var\()/.test(utility)
-				)
-					push(node, { token })
+				if (arbitraryType(utility)) push(node, { token })
 			}
 		}),
 })
@@ -327,20 +317,13 @@ const noArbitrarySpacing = ratcheted("no-arbitrary-spacing", {
 		classStrings((node, tokens) => {
 			for (const token of tokens) {
 				const { utility } = splitToken(token)
-				const match =
-					/^(-?(?:p[xytrblse]?|m[xytrblse]?|gap(?:-[xy])?|space-[xy]))-\[(\d*\.?\d+)(px|rem)\]$/.exec(
-						utility,
-					)
+				const match = ARBITRARY_SPACE.exec(utility)
 				if (match === null) continue
 				const px = match[3] === "rem" ? Number(match[2]) * 16 : Number(match[2])
 				push(node, { token, suggestion: `${match[1]}-${px / 4}` })
 			}
 		}),
 })
-
-/** Text greys and tones that must draw solid. */
-const FADED_TEXT =
-	/^text-(?:foreground|foreground-soft|muted-foreground|foreground-subtle|foreground-faint|primary|destructive|destructive-foreground|success|warning|info|severity-(?:trace|debug|info|warn|error|fatal))\/\d+$/
 
 const noFadedText = ratcheted("no-faded-text", {
 	description: "Text draws in solid steps, never a faded colour.",
@@ -352,7 +335,42 @@ const noFadedText = ratcheted("no-faded-text", {
 		}),
 })
 
+const noDynamicUtility = {
+	meta: {
+		type: "problem",
+		docs: { description: "Use complete Tailwind class names." },
+		messages: {
+			bad: "The utility `{{token}}` is assembled from fragments. Use a lookup or conditional with complete class names so Tailwind and lint see each one.",
+		},
+	},
+	create(context) {
+		const check = (node) => {
+			const token = dynamicUtility(context, node)
+			if (token) context.report({ node, messageId: "bad", data: { token } })
+		}
+		return {
+			Property(node) {
+				if (["class", "className", "controlClassName"].includes(node.key.name ?? node.key.value))
+					check(node.value)
+			},
+			CallExpression(node) {
+				const callee = node.callee
+				if (callee.type !== "MemberExpression") return
+				if (callee.property.name === "class") node.arguments.forEach(check)
+				if (
+					callee.property.name === "attr" &&
+					node.arguments[0]?.value === "class" &&
+					node.arguments[1]
+				)
+					check(node.arguments[1])
+			},
+		}
+	},
+}
+
 export const uiKitRules = {
+	"style-states": styleStates,
+	"no-dynamic-utility": noDynamicUtility,
 	"no-arbitrary-spacing": noArbitrarySpacing,
 	"no-arbitrary-text-size": noArbitraryTextSize,
 	"no-clickable-div": noClickableDiv,

@@ -21,7 +21,7 @@ import { RemovableChip } from "@maple/views/kit/RemovableChip"
 import { HStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { percentOf } from "../model/vercel/integration/vercel-model"
 import {
 	VITAL_EXPLAINERS,
@@ -104,12 +104,12 @@ export const DependenciesSection = <M>(
 							return DependencyRow(
 								h,
 								dependency,
-								select === undefined
-									? undefined
-									: {
-											isSelected: select.host === dependency.host,
-											onClick: select.onSelect(dependency.host),
-										},
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(select), (select) => ({
+										isSelected: select.host === dependency.host,
+										onClick: select.onSelect(dependency.host),
+									})),
+								),
 							)
 						}),
 			),
@@ -150,12 +150,12 @@ const rowPick = <D extends string, M>(
 	by: D,
 	value: string,
 ): RowPick<M> | undefined =>
-	pick === undefined
-		? undefined
-		: {
-				isSelected: pick.picked !== null && pick.picked.by === by && pick.picked.value === value,
-				onClick: pick.onPick(by, value),
-			}
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(pick), (pick) => ({
+			isSelected: pick.picked !== null && pick.picked.by === by && pick.picked.value === value,
+			onClick: pick.onPick(by, value),
+		})),
+	)
 
 export type VitalsDimension = "route" | "device"
 const VITALS_LABELS = { route: "route", device: "device" } as const satisfies Record<VitalsDimension, string>
@@ -233,9 +233,12 @@ const VitalsTable = <M>(
 										cn(
 											NUM,
 											"w-[64px]",
-											p75 === undefined
-												? undefined
-												: TONE_TEXT[RATING_TONE[vitalRating(metric, p75)]],
+											Option.getOrUndefined(
+												Option.map(
+													Option.fromUndefinedOr(p75),
+													(p75) => TONE_TEXT[RATING_TONE[vitalRating(metric, p75)]],
+												),
+											),
 										),
 									)
 									.children(vitalText(metric, p75))

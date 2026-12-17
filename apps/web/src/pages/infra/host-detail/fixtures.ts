@@ -7,7 +7,7 @@ import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { ReadHostSeries, ReadHostSummary, RefreshInfra, RetryHostSummary } from "../../../queries/infra"
 import { fixtureChartEnv } from "../container-detail/fixtures"
 import { answerEffect } from "../containers-list/fixtures"
-import { fixtureInfraWindow, silentRequests } from "../hosts-list/fixtures"
+import { fixtureInfraWindow, fixtureIngestKey } from "../hosts-list/fixtures"
 import { HOST_NAME, type HostDetailAnswers, type HostDetailSearch } from "./fixture-data"
 
 const detailData = (answers: HostDetailAnswers) =>
@@ -16,13 +16,10 @@ const detailData = (answers: HostDetailAnswers) =>
 		ReadHostSummary.toLayer(() => answerEffect(answers.summary)),
 		ReadHostSeries.toLayer(({ metric }) => answerEffect(answers.series?.[metric])),
 		fixtureChartEnv,
+		fixtureIngestKey,
 		RefreshInfra.toLayer(() => Effect.void),
 		RetryHostSummary.toLayer(() => Effect.void),
 	)
-
-/** Every service the host detail needs, app requests dropped. */
-export const hostDetailFixtureLayer = (answers: HostDetailAnswers) =>
-	Layer.mergeAll(detailData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const hostDetailIslandLayers = (answers: HostDetailAnswers) =>

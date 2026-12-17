@@ -17,7 +17,7 @@ import {
 } from "@maple/domain/query-engine"
 import * as CH from "@maple-dev/effect-orm/expr"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { param } from "@maple-dev/effect-orm/clickhouse"
+import { param, sql } from "@maple-dev/effect-orm/clickhouse"
 import {
 	from,
 	fromQuery,
@@ -27,11 +27,13 @@ import {
 } from "@maple-dev/effect-orm/clickhouse"
 import { table } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { METRIC_TEMPORALITIES_SQL } from "@maple/domain/tinybird/metric-temporality"
 import { likeContains } from "../like"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { resolveMetricTable, metricsSelectExprs, timeseriesBucket, wholeRangeEnd } from "./query-helpers"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
-import { buildAttrFilterCondition } from "../../traces-shared"
+import { DATAPOINT_ATTRIBUTE_SPELLINGS } from "@maple/domain/infra-rollup"
+import { buildAttrFilterCondition, datapointAttributeExpr } from "../../traces-shared"
 import { MAX_SPARKLINES_POINTS, MAX_TIMESERIES_POINTS } from "@maple/query-client"
 import { finalizeTimeseries } from "./series-cap"
 import { Number as Num, Array as Arr } from "effect"
@@ -52,7 +54,9 @@ function resourceFilterConditions(
 function datapointFilterConditions(
 	filters: readonly AttributeFilter[] | undefined,
 ): ReadonlyArray<CH.Condition> {
-	return Arr.map(filters ?? [], (af) => buildAttrFilterCondition(af, "Attributes"))
+	return Arr.map(filters ?? [], (af) =>
+		buildAttrFilterCondition(af, "Attributes", "none", DATAPOINT_ATTRIBUTE_SPELLINGS),
+	)
 }
 
 /** Time aggregations the value tables take; `rate`/`increase` go through `metricsTimeseriesRateQuery`. */
@@ -135,7 +139,7 @@ export function metricsGroupNameExpr(
 		if (dim === "service") parts.push($.ServiceName)
 		else if (dim === "attribute")
 			for (const key of keysOf(opts.groupByAttributeKeys, opts.groupByAttributeKey))
-				parts.push($.Attributes.get(key))
+				parts.push(datapointAttributeExpr($.Attributes, key))
 		else if (dim === "resource_attribute")
 			for (const key of keysOf(opts.groupByResourceAttributeKeys, opts.groupByResourceAttributeKey))
 				parts.push($.ResourceAttributes.get(key))
@@ -196,6 +200,10 @@ export function spaceAggregationExpr<Q>(value: CH.Expr<number, Q>, aggregation: 
 	}
 }
 
+// A no-recorded-value point (a failed scrape) is stored as zeros: a false sample on a
+// gauge, and a reset on a cumulative counter or histogram. Every value read skips it.
+const HAS_RECORDED_VALUE = CH.rawCond("bitAnd(Flags, 1) = 0")
+
 type MetricsWhereColumns = Pick<
 	| ColumnAccessor<typeof Datasources.metricsSum.columns>
 	| ColumnAccessor<typeof Datasources.metricsHistogram.columns>,
@@ -221,6 +229,7 @@ function metricsWhere(
 			: undefined,
 		...datapointFilterConditions(opts.attributeFilters),
 		...resourceFilterConditions(opts.resourceAttributeFilters),
+		HAS_RECORDED_VALUE,
 	]
 }
 
@@ -279,9 +288,6 @@ const histogramSampleColumns = {
 	sMax: T.nullable(T.float64),
 }
 const histogramSamples = table("hist_samples", { external: true, columns: histogramSampleColumns })
-
-// A no-recorded-value point (a failed scrape) carries zeros, which would read as a reset.
-const HAS_RECORDED_VALUE = CH.rawCond("bitAnd(Flags, 1) = 0")
 
 // A sample counts whole when it carries its own accumulation: delta temporality,
 // a series that began inside the scanned range (`fresh`), or a reset (count
@@ -539,7 +545,7 @@ function histogramSamplesQuery(opts: MetricsTimeseriesOpts, buckets: HistogramBu
 		.select(($) =>
 			histogramSampleSelect($, { groupName: metricsGroupNameExpr($, opts), scanStart, buckets }),
 		)
-		.where(($) => [...metricsWhere($, opts, scanStart), HAS_RECORDED_VALUE])
+		.where(($) => metricsWhere($, opts, scanStart))
 	return from(histogramSamples).withCTE("hist_samples", samplesQuery)
 }
 
@@ -877,7 +883,7 @@ export function histogramUnitsQuery(opts: MetricsFilterOpts): CHQuery<ColumnDefs
 	const timeseriesOpts: MetricsTimeseriesOpts = { ...opts }
 	return from(tbl as typeof Datasources.metricsHistogram)
 		.select(($) => ({ unit: $.MetricUnit, lastSeen: CH.max_($.TimeUnix) }))
-		.where(($) => [...metricsWhere($, timeseriesOpts), HAS_RECORDED_VALUE])
+		.where(($) => metricsWhere($, timeseriesOpts))
 		.groupBy("unit")
 		.orderBy(["lastSeen", "desc"])
 		.format("JSON")
@@ -996,6 +1002,8 @@ export interface MetricExemplarsOpts extends MetricsFilterOpts {
 export const METRIC_EXEMPLARS_PER_BUCKET = 3
 export const METRIC_EXEMPLARS_LIMIT = 500
 
+const STRING_MAP = T.map(T.string, T.string)
+
 const cellConditions = (
 	$: { readonly bucket: CH.Expr<DateTime.Utc>; readonly value: CH.Expr<number> },
 	cell: MetricExemplarsOpts["cell"],
@@ -1046,6 +1054,8 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			value: CH.rawExpr("ExemplarsValue[eIdx]", T.float64),
 			traceId: CH.rawExpr("ExemplarsTraceId[eIdx]", T.string),
 			spanId: CH.rawExpr("ExemplarsSpanId[eIdx]", T.string),
+			// What the SDK's view dropped from the datapoint. An index past the array reads as {}.
+			filteredAttributes: CH.rawExpr("ExemplarsFilteredAttributes[eIdx]", STRING_MAP),
 		}))
 		// An exemplar without a trace id links nowhere; a non-finite value has no place on a chart.
 		.where(($) => [
@@ -1063,6 +1073,12 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			traceId: $.traceId,
 			spanId: $.spanId,
 			serviceName: CH.any_($.serviceName),
+			// Copies can differ (a redaction rule may match one datapoint only): the first exported
+			// one is kept, and text order breaks a tie, so the pick never depends on read order.
+			filteredAttributes: CH.rawExpr(
+				"argMin(filteredAttributes, (exportedAt, toString(filteredAttributes)))",
+				STRING_MAP,
+			),
 		}))
 		.groupBy("traceId", "spanId", "timestamp", "value")
 	const positiveInt = (value: number | undefined, fallback: number): number =>
@@ -1094,6 +1110,7 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			traceId: $.traceId,
 			spanId: $.spanId,
 			serviceName: $.serviceName,
+			filteredAttributes: $.filteredAttributes,
 			exemplarRank: CH.rawExpr(
 				`row_number() OVER (PARTITION BY ${partitionExpr} ORDER BY value DESC)`,
 				T.uint64,
@@ -1111,6 +1128,7 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			traceId: $.traceId,
 			spanId: $.spanId,
 			serviceName: $.serviceName,
+			filteredAttributes: $.filteredAttributes,
 			exemplarRank: $.exemplarRank,
 		}))
 		.where(($) => [$.exemplarRank.lte(perBucketLimit)])
@@ -1128,6 +1146,7 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			traceId: $.traceId,
 			spanId: $.spanId,
 			serviceName: $.serviceName,
+			filteredAttributes: $.filteredAttributes,
 			exemplarRank: $.exemplarRank,
 			coverRank: CH.rawExpr("row_number() OVER (ORDER BY exemplarRank ASC, value DESC)", T.uint64),
 		}))
@@ -1139,6 +1158,7 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 				traceId: $.traceId,
 				spanId: $.spanId,
 				serviceName: $.serviceName,
+				filteredAttributes: $.filteredAttributes,
 			}))
 			.where(() => [CH.rawCond(`exemplarRank = 1 OR coverRank <= ${coverTarget}`)])
 			.orderBy(($) => [[$.coverRank, "asc"]])
@@ -1152,6 +1172,7 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			traceId: $.traceId,
 			spanId: $.spanId,
 			serviceName: $.serviceName,
+			filteredAttributes: $.filteredAttributes,
 		}))
 		.orderBy(["value", "desc"])
 }
@@ -1459,6 +1480,7 @@ export function metricsTimeseriesRateQuery(
 				: undefined,
 			...datapointFilterConditions(opts.attributeFilters),
 			...resourceFilterConditions(opts.resourceAttributeFilters),
+			HAS_RECORDED_VALUE,
 		])
 
 	const cteTable = table("with_deltas", {
@@ -1588,6 +1610,7 @@ export function metricsSparklinesQuery(
 			$.OrgId.eq(orgIdParam),
 			$.TimeUnix.gte(param.dateTime("startTime")),
 			$.TimeUnix.lte(param.dateTime("endTime")),
+			HAS_RECORDED_VALUE,
 		])
 		.groupBy("bucket", "metricName")
 		.orderBy(["bucket", "asc"])
@@ -1650,7 +1673,7 @@ export function metricsBreakdownQuery(
 		resourceGroupKey
 			? $.ResourceAttributes.get(resourceGroupKey)
 			: groupKey
-				? $.Attributes.get(groupKey)
+				? datapointAttributeExpr($.Attributes, groupKey)
 				: $.ServiceName
 	const rowFilters = (
 		$: Pick<MetricsRow, "MetricName" | "OrgId" | "ServiceName" | "Attributes" | "ResourceAttributes">,
@@ -1658,7 +1681,7 @@ export function metricsBreakdownQuery(
 		$.MetricName.eq(param.string("metricName")),
 		$.OrgId.eq(orgIdParam),
 		// Drop datapoints missing the label so an empty bucket doesn't dominate.
-		CH.when(groupKey, (k: string) => $.Attributes.get(k).neq("")),
+		CH.when(groupKey, (k: string) => datapointAttributeExpr($.Attributes, k).neq("")),
 		CH.when(resourceGroupKey, (k: string) => $.ResourceAttributes.get(k).neq("")),
 		CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
 		opts.environments !== undefined && opts.environments.length > 0
@@ -1666,6 +1689,7 @@ export function metricsBreakdownQuery(
 			: undefined,
 		...datapointFilterConditions(opts.attributeFilters),
 		...resourceFilterConditions(opts.resourceAttributeFilters),
+		HAS_RECORDED_VALUE,
 	]
 
 	if (isHistogram) {
@@ -1679,7 +1703,6 @@ export function metricsBreakdownQuery(
 				...rowFilters($),
 				$.TimeUnix.gte(scanStart),
 				$.TimeUnix.lte(param.dateTime("endTime")),
-				HAS_RECORDED_VALUE,
 			])
 		const merged = from(histogramSamples)
 			.withCTE("hist_samples", samplesQuery)
@@ -1753,31 +1776,37 @@ export interface ListMetricsOutput {
 	readonly isMonotonic: boolean | number
 }
 
+type CatalogColumns = ColumnAccessor<typeof Datasources.metricCatalog.columns>
+
+const listMetricsColumns = ($: CatalogColumns) => ({
+	metricName: $.MetricName,
+	metricType: $.MetricType,
+	serviceName: $.ServiceName,
+	// The newest hour that declares one: an hour written without it must not blank it.
+	metricDescription: CH.rawExpr("argMaxIf(MetricDescription, Hour, MetricDescription != '')", T.string),
+	metricUnit: CH.rawExpr("argMaxIf(MetricUnit, Hour, MetricUnit != '')", T.string),
+	dataPointCount: CH.sum($.DataPointCount),
+	firstSeen: CH.min_($.FirstSeen),
+	lastSeen: CH.max_($.LastSeen),
+	isMonotonic: CH.any_($.IsMonotonic),
+})
+
+const listMetricsFilters = (opts: ListMetricsOpts) => ($: CatalogColumns) => [
+	$.OrgId.eq(orgIdParam),
+	// Floor the start bound to the hour so the oldest catalog bucket
+	// (Hour is already hour-truncated) isn't dropped for mid-hour ranges.
+	$.Hour.gte(CH.toStartOfInterval(CH.toDateTime(utcSecondsParam("startTime")), 3600)),
+	$.Hour.lte(utcSecondsParam("endTime")),
+	CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
+	CH.when(opts.metricType, (v: string) => $.MetricType.eq(v)),
+	CH.when(opts.search, (v: string) => $.MetricName.ilike(likeContains(v))),
+	CH.when(opts.exactName, (v: string) => $.MetricName.eq(v)),
+]
+
 export function listMetricsQuery(opts: ListMetricsOpts) {
 	return from(Datasources.metricCatalog)
-		.select(($) => ({
-			metricName: $.MetricName,
-			metricType: $.MetricType,
-			serviceName: $.ServiceName,
-			metricDescription: CH.any_($.MetricDescription),
-			// The newest hour that declares a unit: an hour written without one must not blank it.
-			metricUnit: CH.rawExpr("argMaxIf(MetricUnit, Hour, MetricUnit != '')", T.string),
-			dataPointCount: CH.sum($.DataPointCount),
-			firstSeen: CH.min_($.FirstSeen),
-			lastSeen: CH.max_($.LastSeen),
-			isMonotonic: CH.any_($.IsMonotonic),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			// Floor the start bound to the hour so the oldest catalog bucket
-			// (Hour is already hour-truncated) isn't dropped for mid-hour ranges.
-			$.Hour.gte(CH.toStartOfInterval(CH.toDateTime(utcSecondsParam("startTime")), 3600)),
-			$.Hour.lte(utcSecondsParam("endTime")),
-			CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
-			CH.when(opts.metricType, (v: string) => $.MetricType.eq(v)),
-			CH.when(opts.search, (v: string) => $.MetricName.ilike(likeContains(v))),
-			CH.when(opts.exactName, (v: string) => $.MetricName.eq(v)),
-		])
+		.select(listMetricsColumns)
+		.where(listMetricsFilters(opts))
 		.groupBy("metricName", "metricType", "serviceName")
 		.orderBy(["lastSeen", "desc"], ["metricName", "asc"], ["metricType", "asc"], ["serviceName", "asc"])
 		.limit(opts.limit ?? 100)
@@ -1785,10 +1814,96 @@ export function listMetricsQuery(opts: ListMetricsOpts) {
 		.format("JSON")
 }
 
-export interface MetricsSummaryOutput {
-	readonly metricType: string
-	readonly metricCount: number
-	readonly dataPointCount: number
+/**
+ * `listMetricsQuery` plus `temporalities` (the window's mask, decoded by `metricTemporalities`) and
+ * `temporalityUnknown`: 1 when a row names none (a gauge, or an hour from before migration 0084),
+ * with the first and last such hour. A catalog without the column fails naming `Temporalities`.
+ */
+export function listMetricsWithTemporalityQuery(opts: ListMetricsOpts) {
+	return from(Datasources.metricCatalog)
+		.select(($) => ({
+			...listMetricsColumns($),
+			temporalities: CH.rawExpr("groupBitOr(Temporalities)", T.uint8),
+			temporalityUnknown: CH.rawExpr("toUInt8(countIf(Temporalities = 0) > 0)", T.uint8),
+			// Epoch seconds of the first and last hour that names none; 0 when every hour names one.
+			unknownFromSec: CH.rawExpr("toUnixTimestamp(minIf(Hour, Temporalities = 0))", T.uint32),
+			unknownToSec: CH.rawExpr("toUnixTimestamp(maxIf(Hour, Temporalities = 0))", T.uint32),
+		}))
+		.where(listMetricsFilters(opts))
+		.groupBy("metricName", "metricType", "serviceName")
+		.orderBy(["lastSeen", "desc"], ["metricName", "asc"], ["metricType", "asc"], ["serviceName", "asc"])
+		.limit(opts.limit ?? 100)
+		.offset(opts.offset ?? 0)
+		.format("JSON")
+}
+
+export interface MetricTemporalityRawOpts {
+	/** A gauge has no temporality, so no raw read. */
+	metricType: Exclude<MetricType, "gauge">
+	serviceName?: string | undefined
+	/**
+	 * The first and last catalog hour that names no temporality, in epoch seconds: only the points
+	 * from the first through the last are read. Absent reads the whole window.
+	 */
+	unknownHours?: { readonly fromSec: number; readonly toSec: number } | undefined
+}
+
+const HOUR_SECONDS = 3600
+
+/**
+ * One metric's temporalities from its raw points, as the catalog's mask: for the hours of a window
+ * the catalog cannot name. Param: `metricName`.
+ */
+export function metricTemporalityRawQuery(opts: MetricTemporalityRawOpts) {
+	const { tbl } = resolveMetricTable(opts.metricType)
+	const { unknownHours } = opts
+	return from(tbl as typeof Datasources.metricsSum)
+		.select(() => ({
+			temporalities: CH.rawExpr(METRIC_TEMPORALITIES_SQL, T.uint8),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
+			$.MetricName.eq(param.string("metricName")),
+			$.TimeUnix.gte(param.dateTime("startTime")),
+			$.TimeUnix.lte(param.dateTime("endTime")),
+			unknownHours ? sql.cond`${$.TimeUnix} >= fromUnixTimestamp(${unknownHours.fromSec})` : undefined,
+			unknownHours
+				? sql.cond`${$.TimeUnix} < fromUnixTimestamp(${Num.sum(unknownHours.toSec, HOUR_SECONDS)})`
+				: undefined,
+		])
+		.format("JSON")
+}
+
+export interface MetricDeclaredUnitsOpts {
+	metricName: string
+	metricType: string
+	serviceName?: string | undefined
+}
+
+/**
+ * Every unit a metric declared in range, newest first: one row per unit, so a service that
+ * changed its unit between two hours keeps both, and hours with no unit are left out.
+ */
+export function metricDeclaredUnitsQuery(opts: MetricDeclaredUnitsOpts) {
+	return from(Datasources.metricCatalog)
+		.select(($) => ({
+			metricUnit: $.MetricUnit,
+			lastSeen: CH.max_($.LastSeen),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Hour.gte(CH.toStartOfInterval(CH.toDateTime(utcSecondsParam("startTime")), 3600)),
+			$.Hour.lte(utcSecondsParam("endTime")),
+			$.MetricType.eq(opts.metricType),
+			CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
+			$.MetricName.eq(opts.metricName),
+			$.MetricUnit.neq(""),
+		])
+		.groupBy("metricUnit")
+		.orderBy(["lastSeen", "desc"], ["metricUnit", "asc"])
+		.limit(50)
+		.format("JSON")
 }
 
 export interface MetricsSummaryOpts {

@@ -76,6 +76,8 @@ import {
 	CI_SERVICE_NAME,
 	ciJobs,
 	ciRuns,
+	SPAN_LINKS_MAX_PER_SPAN,
+	spanLinks,
 	TRACE_BUCKET_EXPR,
 	traceIndex,
 	traceListMv,
@@ -85,6 +87,7 @@ import {
 	tracesAggregatesHourly,
 	logsAggregatesHourly,
 	metricCatalog,
+	metricResources,
 	awsMetricsHourly,
 	infraMetricsHourly,
 	spanMetricsCallsHourly,
@@ -101,7 +104,14 @@ import {
 	DB_QUERY_LABEL_SQL,
 	DB_STATEMENT_SQL,
 	DB_SYSTEM_ATTR_SQL,
+	DB_SYSTEM_RAW_ATTR_SQL,
 } from "./db-query-shape-sql"
+import {
+	EXTERNAL_TARGET_NAME_SQL,
+	EXTERNAL_TARGET_PRESENT_SQL,
+	EXTERNAL_TARGET_SYSTEM_SQL,
+	EXTERNAL_TARGET_TYPE_SQL,
+} from "./external-edge-sql"
 import { MAPLE_AI_SESSION_ID_ATTR, MAPLE_AI_VENDOR_ID_ATTR, MAPLE_AI_VENDOR_VERSION_ATTR } from "../gen-ai"
 import {
 	PERSON_PROPERTY_NEVER_SQL,
@@ -113,7 +123,9 @@ import {
 	PRODUCT_EVENTS_TRACE_FILTER,
 	PRODUCT_EVENTS_TRACE_PROJECTION_SQL,
 } from "./product-event-attributes"
-import { DEPLOYMENT_ENV_SQL, MESSAGING_DESTINATION_SQL } from "./semconv-renames"
+import { DEPLOYMENT_ENV_SQL } from "./semconv-renames"
+import { ATTRIBUTE_SCOPES, PER_INSTANCE_RESOURCE_KEYS } from "./attribute-scopes"
+import { METRIC_TEMPORALITIES_SQL } from "./metric-temporality"
 import { evaluationColumnsSql } from "./gen-ai-evaluation-sql"
 import { GEN_AI_EVALUATION_EVENT } from "../gen-ai-evaluation"
 import {
@@ -761,7 +773,9 @@ export const serviceMapEdgesHourlyIngestMv = defineMaterializedView("service_map
  *
  * `DbSystem` uses the `db.system.name` → `db.system` coalesce (`DB_SYSTEM_ATTR_SQL`),
  * matching `service_map_db_query_shapes_hourly_mv`, so spans that emit only the
- * legacy `db.system` attribute are captured here too. `DbNamespace`
+ * legacy `db.system` attribute are captured here too. The value is canonical: lowercased,
+ * with an alias (`postgres`, `mssql`) mapped to its current name, so one database stays
+ * one node while an SDK moves between spellings. `DbNamespace`
  * (`DB_NAMESPACE_ATTR_SQL`: `db.namespace` → `db.name` → `server.address` →
  * `net.peer.name`) splits distinct databases of the same system into distinct
  * service-map nodes; '' when the instrumentation identifies none.
@@ -770,6 +784,9 @@ export const serviceMapDbEdgesHourlyMv = defineMaterializedView("service_map_db_
 	description:
 		"Pre-aggregates Client/Producer spans with db.system.name into hourly service-to-database edge buckets for fast service map db-node queries.",
 	datasource: serviceMapDbEdgesHourly,
+	// The target keeps a year and `traces` 30 days: a rebuild would replay `traces` and drop the
+	// rest. `alter` swaps the query in place; rows already stored keep the shape they were written in.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "service_map_db_edges_hourly_mv_node",
@@ -791,7 +808,7 @@ export const serviceMapDbEdgesHourlyMv = defineMaterializedView("service_map_db_
           quantilesTDigestWeightedState(0.5, 0.95)(Duration, toUInt32(greatest(SampleRate, 1.0))) AS DurationQuantiles
         FROM traces
         WHERE SpanKind IN ('Client', 'Producer')
-          AND ${DB_SYSTEM_ATTR_SQL} != ''
+          AND ${DB_SYSTEM_RAW_ATTR_SQL} != ''
           AND ServiceName != ''
         GROUP BY OrgId, Hour, ServiceName, DbSystem, DbNamespace, DeploymentEnv
       `,
@@ -809,6 +826,8 @@ export const serviceMapDbEdgesMinutelyMv = defineMaterializedView("service_map_d
 	description:
 		"Pre-aggregates Client/Producer spans with db.system.name into per-minute service-to-database edge buckets for the edges of a service map window.",
 	datasource: serviceMapDbEdgesMinutely,
+	// A rebuild would restamp `FirstInsertedAt` and replay 30 days of `traces`; `alter` swaps the query.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "service_map_db_edges_minutely_mv_node",
@@ -829,7 +848,7 @@ export const serviceMapDbEdgesMinutelyMv = defineMaterializedView("service_map_d
           now() AS FirstInsertedAt
         FROM traces
         WHERE SpanKind IN ('Client', 'Producer')
-          AND ${DB_SYSTEM_ATTR_SQL} != ''
+          AND ${DB_SYSTEM_RAW_ATTR_SQL} != ''
           AND ServiceName != ''
         GROUP BY OrgId, Minute, ServiceName, DbSystem, DbNamespace, DeploymentEnv
       `,
@@ -845,7 +864,7 @@ export const serviceMapDbEdgesMinutelyMv = defineMaterializedView("service_map_d
  * and rolls up call/error/sample counts plus a sample-weighted t-digest of
  * duration.
  *
- * NOTE: `DbSystem` uses the `db.system.name` → `db.system` coalesce
+ * NOTE: `DbSystem` is the canonical `db.system.name` → `db.system` coalesce
  * (`DB_SYSTEM_ATTR_SQL`), the same as `service_map_db_edges_hourly_mv`.
  */
 export const serviceMapDbQuerySignaturesHourlyMv = defineMaterializedView(
@@ -854,6 +873,8 @@ export const serviceMapDbQuerySignaturesHourlyMv = defineMaterializedView(
 		description:
 			"Pre-aggregates Client/Producer DB spans into hourly query-shape buckets (normalized fingerprint + label + sample-weighted t-digest) for the service map's database detail panel.",
 		datasource: serviceMapDbQuerySignaturesHourly,
+		// Same as service_map_db_edges_hourly_mv: a rebuild would drop the history past `traces`' 30 days.
+		deploymentMethod: "alter",
 		nodes: [
 			node({
 				name: "service_map_db_query_shapes_hourly_mv_node",
@@ -876,7 +897,7 @@ export const serviceMapDbQuerySignaturesHourlyMv = defineMaterializedView(
           quantilesTDigestWeightedState(0.5, 0.95)(Duration, toUInt32(greatest(SampleRate, 1.0))) AS DurationQuantiles
         FROM traces
         WHERE SpanKind IN ('Client', 'Producer')
-          AND ${DB_SYSTEM_ATTR_SQL} != ''
+          AND ${DB_SYSTEM_RAW_ATTR_SQL} != ''
           AND ServiceName != ''
         GROUP BY OrgId, Hour, ServiceName, DbSystem, DbNamespace, DeploymentEnv, QueryKey
       `,
@@ -889,22 +910,20 @@ export const serviceMapDbQuerySignaturesHourlyMv = defineMaterializedView(
  * Materialized view pre-aggregating service-to-external-target edges per hour.
  * Captures Client/Producer spans with no database system (DB calls go to
  * `service_map_db_edges_hourly_mv`): plain HTTP outbound, messaging producers,
- * and RPC clients. The exclusion uses the same `DB_SYSTEM_ATTR_SQL` coalesce as
- * the db MV, so a span carrying only the legacy `db.system` is never both.
+ * and RPC clients. The exclusion uses the same `db.system.name` → `db.system` coalesce
+ * as the db MV, so a span carrying only the legacy `db.system` is never both.
  *
- * `TargetType` precedence: messaging > rpc > http. A span carrying both
- * `messaging.system` and `server.address` (rare, but happens when a queue
- * client also tags the broker address) lands as messaging — its identity is
- * the queue, not the host. RPC is preferred over http for the same reason.
- *
- * For HTTP the fallback chain for `TargetName` is
- * `server.address` → `http.host` → `url.authority` — modern OTel SDKs emit
- * `server.address`; legacy ones still emit `http.host`; some emit `url.authority`.
+ * `TargetType` precedence is messaging > rpc > http, and each kind names its own
+ * target: the destination, the rpc service (also read out of the current
+ * `rpc.method`), or the host, with `peer.service` as the last resort. The fragments
+ * and the full order live in `external-edge-sql.ts`, shared with the read's raw branch.
  */
 export const serviceExternalEdgesHourlyMv = defineMaterializedView("service_external_edges_hourly_mv", {
 	description:
 		"Pre-aggregates Client/Producer spans without a database system into hourly service-to-external-target edges (http / messaging / rpc) for the service-detail Dependencies tab.",
 	datasource: serviceExternalEdgesHourly,
+	// Same as service_map_db_edges_hourly_mv: a rebuild would drop the history past `traces`' 30 days.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "service_external_edges_hourly_mv_node",
@@ -913,27 +932,9 @@ export const serviceExternalEdgesHourlyMv = defineMaterializedView("service_exte
           OrgId,
           toStartOfHour(toDateTime(Timestamp)) AS Hour,
           ServiceName,
-          multiIf(
-            ${MESSAGING_DESTINATION_SQL} != '' OR SpanAttributes['messaging.system'] != '', 'messaging',
-            SpanAttributes['rpc.service'] != '' OR SpanAttributes['rpc.system'] != '', 'rpc',
-            'http'
-          ) AS TargetType,
-          multiIf(
-            ${MESSAGING_DESTINATION_SQL} != '' OR SpanAttributes['messaging.system'] != '', SpanAttributes['messaging.system'],
-            SpanAttributes['rpc.service'] != '' OR SpanAttributes['rpc.system'] != '', SpanAttributes['rpc.system'],
-            ''
-          ) AS TargetSystem,
-          multiIf(
-            ${MESSAGING_DESTINATION_SQL} != '' OR SpanAttributes['messaging.system'] != '',
-              if(${MESSAGING_DESTINATION_SQL} != '', ${MESSAGING_DESTINATION_SQL}, SpanAttributes['messaging.system']),
-            SpanAttributes['rpc.service'] != '' OR SpanAttributes['rpc.system'] != '',
-              if(SpanAttributes['rpc.service'] != '', SpanAttributes['rpc.service'], SpanAttributes['rpc.system']),
-            if(SpanAttributes['server.address'] != '',
-              SpanAttributes['server.address'],
-              if(SpanAttributes['http.host'] != '',
-                SpanAttributes['http.host'],
-                SpanAttributes['url.authority']))
-          ) AS TargetName,
+          ${EXTERNAL_TARGET_TYPE_SQL} AS TargetType,
+          ${EXTERNAL_TARGET_SYSTEM_SQL} AS TargetSystem,
+          ${EXTERNAL_TARGET_NAME_SQL} AS TargetName,
           ${DEPLOYMENT_ENV_SQL} AS DeploymentEnv,
           count() AS CallCount,
           countIf(StatusCode = 'Error') AS ErrorCount,
@@ -943,17 +944,9 @@ export const serviceExternalEdgesHourlyMv = defineMaterializedView("service_exte
           quantilesTDigestWeightedState(0.5, 0.95)(Duration, toUInt32(greatest(SampleRate, 1.0))) AS DurationQuantiles
         FROM traces
         WHERE SpanKind IN ('Client', 'Producer')
-          AND ${DB_SYSTEM_ATTR_SQL} = ''
+          AND ${DB_SYSTEM_RAW_ATTR_SQL} = ''
           AND ServiceName != ''
-          AND (
-               SpanAttributes['server.address'] != ''
-            OR SpanAttributes['http.host'] != ''
-            OR SpanAttributes['url.authority'] != ''
-            OR ${MESSAGING_DESTINATION_SQL} != ''
-            OR SpanAttributes['messaging.system'] != ''
-            OR SpanAttributes['rpc.service'] != ''
-            OR SpanAttributes['rpc.system'] != ''
-          )
+          AND ${EXTERNAL_TARGET_PRESENT_SQL}
         GROUP BY OrgId, Hour, ServiceName, TargetType, TargetSystem, TargetName, DeploymentEnv
         HAVING TargetName != ''
       `,
@@ -1410,13 +1403,17 @@ export const errorFingerprintLineageMv = defineMaterializedView("error_fingerpri
 
 /**
  * Populates `trace_index` with each (trace, service, bucket) a batch of spans
- * lands in. Partial rows from separate inserts merge on `min`/`max`; readers
- * only test membership, so an unmerged duplicate is harmless.
+ * lands in. Partial rows from separate inserts merge on `min`/`max`/`sum`; trace-id
+ * readers only test membership, and a reader of the counts sums them, so an
+ * unmerged duplicate is harmless.
  */
 export const traceIndexMv = defineMaterializedView("trace_index_mv", {
 	description:
-		"Populates trace_index with the (service, 5-minute bucket) ranges each trace's spans occupy in traces",
+		"Populates trace_index with the (service, 5-minute bucket) ranges each trace's spans occupy in traces, each range's span count, whether it holds the root span, and the marker that its spans were counted",
 	datasource: traceIndex,
+	// A rebuild would replay every retained span to refill the locator each trace read seeks
+	// through; `alter` adds the three columns in place and fills them from the deploy on.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "trace_index_mv_node",
@@ -1428,9 +1425,48 @@ export const traceIndexMv = defineMaterializedView("trace_index_mv", {
           ${TRACE_BUCKET_EXPR} AS Bucket,
           min(Timestamp) AS MinTimestamp,
           max(Timestamp) AS MaxTimestamp,
-          RetentionDays
+          RetentionDays,
+          count() AS SpanCount,
+          max(ParentSpanId = '') AS HasRoot,
+          toUInt8(1) AS AllSpansCounted
         FROM traces
         GROUP BY OrgId, TraceId, ServiceName, Bucket, RetentionDays
+      `,
+		}),
+	],
+})
+
+/**
+ * Populates `span_links` with one row per link of every span that carries links, at most
+ * `SPAN_LINKS_MAX_PER_SPAN` a span: the cardinality bound on the fan-out. A link with no
+ * trace id names nothing and is dropped. The span ids are resized to the trace ids, so a
+ * row whose two link arrays differ in length cannot fail the insert into `traces`.
+ */
+export const spanLinksMv = defineMaterializedView("span_links_mv", {
+	description:
+		"Populates span_links with one row per span link (at most 128 a span), keyed by the linked trace and span, for the linked-from lookup.",
+	datasource: spanLinks,
+	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
+	// before changing it, or the deploy replays every retained span to rebuild the table.
+	nodes: [
+		node({
+			name: "span_links_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          tupleElement(Link, 1) AS LinkedTraceId,
+          tupleElement(Link, 2) AS LinkedSpanId,
+          Timestamp,
+          TraceId,
+          SpanId,
+          ServiceName,
+          SpanName,
+          SpanKind,
+          RetentionDays
+        FROM traces
+        ARRAY JOIN arraySlice(arrayZip(LinksTraceId, arrayResize(LinksSpanId, length(LinksTraceId))), 1, ${SPAN_LINKS_MAX_PER_SPAN}) AS Link
+        WHERE notEmpty(LinksTraceId)
+          AND tupleElement(Link, 1) != ''
       `,
 		}),
 	],
@@ -2077,21 +2113,159 @@ export const logAttributeKeysMv = defineMaterializedView("log_attribute_keys_mv"
 	],
 })
 
-export const metricAttributeKeysMv = defineMaterializedView("metric_attribute_keys_mv", {
-	description: "Aggregates metric attribute keys from metrics_sum hourly.",
+export const logResourceAttributeKeysMv = defineMaterializedView("log_resource_attribute_keys_mv", {
+	description: "Aggregates resource attribute keys from logs hourly.",
 	datasource: attributeKeysHourly,
 	nodes: [
 		node({
-			name: "metric_attribute_keys_mv_node",
+			name: "log_resource_attribute_keys_mv_node",
 			sql: `
+        SELECT
+          OrgId,
+          toStartOfHour(toDateTime(Timestamp)) AS Hour,
+          arrayJoin(mapKeys(ResourceAttributes)) AS AttributeKey,
+          '${ATTRIBUTE_SCOPES.logResource}' AS AttributeScope,
+          count() AS UsageCount
+        FROM logs
+        WHERE ResourceAttributes != map()
+        GROUP BY OrgId, Hour, AttributeKey, AttributeScope
+      `,
+		}),
+	],
+})
+
+// Datapoint attribute keys of one raw metric table, in `attribute_keys_hourly`'s column order. One
+// view per table, all in the `metric` scope: label suggestions cover every metric type.
+const metricAttributeKeysSql = (table: MetricAttributeTable) => `
         SELECT
           OrgId,
           toStartOfHour(toDateTime(TimeUnix)) AS Hour,
           arrayJoin(mapKeys(Attributes)) AS AttributeKey,
-          'metric' AS AttributeScope,
+          '${ATTRIBUTE_SCOPES.metric}' AS AttributeScope,
           count() AS UsageCount
-        FROM metrics_sum
+        FROM ${table}
         WHERE Attributes != map()
+        GROUP BY OrgId, Hour, AttributeKey, AttributeScope
+      `
+
+type MetricAttributeTable =
+	| "metrics_sum"
+	| "metrics_gauge"
+	| "metrics_histogram"
+	| "metrics_exponential_histogram"
+
+export const metricAttributeKeysMv = defineMaterializedView("metric_attribute_keys_mv", {
+	description: "Aggregates metric attribute keys from metrics_sum hourly.",
+	datasource: attributeKeysHourly,
+	nodes: [node({ name: "metric_attribute_keys_mv_node", sql: metricAttributeKeysSql("metrics_sum") })],
+})
+
+export const metricGaugeAttributeKeysMv = defineMaterializedView("metric_gauge_attribute_keys_mv", {
+	description: "Aggregates metric attribute keys from metrics_gauge hourly.",
+	datasource: attributeKeysHourly,
+	nodes: [
+		node({ name: "metric_gauge_attribute_keys_mv_node", sql: metricAttributeKeysSql("metrics_gauge") }),
+	],
+})
+
+export const metricHistogramAttributeKeysMv = defineMaterializedView("metric_histogram_attribute_keys_mv", {
+	description: "Aggregates metric attribute keys from metrics_histogram hourly.",
+	datasource: attributeKeysHourly,
+	nodes: [
+		node({
+			name: "metric_histogram_attribute_keys_mv_node",
+			sql: metricAttributeKeysSql("metrics_histogram"),
+		}),
+	],
+})
+
+export const metricExpHistogramAttributeKeysMv = defineMaterializedView(
+	"metric_exp_histogram_attribute_keys_mv",
+	{
+		description: "Aggregates metric attribute keys from metrics_exponential_histogram hourly.",
+		datasource: attributeKeysHourly,
+		nodes: [
+			node({
+				name: "metric_exp_histogram_attribute_keys_mv_node",
+				sql: metricAttributeKeysSql("metrics_exponential_histogram"),
+			}),
+		],
+	},
+)
+
+// One row per resource and 5 minutes that reported a point, in `metric_resources`' column order.
+// A no-recorded-value point is no report, as in the raw `target_info` read (`targetInfoReports`).
+const metricResourcesSql = (table: MetricAttributeTable) => `
+        SELECT
+          OrgId,
+          toStartOfFiveMinutes(toDateTime(TimeUnix)) AS Bucket,
+          ServiceName,
+          Attributes['job'] AS Job,
+          Attributes['instance'] AS Instance,
+          ResourceAttributes,
+          count() AS Samples,
+          min(TimeUnix) AS FirstSeen,
+          max(TimeUnix) AS LastSeen,
+          now() AS FirstInsertedAt,
+          RetentionDays
+        FROM ${table}
+        WHERE bitAnd(Flags, 1) = 0
+        GROUP BY OrgId, Bucket, ServiceName, Job, Instance, ResourceAttributes, RetentionDays
+      `
+
+// Tinybird refuses `alter` on a view's first deploy. Once these exist, set `deploymentMethod: "alter"`
+// before changing one: a rebuilt view replays every raw metric table (`metric-resources-views.test.ts`).
+export const metricResourcesSumMv = defineMaterializedView("metric_resources_sum_mv", {
+	description: "Rolls up the resources that report sum metrics per 5 minutes into metric_resources.",
+	datasource: metricResources,
+	nodes: [node({ name: "metric_resources_sum_mv_node", sql: metricResourcesSql("metrics_sum") })],
+})
+
+export const metricResourcesGaugeMv = defineMaterializedView("metric_resources_gauge_mv", {
+	description: "Rolls up the resources that report gauge metrics per 5 minutes into metric_resources.",
+	datasource: metricResources,
+	nodes: [node({ name: "metric_resources_gauge_mv_node", sql: metricResourcesSql("metrics_gauge") })],
+})
+
+export const metricResourcesHistogramMv = defineMaterializedView("metric_resources_histogram_mv", {
+	description: "Rolls up the resources that report histogram metrics per 5 minutes into metric_resources.",
+	datasource: metricResources,
+	nodes: [
+		node({ name: "metric_resources_histogram_mv_node", sql: metricResourcesSql("metrics_histogram") }),
+	],
+})
+
+export const metricResourcesExpHistogramMv = defineMaterializedView("metric_resources_exp_histogram_mv", {
+	description:
+		"Rolls up the resources that report exponential histogram metrics per 5 minutes into metric_resources.",
+	datasource: metricResources,
+	nodes: [
+		node({
+			name: "metric_resources_exp_histogram_mv_node",
+			sql: metricResourcesSql("metrics_exponential_histogram"),
+		}),
+	],
+})
+
+/**
+ * Metric resource keys, folded from `metric_resources` and not from the raw tables: the rollup
+ * already holds each resource once per insert, so this costs nothing per datapoint.
+ */
+export const metricResourceAttributeKeysMv = defineMaterializedView("metric_resource_attribute_keys_mv", {
+	description: "Aggregates resource attribute keys of metrics hourly, from metric_resources.",
+	datasource: attributeKeysHourly,
+	nodes: [
+		node({
+			name: "metric_resource_attribute_keys_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          toStartOfHour(Bucket) AS Hour,
+          arrayJoin(mapKeys(ResourceAttributes)) AS AttributeKey,
+          '${ATTRIBUTE_SCOPES.metricResource}' AS AttributeScope,
+          sum(Samples) AS UsageCount
+        FROM metric_resources
+        WHERE ResourceAttributes != map()
         GROUP BY OrgId, Hour, AttributeKey, AttributeScope
       `,
 		}),
@@ -2102,9 +2276,14 @@ export const metricAttributeKeysMv = defineMaterializedView("metric_attribute_ke
 // Each hourly-rolls up distinct metrics so the Metrics page discovery queries
 // read the tiny catalog instead of scanning raw datapoints.
 
+// `Temporalities` keeps every temporality an hour saw (`METRIC_TEMPORALITIES_SQL`): one hour of a
+// metric that switched from cumulative to delta holds both.
+
 export const metricCatalogSumMv = defineMaterializedView("metric_catalog_sum_mv", {
 	description: "Hourly rollup of distinct sum metrics into metric_catalog.",
 	datasource: metricCatalog,
+	// Changed in place: a rebuild would replay the raw table into the catalog and drop older hours.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "metric_catalog_sum_mv_node",
@@ -2120,7 +2299,8 @@ export const metricCatalogSumMv = defineMaterializedView("metric_catalog_sum_mv"
           anyLast(toUInt8(IsMonotonic)) AS IsMonotonic,
           count() AS DataPointCount,
           min(toDateTime(TimeUnix)) AS FirstSeen,
-          max(toDateTime(TimeUnix)) AS LastSeen
+          max(toDateTime(TimeUnix)) AS LastSeen,
+          ${METRIC_TEMPORALITIES_SQL} AS Temporalities
         FROM metrics_sum
         GROUP BY OrgId, Hour, MetricType, ServiceName, MetricName
       `,
@@ -2170,6 +2350,8 @@ export const spanMetricsCallsHourlyMv = defineMaterializedView("span_metrics_cal
 export const metricCatalogGaugeMv = defineMaterializedView("metric_catalog_gauge_mv", {
 	description: "Hourly rollup of distinct gauge metrics into metric_catalog.",
 	datasource: metricCatalog,
+	// Changed in place: a rebuild would replay the raw table into the catalog and drop older hours.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "metric_catalog_gauge_mv_node",
@@ -2185,7 +2367,8 @@ export const metricCatalogGaugeMv = defineMaterializedView("metric_catalog_gauge
           toUInt8(0) AS IsMonotonic,
           count() AS DataPointCount,
           min(toDateTime(TimeUnix)) AS FirstSeen,
-          max(toDateTime(TimeUnix)) AS LastSeen
+          max(toDateTime(TimeUnix)) AS LastSeen,
+          toUInt8(0) AS Temporalities
         FROM metrics_gauge
         GROUP BY OrgId, Hour, MetricType, ServiceName, MetricName
       `,
@@ -2264,22 +2447,24 @@ const infraMetricsHourlySql = (metricType: "sum" | "gauge") => `
 export const infraMetricsHourlySumMv = defineMaterializedView("infra_metrics_hourly_sum_mv", {
 	description: "Rolls up the infra pages' sum metrics hourly per series into infra_metrics_hourly.",
 	datasource: infraMetricsHourly,
-	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
-	// before changing it, or a rebuild empties the target.
+	// Altered in place: the target was backfilled by hand, so a rebuild would empty it.
+	deploymentMethod: "alter",
 	nodes: [node({ name: "infra_metrics_hourly_sum_mv_node", sql: infraMetricsHourlySql("sum") })],
 })
 
 export const infraMetricsHourlyGaugeMv = defineMaterializedView("infra_metrics_hourly_gauge_mv", {
 	description: "Rolls up the infra pages' gauge metrics hourly per series into infra_metrics_hourly.",
 	datasource: infraMetricsHourly,
-	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
-	// before changing it, or a rebuild empties the target.
+	// Altered in place: the target was backfilled by hand, so a rebuild would empty it.
+	deploymentMethod: "alter",
 	nodes: [node({ name: "infra_metrics_hourly_gauge_mv_node", sql: infraMetricsHourlySql("gauge") })],
 })
 
 export const metricCatalogHistogramMv = defineMaterializedView("metric_catalog_histogram_mv", {
 	description: "Hourly rollup of distinct histogram metrics into metric_catalog.",
 	datasource: metricCatalog,
+	// Changed in place: a rebuild would replay the raw table into the catalog and drop older hours.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "metric_catalog_histogram_mv_node",
@@ -2295,7 +2480,8 @@ export const metricCatalogHistogramMv = defineMaterializedView("metric_catalog_h
           toUInt8(0) AS IsMonotonic,
           count() AS DataPointCount,
           min(toDateTime(TimeUnix)) AS FirstSeen,
-          max(toDateTime(TimeUnix)) AS LastSeen
+          max(toDateTime(TimeUnix)) AS LastSeen,
+          ${METRIC_TEMPORALITIES_SQL} AS Temporalities
         FROM metrics_histogram
         GROUP BY OrgId, Hour, MetricType, ServiceName, MetricName
       `,
@@ -2306,6 +2492,8 @@ export const metricCatalogHistogramMv = defineMaterializedView("metric_catalog_h
 export const metricCatalogExpHistogramMv = defineMaterializedView("metric_catalog_exp_histogram_mv", {
 	description: "Hourly rollup of distinct exponential histogram metrics into metric_catalog.",
 	datasource: metricCatalog,
+	// Changed in place: a rebuild would replay the raw table into the catalog and drop older hours.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "metric_catalog_exp_histogram_mv_node",
@@ -2321,7 +2509,8 @@ export const metricCatalogExpHistogramMv = defineMaterializedView("metric_catalo
           toUInt8(0) AS IsMonotonic,
           count() AS DataPointCount,
           min(toDateTime(TimeUnix)) AS FirstSeen,
-          max(toDateTime(TimeUnix)) AS LastSeen
+          max(toDateTime(TimeUnix)) AS LastSeen,
+          ${METRIC_TEMPORALITIES_SQL} AS Temporalities
         FROM metrics_exponential_histogram
         GROUP BY OrgId, Hour, MetricType, ServiceName, MetricName
       `,
@@ -2330,7 +2519,7 @@ export const metricCatalogExpHistogramMv = defineMaterializedView("metric_catalo
 })
 
 /**
- * Cardinality bound shared by all four `attribute_values_hourly` materializations.
+ * Cardinality bound shared by every `attribute_values_hourly` materialization.
  *
  * That table is an AUTOCOMPLETE INDEX — it exists so the filter builder can
  * suggest values for a key. It is read a couple of hundred times a week. With
@@ -2369,6 +2558,15 @@ const attributeValueCardinalityBound = `WHERE AttributeValue != ''
           AND AttributeKey NOT LIKE 'http.request.header.%'
           AND AttributeKey NOT LIKE 'http.response.header.%'`
 
+// The bound of the `log_resource` and `metric_resource` scopes: `PER_INSTANCE_RESOURCE_KEYS` are
+// left out too. The trace-fed `resource` scope predates the rule and keeps the shared bound.
+const signalResourceValueBound = `${attributeValueCardinalityBound}
+          AND NOT match(AttributeKey, '[.](${Arr.join(PER_INSTANCE_RESOURCE_KEYS.lastSegments, "|")})$')
+          AND AttributeKey NOT IN (${Arr.join(
+				Arr.map(PER_INSTANCE_RESOURCE_KEYS.names, (name) => `'${name}'`),
+				", ",
+			)})`
+
 export const logAttributeValuesMv = defineMaterializedView("log_attribute_values_mv", {
 	description: "Aggregates log attribute values from logs hourly.",
 	datasource: attributeValuesHourly,
@@ -2394,25 +2592,113 @@ export const logAttributeValuesMv = defineMaterializedView("log_attribute_values
 	],
 })
 
-export const metricAttributeValuesMv = defineMaterializedView("metric_attribute_values_mv", {
-	description: "Aggregates metric attribute values from metrics_sum hourly.",
+export const logResourceAttributeValuesMv = defineMaterializedView("log_resource_attribute_values_mv", {
+	description: "Aggregates resource attribute values from logs hourly.",
 	datasource: attributeValuesHourly,
 	nodes: [
 		node({
-			name: "metric_attribute_values_mv_node",
+			name: "log_resource_attribute_values_mv_node",
 			sql: `
+        SELECT
+          OrgId,
+          toStartOfHour(toDateTime(Timestamp)) AS Hour,
+          AttributeKey,
+          AttributeValue,
+          '${ATTRIBUTE_SCOPES.logResource}' AS AttributeScope,
+          count() AS UsageCount
+        FROM logs
+        ARRAY JOIN
+          mapKeys(ResourceAttributes) AS AttributeKey,
+          mapValues(ResourceAttributes) AS AttributeValue
+        ${signalResourceValueBound}
+        GROUP BY OrgId, Hour, AttributeKey, AttributeValue, AttributeScope
+      `,
+		}),
+	],
+})
+
+// Datapoint attribute values of one raw metric table, the twin of `metricAttributeKeysSql`.
+const metricAttributeValuesSql = (table: MetricAttributeTable) => `
         SELECT
           OrgId,
           toStartOfHour(toDateTime(TimeUnix)) AS Hour,
           AttributeKey,
           AttributeValue,
-          'metric' AS AttributeScope,
+          '${ATTRIBUTE_SCOPES.metric}' AS AttributeScope,
           count() AS UsageCount
-        FROM metrics_sum
+        FROM ${table}
         ARRAY JOIN
           mapKeys(Attributes) AS AttributeKey,
           mapValues(Attributes) AS AttributeValue
         ${attributeValueCardinalityBound}
+        GROUP BY OrgId, Hour, AttributeKey, AttributeValue, AttributeScope
+      `
+
+export const metricAttributeValuesMv = defineMaterializedView("metric_attribute_values_mv", {
+	description: "Aggregates metric attribute values from metrics_sum hourly.",
+	datasource: attributeValuesHourly,
+	nodes: [node({ name: "metric_attribute_values_mv_node", sql: metricAttributeValuesSql("metrics_sum") })],
+})
+
+export const metricGaugeAttributeValuesMv = defineMaterializedView("metric_gauge_attribute_values_mv", {
+	description: "Aggregates metric attribute values from metrics_gauge hourly.",
+	datasource: attributeValuesHourly,
+	nodes: [
+		node({
+			name: "metric_gauge_attribute_values_mv_node",
+			sql: metricAttributeValuesSql("metrics_gauge"),
+		}),
+	],
+})
+
+export const metricHistogramAttributeValuesMv = defineMaterializedView(
+	"metric_histogram_attribute_values_mv",
+	{
+		description: "Aggregates metric attribute values from metrics_histogram hourly.",
+		datasource: attributeValuesHourly,
+		nodes: [
+			node({
+				name: "metric_histogram_attribute_values_mv_node",
+				sql: metricAttributeValuesSql("metrics_histogram"),
+			}),
+		],
+	},
+)
+
+export const metricExpHistogramAttributeValuesMv = defineMaterializedView(
+	"metric_exp_histogram_attribute_values_mv",
+	{
+		description: "Aggregates metric attribute values from metrics_exponential_histogram hourly.",
+		datasource: attributeValuesHourly,
+		nodes: [
+			node({
+				name: "metric_exp_histogram_attribute_values_mv_node",
+				sql: metricAttributeValuesSql("metrics_exponential_histogram"),
+			}),
+		],
+	},
+)
+
+/** Metric resource values, folded from `metric_resources` like `metricResourceAttributeKeysMv`. */
+export const metricResourceAttributeValuesMv = defineMaterializedView("metric_resource_attribute_values_mv", {
+	description: "Aggregates resource attribute values of metrics hourly, from metric_resources.",
+	datasource: attributeValuesHourly,
+	nodes: [
+		node({
+			name: "metric_resource_attribute_values_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          toStartOfHour(Bucket) AS Hour,
+          AttributeKey,
+          AttributeValue,
+          '${ATTRIBUTE_SCOPES.metricResource}' AS AttributeScope,
+          sum(Samples) AS UsageCount
+        FROM metric_resources
+        ARRAY JOIN
+          mapKeys(ResourceAttributes) AS AttributeKey,
+          mapValues(ResourceAttributes) AS AttributeValue
+        ${signalResourceValueBound}
         GROUP BY OrgId, Hour, AttributeKey, AttributeValue, AttributeScope
       `,
 		}),

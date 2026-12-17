@@ -18,11 +18,7 @@ import { SkeletonBlock } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import * as AsyncData from "@maple/views/data/async-data"
-import {
-	type DisconnectProvider,
-	disconnectSpec,
-	disconnectTitle,
-} from "../model/disconnect"
+import { type DisconnectProvider, disconnectSpec, disconnectTitle } from "../model/disconnect"
 import type { IntegrationBrand } from "../../../kit/integration-empty"
 import { IntegrationIconPlate } from "../../../kit/IntegrationEmpty"
 
@@ -75,6 +71,7 @@ export type ConnectedIntegrationCardOptions<M> = Readonly<{
 	brandGlyph?: Content<M> | undefined
 	title: string
 	/** Extra classes on the title (a mono account id, a long workspace name). */
+	monoTitle?: boolean | undefined
 	titleClassName?: string | undefined
 	/** Beside the title; `null` leaves the title on its own. */
 	badge: Content<M> | null
@@ -104,9 +101,12 @@ const titleBlock = <M>(
 	h: Html.H<M>,
 	options: ConnectedIntegrationCardOptions<M>,
 ): ReadonlyArray<Content<M>> => {
-	const title = Heading(h, { level: 3, variant: "section", className: options.titleClassName }).children(
-		options.title,
-	)
+	const title = Heading(h, {
+		level: 3,
+		variant: "section",
+		mono: options.monoTitle,
+		className: options.titleClassName,
+	}).children(options.title)
 	const row =
 		options.badge === null
 			? title

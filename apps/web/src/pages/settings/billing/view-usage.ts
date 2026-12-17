@@ -123,9 +123,9 @@ const CapEditor = (h: H, ctx: BillingCtx, feature: FeatureSpend) => {
 				Msg.ClickedCancelCap(),
 			),
 		),
-		h.p
-			.class(cn("text-2xs", parsed.valid ? "text-muted-foreground" : "text-destructive-foreground"))
-			.children(capHint(feature, parsed)),
+		Typography(h, { as: "p", size: "2xs", tone: parsed.valid ? "muted" : "destructive" }).children(
+			capHint(feature, parsed),
+		),
 	)
 }
 
@@ -147,17 +147,15 @@ const CapSummary = (h: H, feature: FeatureSpend, cap: number | undefined) => {
 		Typography(h, { numeric: true }).children(
 			cap === 0 ? "No overage" : `+${withUnit(feature.featureId, cap)}`,
 		),
-		h.span
-			.class(cn("text-2xs", isReached ? "text-severity-error" : "text-muted-foreground"))
-			.children(
-				isReached
-					? feature.featureId === AI_CREDITS_FEATURE_ID
-						? "Cap reached, AI features paused"
-						: "Cap reached, new data rejected"
-					: feature.included === null
-						? "Paid overage"
-						: `Stops at ${withUnit(feature.featureId, Num.sum(feature.included, cap))}`,
-			),
+		Typography(h, { size: "2xs", tone: isReached ? "error" : "muted" }).children(
+			isReached
+				? feature.featureId === AI_CREDITS_FEATURE_ID
+					? "Cap reached, AI features paused"
+					: "Cap reached, new data rejected"
+				: feature.included === null
+					? "Paid overage"
+					: `Stops at ${withUnit(feature.featureId, Num.sum(feature.included, cap))}`,
+		),
 	)
 }
 

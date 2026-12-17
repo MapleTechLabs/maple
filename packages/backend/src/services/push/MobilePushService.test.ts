@@ -1,4 +1,5 @@
 import { assert, describe, expect, it } from "@effect/vitest"
+import { SILENT_GROUP_RESOLVE_DETAIL } from "@maple/backend/services/alerts/delivery/resolution-notes"
 import { encodePublicId } from "@maple/domain/http/v2"
 import { MobileDevicePersistenceError } from "@maple/domain/http"
 import { MobileDeviceId, OrgId, UserId } from "@maple/primitives"
@@ -247,6 +248,18 @@ describe("renderIncidentPush", () => {
 			}),
 		)
 		expect(resolved.alert.body).toBe("Resolved by Dana Kim after 2h.")
+	})
+
+	it("gives a silent group's all-clear one duration, the rule's memory", () => {
+		const resolved = renderIncidentPush(
+			event({
+				eventType: "resolve",
+				value: null,
+				openForMs: 26 * 3_600_000,
+				resolutionNote: SILENT_GROUP_RESOLVE_DETAIL,
+			}),
+		)
+		expect(resolved.alert.body).toBe("Resolved: this group sent no data for 24 hours.")
 	})
 
 	it("says what the telemetry did when a resolve ends a hold, not 'back to'", () => {

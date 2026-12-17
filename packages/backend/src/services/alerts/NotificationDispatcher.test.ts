@@ -3,8 +3,8 @@ import { ChatAlertPoster } from "./ChatAlertPoster"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertDestinations, ErrorNotificationDeliveries } from "@maple/db/tables"
-import { Clock, ConfigProvider, DateTime, Effect, Layer, Option, Schema } from "effect"
+import { AlertDeliverySends, AlertDestinations, ErrorNotificationDeliveries } from "@maple/db/tables"
+import { Array as Arr, Clock, ConfigProvider, DateTime, Effect, Layer, Option, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import { AlertValidationError } from "@maple/domain/http"
@@ -13,7 +13,7 @@ import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots
 import { makeErrorDatabaseExecute } from "@maple/backend/services/errors/error-persistence"
 import { makeErrorNotificationOutbox } from "@maple/backend/services/errors/error-notification-outbox"
 import { requestBodyText } from "@maple/backend/services/warehouse/warehouse-driver-test-support"
-import { AlertDestinationId, OrgId } from "@maple/domain/http"
+import { AlertDestinationId, ChatWorkspaceId, OrgId } from "@maple/domain/http"
 import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
@@ -256,6 +256,158 @@ describe("NotificationDispatcher behind the error notification outbox", () => {
 				db.run(PG.from(ErrorNotificationDeliveries).select()),
 			)
 			assert.strictEqual(rows[0]?.status, "success")
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect(
+		"a retried notice whose send already landed is recorded from the send ledger, not resent",
+		() => {
+			const testDb = createTestDb(createdDbs)
+			const keys: Array<string> = []
+			const receiver: typeof fetch = async (_input, init) => {
+				keys.push(new Headers(init?.headers).get("idempotency-key") ?? "")
+				return new Response("ok", { status: 200 })
+			}
+			const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+				Layer.provide(ChatAlertPoster.layer),
+				Layer.provide(LinearIssueTracker.layer),
+				Layer.provide(Layer.succeed(EmailService, emailStub)),
+				Layer.provide(FetchHttpClient.layer),
+				Layer.provide(OrgProductService.fixed()),
+				Layer.provideMerge(testDb.layer),
+				Layer.provideMerge(EnvTestLive),
+				Layer.provide(testConfig()),
+				Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, receiver)),
+			)
+			return Effect.gen(function* () {
+				yield* seedWebhook
+				const dispatcher = yield* NotificationDispatcher
+				const database = yield* Database
+				// The caller's success write was lost after the first send, so it dispatches again.
+				const first = yield* dispatcher.dispatch(ORG, [DESTINATION_ID], request)
+				const retried = yield* dispatcher.dispatch(ORG, [DESTINATION_ID], request)
+				const other = yield* dispatcher.dispatch(ORG, [DESTINATION_ID], {
+					...request,
+					deliveryKey: "org_dispatcher_test:dest:another",
+				})
+
+				assert.strictEqual(first.delivered, 1)
+				assert.strictEqual(retried.delivered, 1)
+				assert.strictEqual(other.delivered, 1)
+				assert.lengthOf(keys, 2)
+				const ledger = yield* database.execute((db) =>
+					db.run(PG.from(AlertDeliverySends).select("deliveryKey", "responseCode")),
+				)
+				assert.sameMembers(
+					Arr.map(ledger, (row) => row.deliveryKey),
+					[request.deliveryKey, "org_dispatcher_test:dest:another"],
+				)
+				assert.isTrue(Arr.every(ledger, (row) => row.responseCode === 200))
+			}).pipe(Effect.provide(layer))
+		},
+	)
+
+	it.effect("a failed send writes no ledger row, so the retry sends it", () => {
+		const testDb = createTestDb(createdDbs)
+		let calls = 0
+		const receiver: typeof fetch = async () => {
+			calls += 1
+			return new Response("busy", { status: calls === 1 ? 503 : 200 })
+		}
+		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+			Layer.provide(ChatAlertPoster.layer),
+			Layer.provide(LinearIssueTracker.layer),
+			Layer.provide(Layer.succeed(EmailService, emailStub)),
+			Layer.provide(FetchHttpClient.layer),
+			Layer.provide(OrgProductService.fixed()),
+			Layer.provideMerge(testDb.layer),
+			Layer.provideMerge(EnvTestLive),
+			Layer.provide(testConfig()),
+			Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, receiver)),
+		)
+		return Effect.gen(function* () {
+			yield* seedWebhook
+			const dispatcher = yield* NotificationDispatcher
+			const failed = yield* dispatcher.dispatch(ORG, [DESTINATION_ID], request)
+			const retried = yield* dispatcher.dispatch(ORG, [DESTINATION_ID], request)
+
+			assert.strictEqual(failed.failed, 1)
+			assert.strictEqual(retried.delivered, 1)
+			assert.strictEqual(calls, 2)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("counts a destination that sends nothing as skipped, and keeps no record of a send", () => {
+		const testDb = createTestDb(createdDbs)
+		const workspaceId = Schema.decodeSync(ChatWorkspaceId)("44444444-4444-4444-8444-444444444444")
+		let posts = 0
+		// A chat workspace with alert notifications switched off posts nothing.
+		const poster = Layer.succeed(ChatAlertPoster, {
+			post: () =>
+				Effect.sync(() => {
+					posts += 1
+					return { connectorName: "Test Chat", messageId: null }
+				}),
+			postDirect: () => Effect.die("no person is paged here"),
+			findChannel: () => Effect.die("no channel is looked up here"),
+		})
+		const layer = Layer.effect(NotificationDispatcher, NotificationDispatcher.make).pipe(
+			Layer.provide(poster),
+			Layer.provide(LinearIssueTracker.layer),
+			Layer.provide(Layer.succeed(EmailService, emailStub)),
+			Layer.provide(FetchHttpClient.layer),
+			Layer.provide(OrgProductService.fixed()),
+			Layer.provideMerge(testDb.layer),
+			Layer.provideMerge(EnvTestLive),
+			Layer.provide(testConfig()),
+		)
+		return Effect.gen(function* () {
+			const database = yield* Database
+			const keyring = yield* parseSecretKeyring(
+				{ primary: Buffer.alloc(32, 1).toString("base64"), decryptOnly: Option.none() },
+				sealError,
+			)
+			const sealed = yield* sealSecret(
+				keyring,
+				alertDestinationSecretSlot,
+				{ orgId: ORG, id: DESTINATION_ID },
+				JSON.stringify({ type: "chat", workspaceId, channelId: "C123", channelName: "alerts" }),
+				sealError,
+			)
+			const now = yield* Clock.currentTimeMillis
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(AlertDestinations).values({
+						id: DESTINATION_ID,
+						orgId: ORG,
+						name: "Alerts channel",
+						type: "chat",
+						enabled: true,
+						configJson: {
+							summary: "Acme",
+							channelLabel: "#alerts",
+							chatConnector: "testchat",
+							chatWorkspaceId: workspaceId,
+						},
+						secretCiphertext: sealed.ciphertext,
+						secretIv: sealed.iv,
+						secretTag: sealed.tag,
+						createdAt: now,
+						updatedAt: now,
+						createdBy: "test",
+						updatedBy: "test",
+					}),
+				),
+			)
+			const dispatcher = yield* NotificationDispatcher
+			const first = yield* dispatcher.dispatch(ORG, [DESTINATION_ID], request)
+			assert.deepInclude(first, { delivered: 1, failed: 0, skipped: 1 })
+			assert.strictEqual(first.destinations[0]?.skipped, true)
+			// Nothing was sent, so a second call asks the destination again instead of reading a ledger row.
+			yield* dispatcher.dispatch(ORG, [DESTINATION_ID], request)
+			assert.strictEqual(posts, 2)
+			const ledger = yield* database.execute((db) => db.run(PG.from(AlertDeliverySends).select()))
+			assert.deepStrictEqual(ledger, [])
 		}).pipe(Effect.provide(layer))
 	})
 })

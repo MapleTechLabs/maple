@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Vercel tables' rows (Effect UI), as `page/infra-integrations/vercel/view-parts`' `pickableRow`. */
+import { HStack } from "@maple/views/kit/Stack"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
@@ -21,9 +22,8 @@ export const PickableRow = <M>(
 	children: ReadonlyArray<View.Content<M> | null>,
 ) =>
 	options.pick === undefined
-		? h.div
+		? HStack(h, { gap: "4", className: cn(ROW_CLASS, options.className) })
 				.key(options.key)
-				.class(cn(ROW_CLASS, options.className))
 				.children(...children)
 		: Pressable(h, {
 				isSelected: options.pick.isSelected,

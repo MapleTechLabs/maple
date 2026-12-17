@@ -3,7 +3,6 @@ import * as CH from "../ch"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { SessionTag } from "@maple/domain/query-engine"
 
-export type { SessionTranscriptOutput } from "../ch/queries/session-events"
 export type { SessionReplaysListOutput } from "../ch/queries/session-replays"
 
 /**

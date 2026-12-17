@@ -1,10 +1,13 @@
+import { uiRuntimeChecks } from "../../scripts/ui-runtime-plugin.mjs"
 import { playwright } from "@vitest/browser-playwright"
 import { configDefaults, defineConfig } from "vitest/config"
 
 export default defineConfig({
+	plugins: [uiRuntimeChecks({ test: true })],
 	test: {
 		projects: [
 			{
+				extends: true,
 				test: {
 					name: "node",
 					server: { deps: { inline: ["@effect/vitest"] } },
@@ -20,6 +23,7 @@ export default defineConfig({
 				},
 			},
 			{
+				extends: true,
 				test: {
 					name: "browser",
 					include: ["src/**/*.browser.test.ts"],

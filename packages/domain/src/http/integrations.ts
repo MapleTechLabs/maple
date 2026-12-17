@@ -608,33 +608,6 @@ export class PlanetScaleFeaturesRequest extends Schema.Class<PlanetScaleFeatures
 	eventsEnabled: Schema.optionalKey(Schema.Boolean),
 }) {}
 
-export class PlanetScaleStartConnectRequest extends Schema.Class<PlanetScaleStartConnectRequest>(
-	"PlanetScaleStartConnectRequest",
-)({
-	returnTo: Schema.optionalKey(IntegrationReturnPath),
-}) {}
-
-export class PlanetScaleStartConnectResponse extends Schema.Class<PlanetScaleStartConnectResponse>(
-	"PlanetScaleStartConnectResponse",
-)({
-	redirectUrl: Schema.String,
-	state: Schema.String,
-}) {}
-
-/** One PlanetScale organization the OAuth grant can access — org-picker material. */
-export class PlanetScaleOrganizationSummary extends Schema.Class<PlanetScaleOrganizationSummary>(
-	"PlanetScaleOrganizationSummary",
-)({
-	id: Schema.String,
-	name: Schema.String,
-}) {}
-
-export class PlanetScaleOrganizationsResponse extends Schema.Class<PlanetScaleOrganizationsResponse>(
-	"PlanetScaleOrganizationsResponse",
-)({
-	organizations: Schema.Array(PlanetScaleOrganizationSummary),
-}) {}
-
 /**
  * Bind the stored OAuth grant to one PlanetScale organization and provision the
  * managed scrape target. Called automatically from the OAuth callback when the
@@ -652,12 +625,6 @@ export class PlanetScaleSelectOrganizationRequest extends Schema.Class<PlanetSca
 	excludeBranches: Schema.optionalKey(Schema.Array(Schema.String)),
 }) {}
 
-export class PlanetScaleDisconnectResponse extends Schema.Class<PlanetScaleDisconnectResponse>(
-	"PlanetScaleDisconnectResponse",
-)({
-	disconnected: Schema.Boolean,
-}) {}
-
 /**
  * Attach a service token (permission: read_metrics_endpoints only) to the
  * managed scrape target. PlanetScale's Prometheus discovery + branch metrics
@@ -669,37 +636,6 @@ export class PlanetScaleMetricsTokenRequest extends Schema.Class<PlanetScaleMetr
 )({
 	tokenId: Schema.String.check(Schema.isMinLength(1), Schema.isTrimmed()),
 	tokenSecret: Schema.String.check(Schema.isMinLength(1)),
-}) {}
-
-export class PlanetScaleBranchSummary extends Schema.Class<PlanetScaleBranchSummary>(
-	"PlanetScaleBranchSummary",
-)({
-	id: Schema.String,
-	name: Schema.String,
-	production: Schema.Boolean,
-	ready: Schema.Boolean,
-}) {}
-
-/** One database from the org's polled PlanetScale inventory. */
-export class PlanetScaleDatabaseSummary extends Schema.Class<PlanetScaleDatabaseSummary>(
-	"PlanetScaleDatabaseSummary",
-)({
-	id: Schema.String,
-	name: Schema.String,
-	/** Product kind: "mysql" (Vitess) or "postgresql". */
-	kind: Schema.String,
-	state: Schema.NullOr(Schema.String),
-	region: Schema.NullOr(Schema.String),
-	plan: Schema.NullOr(Schema.String),
-	branches: Schema.Array(PlanetScaleBranchSummary),
-}) {}
-
-export class PlanetScaleDatabasesResponse extends Schema.Class<PlanetScaleDatabasesResponse>(
-	"PlanetScaleDatabasesResponse",
-)({
-	databases: Schema.Array(PlanetScaleDatabaseSummary),
-	/** Epoch ms of the last successful inventory refresh; null before the first. */
-	lastInventoryAt: Schema.NullOr(Schema.Number),
 }) {}
 
 /**
@@ -727,39 +663,6 @@ export class CloudflareHyperdrivesResponse extends Schema.Class<CloudflareHyperd
 	"CloudflareHyperdrivesResponse",
 )({
 	configs: Schema.Array(CloudflareHyperdriveConfigSummary),
-}) {}
-
-/**
- * Manual webhook setup material (admin-only): the endpoint path to register in
- * PlanetScale's per-database webhook settings, and the HMAC secret Maple
- * verifies deliveries with.
- */
-export class PlanetScaleWebhookConfigResponse extends Schema.Class<PlanetScaleWebhookConfigResponse>(
-	"PlanetScaleWebhookConfigResponse",
-)({
-	configured: Schema.Boolean,
-	/** Absolute webhook URL to paste into PlanetScale (built from the API origin). */
-	url: Schema.NullOr(Schema.String),
-	secret: Schema.NullOr(Schema.String),
-}) {}
-
-/**
- * Live top-queries lookup for one database branch, proxied to PlanetScale's
- * Query Insights API — per-fingerprint cardinality is far too high to store as
- * metrics, so this is computed on demand (and edge-cached briefly), mirroring
- * the Cloudflare top-traffic pattern.
- */
-export class PlanetScaleQueryInsightsRequest extends Schema.Class<PlanetScaleQueryInsightsRequest>(
-	"PlanetScaleQueryInsightsRequest",
-)({
-	database: Schema.String.check(Schema.isMinLength(1)),
-	/** Branch to inspect; defaults to the database's production branch. */
-	branch: Schema.optionalKey(Schema.String),
-	/** Window bounds, epoch ms. */
-	startTime: Schema.Number,
-	endTime: Schema.Number,
-	/** Top-N by total time; defaults to 10, capped at 25. */
-	limit: Schema.optionalKey(Schema.Number),
 }) {}
 
 export class PlanetScaleQueryInsightRow extends Schema.Class<PlanetScaleQueryInsightRow>(
@@ -805,63 +708,6 @@ export const PlanetScaleEventCategory = Schema.Literals([
 	"cluster",
 	"keyspace",
 ])
-
-export class PlanetScaleEventsRequest extends Schema.Class<PlanetScaleEventsRequest>(
-	"PlanetScaleEventsRequest",
-)({
-	/** Omit for the org-wide feed. */
-	database: Schema.optionalKey(Schema.String),
-	/**
-	 * Narrows branch-scoped rows. Deploy requests span two branches and carry no
-	 * single one, so they are never filtered out by this.
-	 */
-	branch: Schema.optionalKey(Schema.String),
-	/** Window bounds, epoch ms. */
-	startTime: Schema.Number,
-	endTime: Schema.Number,
-	categories: Schema.optionalKey(Schema.Array(PlanetScaleEventCategory)),
-	/** Defaults to 100, capped at 500. */
-	limit: Schema.optionalKey(Schema.Number),
-	/** Keyset cursor from the previous page's `nextCursor`. */
-	cursor: Schema.optionalKey(Schema.String),
-}) {}
-
-export class PlanetScaleEventSummary extends Schema.Class<PlanetScaleEventSummary>("PlanetScaleEventSummary")(
-	{
-		id: Schema.String,
-		databaseName: Schema.String,
-		/** "" for events that belong to no single branch (deploy requests). */
-		branchName: Schema.String,
-		/**
-		 * One of `PlanetScaleEventCategory` in practice, but typed as a plain string
-		 * on the way out: the classifier is deliberately forward-compatible, so a
-		 * category added by a newer poller must render as an unknown row in the feed
-		 * rather than fail the whole response's decode.
-		 */
-		category: Schema.String,
-		/** Raw PlanetScale event string, e.g. "deploy_request.schema_applied". */
-		eventType: Schema.String,
-		state: Schema.NullOr(Schema.String),
-		/** Deploy-request number or branch id; "" when the event has none. */
-		externalId: Schema.String,
-		title: Schema.String,
-		/** "webhook" (live) or "backfill" (REST history). */
-		source: Schema.String,
-		actorLogin: Schema.NullOr(Schema.String),
-		url: Schema.NullOr(Schema.String),
-		/** Epoch ms, truncated to the second. */
-		occurredAt: Schema.Number,
-	},
-) {}
-
-export class PlanetScaleEventsResponse extends Schema.Class<PlanetScaleEventsResponse>(
-	"PlanetScaleEventsResponse",
-)({
-	/** Newest first. */
-	events: Schema.Array(PlanetScaleEventSummary),
-	/** Null when this is the last page. */
-	nextCursor: Schema.NullOr(Schema.String),
-}) {}
 
 /** One branch a repo knows about — an option in the tracked-branch picker. */
 export class GithubBranchSummary extends Schema.Class<GithubBranchSummary>("GithubBranchSummary")({

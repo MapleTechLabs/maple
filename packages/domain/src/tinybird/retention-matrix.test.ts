@@ -36,6 +36,8 @@ const RETENTION_DAYS = {
 	// As long as the raw metrics it rolls up.
 	aws_metrics_hourly: 90,
 	infra_metrics_hourly: 90,
+	// Each row expires with the metric points it summarizes.
+	metric_resources: 90,
 	metrics_exponential_histogram: 90,
 	metrics_gauge: 90,
 	metrics_histogram: 90,
@@ -71,6 +73,8 @@ const RETENTION_DAYS = {
 	session_events: 30,
 	session_replay_events: 30,
 	session_replays: 30,
+	// A span's links expire with the span that carries them.
+	span_links: 30,
 	span_metrics_calls_hourly: 90,
 	trace_index: 30,
 	// Capped at its source trace_list_mv's default and expiring each row with its span's
@@ -105,6 +109,7 @@ const SPAN_PROJECTIONS = [
 	"service_map_children",
 	"service_map_spans",
 	"service_overview_spans",
+	"span_links",
 	"trace_index",
 	"trace_list_mv",
 ] as const
@@ -154,7 +159,9 @@ describe("Tinybird retention matrix", () => {
 		)
 		expect(fedByTraces).toHaveLength(SPAN_PROJECTIONS.length)
 		for (const pipe of fedByTraces) {
-			expect(pipe.content, pipe.name).toMatch(/\bRetentionDays\n\s+FROM traces\b/)
+			// The span's own period, copied as it is. trace_index_mv selects its measures after it.
+			expect(pipe.content, pipe.name).toMatch(/\n\s+RetentionDays,?\n/)
+			expect(pipe.content, pipe.name).toMatch(/\n\s+FROM traces\b/)
 		}
 	})
 
@@ -189,6 +196,25 @@ describe("Tinybird retention matrix", () => {
 			"service_endpoint_details_hourly_mv",
 			"user_activity_hourly_traces_mv",
 			"user_activity_hourly_logs_mv",
+		]) {
+			const pipe = Option.getOrUndefined(
+				Arr.findFirst(tinybirdProjectManifest.pipes, (candidate) => candidate.name === name),
+			)
+			expect(pipe, name).toBeDefined()
+			expect(pipe?.content, name).toContain("DEPLOYMENT_METHOD alter")
+		}
+	})
+
+	/**
+	 * The dependency edge views read 30-day `traces` into targets that keep up to a year, and the
+	 * minute tier stamps `FirstInsertedAt`. Without the marker a changed query rebuilds the target.
+	 */
+	it("applies dependency edge view changes by ALTER, never by rebuild", () => {
+		for (const name of [
+			"service_map_db_edges_hourly_mv",
+			"service_map_db_edges_minutely_mv",
+			"service_map_db_query_shapes_hourly_mv",
+			"service_external_edges_hourly_mv",
 		]) {
 			const pipe = Option.getOrUndefined(
 				Arr.findFirst(tinybirdProjectManifest.pipes, (candidate) => candidate.name === name),

@@ -9,6 +9,7 @@ import {
 	AlertIncidents,
 	AlertIncidentEvents,
 	AlertDeliveryEvents,
+	AlertDeliverySends,
 	AlertLinearIssues,
 	AlertSilences,
 	AlertMaintenanceWindows,
@@ -135,6 +136,11 @@ import {
 import { UptimeMonitorDaily, UptimeMonitorStates, UptimeMonitors } from "./uptime"
 import { Slos } from "./slos"
 import {
+	SmartAlertsSettings,
+	SmartAlertsShadowDecisions,
+	SmartAlertsShadowState,
+} from "./smart-alerts-shadow"
+import {
 	VcsInstallations,
 	VcsRepositories,
 	VcsCommits,
@@ -231,6 +237,7 @@ export * from "./supabase"
 export * from "./support-channels"
 export * from "./uptime"
 export * from "./slos"
+export * from "./smart-alerts-shadow"
 export * from "./vcs"
 export * from "./vercel"
 
@@ -245,6 +252,7 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	AlertIncidents,
 	AlertIncidentEvents,
 	AlertDeliveryEvents,
+	AlertDeliverySends,
 	AlertLinearIssues,
 	AlertSilences,
 	AlertMaintenanceWindows,
@@ -383,6 +391,9 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	UptimeMonitorStates,
 	UptimeMonitorDaily,
 	Slos,
+	SmartAlertsShadowState,
+	SmartAlertsShadowDecisions,
+	SmartAlertsSettings,
 	StatusPages,
 	StatusPageComponents,
 	StatusPageIncidents,

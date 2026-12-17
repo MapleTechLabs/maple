@@ -85,27 +85,42 @@ OpenTelemetry metrics get the names the Prometheus OTLP translation gives them: 
 
 Attributes become labels the same way (`http.route` is `http_route`). `job` is the service name, prefixed with `service.namespace/` when the service sets one, and `instance` is `service.instance.id`.
 
+### target_info
+
+`target_info` is the series OpenTelemetry's Prometheus mapping defines for resource attributes: its value is 1, and its labels are `job`, `instance` and the resource's attributes. Maple builds it from the resources that report metrics, so a query can add a resource attribute to any metric:
+
+```promql
+rate(http_server_requests_total[5m])
+  * on (job, instance) group_left (k8s_cluster_name, service_version) target_info
+```
+
+Select it by its exact name: a regex or a selector without a name does not include it. A resource has a `target_info` series only when it carries attributes beyond `service.name`, `service.namespace` and `service.instance.id`. Its samples are the first and the last report of each resource in every five minutes, so the plain selector `target_info` is present wherever the resource's metrics are, but `count_over_time(target_info[1h])` counts those samples and not the resource's datapoints. A range selector shorter than five minutes can find no sample at all: `last_over_time(target_info[1m])` evaluated in the middle of a five minute block returns nothing for a resource that reported all through it, and a join on it drops that resource's rows. Join on the plain selector, or use a range of five minutes or more. `series`, `labels`, `label/__name__/values` and `metadata` do not list it.
+
+Maple keeps a summary of the resources that report metrics and reads `target_info` from it. Hours from before an organization had that summary are read from every metric it reported in the range, whatever the matchers: over such hours keep the range short on a large organization, since a read that is too large fails with `timeout` or `execution`. A ClickHouse cluster you run yourself reads every hour that way until it has applied the schema update that adds the summary.
+
+When a resource changes an attribute and keeps its `job` and `instance` (a deploy that bumps `service.version`), both label sets answer for the five minute lookback and the join reports duplicate series for that long. Resources that share a `job`, set no `service.instance.id` and differ in another attribute collide the same way: give each one an instance id.
+
 To find a metric's name, open Grafana's **Metrics browser**, or list them all with `label/__name__/values`. The [metrics explorer](/docs/explore/metrics) shows the stored OpenTelemetry names and their types.
 
 ## Endpoints
 
 All paths are under `/v2/metrics/prometheus/api/v1/` and follow Prometheus' parameters and response format. POST takes an `application/x-www-form-urlencoded` body, as Grafana sends it.
 
-| Endpoint              | Methods   | Notes                                                                         |
-| --------------------- | --------- | ----------------------------------------------------------------------------- |
-| `query`               | GET, POST | Instant query.                                                                |
-| `query_range`         | GET, POST | Range query.                                                                  |
-| `series`              | GET, POST | Needs at least one `match[]`.                                                 |
-| `labels`              | GET, POST |                                                                               |
-| `label/<name>/values` | GET       | `__name__` lists metric names.                                                |
-| `metadata`            | GET       | Type, help and unit from the metric catalog.                                  |
-| `format_query`        | GET, POST | Pretty-prints a PromQL expression.                                            |
-| `query_exemplars`     | GET, POST | Always an empty list.                                                         |
-| `rules`               | GET       | Always an empty list: Maple evaluates no Prometheus rules.                    |
-| `alerts`              | GET       | Always an empty list. Use [Maple alerts](/docs/alerting/alert-rules) instead. |
-| `status/buildinfo`    | GET       | Reports Prometheus 3.5.0, so Grafana enables the matching features.           |
-| `status/config`       | GET       | An empty configuration.                                                       |
-| `status/flags`        | GET       | No flags.                                                                     |
+| Endpoint              | Methods   | Notes                                                                              |
+| --------------------- | --------- | ---------------------------------------------------------------------------------- |
+| `query`               | GET, POST | Instant query.                                                                     |
+| `query_range`         | GET, POST | Range query.                                                                       |
+| `series`              | GET, POST | Needs at least one `match[]`.                                                      |
+| `labels`              | GET, POST |                                                                                    |
+| `label/<name>/values` | GET       | `__name__` lists metric names.                                                     |
+| `metadata`            | GET       | Type, help and unit from the metric catalog.                                       |
+| `format_query`        | GET, POST | Pretty-prints a PromQL expression.                                                 |
+| `query_exemplars`     | GET, POST | Exemplars of the series the query's selectors select. See [Exemplars](#exemplars). |
+| `rules`               | GET       | Always an empty list: Maple evaluates no Prometheus rules.                         |
+| `alerts`              | GET       | Always an empty list. Use [Maple alerts](/docs/alerting/alert-rules) instead.      |
+| `status/buildinfo`    | GET       | Reports Prometheus 3.5.0, so Grafana enables the matching features.                |
+| `status/config`       | GET       | An empty configuration.                                                            |
+| `status/flags`        | GET       | No flags.                                                                          |
 
 ```bash
 curl -H "Authorization: Bearer $MAPLE_API_KEY" \
@@ -131,6 +146,18 @@ curl -H "Authorization: Bearer $MAPLE_API_KEY" \
 | Query time                              | 30 seconds in the metric store, or less with the `timeout` parameter                                            |
 
 `labels`, `label/<name>/values` and `series` never fail on a long range: a dashboard set to the last 90 days fills its template variables from the most recent 32 days.
+
+### Exemplars
+
+`query_exemplars` returns the exemplars stored with the datapoints of the series a query's selectors select, in Prometheus' response shape. Each exemplar has the labels `trace_id` and, when recorded, `span_id`; in Grafana, set the data source's exemplar label name to `trace_id` to link them to traces.
+
+- Only exemplars that name a trace are returned.
+- A series returns at most 100 exemplars, spread over the range (the highest value of each slice of it), and a call at most 200 series.
+- An exemplar belongs to a datapoint, so a histogram's exemplars are reported once, under the first of its names the query uses. Its `_bucket` series carry no `le`, and an `le` matcher does not narrow them.
+- `offset` and `@` do not move the range, as in Prometheus.
+- An exemplar is found through the datapoint that carries it, which is exported or scraped after the observation. A range reads the datapoints reported from its start to 5 minutes after its end. With an export or scrape interval above 5 minutes, the newest exemplars of a range can be missing: end the range later to include them. An exemplar timestamped later than its own datapoint is not found by a range that starts after that datapoint.
+
+Exemplars reach Maple with OTLP metrics and from [scraped targets](/docs/integrations/prometheus) that expose OpenMetrics exemplars.
 
 ### Errors
 
@@ -163,5 +190,5 @@ Remote-written metrics are queried through this API like any other metric. [Prom
 
 - Writing data through this API: `/api/v1/admin/*` is not served. Send metrics with [OpenTelemetry](/docs/getting-started/quickstart), [Prometheus scraping](/docs/integrations/prometheus) or [remote write](#remote-write) to the ingest gateway.
 - Recording and alerting rules: `rules` and `alerts` are always empty.
-- Exemplars: `query_exemplars` is always empty.
+- `info()`. Join on [`target_info`](#target_info) instead.
 - `parse_query`, `targets`, `status/tsdb`, `status/runtimeinfo` and the other status endpoints, and `label/<name>/values` over POST (Prometheus serves it as GET only too).

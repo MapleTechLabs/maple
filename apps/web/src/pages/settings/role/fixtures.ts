@@ -6,9 +6,8 @@ import type * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option } from "effect"
-import { appRequestsLayer, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ListOrgRoles, ListRecentNamespaces, ListRoleMembers } from "../../../queries/settings-roles"
 import { findRole, roleEntries } from "../roles/roles"
@@ -48,14 +47,6 @@ const fixtureData = (answers: RoleEditorAnswers) =>
 		SaveRole.toLayer(() => Effect.never),
 		DuplicateRole.toLayer(() => Effect.never),
 		RetryRole.toLayer(() => Effect.void),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const roleEditorFixtureLayer = (answers: RoleEditorAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The page's props in `orgId` at UTC on a desktop viewport. */

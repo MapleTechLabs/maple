@@ -100,4 +100,6 @@ export interface DispatchResult {
 	readonly providerMessage: string
 	readonly providerReference: string | null
 	readonly responseCode: number | null
+	/** The destination chose to send nothing (a switch is off, or the event is not one it takes). */
+	readonly skipped?: true
 }

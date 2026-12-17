@@ -1,36 +1,6 @@
-import type { SpanNode } from "@maple/ui/lib/types"
-
-export interface TimelineBar {
-	span: SpanNode
-	row: number
-	startMs: number
-	endMs: number
-	/** Start offset from the trace start (ms) — the `--b0` custom property on the bar. */
-	offsetStartMs: number
-	/** End offset from the trace start (ms) — the `--b1` custom property on the bar. */
-	offsetEndMs: number
-	depth: number
-	parentSpanId: string
-	isError: boolean
-	isCollapsed: boolean
-	childCount: number
-	fill: string
-	borderColor: string
-	hasChildren: boolean
-}
-
 export interface ViewportState {
 	startMs: number
 	endMs: number
-}
-
-/**
- * The timeline's state: expanded parents, keyboard focus and search.
- */
-export interface TimelineState {
-	focusedIndex: number | null
-	searchQuery: string
-	expandedSpanIds: Set<string>
 }
 
 export const ROW_HEIGHT = 28

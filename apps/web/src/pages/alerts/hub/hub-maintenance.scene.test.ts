@@ -4,7 +4,7 @@ import type { V2AlertMaintenanceWindow, V2AlertSilence } from "@maple/domain/htt
 import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import {
 	disabledWindow,
@@ -46,7 +46,9 @@ const answersOn = (
 	grants: options.grants ?? ENGINEER,
 	rules: [ruleRow(1, { name: "Checkout error rate" })],
 	windows: { ok: options.windows },
-	silences: options.silences === undefined ? undefined : { ok: options.silences },
+	silences: Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(options.silences), (silences) => ({ ok: silences })),
+	),
 })
 
 const onMaintenance = (windows: ReadonlyArray<V2AlertMaintenanceWindow>, grants = ENGINEER) =>

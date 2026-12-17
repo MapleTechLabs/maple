@@ -25,52 +25,52 @@ const TagInput = (h: H, v: EditorView) => {
 	const form = v.form
 	const draft = v.model.tagDraft
 	const available = Arr.filter(tagSuggestionsOf(v.rules), (tag) => !form.tags.includes(tag))
-	return h.div
-		.class(
-			cn(
-				"flex min-h-8.5 w-full flex-wrap items-center gap-1.5 rounded-lg border border-input bg-background px-2 py-1.5 text-sm",
-				"ring-ring/24 transition-shadow focus-within:border-ring focus-within:ring-[3px] dark:bg-input/32",
+	return HStack(h, {
+		wrap: true,
+		gap: "1.5",
+		className: cn(
+			"min-h-8.5 w-full rounded-lg border border-input bg-background px-2 py-1.5 text-sm",
+			"ring-ring/24 transition-shadow focus-within:border-ring focus-within:ring-[3px] dark:bg-input/32",
+		),
+	}).children(
+		...Arr.map(form.tags, (tag) =>
+			Badge(h, { variant: "secondary", size: "sm", className: "gap-1 pr-1" }).children(
+				tag,
+				IconButton(
+					h,
+					{
+						size: "icon-2xs",
+						label: `Remove ${tag}`,
+						hasTooltip: false,
+						variant: "ghost-muted",
+						className: "-mr-0.5",
+					},
+					[Icon(h, "XmarkIcon")],
+				).on("click", Msg.ClickedRemoveTag({ tag })),
 			),
-		)
-		.children(
-			...Arr.map(form.tags, (tag) =>
-				Badge(h, { variant: "secondary", size: "sm", className: "gap-1 pr-1" }).children(
-					tag,
-					IconButton(
-						h,
-						{
-							size: "icon-2xs",
-							label: `Remove ${tag}`,
-							hasTooltip: false,
-							variant: "ghost-muted",
-							className: "-mr-0.5",
-						},
-						[Icon(h, "XmarkIcon")],
-					).on("click", Msg.ClickedRemoveTag({ tag })),
-				),
-			),
-			BareInput(h, { id: "rule-tags", className: "min-w-[80px] flex-1 leading-6" })
-				.attrs({
-					list: available.length > 0 ? TAG_LIST_ID : undefined,
-					placeholder: form.tags.length === 0 ? "prod, payments, team-checkout…" : undefined,
-				})
-				.value(draft)
-				.on("input", ({ value }) => Msg.ChangedTagDraft({ value }))
-				// Backspace on an empty draft removes the last chip; otherwise it edits the draft.
-				.on(
-					"keydown",
-					({ key }) =>
-						key === "Enter" || key === "," || (key === "Backspace" && draft.length === 0)
-							? Msg.PressedTagKey({ key })
-							: undefined,
-					{ preventDefault: true },
-				)
-				.on("blur", () => Msg.BlurredTagInput()),
-			available.length > 0 &&
-				h.datalist
-					.attr("id", TAG_LIST_ID)
-					.children(...Arr.map(available, (tag) => h.option.attr("value", tag))),
-		)
+		),
+		BareInput(h, { id: "rule-tags", className: "min-w-[80px] flex-1 leading-6" })
+			.attrs({
+				list: available.length > 0 ? TAG_LIST_ID : undefined,
+				placeholder: form.tags.length === 0 ? "prod, payments, team-checkout…" : undefined,
+			})
+			.value(draft)
+			.on("input", ({ value }) => Msg.ChangedTagDraft({ value }))
+			// Backspace on an empty draft removes the last chip; otherwise it edits the draft.
+			.on(
+				"keydown",
+				({ key }) =>
+					key === "Enter" || key === "," || (key === "Backspace" && draft.length === 0)
+						? Msg.PressedTagKey({ key })
+						: undefined,
+				{ preventDefault: true },
+			)
+			.on("blur", () => Msg.BlurredTagInput()),
+		available.length > 0 &&
+			h.datalist
+				.attr("id", TAG_LIST_ID)
+				.children(...Arr.map(available, (tag) => h.option.attr("value", tag))),
+	)
 }
 
 const NameField = (h: H, v: EditorView, isNameInvalid: boolean) => {

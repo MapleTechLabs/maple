@@ -242,7 +242,12 @@ const Header = (h: H, focused: Option.Option<SpanNode>) =>
 
 const colorStyle = (span: SpanNode): Readonly<Record<string, string>> => {
 	const style = getSpanColorStyle(span.spanName, span.serviceName)
-	return { "background-color": style.backgroundColor, color: style.color }
+	return {
+		"--series-color": style.backgroundColor,
+		"background-color": "var(--series-color)",
+		"--series-ink": style.color,
+		color: "var(--series-ink)",
+	}
 }
 
 const Minimap = (h: H, input: FlamegraphInput, focused: SpanNode) => {
@@ -299,7 +304,7 @@ const Minimap = (h: H, input: FlamegraphInput, focused: SpanNode) => {
 
 const barClass = (bar: FlamegraphBar, isFocused: boolean, isSelected: boolean): string =>
 	cn(
-		"absolute flex items-center overflow-hidden px-2 text-left font-mono text-2xs font-medium cursor-pointer transition-[filter,box-shadow] duration-100",
+		"absolute flex items-center overflow-hidden px-2 text-left font-mono text-2xs font-medium cursor-pointer",
 		"hover:brightness-125 active:brightness-125 hover:z-10 active:z-10",
 		bar.span.statusCode === "Error" && "bg-destructive-solid text-on-fill",
 		isFocused && "ring-2 ring-foreground ring-offset-1 ring-offset-background",
@@ -509,11 +514,3 @@ export const Flamegraph = FlamegraphDef.make({
 	},
 	view: (h, model) => FlamegraphView(h, h.props, model),
 })
-
-/** The flamegraph drawn at a given Model (zoomed into a span): tests and lab stills. */
-export const flamegraphProbe = (model: FlamegraphModel) =>
-	FlamegraphDef.make({
-		init: () => model,
-		update: ($) => $.model,
-		view: (h, current) => FlamegraphView(h, h.props, current),
-	})

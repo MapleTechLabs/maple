@@ -1,4 +1,3 @@
-/** Vercel's card, dialog and header states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
 import type * as Policy from "@maple/domain/policy"
 import { VercelDiscoverResponse, VercelIntegrationStatus, VercelTeam } from "@maple/domain/http"
 import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
@@ -361,19 +360,9 @@ export const VERCEL_STATES: ReadonlyArray<readonly [string, VercelCase]> = [
 	],
 ]
 
-/** The header's status line and actions while connected (the Foldkit page draws them beside the title). */
+/** The header's status line and actions while connected. */
 export type VercelHeaderCase = Readonly<{
 	status: VercelIntegrationStatus
 	grants?: ReadonlyArray<Policy.Permission>
 	isSyncing?: boolean
 }>
-
-export const VERCEL_HEADER_STATES: ReadonlyArray<readonly [string, VercelHeaderCase]> = [
-	["connected", { status: VERCEL_CONNECTED }],
-	["no-plan", { status: VERCEL_SOME }],
-	["first-sync", { status: VERCEL_FIRST_SYNC }],
-	["issues", { status: VERCEL_ISSUES }],
-	["rejected", { status: VERCEL_REJECTED }],
-	["syncing", { status: VERCEL_CONNECTED, isSyncing: true }],
-	["member", { status: VERCEL_CONNECTED, grants: MEMBER }],
-]

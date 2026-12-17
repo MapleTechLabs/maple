@@ -45,6 +45,11 @@ const ONCALL_CALENDAR_PATH = /^\/+calendar\/+oncall(?:\/|$)/i
 const CREDENTIAL_SEGMENT = /^(\/+(?:calendar\/+oncall|hb)\/+)[^/?#]+/i
 export const loggablePath = (path: string): string => Str.replace(CREDENTIAL_SEGMENT, "$1[redacted]")(path)
 
+// The Smart Alerts shadow worker reads an org's spans through this route. Its own spans would be
+// among them for Maple's org: slow reads counted as this service's latency. The handler disables
+// the tracer for everything below it and logs each read instead.
+export const SMART_ALERTS_INTERNAL_PATH = "/api/internal/smart-alerts"
+
 // The `TracerDisabledWhen` filter and the header-redaction list — both
 // references `HttpMiddleware.tracer` reads regardless of which Tracer is
 // active. The Worker registers this layer with alchemy's `Telemetry.layer`, so
@@ -58,6 +63,7 @@ export const ApiObservabilityLive = Layer.mergeAll(
 			// A VCS sync batch: its spans are `maple-vcs-sync`'s, and a minute-long server span here
 			// would skew this service's latency.
 			request.url === VCS_SYNC_BATCH_PATH ||
+			request.url === SMART_ALERTS_INTERNAL_PATH ||
 			request.method === "OPTIONS" ||
 			OAUTH_CALLBACK_PATH.test(request.url) ||
 			EMAIL_UNSUBSCRIBE_PATH.test(request.url) ||

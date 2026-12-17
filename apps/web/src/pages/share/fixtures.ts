@@ -1,10 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** The share page on fixture data, for its parity test and lab entry: no API, no writes. */
+/** The share page on fixture data, for the lab. */
 import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Record as Rec, Schema, Stream } from "effect"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
-import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { Outbox } from "../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
 import { ResolveShareLink } from "../../queries/share"
@@ -13,11 +12,10 @@ import {
 	SECTIONS,
 	SHARE_NOW,
 	SHARE_STATES_BY_WIDGET,
-	SHARE_TOKEN,
 	SHARE_WIDGETS,
 	type ShareCase,
 } from "../dashboards/share-states"
-import { type ShareModel, type ShareProps, SharedDashboard, type WidgetState } from "./def"
+import { type ShareModel, SharedDashboard, type WidgetState } from "./def"
 import { FetchBatch } from "./messages"
 import { seededSharePage } from "./SharePage"
 
@@ -59,7 +57,7 @@ const fixtureData = (c: ShareCase) =>
 							: { _tag: "Failed" as const, error: c.error },
 					),
 		),
-		// The Foldkit baselines draw before the theme and the chart library are read.
+		// Keep the theme and chart library loading.
 		ReadThemeColors.toLayer(() => Stream.never),
 		LoadChartRuntime.toLayer(() => Effect.never),
 		FetchBatch.toLayer(() => Effect.never),
@@ -74,14 +72,6 @@ export const shareFixtureLayer = (c: ShareCase) =>
 		CloseRailSheet.toLayer(() => Effect.void),
 		Outbox.silent,
 	)
-
-/** The page's props for a case: the link's search, a public context at UTC, a desktop viewport. */
-export const shareFixtureProps = (c: ShareCase): ShareProps => ({
-	token: SHARE_TOKEN,
-	search: c.search ?? {},
-	context: fixtureNativeContext({ orgId: "public", timeZone: "UTC" }),
-	media: DESKTOP_MEDIA,
-})
 
 /** A case's Model: the clock and frame read, the grid measured, the picked tab and the tiles answered. */
 export const seedOf = (c: ShareCase): Partial<ShareModel> => {
