@@ -349,6 +349,10 @@ Maple or connecting to a database.
 
 ```bash
 bun run audit:effect
+bun run audit:effect --score
+dir=$(mktemp -d)
+bun run audit:effect --score --json > "$dir/maple-score.json"
+bun run audit:effect --score --baseline "$dir/maple-score.json"
 bun run audit:effect --serve
 bun run audit:effect --graph split --json
 bun run audit:effect --graph writes --search ScrapeTargets --json
@@ -359,6 +363,8 @@ bun run audit:effect --json > /tmp/maple-effect.json
 bun run audit:effect --html > /tmp/maple-effect.html
 bun test scripts/effect-audit.test.ts
 ```
+
+Use `--score` (optionally with `--json` and `--limit`) for a deterministic architecture score, action signal (`continue`, `review`, or `stop`), ranked reasons with source locations, and explicit stopping-rule checks. It keeps strict guardrail violations (`hard`), advisory boundary pressure (`advisory`), and scan coverage uncertainty (`coverage`) separate, and exempts same-domain collaborators, shared/owner-mediated table writes, and cohesive/no-direct-write coordinators. Pass `--baseline <path>` (a saved `--score --json` or `--json` snapshot) after a change to verify improvements without masking regressions across hard finding identities, cross-domain writers, sprawl severity, unattributed writes, or `Layer.provide` shifts.
 
 Open the [local node graph](http://127.0.0.1:4545/#nodes) with `--serve`. Use **Rescan** after
 editing services. Restart the server after changing the scanner. The CLI scans on every run.

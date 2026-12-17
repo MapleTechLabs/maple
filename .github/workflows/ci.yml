@@ -413,6 +413,12 @@ jobs:
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun run --cwd packages/alerting-core test src/protocols
 
+            # Runs after the parallel read-only checks above because its fixtures create temporary
+            # `.effect-audit-*` directories under the repo root to resolve workspace dependencies.
+            - name: Test Effect architecture audit and scoring CLI
+              if: ${{ matrix.shard == 'quality' }}
+              run: bun test scripts/effect-audit.test.ts
+
             # Type-aware lint resolves the dist/ exports of these three; without their
             # declarations Effect channels silently degrade to `any`.
             - name: Build workspace libraries for type-aware Effect lint

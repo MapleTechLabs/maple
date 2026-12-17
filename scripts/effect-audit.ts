@@ -14,6 +14,13 @@ import {
 	type Site,
 	type Write,
 } from "./lib/effect-audit-scan.ts"
+import {
+	compareScoreReports,
+	formatScoreReport,
+	parseBaselineReport,
+	scoreAudit,
+	type ScoreReport,
+} from "./lib/effect-score.ts"
 
 const location = (site: Site) => `${site.file}:${site.line}`
 const isRepository = isRepositoryName
@@ -27,6 +34,7 @@ type AuditInput = Omit<Audit, "provisions"> & { provisions?: Provision[] }
 
 interface Finding extends Site {
 	serviceId: string
+	targetServiceId?: string
 	rule: string
 	message: string
 }
@@ -57,8 +65,21 @@ function formatWriteDetail(write: Write) {
 export function review({ graph, consumers, writes }: AuditInput) {
 	const findings: Finding[] = []
 	const byId = new Map(Array.from(graph, ([, service]) => [service.id, service]))
-	function report(rule: string, serviceId: string, { file, line }: Site, message: string) {
-		findings.push({ rule, serviceId, file, line, message })
+	function report(
+		rule: string,
+		serviceId: string,
+		{ file, line }: Site,
+		message: string,
+		targetServiceId?: string,
+	) {
+		findings.push({
+			rule,
+			serviceId,
+			...(targetServiceId !== undefined ? { targetServiceId } : undefined),
+			file,
+			line,
+			message,
+		})
 	}
 
 	for (const access of consumers) {
@@ -95,6 +116,7 @@ export function review({ graph, consumers, writes }: AuditInput) {
 						service.id,
 						access,
 						`${service.name} depends on ${target.name}. Check the direction of this dependency.`,
+						target.id,
 					)
 			}
 		}
@@ -131,6 +153,7 @@ export function review({ graph, consumers, writes }: AuditInput) {
 			write.owner,
 			write,
 			`${caller} calls ${op} on ${write.table}${via}. ${repo?.name} also writes it at ${location(other)}.`,
+			other.owner,
 		)
 	}
 	// Show a concrete path per cyclic component, including single-node loops.
@@ -352,6 +375,52 @@ function formatGraph(report: Effect.Success<ReturnType<typeof graphReport>>) {
 	return summary.join("\n")
 }
 
+export function scoreReport(
+	result: AuditInput,
+	options?: {
+		readonly limit?: number | undefined
+		readonly baseline?: { readonly path: string; readonly report: ScoreReport } | undefined
+	},
+): ScoreReport {
+	const { files, services, consumers, writes, findings, limitations } = reportData(result)
+	const report = scoreAudit(
+		{ files, services, consumers, writes, findings, limitations },
+		options?.limit !== undefined ? { limit: options.limit } : undefined,
+	)
+	if (!options?.baseline) return report
+	return {
+		...report,
+		comparison: compareScoreReports(options.baseline.report, report, options.baseline.path),
+	}
+}
+
+const decodeUnknownJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
+
+const loadBaselineReport = Effect.fn("EffectAudit.loadBaselineReport")(function* (path: string) {
+	const fs = yield* FileSystem.FileSystem
+	const rawText = yield* fs
+		.readFileString(path)
+		.pipe(
+			Effect.mapError(
+				(error) =>
+					new AuditInputError({ message: `Could not read baseline ${path}: ${error.message}` }),
+			),
+		)
+	const parsed = yield* decodeUnknownJson(rawText).pipe(
+		Effect.mapError(
+			(error) =>
+				new AuditInputError({ message: `Baseline ${path} is not valid JSON: ${error.message}` }),
+		),
+	)
+	const baseline = parseBaselineReport(parsed)
+	if (!baseline.ok) {
+		return yield* new AuditInputError({
+			message: `Baseline ${path}: ${baseline.message}`,
+		})
+	}
+	return baseline.report
+})
+
 const encodeReport = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
 
 const htmlReport = Effect.fn("EffectAudit.htmlReport")(function* (
@@ -399,9 +468,11 @@ const htmlReport = Effect.fn("EffectAudit.htmlReport")(function* (
 		.replace("<!--audit-data-->", () => data.replaceAll("<", "\\u003c"))
 })
 
-const scanWorkspace = Effect.fn("EffectAudit.scanWorkspace")(function* () {
+const scanWorkspace = Effect.fn("EffectAudit.scanWorkspace")(function* (options?: {
+	readonly allowEmpty?: boolean
+}) {
 	const result = yield* audit("tsconfig.effect-audit.json")
-	if (Graph.nodeCount(result.graph) === 0)
+	if (!options?.allowEmpty && Graph.nodeCount(result.graph) === 0)
 		return yield* new AuditInputError({
 			message: "No Effect keys resolved. Check the workspace dependencies and audit config.",
 		})
@@ -490,7 +561,19 @@ const command = Command.make(
 			Flag.optional,
 		),
 		limit: Flag.Int("limit").pipe(
-			Flag.withDescription("Limit ranked matches, retaining linked nodes"),
+			Flag.withDescription("Limit ranked matches in --graph or ranked reasons in --score"),
+			Flag.optional,
+		),
+		score: Flag.Boolean("score").pipe(
+			Flag.withDefault(false),
+			Flag.withDescription(
+				"Compute a deterministic architecture score, action signal (continue/review/stop), ranked reasons and stopping rule",
+			),
+		),
+		baseline: Flag.String("baseline").pipe(
+			Flag.withDescription(
+				"Compare --score against a saved --score --json or --json snapshot to detect improvements and regressions",
+			),
 			Flag.optional,
 		),
 		serve: Flag.Boolean("serve").pipe(
@@ -525,6 +608,26 @@ const command = Command.make(
 			const minDeps = Option.getOrUndefined(flags.minDeps)
 			const minLines = Option.getOrUndefined(flags.minLines)
 			const limit = Option.getOrUndefined(flags.limit)
+			const baselinePath = Option.getOrUndefined(flags.baseline)
+			if (baselinePath !== undefined && !flags.score)
+				return yield* new AuditInputError({ message: "--baseline requires --score" })
+			if (
+				flags.score &&
+				(mode !== undefined ||
+					focus !== undefined ||
+					flags.serve ||
+					flags.html ||
+					Option.isSome(flags.tree) ||
+					Option.isSome(flags.port) ||
+					Option.isSome(flags.from) ||
+					Option.isSome(flags.to) ||
+					Option.isSome(flags.search) ||
+					minDeps !== undefined ||
+					minLines !== undefined)
+			)
+				return yield* new AuditInputError({
+					message: "--score only supports --json, --limit and --baseline",
+				})
 			if (
 				(mode || focus !== undefined) &&
 				(flags.serve || flags.html || Option.isSome(flags.tree) || Option.isSome(flags.port))
@@ -534,8 +637,10 @@ const command = Command.make(
 				})
 			if (mode && focus !== undefined)
 				return yield* new AuditInputError({ message: "Choose either --graph or --focus" })
-			if (!mode && (Option.isSome(flags.from) || Option.isSome(flags.search) || limit !== undefined))
-				return yield* new AuditInputError({ message: "--from, --search and --limit require --graph" })
+			if (!mode && (Option.isSome(flags.from) || Option.isSome(flags.search)))
+				return yield* new AuditInputError({ message: "--from and --search require --graph" })
+			if (!mode && !flags.score && limit !== undefined)
+				return yield* new AuditInputError({ message: "--limit requires --graph or --score" })
 			if (mode !== "cross" && Option.isSome(flags.to))
 				return yield* new AuditInputError({ message: "--to requires --graph cross" })
 			if (mode !== "split" && (minDeps !== undefined || minLines !== undefined))
@@ -544,6 +649,16 @@ const command = Command.make(
 				})
 			if ([minDeps, minLines, limit].some((n) => n !== undefined && n < 1))
 				return yield* new AuditInputError({ message: "Graph thresholds and limit must be positive" })
+			if (flags.score) {
+				const baseline =
+					baselinePath !== undefined
+						? { path: baselinePath, report: yield* loadBaselineReport(baselinePath) }
+						: undefined
+				const result = yield* scanWorkspace({ allowEmpty: true })
+				const report = scoreReport(result, { limit, baseline })
+				const output = flags.json ? yield* encodeReport(report) : formatScoreReport(report, limit)
+				return yield* Console.log(output)
+			}
 			if (mode || focus !== undefined) {
 				const result = yield* scanWorkspace()
 				const report = yield* graphReport(result, {
