@@ -6,5 +6,6 @@ export {
 	routeRedirect,
 	scopedRoleRedirect,
 	securityRouteRedirect,
+	smartAlertsRouteRedirect,
 } from "./redirect"
 export { hrefOf, urlToAppRoute } from "./routers"

@@ -374,6 +374,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/smart-alerts",
+		title: "Smart Alerts",
+		description:
+			"The Smart Alerts page (Effect UI) inside the real shell over fixture reads: populated with more to load, loading, waiting for a first report, warming up, scoring with nothing stored, filtered to one kind, a filter with no rows, stalled and a failed read (`?item=`); `data=worst` leads with a long service and reason.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/escalation-editor",
 		title: "Escalation chain editor",
 		description:
