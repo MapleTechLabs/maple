@@ -1,5 +1,5 @@
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { Clock, Effect, Option, Redacted, Schema, Number as Num } from "effect"
+import { Clock, Duration, Effect, Option, Redacted, Schema, Number as Num } from "effect"
 import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
 import { OrgId, UserId } from "@maple/domain/http"
 import { Env } from "@maple/backend/platform/Env"
@@ -10,6 +10,7 @@ import { shadowDirectory } from "@maple/backend/services/org/shadow-directory"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { makeShadowRead, type ShadowInput } from "@maple/backend/services/warehouse/shadow-queries"
+import { SMART_ALERTS_INTERNAL_PATH } from "../http/api-observability"
 
 const integer = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))
 const decode = Schema.decodeUnknownEffect(
@@ -60,12 +61,19 @@ export const shadowHandler =
 				return empty(400)
 			if (!(yield* directory.allowed(org).pipe(Effect.mapError(() => "authorization"))))
 				return empty(403)
-			const result = yield* run({
+			const [elapsed, result] = yield* run({
 				tenant: systemTenant(OrgId.make(org), actor),
 				kind,
 				startTime: formatWarehouseDateTime(Num.multiply(start, 1000)),
 				endTime: formatWarehouseDateTime(Num.multiply(end, 1000)),
-			}).pipe(Effect.mapError(() => kind))
+			}).pipe(
+				Effect.mapError(() => kind),
+				Effect.timed,
+			)
+			// The read has no span, so this line is its record.
+			yield* Effect.logInfo("Smart Alerts shadow read").pipe(
+				Effect.annotateLogs({ kind, orgId: org, durationMs: Duration.toMillis(elapsed) }),
+			)
 			return yield* HttpServerResponse.json({ rows: result.rows }, { headers })
 		}).pipe(
 			// The upstream error may contain SQL or a Clerk record. Only log a bounded stage label.
@@ -75,6 +83,8 @@ export const shadowHandler =
 				),
 			),
 			Effect.orElseSucceed(() => empty(503)),
+			// No spans from the route or anything below it: the worker would score them as Maple's own.
+			Effect.withTracerEnabled(false),
 		)
 
 export const ShadowInternalRouter = HttpRouter.use((router) =>
@@ -89,7 +99,7 @@ export const ShadowInternalRouter = HttpRouter.use((router) =>
 		const query = makeShadowRead(warehouse)
 		yield* router.add(
 			"POST",
-			"/api/internal/smart-alerts",
+			SMART_ALERTS_INTERNAL_PATH,
 			shadowHandler(token, directory, (input) =>
 				query(input).pipe(Effect.provideService(AuditLogService, audit)),
 			),
