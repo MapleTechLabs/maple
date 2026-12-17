@@ -14,7 +14,8 @@ export const TraceSummaryRow = Schema.Struct({
 	durationMs: Schema.Number,
 	/**
 	 * Spans the trace index holds for the trace within an hour of the searched window: short for
-	 * a trace that reaches further out. Absent when the index holds no count for it.
+	 * a trace that reaches further out. Absent when the index holds no count for it, except on the
+	 * rows of a span count or root search, which are counted from the spans read in that reach.
 	 */
 	spanCount: Schema.optionalKey(Schema.Number),
 	/**
