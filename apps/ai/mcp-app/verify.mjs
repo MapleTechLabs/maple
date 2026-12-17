@@ -53,6 +53,15 @@ await test("Maple MCP App", async (t) => {
 		frame.srcdoc = html
 	}, appHtml)
 	await page.waitForFunction(() => window.sent.some((m) => m.method === "ui/notifications/initialized"))
+	for (const id of [0, "health-check"]) {
+		await page.evaluate((id) => window.tell({ id, method: "ping" }), id)
+		await page.waitForFunction((id) => window.sent.some((m) => m.id === id), id)
+		assert.deepEqual(await page.evaluate((id) => window.sent.find((m) => m.id === id), id), {
+			jsonrpc: "2.0",
+			id,
+			result: {},
+		})
+	}
 	const frame = page.frameLocator("iframe")
 	const traceId = "a".repeat(32),
 		spanId = "b".repeat(16)
@@ -119,6 +128,78 @@ await test("Maple MCP App", async (t) => {
 	const start = "2026-12-17 10:42:00"
 	const end = "2026-12-17 10:43:00"
 	const row = { traceId, rootSpanName: "GET /cart", durationMs: 12, hasError: false, services: ["api"] }
+	const earlier = "2026-12-17 06:00:00"
+	const attributes = [{ key: "region", value: "eu", mode: "equals", scope: "resource" }]
+	const search = {
+		timeRange: { start: earlier, end },
+		spanLevel: true,
+		filters: {
+			service: "api",
+			rootOnly: false,
+			hasError: false,
+			spanKind: "Client",
+			attributeFilters: attributes,
+		},
+		pagination: { offset: 20, limit: 20, hasMore: true, nextOffset: 47 },
+		traces: [row],
+	}
+	const searchArgs = {
+		start_time: earlier,
+		end_time: end,
+		span_level: true,
+		service: "api",
+		has_error: false,
+		span_kind: "client",
+		attribute_filters: JSON.stringify(attributes),
+		limit: 20,
+	}
+	const lastSearch = async () => {
+		const call = await lastCall()
+		assert.equal(call.name, "search_traces")
+		return JSON.parse(JSON.stringify(call.arguments))
+	}
+	await show({
+		...search,
+		coveredFrom: start,
+		pagination: { offset: 0, limit: 20, hasMore: false },
+		traces: [],
+	})
+	await frame.getByText("No matches in the searched interval.").waitFor()
+	await frame
+		.getByText(`Partial results. The search did not finish from ${earlier} to ${start} UTC.`)
+		.waitFor()
+	await frame.getByText("Search earlier interval →").click()
+	await frame.getByText("Full span details").waitFor()
+	assert.deepEqual(await lastSearch(), { ...searchArgs, end_time: start, offset: 0 })
+
+	await show({ ...search, coveredFrom: start })
+	await frame.getByText("Next page →").click()
+	await frame.getByText("Full span details").waitFor()
+	assert.deepEqual(await lastSearch(), { ...searchArgs, offset: 47 })
+	await frame.getByText("← Back").click()
+	await frame.getByText("Search earlier interval →").click()
+	await frame.getByText("Full span details").waitFor()
+	assert.deepEqual(await lastSearch(), { ...searchArgs, offset: 0, end_time: start })
+
+	await show({
+		...search,
+		spanLevel: false,
+		traces: [],
+		filters: { rootOnly: true, spanName: "cart", spanNameMatch: "contains", anySpanFilters: attributes },
+	})
+	await frame.getByText("No matches on this page.").waitFor()
+	await frame.getByText("Next page →").click()
+	await frame.getByText("Full span details").waitFor()
+	assert.deepEqual(await lastSearch(), {
+		start_time: earlier,
+		end_time: end,
+		root_only: true,
+		span_name: "cart",
+		span_name_match: "contains",
+		any_span_filters: JSON.stringify(attributes),
+		limit: 20,
+		offset: 47,
+	})
 	const log = {
 		traceId,
 		timestamp: "2026-12-17T10:42:00.123Z",
@@ -334,6 +415,11 @@ await test("Maple MCP App", async (t) => {
 	await frame.locator(".bar").waitFor()
 	assert.equal(await frame.getByText("Full span →").count(), 0)
 	assert.equal(await frame.getByText("Use in chat").count(), 0)
+	await show({ ...search, coveredFrom: start })
+	await frame.getByText(/More results available.*offset 47/).waitFor()
+	await frame.getByText(/Partial results/).waitFor()
+	assert.equal(await frame.getByText("Search earlier interval →").count(), 0)
+	assert.equal(await frame.getByText("Next page →").count(), 0)
 	await page.goto(new URL("../dist/maple-demo.html", import.meta.url).href)
 	await page.getByLabel("Toggle children of Create order").click()
 	assert.equal(await page.locator(".spanRow:visible").count(), 4)

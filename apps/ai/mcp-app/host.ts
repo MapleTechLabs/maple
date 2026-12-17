@@ -16,7 +16,7 @@ interface Reply {
 interface Message {
 	jsonrpc: string
 	method?: string
-	id?: number
+	id?: number | string
 	result?: Reply
 	error?: { message: string }
 	params?: Reply & { theme?: string }
@@ -62,7 +62,7 @@ const size = new ResizeObserver(() => {
 window.addEventListener("message", (event: MessageEvent<Message>) => {
 	const msg = event.data
 	if (event.source !== window.parent || msg?.jsonrpc !== "2.0") return
-	if (!msg.method && msg.id !== undefined) {
+	if (!msg.method && typeof msg.id === "number") {
 		const call = pending.get(msg.id)
 		if (!call) return
 		pending.delete(msg.id)
@@ -82,6 +82,9 @@ window.addEventListener("message", (event: MessageEvent<Message>) => {
 	}
 	if (!ready || !msg.method) return
 	switch (msg.method) {
+		case "ping":
+			if (msg.id !== undefined) send({ id: msg.id, result: {} })
+			break
 		case "ui/notifications/host-context-changed":
 			theme(msg.params?.theme)
 			break

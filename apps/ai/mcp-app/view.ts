@@ -1,4 +1,5 @@
 import { normalizeLayout } from "@maple/grid-engine"
+import { traceSearchArgs } from "../src/mcp/tools/trace-search-args"
 import {
 	required,
 	button,
@@ -24,13 +25,38 @@ import { breakdown, chart, series } from "./chart"
 
 function traces(data: Output<"find_slow_traces"> | Output<"search_traces">, actions: Actions) {
 	const box = div()
+	const search = "spanLevel" in data ? data : undefined
+	const coveredFrom = search?.coveredFrom
+	const nextOffset = search?.pagination?.nextOffset
 	box.append(
 		heading(
-			"spanLevel" in data && data.spanLevel ? "Matching spans" : "Traces",
-			data.timeRange.start + " – " + data.timeRange.end + " UTC",
+			search?.spanLevel ? "Matching spans" : "Traces",
+			(coveredFrom ?? data.timeRange.start) + " – " + data.timeRange.end + " UTC",
 		),
 	)
-	if (data.traces.length === 0) box.append(empty("No matching traces in this window."))
+	if (search && coveredFrom) {
+		box.append(
+			warning(
+				`Partial results. The search did not finish from ${data.timeRange.start} to ${coveredFrom} UTC. Try that interval separately or filter by service.`,
+			),
+		)
+		if (actions.open)
+			box.append(
+				button("Search earlier interval →", () =>
+					actions.open?.("search_traces", traceSearchArgs(search, 0, coveredFrom)),
+				),
+			)
+	}
+	if (data.traces.length === 0)
+		box.append(
+			empty(
+				nextOffset !== undefined || (search?.pagination?.offset ?? 0) > 0
+					? "No matches on this page."
+					: coveredFrom
+						? "No matches in the searched interval."
+						: "No matches in this window.",
+			),
+		)
 	const list = div("scroll")
 	for (const t of data.traces) {
 		const row = el("details", "entry")
@@ -57,6 +83,14 @@ function traces(data: Output<"find_slow_traces"> | Output<"search_traces">, acti
 		list.append(row)
 	}
 	box.append(list)
+	if (search && nextOffset !== undefined)
+		box.append(
+			actions.open
+				? button("Next page →", () =>
+						actions.open?.("search_traces", traceSearchArgs(search, nextOffset)),
+					)
+				: label(`More results available. Ask for the next page with offset ${nextOffset}.`, "muted"),
+		)
 	return box
 }
 

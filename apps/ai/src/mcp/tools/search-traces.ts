@@ -6,7 +6,7 @@ import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { formatDurationFromMs, toSecondTimestamp, truncate } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr } from "effect"
 import {
 	MAX_ANY_SPAN_FILTERS,
 	MAX_ANY_SPAN_WINDOW_HOURS,
@@ -21,7 +21,7 @@ import {
 	MAX_ATTRIBUTE_FILTERS,
 	type EngineAttributeFilter,
 } from "../lib/attribute-filters"
-import { stringifyJson } from "../lib/json"
+import { traceSearchArgs } from "./trace-search-args"
 import {
 	anySpanFilterRefusal,
 	describeFilter,
@@ -55,10 +55,6 @@ const ANY_SPAN_REACH = `Only spans that start within ${PAD_HOURS} of the window 
 
 const FILTER_ENTRY =
 	"{key, value}; `mode` is equals (the default), contains, has (the attribute holds a JSON array and `value` is one of its elements), exists (no value), gt, gte, lt, lte (a numeric value), or in (with `values`, an array of strings); `negated: true` inverts it; `scope` is span or resource, resolved from the known keys when omitted"
-
-/** A filter list as the next page's argument. */
-const filterListArg = (filters: ReadonlyArray<unknown> | undefined) =>
-	filters === undefined || filters.length === 0 ? undefined : stringifyJson(filters)
 
 export function registerSearchTracesTool(server: McpToolRegistrar) {
 	server.define({
@@ -434,41 +430,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			const nextPage =
 				nextOffset === undefined
 					? undefined
-					: doc.next(
-							"search_traces",
-							{
-								start_time: output.timeRange.start,
-								end_time: output.timeRange.end,
-								service: filters.service,
-								environment: filters.environment,
-								has_error: filters.hasError,
-								min_duration_ms: filters.minDurationMs,
-								max_duration_ms: filters.maxDurationMs,
-								http_method: filters.httpMethod,
-								span_name: filters.spanName,
-								span_name_match: filters.spanNameMatch,
-								trace_id: filters.traceId,
-								attribute_key: filters.attributeKey,
-								attribute_value: filters.attributeValue,
-								span_kind:
-									filters.spanKind === undefined
-										? undefined
-										: Str.toLowerCase(filters.spanKind),
-								status_code:
-									filters.statusCode === undefined
-										? undefined
-										: Str.toLowerCase(filters.statusCode),
-								status_message: filters.statusMessage,
-								attribute_filters: filterListArg(filters.attributeFilters),
-								any_span_filters: filterListArg(filters.anySpanFilters),
-								span_level:
-									output.spanLevel && filters.spanName === undefined ? true : undefined,
-								root_only: filters.rootOnly ? true : undefined,
-								limit: pagination?.limit,
-								offset: nextOffset,
-							},
-							"the next page",
-						)
+					: doc.next("search_traces", traceSearchArgs(output, nextOffset), "the next page")
 			if (output.traces.length === 0) {
 				if (pagination?.hasMore && nextPage !== undefined) {
 					return {

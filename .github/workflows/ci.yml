@@ -260,6 +260,7 @@ jobs:
                         - 'apps/ai/tsconfig.json'
                         - 'apps/ai/scripts/build-mcp-app.ts'
                         - 'apps/ai/src/mcp/resources/**'
+                        - 'apps/ai/src/mcp/tools/trace-search-args.ts'
                         - 'apps/landing/public/brand/logo/maple-mark-fired.svg'
                         - 'lib/grid-engine/**'
 
