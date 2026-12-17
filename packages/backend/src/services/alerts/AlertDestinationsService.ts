@@ -1,3 +1,9 @@
+import {
+	decodeAlertDestinationIdSync,
+	destinationDocumentFromRow,
+	rowToDestinationDocument,
+	makeDestinationList,
+} from "./AlertSetupReads"
 import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import {
 	type AlertDeliveryFailure,
@@ -6,10 +12,9 @@ import {
 	AlertDestinationDocument,
 	AlertDestinationEncryptionError,
 	AlertDestinationStoredConfigInvalidError,
-	AlertDestinationType as AlertDestinationTypeSchema,
 	AlertDestinationInUseError,
 	AlertDestinationTestResponse,
-	AlertDestinationsListResponse,
+	type AlertDestinationsListResponse,
 	AlertForbiddenError,
 	AlertDestinationNotFoundError,
 	AlertPersistenceError,
@@ -35,10 +40,8 @@ import {
 	AlertLinearIssues,
 	AlertRules,
 	EscalationChains,
-	type AlertDestinationRow,
 } from "@maple/db/tables"
 import {
-	DateTime,
 	Number as Num,
 	Context,
 	Effect,
@@ -80,20 +83,12 @@ import {
 	verifyTelegramCredentials,
 	type TelegramChat,
 } from "./delivery/transports/telegram"
-import {
-	DestinationPublicConfigSchema,
-	type DestinationPublicConfig,
-	type DestinationSecretConfig,
-} from "./AlertDestinationHydration"
+import { type DestinationPublicConfig, type DestinationSecretConfig } from "./AlertDestinationHydration"
 import { alertDestinationKeyringFromEnv, makeAlertDestinationDelivery } from "./AlertDestinationDelivery"
 import { AlertRuntime } from "./AlertRuntime"
 import { decodeStoredAlertRuleDestinationIds } from "./AlertRuleModel"
 
-const decodeAlertDestinationIdSync = Schema.decodeUnknownSync(AlertDestinationDocument.fields.id)
-const decodeAlertDestinationTypeSync = Schema.decodeUnknownSync(AlertDestinationTypeSchema)
 const decodeAlertRuleIdSync = Schema.decodeUnknownSync(AlertRuleDocument.fields.id)
-const decodeIsoDateTimeStringSync = Schema.decodeUnknownSync(AlertDestinationDocument.fields.createdAt)
-const isoFromMs = (ms: number) => decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 const makeValidationError = (message: string, details: ReadonlyArray<string> = [], cause?: unknown) =>
 	new AlertValidationError({ message, details, ...(!(cause === undefined) ? { cause } : undefined) })
@@ -289,67 +284,6 @@ const buildSecretConfig = (
 		}),
 	)
 
-const decodePublicConfig = (
-	row: AlertDestinationRow,
-): Effect.Effect<DestinationPublicConfig, AlertDestinationStoredConfigInvalidError> =>
-	Schema.decodeUnknownEffect(DestinationPublicConfigSchema)(row.configJson).pipe(
-		Effect.mapError(
-			(cause) =>
-				new AlertDestinationStoredConfigInvalidError({
-					message: "Stored destination config is invalid",
-					destinationId: row.id,
-					component: "public_config",
-					cause,
-				}),
-		),
-	)
-
-const destinationDocumentFromRow = (
-	row: AlertDestinationRow,
-	publicConfig: DestinationPublicConfig,
-): AlertDestinationDocument =>
-	new AlertDestinationDocument({
-		id: decodeAlertDestinationIdSync(row.id),
-		name: row.name,
-		type: decodeAlertDestinationTypeSync(row.type),
-		enabled: row.enabled,
-		summary: publicConfig.summary,
-		channelLabel: publicConfig.channelLabel,
-		memberUserIds: publicConfig.memberUserIds != null ? [...publicConfig.memberUserIds] : null,
-		...(publicConfig.chatConnector === undefined
-			? undefined
-			: { chatConnector: publicConfig.chatConnector }),
-		...(publicConfig.chatWorkspaceId === undefined
-			? undefined
-			: { chatWorkspaceId: publicConfig.chatWorkspaceId }),
-		...(publicConfig.linearTeamId === undefined
-			? undefined
-			: { linearTeamId: publicConfig.linearTeamId }),
-		lastTestedAt: row.lastTestedAt == null ? null : isoFromMs(row.lastTestedAt),
-		lastTestError: row.lastTestError,
-		consecutiveFailures: row.consecutiveFailures,
-		lastFailureAt: row.lastFailureAt == null ? null : isoFromMs(row.lastFailureAt),
-		disabledAt: row.disabledAt == null ? null : isoFromMs(row.disabledAt),
-		disabledReason: row.disabledReason,
-		createdAt: isoFromMs(row.createdAt),
-		updatedAt: isoFromMs(row.updatedAt),
-	})
-
-const rowToDestinationDocument = (
-	row: AlertDestinationRow,
-	publicConfig: DestinationPublicConfig,
-): Effect.Effect<AlertDestinationDocument, AlertDestinationStoredConfigInvalidError> =>
-	Effect.try({
-		try: () => destinationDocumentFromRow(row, publicConfig),
-		catch: (cause) =>
-			new AlertDestinationStoredConfigInvalidError({
-				message: "Stored destination document is invalid",
-				destinationId: row.id,
-				component: "document",
-				cause,
-			}),
-	})
-
 export interface AlertDestinationsServiceApi {
 	readonly listDestinations: (
 		orgId: OrgId,
@@ -425,6 +359,7 @@ export class AlertDestinationsService extends Context.Service<
 >()("@maple/backend/services/alerts/AlertDestinationsService", {
 	make: Effect.gen(function* () {
 		const database = yield* Database
+		const listDestinations = makeDestinationList(database)
 		const env = yield* Env
 		const runtime = yield* AlertRuntime
 		const httpClient = yield* HttpClient.HttpClient
@@ -522,23 +457,6 @@ export class AlertDestinationsService extends Context.Service<
 						.where(($) => [$.orgId.eq(orgId), $.id.eq(destinationId)]),
 				),
 			)
-		})
-
-		const listDestinations = Effect.fn("AlertDestinationsService.listDestinations")(function* (
-			orgId: OrgId,
-		) {
-			const rows = yield* dbExecute((db) =>
-				db.run(
-					PG.from(AlertDestinations)
-						.select()
-						.where(($) => [$.orgId.eq(orgId)])
-						.orderBy(["createdAt", "desc"], ["id", "desc"]),
-				),
-			)
-			const destinations = yield* Effect.forEach(rows, (row) =>
-				Effect.flatMap(decodePublicConfig(row), (config) => rowToDestinationDocument(row, config)),
-			)
-			return new AlertDestinationsListResponse({ destinations })
 		})
 
 		const validatePagerDutyKey = Effect.fn("AlertDestinationsService.validatePagerDutyKey")(function* (
