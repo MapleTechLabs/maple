@@ -12,7 +12,6 @@ import {
 	FIXTURE_FACETS,
 	FIXTURE_NOW,
 	FIXTURE_PAGE,
-	FIXTURE_ROOT_COUNTS,
 	FIXTURE_WINDOW,
 	fixtureRow,
 	tracesListFixtureProps,
@@ -56,9 +55,7 @@ describe("traces list reload", () => {
 					const s = yield* HtmlScene.make(TracesListPageNoDeps, tracesListFixtureProps({}))
 					s.resolve(ReadRememberedFilterSections, {}).keepPending("presence")
 					s.loaded("window", { window: FIXTURE_WINDOW, nowMs: FIXTURE_NOW })
-					s.loaded("facets", FIXTURE_FACETS)
-						.loaded("rootCounts", FIXTURE_ROOT_COUNTS)
-						.loaded("list", [FIXTURE_PAGE])
+					s.loaded("facets", FIXTURE_FACETS).loaded("list", [FIXTURE_PAGE])
 					const before = tableOf(s)
 					assert.lengthOf(before.rows, FIXTURE_PAGE.rows.length)
 					assert.isFalse(before.isWaiting)
@@ -75,9 +72,7 @@ describe("traces list reload", () => {
 					assert.strictEqual(kept.nowMs, FIXTURE_NOW)
 
 					// The new answer lands: its rows are read against the new window.
-					s.loaded("facets", FIXTURE_FACETS)
-						.loaded("rootCounts", FIXTURE_ROOT_COUNTS)
-						.loaded("list", [FIXTURE_PAGE])
+					s.loaded("facets", FIXTURE_FACETS).loaded("list", [FIXTURE_PAGE])
 					const fresh = tableOf(s)
 					assert.isFalse(fresh.isWaiting)
 					assert.strictEqual(fresh.nowMs, FIXTURE_NOW + FIVE_MINUTES)

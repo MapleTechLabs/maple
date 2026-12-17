@@ -54,7 +54,6 @@ const windowed = (s: Steps) =>
 	s
 		.loaded("window", { window: FIXTURE_WINDOW, nowMs: FIXTURE_NOW })
 		.keepPending("facets")
-		.keepPending("rootCounts")
 		.keepPending("list")
 
 /** The window, the facets and one page answered. */
@@ -288,16 +287,28 @@ describe("traces list: span count and the root state", () => {
 			}),
 		))
 
-	it("the root counts are read over the window, and left unread for the per-span list", () =>
+	it("the root counts are not read on an ordinary view: a root filter or empty facets ask for them", () =>
 		story(
 			Effect.gen(function* () {
-				const s = yield* entered({})
-				windowed(s)
-				assert.deepStrictEqual(argsOf(s, "rootCounts"), {
-					orgId: "org_parity",
-					window: FIXTURE_WINDOW,
-				})
-				const spans = yield* entered({ rootOnly: false })
+				const asked = { orgId: "org_parity", window: FIXTURE_WINDOW }
+				// The read groups every trace of the window, so the default view leaves it alone.
+				const plain = yield* entered({})
+				windowed(plain)
+				assert.isUndefined(argsOf(plain, "rootCounts"))
+				plain.loaded("facets", FIXTURE_FACETS)
+				assert.isUndefined(argsOf(plain, "rootCounts"))
+
+				const rootless = yield* entered({ root: "missing" })
+				windowed(rootless).keepPending("rootCounts")
+				assert.deepStrictEqual(argsOf(rootless, "rootCounts"), asked)
+
+				// Facets with no service: the window may hold only traces with no root.
+				const empty = yield* entered({})
+				windowed(empty)
+				empty.loaded("facets", EMPTY_FACETS).keepPending("rootCounts")
+				assert.deepStrictEqual(argsOf(empty, "rootCounts"), asked)
+
+				const spans = yield* entered({ rootOnly: false, root: "missing" })
 				spans
 					.loaded("window", { window: FIXTURE_WINDOW, nowMs: FIXTURE_NOW })
 					.keepPending("facets")
@@ -336,7 +347,7 @@ describe("traces list: span count and the root state", () => {
 
 				// Without the pin the same search lists, and so does the pin without the root filter.
 				const unpinned = yield* entered({ root: "missing" })
-				windowed(unpinned)
+				windowed(unpinned).keepPending("rootCounts")
 				assert.deepInclude(argsOf(unpinned, "list"), { pinnedNamespace: null })
 				const pinned = yield* entered({}, "shop")
 				pinned
@@ -669,15 +680,18 @@ describe("traces list: drawn span count and root state", () => {
 	const drawn = (search: Search, fixture: Parameters<typeof tracesListFixtureLayer>[0] = {}) =>
 		componentHtml(TracesListPageNoDeps, tracesListFixtureProps(search), tracesListFixtureLayer(fixture))
 
-	it("the rail offers the missing root filter with its count, and a span count range", async () => {
-		const html = await drawn({}, { rootCounts: { ok: { stored: 5, missing: 41, unknown: 0 } } })
-		assert.include(html, "Missing root span")
-		assert.include(html, ">41<")
-		assert.include(html, 'id="traces-spans-min"')
+	it("the rail offers the missing root filter and a span count range, and counts once the filter is on", async () => {
+		const counts = { rootCounts: { ok: { stored: 5, missing: 41, unknown: 0 } } }
+		const plain = await drawn({}, counts)
+		assert.include(plain, "Missing root span")
+		assert.include(plain, 'id="traces-spans-min"')
+		// An ordinary view does not read the count, so it shows none.
+		assert.notInclude(plain, ">41<")
+		assert.include(await drawn({ root: "missing" }, counts), ">41<")
 	})
 
 	it("a failed root count leaves the filter without a number", async () => {
-		const html = await drawn({}, { rootCounts: { fail: FIXTURE_FAILURE } })
+		const html = await drawn({ root: "missing" }, { rootCounts: { fail: FIXTURE_FAILURE } })
 		assert.include(html, "Missing root span")
 		assert.notInclude(html, "Couldn't load")
 	})

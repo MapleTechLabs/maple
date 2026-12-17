@@ -327,15 +327,18 @@ const TracesListDef = Html.component({
 					? { orgId: props.context.orgId, window: queries.window.value.window }
 					: undefined,
 		},
-		// Over the window alone, as the facets are. Left unread where it would be refused: a
-		// window past a day, the per-span list, or a namespace pin the index cannot apply.
+		// Over the window alone, as the facets are. It groups every trace of the window, so an
+		// ordinary view does not ask: only a root filter, or facets that found no rooted trace.
+		// Left unread where it would be refused too: past a day, the per-span list, a namespace pin.
 		rootCounts: {
 			query: ReadTraceRootCounts,
 			args: ({ props, queries }) =>
 				AsyncResult.isSuccess(queries.window) &&
 				fitsTraceIndex(queries.window.value.window) &&
 				(props.search.rootOnly ?? true) &&
-				props.context.pinnedNamespace === null
+				props.context.pinnedNamespace === null &&
+				(props.search.root !== undefined ||
+					(AsyncResult.isSuccess(queries.facets) && queries.facets.value.services.length === 0))
 					? { orgId: props.context.orgId, window: queries.window.value.window }
 					: undefined,
 		},
