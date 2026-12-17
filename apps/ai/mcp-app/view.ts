@@ -18,7 +18,7 @@ import {
 	type Host,
 	type Output,
 } from "./ui"
-import { logs, waterfall } from "./trace"
+import { logs, viewTrace, waterfall } from "./trace"
 import { breakdown, chart, series } from "./chart"
 
 function traces(data: Output<"find_slow_traces"> | Output<"search_traces">, actions: Actions) {
@@ -44,8 +44,7 @@ function traces(data: Output<"find_slow_traces"> | Output<"search_traces">, acti
 			summary,
 			fields({ services: t.services.join(", "), trace: t.traceId, error: t.errorMessage }),
 		)
-		if (actions.open)
-			row.append(button("View trace →", () => actions.open?.("inspect_trace", { trace_id: t.traceId })))
+		if (actions.open) row.append(viewTrace(actions, t.traceId, t.startTime))
 		list.append(row)
 	}
 	box.append(list)

@@ -12,10 +12,22 @@ import {
 	line,
 	ms,
 	paint,
+	stamp,
 	warning,
 	type Actions,
 	type Output,
 } from "./ui"
+
+export function viewTrace(actions: Actions, traceId: string, timestamp?: string) {
+	return button("View trace →", () => {
+		// A time hint lets inspect_trace skip the trace index when the trace is nearby.
+		const time = epoch(timestamp)
+		actions.open?.("inspect_trace", {
+			trace_id: traceId,
+			...(Number.isFinite(time) ? { timestamp: stamp(time) } : undefined),
+		})
+	})
+}
 
 export function waterfall(trace: Output<"inspect_trace">, actions: Actions) {
 	const { spans, traceId } = trace
@@ -191,10 +203,7 @@ export function logs(data: Output<"search_logs">, actions: Actions) {
 				label(log.body, "clip mono"),
 			)
 			entry.append(summary, fields(log))
-			if (actions.open && log.traceId)
-				entry.append(
-					button("View trace →", () => actions.open?.("inspect_trace", { trace_id: log.traceId })),
-				)
+			if (actions.open && log.traceId) entry.append(viewTrace(actions, log.traceId, log.timestamp))
 			list.append(entry)
 		}
 		count.textContent = `${list.childElementCount} of ${data.logs.length} returned · ${data.totalCount}${data.totalIsLowerBound ? "+" : ""} matched`

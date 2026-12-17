@@ -94,6 +94,28 @@ await test("Maple MCP App", async (t) => {
 	const lastCall = () => page.evaluate(() => window.sent.findLast((m) => m.method === "tools/call").params)
 	const start = "2026-12-17 10:42:00"
 	const end = "2026-12-17 10:43:00"
+	const row = { traceId, rootSpanName: "GET /cart", durationMs: 12, hasError: false, services: ["api"] }
+	const log = {
+		traceId,
+		timestamp: "2026-12-17T10:42:00.123Z",
+		severityText: "Info",
+		serviceName: "api",
+		body: "Cart loaded",
+	}
+	for (const [result, args] of [
+		[{ traces: [{ ...row, startTime: start + ".123456789" }] }, { trace_id: traceId, timestamp: start }],
+		[{ traces: [row] }, { trace_id: traceId }],
+		[
+			{ logs: [log], totalCount: 1 },
+			{ trace_id: traceId, timestamp: start },
+		],
+	]) {
+		await show({ timeRange: { start, end }, ...result })
+		await frame.locator(".entry summary").click()
+		await frame.getByText("View trace →").click()
+		await frame.getByText("Full span details").waitFor()
+		assert.deepEqual(await lastCall(), { name: "inspect_trace", arguments: args })
+	}
 	const query = {
 		timeRange: { start, end },
 		metric: "p95_duration",
