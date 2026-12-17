@@ -69,6 +69,10 @@ const linearServer = () => {
 			case "MapleConnectedWorkspace":
 				return VendorFake.json({ data: { organization: { id: "lin_org", name: "Acme" } } })
 			case "MapleTeamLookup": {
+				if (operation.variables.id === "team_2")
+					return VendorFake.json({
+						data: { team: { id: "team_2", key: "OPS", name: "Operations" } },
+					})
 				const known = operation.variables.id === "team_1"
 				return known
 					? VendorFake.json({ data: { team: { id: "team_1", key: "ENG", name: "Engineering" } } })
@@ -250,6 +254,106 @@ describe("AlertsService with a Linear destination", () => {
 			),
 		)
 	})
+
+	it.effect(
+		"rolls back a team change when thread cleanup fails and clears automatic failures on retry",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const linear = linearServer()
+			const orgId = asOrgId("org_linear_update")
+			const user = asUserId("user_linear")
+			return Effect.gen(function* () {
+				yield* connectLinear(testDb, linear.fetch, orgId)
+				const alerts = yield* alertServices
+				const destination = yield* alerts.createDestination(
+					orgId,
+					user,
+					adminGrants,
+					new LinearAlertDestinationConfig({ type: "linear", name: "Team", teamId: "team_1" }),
+				)
+				const update = alerts.updateDestination(orgId, user, adminGrants, destination.id, {
+					type: "linear",
+					teamId: "team_2",
+					enabled: true,
+				})
+				const wrongType = yield* Effect.flip(
+					alerts.updateDestination(orgId, user, adminGrants, destination.id, { type: "discord" }),
+				)
+				assert.strictEqual(wrongType.message, "Destination type cannot be changed")
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`INSERT INTO alert_linear_issues (id, org_id, destination_id, thread_key, linear_team_id, linear_issue_id,
+					linear_identifier, linear_url, created_at, updated_at)
+				VALUES ('thread', $1, $2, 'group', 'team_1', 'issue', 'ENG-1', 'https://linear.app', now(), now())`,
+						[orgId, destination.id],
+					),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`UPDATE alert_destinations SET enabled = false,
+				consecutive_failures = 5, disabled_at = now(), last_failure_at = now(), disabled_reason = 'failed' WHERE id = $1`,
+						[destination.id],
+					),
+				)
+				const snapshot = Effect.promise(() =>
+					queryFirstRow<{
+						team: string
+						enabled: boolean
+						failures: number
+						cleared: boolean
+						threads: number
+					}>(
+						testDb,
+						`SELECT config_json->>'linearTeamId' AS team, enabled, consecutive_failures AS failures,
+				(disabled_at IS NULL AND disabled_reason IS NULL AND last_failure_at IS NULL) AS cleared,
+				(SELECT count(*)::int FROM alert_linear_issues WHERE destination_id = $1) AS threads
+				FROM alert_destinations WHERE id = $1`,
+						[destination.id],
+					),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`CREATE FUNCTION refuse_cleanup() RETURNS trigger AS $$
+				BEGIN RAISE EXCEPTION 'thread cleanup failed'; END; $$ LANGUAGE plpgsql`,
+					),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						"CREATE TRIGGER block_cleanup BEFORE DELETE ON alert_linear_issues FOR EACH ROW EXECUTE FUNCTION refuse_cleanup()",
+					),
+				)
+				yield* Effect.flip(update)
+				assert.deepStrictEqual(yield* snapshot, {
+					team: "team_1",
+					enabled: false,
+					failures: 5,
+					cleared: false,
+					threads: 1,
+				})
+				yield* Effect.promise(() =>
+					executeSql(testDb, "DROP TRIGGER block_cleanup ON alert_linear_issues"),
+				)
+				yield* update
+				assert.deepStrictEqual(yield* snapshot, {
+					team: "team_2",
+					enabled: true,
+					failures: 0,
+					cleared: true,
+					threads: 0,
+				})
+			}).pipe(
+				Effect.provide(
+					makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: [] }), {
+						fetch: linear.fetch,
+					}),
+				),
+			)
+		},
+	)
 
 	it.effect("opens one issue when an incident fires and comments when it resolves", () => {
 		const testDb = createTestDb(trackedDbs)

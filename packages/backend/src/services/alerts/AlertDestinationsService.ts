@@ -1,3 +1,4 @@
+import { makeAlertDestinationConfig, makeValidationError } from "./AlertDestinationConfig"
 import {
 	decodeAlertDestinationIdSync,
 	destinationDocumentFromRow,
@@ -23,14 +24,8 @@ import {
 	AlertValidationError,
 	type AlertDestinationCreateRequest,
 	type AlertDestinationUpdateRequest,
-	type ChatWorkspaceId as ChatWorkspaceIdType,
 	type OrgId,
 	type UserId,
-	parseGoogleChatWebhookUrl,
-	isIncidentIoAlertSourceId,
-	parseTeamsWorkflowWebhookUrl,
-	TEAMS_WEBHOOK_URL_PROBLEM_MESSAGES,
-	teamsWebhookUrlProblem,
 } from "@maple/domain/http"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -41,17 +36,7 @@ import {
 	AlertRules,
 	EscalationChains,
 } from "@maple/db/tables"
-import {
-	Number as Num,
-	Context,
-	Effect,
-	Layer,
-	Match,
-	Option,
-	Schema,
-	Array as Arr,
-	String as Str,
-} from "effect"
+import { Context, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { HttpClient } from "effect/http"
 import type { EncryptedValue } from "@maple/backend/platform/Crypto"
 import { sealSecret, type SecretKeyring } from "@maple/backend/platform/SecretBox"
@@ -60,21 +45,15 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { Env } from "@maple/backend/platform/Env"
 import { currentTxid, readTxid } from "@maple/backend/platform/electric-txid"
-import { validateExternalUrl } from "@maple/safe-fetch"
 import {
 	LinearOAuthService,
 	type LinearOAuthServiceApi,
-	type LinearTeam,
 } from "@maple/backend/services/auth/LinearOAuthService"
 import * as Policy from "@maple/domain/policy"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { makePersistenceError } from "./alert-persistence"
-import {
-	OrgMembersService,
-	type OrgMember,
-	type OrgMembersServiceApi,
-} from "@maple/backend/services/org/OrgMembersService"
-import { ChatAlertPoster, type ChatChannelChoice } from "./ChatAlertPoster"
+import { OrgMembersService, type OrgMembersServiceApi } from "@maple/backend/services/org/OrgMembersService"
+import { ChatAlertPoster } from "./ChatAlertPoster"
 import { LinearIssueTracker } from "./LinearIssueTracker"
 import { PAGERDUTY_ROUTING_KEY_PATTERN, verifyPagerDutyRoutingKey } from "./delivery/transports/pagerduty"
 import {
@@ -83,65 +62,16 @@ import {
 	verifyTelegramCredentials,
 	type TelegramChat,
 } from "./delivery/transports/telegram"
-import { type DestinationPublicConfig, type DestinationSecretConfig } from "./AlertDestinationHydration"
+import { type DestinationSecretConfig } from "./AlertDestinationHydration"
 import { alertDestinationKeyringFromEnv, makeAlertDestinationDelivery } from "./AlertDestinationDelivery"
 import { AlertRuntime } from "./AlertRuntime"
-import { decodeStoredAlertRuleDestinationIds } from "./AlertRuleModel"
+import { normalizeOptionalString, decodeStoredAlertRuleDestinationIds } from "./AlertRuleModel"
 
 const decodeAlertRuleIdSync = Schema.decodeUnknownSync(AlertRuleDocument.fields.id)
-
-const makeValidationError = (message: string, details: ReadonlyArray<string> = [], cause?: unknown) =>
-	new AlertValidationError({ message, details, ...(!(cause === undefined) ? { cause } : undefined) })
-
-const normalizeOptionalString = (value: string | null | undefined) => {
-	const trimmed = value == null ? undefined : Str.trim(value)
-	return trimmed && trimmed.length > 0 ? trimmed : null
-}
-
-const validateDestinationUrl = (rawUrl: string, field: string): Effect.Effect<string, AlertValidationError> =>
-	validateExternalUrl(rawUrl).pipe(
-		Effect.as(Str.trim(rawUrl)),
-		Effect.mapError((error) => makeValidationError(`${field}: ${error.message}`, [], error)),
-	)
-
-const summarizeMembers = (members: ReadonlyArray<OrgMember>): string => {
-	const first = members[0]
-	if (first === undefined) return "Email"
-	const label = first.name ?? first.email
-	return members.length === 1 ? label : `${label} +${Num.decrement(members.length)} more`
-}
-
-const emailPublicConfig = (members: ReadonlyArray<OrgMember>): DestinationPublicConfig => ({
-	summary: summarizeMembers(members),
-	channelLabel: members[0]?.email ?? null,
-	memberUserIds: Arr.map(members, (member) => member.userId),
-})
-
-const emailSecretConfig = (members: ReadonlyArray<OrgMember>): DestinationSecretConfig => ({
-	type: "email",
-	members: Arr.map(members, (member) => ({
-		userId: member.userId,
-		email: member.email,
-		name: member.name,
-	})),
-})
 
 type AlertDestinationDependencyError =
 	| Effect.Error<ReturnType<OrgMembersServiceApi["resolveMembers"]>>
 	| Effect.Error<ReturnType<LinearOAuthServiceApi["getTeam"]>>
-
-const linearPublicConfig = (team: LinearTeam): DestinationPublicConfig => ({
-	summary: `Linear · ${team.name}`,
-	channelLabel: team.key,
-	linearTeamId: team.id,
-})
-
-const linearSecretConfig = (team: LinearTeam): DestinationSecretConfig => ({
-	type: "linear",
-	teamId: team.id,
-	teamKey: team.key,
-	teamName: team.name,
-})
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
@@ -163,126 +93,8 @@ const encryptSecret = (
 	)
 }
 
-const summarizeWebhookUrl = (url: string) =>
-	Option.match(Option.liftThrowable(() => new URL(url))(), {
-		onNone: () => "Webhook endpoint",
-		onSome: (parsed) => `POST ${parsed.host}`,
-	})
-
 const TELEGRAM_MALFORMED_TOKEN_MESSAGE =
 	"Telegram bot token must look like `123456789:ABC-DEF…` — copy it from @BotFather without the `bot` prefix."
-
-/** The space id is not a secret; the `key` and `token` query parameters are. */
-const googleChatSummary = (webhookUrl: string) =>
-	Option.match(parseGoogleChatWebhookUrl(webhookUrl), {
-		onNone: () => "Google Chat space",
-		onSome: ({ spaceId }) => `Space ${spaceId}`,
-	})
-
-const validateGoogleChatWebhookUrl = (rawUrl: string): Effect.Effect<string, AlertValidationError> =>
-	Option.isSome(parseGoogleChatWebhookUrl(rawUrl))
-		? validateDestinationUrl(rawUrl, "webhookUrl")
-		: Effect.fail(
-				makeValidationError(
-					"Google Chat webhook URL must look like `https://chat.googleapis.com/v1/spaces/…/messages?key=…&token=…` — copy it from the space's Apps & integrations → Webhooks.",
-				),
-			)
-
-/** The workflow id is not a secret; the `sig` query parameter is. */
-const teamsSummary = (webhookUrl: string) =>
-	Option.match(parseTeamsWorkflowWebhookUrl(webhookUrl), {
-		onNone: () => "Teams workflow",
-		onSome: ({ workflowId }) => `Workflow ${Str.slice(0, 8)(workflowId)}…`,
-	})
-
-const validateTeamsWebhookUrl = (rawUrl: string): Effect.Effect<string, AlertValidationError> => {
-	const problem = teamsWebhookUrlProblem(rawUrl)
-	return problem === null
-		? validateDestinationUrl(rawUrl, "webhookUrl")
-		: Effect.fail(makeValidationError(TEAMS_WEBHOOK_URL_PROBLEM_MESSAGES[problem]))
-}
-
-const incidentIoSummary = (alertSourceConfigId: string) => `Alert source ${Str.trim(alertSourceConfigId)}`
-
-const validateIncidentIoAlertSourceId = (id: string): Effect.Effect<void, AlertValidationError> =>
-	isIncidentIoAlertSourceId(id)
-		? Effect.void
-		: Effect.fail(
-				makeValidationError(
-					"incident.io alert source config ID must be the last part of the source's URL, e.g. `01GW2G3V0S59R238FAHPDS1R66`.",
-				),
-			)
-
-/** A chat id is not a secret, but it is also not a name — label it as what it is. */
-const telegramSummary = (chatId: string) => `Chat ${Str.trim(chatId)}`
-
-/**
- * The workspace's name is the summary, and the connector rides in the public config so the
- * dashboard draws the right mark without a second read. The workspace id is not a secret either,
- * and an edit lists the same workspace's channels from it.
- */
-const chatPublicConfig = (
-	workspaceId: ChatWorkspaceIdType,
-	channel: ChatChannelChoice,
-): DestinationPublicConfig => ({
-	summary: channel.workspaceName,
-	channelLabel: `#${channel.channelName}`,
-	chatConnector: channel.connector,
-	chatWorkspaceId: workspaceId,
-})
-
-const buildPublicConfig = (
-	request: Exclude<AlertDestinationCreateRequest, { readonly type: "email" | "chat" | "linear" }>,
-): DestinationPublicConfig =>
-	Match.value(request).pipe(
-		Match.discriminatorsExhaustive("type")({
-			pagerduty: () => ({ summary: "PagerDuty Events API v2", channelLabel: null }),
-			webhook: (r) => ({ summary: summarizeWebhookUrl(r.url), channelLabel: null }),
-			discord: (r) => ({ summary: summarizeWebhookUrl(r.webhookUrl), channelLabel: null }),
-			// The chat id, not the token: this config is Electric-synced to the
-			// browser, so nothing secret may appear here. It rides in
-			// `channelLabel` as well as the summary so the edit form can prefill it
-			// — without that, renaming a destination would demand retyping the id.
-			telegram: (r) => ({ summary: telegramSummary(r.chatId), channelLabel: Str.trim(r.chatId) }),
-			"google-chat": (r) => ({ summary: googleChatSummary(r.webhookUrl), channelLabel: null }),
-			"microsoft-teams": (r) => ({ summary: teamsSummary(r.webhookUrl), channelLabel: null }),
-			// The config id is not a secret; it rides in `channelLabel` so an edit can prefill it.
-			"incident-io": (r) => ({
-				summary: incidentIoSummary(r.alertSourceConfigId),
-				channelLabel: Str.trim(r.alertSourceConfigId),
-			}),
-		}),
-	)
-
-const buildSecretConfig = (
-	request: Exclude<AlertDestinationCreateRequest, { readonly type: "email" | "chat" | "linear" }>,
-): DestinationSecretConfig =>
-	Match.value(request).pipe(
-		Match.discriminatorsExhaustive("type")({
-			pagerduty: (r) => ({ type: "pagerduty" as const, integrationKey: Str.trim(r.integrationKey) }),
-			webhook: (r) => ({
-				type: "webhook" as const,
-				url: Str.trim(r.url),
-				signingSecret: normalizeOptionalString(r.signingSecret),
-			}),
-			discord: (r) => ({ type: "discord" as const, webhookUrl: Str.trim(r.webhookUrl) }),
-			telegram: (r) => ({
-				type: "telegram" as const,
-				botToken: Str.trim(r.botToken),
-				chatId: Str.trim(r.chatId),
-			}),
-			"google-chat": (r) => ({ type: "google-chat" as const, webhookUrl: Str.trim(r.webhookUrl) }),
-			"microsoft-teams": (r) => ({
-				type: "microsoft-teams" as const,
-				webhookUrl: Str.trim(r.webhookUrl),
-			}),
-			"incident-io": (r) => ({
-				type: "incident-io" as const,
-				alertSourceConfigId: Str.trim(r.alertSourceConfigId),
-				token: Str.trim(r.token),
-			}),
-		}),
-	)
 
 export interface AlertDestinationsServiceApi {
 	readonly listDestinations: (
@@ -413,26 +225,6 @@ export class AlertDestinationsService extends Context.Service<
 			})
 		})
 
-		const resolveEmailMembers = (orgId: OrgId, memberUserIds: ReadonlyArray<UserId>) =>
-			orgMembers.resolveMembers(orgId, memberUserIds).pipe(
-				Effect.filterOrFail(
-					(members) => members.length > 0,
-					() => makeValidationError("At least one workspace member is required"),
-				),
-			)
-
-		/** The team must be one the org's connected Linear workspace lists; its key and name come from there. */
-		const resolveLinearTeam = Effect.fn("AlertDestinationsService.resolveLinearTeam")(function* (
-			orgId: OrgId,
-			teamId: string,
-		) {
-			const team = yield* linearOAuth.getTeam(orgId, teamId)
-			if (team === null) {
-				return yield* makeValidationError("That team is not in the connected Linear workspace")
-			}
-			return team
-		})
-
 		const markDestinationTest = Effect.fn("AlertDestinationsService.markDestinationTest")(function* (
 			orgId: OrgId,
 			destinationId: AlertDestinationDocument["id"],
@@ -511,49 +303,21 @@ export class AlertDestinationsService extends Context.Service<
 			return result.chats
 		})
 
+		const config = makeAlertDestinationConfig({
+			resolveMembers: (orgId, ids) => orgMembers.resolveMembers(orgId, ids),
+			getTeam: (orgId, teamId) => linearOAuth.getTeam(orgId, teamId),
+			findChannel: (orgId, workspaceId, channelId) =>
+				chatAlertPoster.findChannel(orgId, workspaceId, channelId),
+			validatePagerDutyKey,
+			validateTelegramCredentials,
+		})
 		const createDestination: AlertDestinationsServiceApi["createDestination"] = Effect.fn(
 			"AlertDestinationsService.createDestination",
 		)(function* (orgId, userId, permissions, request) {
 			yield* requireAlertsPermission(permissions)
-			if (request.type === "webhook") yield* validateDestinationUrl(request.url, "url")
-			else if (request.type === "discord") {
-				yield* validateDestinationUrl(request.webhookUrl, "webhookUrl")
-			} else if (request.type === "google-chat") yield* validateGoogleChatWebhookUrl(request.webhookUrl)
-			else if (request.type === "microsoft-teams") yield* validateTeamsWebhookUrl(request.webhookUrl)
-			else if (request.type === "incident-io") {
-				yield* validateIncidentIoAlertSourceId(request.alertSourceConfigId)
-			}
+
+			const { publicConfig, secretConfig } = yield* config.create(orgId, request)
 			const destinationId = decodeAlertDestinationIdSync(runtime.makeUuid())
-			let publicConfig: DestinationPublicConfig
-			let secretConfig: DestinationSecretConfig
-			if (request.type === "email") {
-				const members = yield* resolveEmailMembers(orgId, request.memberUserIds)
-				publicConfig = emailPublicConfig(members)
-				secretConfig = emailSecretConfig(members)
-			} else if (request.type === "chat") {
-				// The workspace must be the org's, the channel one its connector lists, and the
-				// connector and channel name are read from those — never taken from the request.
-				const channelId = Str.trim(request.channelId)
-				const channel = yield* chatAlertPoster.findChannel(orgId, request.workspaceId, channelId)
-				publicConfig = chatPublicConfig(request.workspaceId, channel)
-				secretConfig = {
-					type: "chat",
-					workspaceId: request.workspaceId,
-					channelId,
-					channelName: channel.channelName,
-				}
-			} else if (request.type === "linear") {
-				const team = yield* resolveLinearTeam(orgId, Str.trim(request.teamId))
-				publicConfig = linearPublicConfig(team)
-				secretConfig = linearSecretConfig(team)
-			} else {
-				publicConfig = buildPublicConfig(request)
-				secretConfig = buildSecretConfig(request)
-			}
-			if (secretConfig.type === "pagerduty") yield* validatePagerDutyKey(secretConfig.integrationKey)
-			if (secretConfig.type === "telegram") {
-				yield* validateTelegramCredentials(secretConfig.botToken, secretConfig.chatId)
-			}
 			const encryptedSecret = yield* encryptSecret(secretConfig, keyring, { orgId, id: destinationId })
 			const timestamp = yield* runtime.now
 			const row = {
@@ -598,270 +362,13 @@ export class AlertDestinationsService extends Context.Service<
 				return yield* makeValidationError("Destination type cannot be changed")
 			}
 			const hydrated = yield* delivery.hydrateDestination(existing)
-			if (request.type === "webhook" && request.url != null && Str.trim(request.url).length > 0) {
-				yield* validateDestinationUrl(request.url, "url")
-			} else if (
-				request.type === "discord" &&
-				request.webhookUrl != null &&
-				Str.trim(request.webhookUrl).length > 0
-			) {
-				yield* validateDestinationUrl(request.webhookUrl, "webhookUrl")
-			} else if (
-				request.type === "google-chat" &&
-				request.webhookUrl != null &&
-				Str.trim(request.webhookUrl).length > 0
-			) {
-				yield* validateGoogleChatWebhookUrl(request.webhookUrl)
-			} else if (
-				request.type === "microsoft-teams" &&
-				request.webhookUrl != null &&
-				Str.trim(request.webhookUrl).length > 0
-			) {
-				yield* validateTeamsWebhookUrl(request.webhookUrl)
-			} else if (
-				request.type === "incident-io" &&
-				normalizeOptionalString(request.alertSourceConfigId) != null
-			) {
-				yield* validateIncidentIoAlertSourceId(request.alertSourceConfigId ?? "")
-			}
 
-			const { nextPublicConfig, nextSecretConfig } = yield* Match.value(request).pipe(
-				Match.discriminatorsExhaustive("type")({
-					pagerduty: (r) =>
-						Effect.succeed({
-							nextPublicConfig: hydrated.publicConfig,
-							nextSecretConfig: {
-								type: "pagerduty" as const,
-								integrationKey:
-									normalizeOptionalString(r.integrationKey) ??
-									(hydrated.secretConfig.type === "pagerduty"
-										? hydrated.secretConfig.integrationKey
-										: ""),
-							} satisfies DestinationSecretConfig,
-						}),
-					webhook: (r) =>
-						Effect.succeed({
-							nextPublicConfig: {
-								summary:
-									r.url != null && Str.trim(r.url).length > 0
-										? summarizeWebhookUrl(r.url)
-										: hydrated.publicConfig.summary,
-								channelLabel: null,
-							} satisfies DestinationPublicConfig,
-							nextSecretConfig: {
-								type: "webhook" as const,
-								url:
-									normalizeOptionalString(r.url) ??
-									(hydrated.secretConfig.type === "webhook"
-										? hydrated.secretConfig.url
-										: ""),
-								signingSecret:
-									r.signingSecret === undefined
-										? hydrated.secretConfig.type === "webhook"
-											? hydrated.secretConfig.signingSecret
-											: null
-										: normalizeOptionalString(r.signingSecret),
-							} satisfies DestinationSecretConfig,
-						}),
-					discord: (r) =>
-						Effect.succeed({
-							nextPublicConfig: {
-								summary:
-									r.webhookUrl != null && Str.trim(r.webhookUrl).length > 0
-										? summarizeWebhookUrl(r.webhookUrl)
-										: hydrated.publicConfig.summary,
-								channelLabel: null,
-							} satisfies DestinationPublicConfig,
-							nextSecretConfig: {
-								type: "discord" as const,
-								webhookUrl:
-									normalizeOptionalString(r.webhookUrl) ??
-									(hydrated.secretConfig.type === "discord"
-										? hydrated.secretConfig.webhookUrl
-										: ""),
-							} satisfies DestinationSecretConfig,
-						}),
-					"google-chat": (r) => {
-						const nextUrl = normalizeOptionalString(r.webhookUrl)
-						return Effect.succeed({
-							nextPublicConfig: {
-								summary:
-									nextUrl != null
-										? googleChatSummary(nextUrl)
-										: hydrated.publicConfig.summary,
-								channelLabel: null,
-							} satisfies DestinationPublicConfig,
-							nextSecretConfig: {
-								type: "google-chat" as const,
-								webhookUrl:
-									nextUrl ??
-									(hydrated.secretConfig.type === "google-chat"
-										? hydrated.secretConfig.webhookUrl
-										: ""),
-							} satisfies DestinationSecretConfig,
-						})
-					},
-					"microsoft-teams": (r) => {
-						const nextUrl = normalizeOptionalString(r.webhookUrl)
-						return Effect.succeed({
-							nextPublicConfig: {
-								summary:
-									nextUrl != null ? teamsSummary(nextUrl) : hydrated.publicConfig.summary,
-								channelLabel: null,
-							} satisfies DestinationPublicConfig,
-							nextSecretConfig: {
-								type: "microsoft-teams" as const,
-								webhookUrl:
-									nextUrl ??
-									(hydrated.secretConfig.type === "microsoft-teams"
-										? hydrated.secretConfig.webhookUrl
-										: ""),
-							} satisfies DestinationSecretConfig,
-						})
-					},
-					"incident-io": (r) => {
-						const previous =
-							hydrated.secretConfig.type === "incident-io" ? hydrated.secretConfig : null
-						const nextId = normalizeOptionalString(r.alertSourceConfigId)
-						const nextToken = normalizeOptionalString(r.token)
-						// Each alert source has its own token, so a moved id cannot keep the old one.
-						if (
-							nextId !== null &&
-							nextId !== previous?.alertSourceConfigId &&
-							nextToken === null
-						) {
-							return Effect.fail(
-								makeValidationError(
-									"A different incident.io alert source needs its own token. Paste it too.",
-								),
-							)
-						}
-						return Effect.succeed({
-							nextPublicConfig: {
-								summary:
-									nextId != null
-										? incidentIoSummary(nextId)
-										: hydrated.publicConfig.summary,
-								channelLabel: nextId ?? hydrated.publicConfig.channelLabel,
-							} satisfies DestinationPublicConfig,
-							nextSecretConfig: {
-								type: "incident-io" as const,
-								alertSourceConfigId: nextId ?? previous?.alertSourceConfigId ?? "",
-								token: nextToken ?? previous?.token ?? "",
-							} satisfies DestinationSecretConfig,
-						})
-					},
-					telegram: (r) => {
-						const previous =
-							hydrated.secretConfig.type === "telegram" ? hydrated.secretConfig : null
-						const nextChatId = normalizeOptionalString(r.chatId)
-						return Effect.succeed({
-							nextPublicConfig: {
-								summary:
-									nextChatId != null
-										? telegramSummary(nextChatId)
-										: hydrated.publicConfig.summary,
-								channelLabel: nextChatId ?? hydrated.publicConfig.channelLabel,
-							} satisfies DestinationPublicConfig,
-							nextSecretConfig: {
-								type: "telegram" as const,
-								botToken: normalizeOptionalString(r.botToken) ?? previous?.botToken ?? "",
-								chatId: nextChatId ?? previous?.chatId ?? "",
-							} satisfies DestinationSecretConfig,
-						})
-					},
-					chat: (r) =>
-						Effect.gen(function* () {
-							const previous = hydrated.secretConfig
-							if (previous.type !== "chat") {
-								return yield* new AlertDestinationStoredConfigInvalidError({
-									message: "Stored destination secret is not a chat destination",
-									destinationId,
-									component: "secret_config",
-									cause: previous.type,
-								})
-							}
-							// The workspace is fixed at creation; only the channel moves, and a moved
-							// channel is checked against the workspace exactly as a new one is.
-							const channelId = normalizeOptionalString(r.channelId)
-							if (channelId === null || channelId === previous.channelId) {
-								return {
-									nextPublicConfig: hydrated.publicConfig,
-									nextSecretConfig: previous satisfies DestinationSecretConfig,
-								}
-							}
-							const channel = yield* chatAlertPoster.findChannel(
-								orgId,
-								previous.workspaceId,
-								channelId,
-							)
-							return {
-								nextPublicConfig: chatPublicConfig(previous.workspaceId, channel),
-								nextSecretConfig: {
-									type: "chat" as const,
-									workspaceId: previous.workspaceId,
-									channelId,
-									channelName: channel.channelName,
-								} satisfies DestinationSecretConfig,
-							}
-						}),
-					linear: (r) =>
-						Effect.gen(function* () {
-							const teamId = normalizeOptionalString(r.teamId)
-							const previous = hydrated.secretConfig
-							if (
-								teamId === null ||
-								(previous.type === "linear" && previous.teamId === teamId)
-							) {
-								return {
-									nextPublicConfig: hydrated.publicConfig,
-									nextSecretConfig: previous satisfies DestinationSecretConfig,
-								}
-							}
-							const team = yield* resolveLinearTeam(orgId, teamId)
-							return {
-								nextPublicConfig: linearPublicConfig(team),
-								nextSecretConfig: linearSecretConfig(team),
-							}
-						}),
-					email: (r) =>
-						Effect.gen(function* () {
-							const supplied =
-								r.memberUserIds != null && r.memberUserIds.length > 0 ? r.memberUserIds : null
-							if (supplied === null) {
-								return {
-									nextPublicConfig: hydrated.publicConfig,
-									nextSecretConfig:
-										hydrated.secretConfig.type === "email"
-											? hydrated.secretConfig
-											: emailSecretConfig([]),
-								}
-							}
-							const members = yield* resolveEmailMembers(orgId, supplied)
-							return {
-								nextPublicConfig: emailPublicConfig(members),
-								nextSecretConfig: emailSecretConfig(members),
-							}
-						}),
-				}),
+			const { nextPublicConfig, nextSecretConfig, linearTeamChanged } = yield* config.update(
+				orgId,
+				destinationId,
+				request,
+				hydrated,
 			)
-			if (
-				request.type === "pagerduty" &&
-				normalizeOptionalString(request.integrationKey) != null &&
-				nextSecretConfig.type === "pagerduty"
-			) {
-				yield* validatePagerDutyKey(nextSecretConfig.integrationKey)
-			}
-			if (
-				request.type === "telegram" &&
-				// Either half changing can invalidate the pair — a new chat the old
-				// bot was never added to fails exactly like a new token would.
-				(normalizeOptionalString(request.botToken) != null ||
-					normalizeOptionalString(request.chatId) != null) &&
-				nextSecretConfig.type === "telegram"
-			) {
-				yield* validateTelegramCredentials(nextSecretConfig.botToken, nextSecretConfig.chatId)
-			}
 			const encryptedSecret = yield* encryptSecret(nextSecretConfig, keyring, {
 				orgId: existing.orgId,
 				id: existing.id,
@@ -879,11 +386,6 @@ export class AlertDestinationsService extends Context.Service<
 				disabledAt: null,
 				disabledReason: null,
 			} as const
-			// Once the new team is saved, the old team's issues stop being this destination's threads.
-			const linearTeamChanged =
-				hydrated.secretConfig.type === "linear" &&
-				nextSecretConfig.type === "linear" &&
-				hydrated.secretConfig.teamId !== nextSecretConfig.teamId
 			const writeRows = yield* dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
