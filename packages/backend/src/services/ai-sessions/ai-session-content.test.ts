@@ -139,6 +139,49 @@ describe("mapAiSpansWithEventContent", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	const SYSTEM = '[{"type":"text","content":"Be brief."}]'
+	const systemOnly = (spanId: string) => ({
+		traceId: TRACE,
+		spanId,
+		eventsName: [Integrations.AI_INFERENCE_DETAILS_EVENT],
+		eventsAttributes: [{ "gen_ai.system_instructions": SYSTEM }],
+	})
+
+	it.effect("still looks in the logs for a call whose span events held system instructions alone", () => {
+		const { layer, statements } = layerWith((sql) =>
+			Effect.succeed(
+				Str.includes("FROM logs")(sql)
+					? [logRow("g1", "gen_ai.user.message", '{"content":"Cancel it."}')]
+					: [systemOnly("g1")],
+			),
+		)
+		return Effect.gen(function* () {
+			const spans = yield* mapAiSpansWithEventContent(tenant, [row("g1", CALL)])
+			expect(reads(statements)).toEqual(["traces", "logs"])
+			expect(spans[0]?.genAi.inputMessages).toEqual([{ role: "user", content: "Cancel it." }])
+			expect(spans[0]?.genAi.systemInstructions).toEqual(JSON.parse(SYSTEM))
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("keeps the system instructions when that log read fails", () => {
+		const { layer } = layerWith((sql) =>
+			Str.includes("FROM logs")(sql)
+				? Effect.fail(
+						new WarehouseConfigError({
+							message: "budget exceeded",
+							pipeName: "aiLogContentEvents",
+							clickhouseType: "TIMEOUT_EXCEEDED",
+						}),
+					)
+				: Effect.succeed([systemOnly("h1")]),
+		)
+		return Effect.gen(function* () {
+			const spans = yield* mapAiSpansWithEventContent(tenant, [row("h1", CALL)])
+			expect(spans[0]?.genAi.systemInstructions).toEqual(JSON.parse(SYSTEM))
+			expect(spans[0]?.genAi.inputMessages).toBeUndefined()
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("keeps what the span events held when the log read fails", () => {
 		const { layer, statements } = layerWith((sql) =>
 			Str.includes("FROM logs")(sql)

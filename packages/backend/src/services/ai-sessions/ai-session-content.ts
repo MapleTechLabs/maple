@@ -45,8 +45,12 @@ const readEvents = Effect.fn("AiSessionReads.contentEvents")(function* (
 		Rec.fromEntries(Arr.map(spanRows, (row) => [keyOf(row), Integrations.spanContentEvents(row)])),
 		carriesContent,
 	)
-	// Only the spans whose own events held nothing are looked up in the logs.
-	const remaining = Arr.filter(lacking, (row) => !Rec.has(fromSpans, keyOf(row)))
+	// Only the spans whose own events held no prompt or reply are looked up in the logs. One that
+	// held system instructions alone is looked up too, and keeps them whatever the logs answer.
+	const remaining = Arr.filter(
+		lacking,
+		(row) => !Integrations.holdsConversation(fromSpans[keyOf(row)] ?? []),
+	)
 	yield* Effect.annotateCurrentSpan({
 		"maple.ai.content_events.spans": lacking.length,
 		"maple.ai.content_events.from_span_events": Rec.size(fromSpans),
@@ -88,7 +92,7 @@ const readEvents = Effect.fn("AiSessionReads.contentEvents")(function* (
 	const fromLogs: Events = Rec.map(Arr.groupBy(logRows, keyOf), (rows) =>
 		Arr.map(rows, Integrations.logContentEvent),
 	)
-	return { ...fromLogs, ...fromSpans }
+	return Rec.union(fromSpans, fromLogs, (spanEvents, logEvents) => [...spanEvents, ...logEvents])
 })
 
 /**

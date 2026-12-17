@@ -113,6 +113,7 @@ export {
 	aiSpanContentEventsRowSchema,
 	contentAttributesOf,
 	contentEventKey,
+	holdsConversation,
 	contentEventWindows,
 	lacksCapturedContent,
 	logContentEvent,

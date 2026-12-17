@@ -118,7 +118,11 @@ const choiceMessageOf = (event: AiContentEvent): ReadonlyArray<Record<string, un
 	return hasContent(message) ? [message] : []
 }
 
-const present = (value: string | undefined): value is string => value !== undefined && value !== ""
+/** The decoder's rule for a content value: blank and JSON `null` both mean nothing was captured. */
+const present = (value: string | undefined): value is string => {
+	const text = Str.trim(value ?? "")
+	return text !== "" && text !== "null"
+}
 
 /**
  * The content attributes a span's events stand for, keyed as `mapAiSpan` reads them. Empty when
@@ -166,6 +170,15 @@ export const contentAttributesOf = (events: ReadonlyArray<AiContentEvent>): Reco
 }
 
 /**
+ * Whether the events hold a prompt or a reply. System instructions alone are not the conversation:
+ * the messages of such a call may still be in its log records.
+ */
+export const holdsConversation = (events: ReadonlyArray<AiContentEvent>): boolean => {
+	const content = contentAttributesOf(events)
+	return Rec.has(content, INPUT_KEY) || Rec.has(content, OUTPUT_KEY)
+}
+
+/**
  * A GenAI span whose attributes hold neither prompt nor reply, so its events are worth a read.
  * Tool calls are left out: the conventions put no message event on them.
  */
@@ -177,16 +190,13 @@ export const lacksCapturedContent = (span: AiAgentSpan): boolean =>
 
 /**
  * The row with the content its events carry, under the keys it does not already hold. A key the
- * span holds blank counts as not held: `mapAiSpan` reads a blank value as absent.
+ * span holds blank or as JSON `null` counts as not held: `mapAiSpan` reads both as absent.
  */
 export const withContentEvents = (
 	row: AiSessionSpansOutput,
 	events: ReadonlyArray<AiContentEvent>,
 ): AiSessionSpansOutput => {
-	const content = Rec.filter(
-		contentAttributesOf(events),
-		(_, key) => Str.trim(row.spanAttributes[key] ?? "") === "",
-	)
+	const content = Rec.filter(contentAttributesOf(events), (_, key) => !present(row.spanAttributes[key]))
 	return Rec.isEmptyRecord(content)
 		? row
 		: { ...row, spanAttributes: { ...row.spanAttributes, ...content } }

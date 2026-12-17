@@ -9,6 +9,7 @@ import {
 	aiSpanContentEventsQuery,
 	contentAttributesOf,
 	contentEventWindows,
+	holdsConversation,
 	lacksCapturedContent,
 	withContentEvents,
 	type AiContentEvent,
@@ -175,6 +176,23 @@ describe("withContentEvents", () => {
 		const after = mapAiSpan(withContentEvents(blank, details))
 		expect(after.genAi.inputMessages).toEqual(JSON.parse(INPUT))
 		expect(after.genAi.outputMessages).toEqual(JSON.parse(OUTPUT))
+	})
+
+	it("fills a key the span holds as JSON null, which the mapper also reads as absent", () => {
+		const nulled = row({ "gen_ai.input.messages": "null", "gen_ai.output.messages": "[]" })
+		const after = withContentEvents(nulled, details)
+		expect(after.spanAttributes["gen_ai.input.messages"]).toBe(INPUT)
+		// An empty list is a value the span holds.
+		expect(after.spanAttributes["gen_ai.output.messages"]).toBe("[]")
+	})
+
+	it("does not take system instructions alone for the conversation", () => {
+		const system = [
+			event(DETAILS, { "gen_ai.system_instructions": '[{"type":"text","content":"Be brief."}]' }),
+		]
+		expect(holdsConversation(system)).toBe(false)
+		expect(holdsConversation(details)).toBe(true)
+		expect(holdsConversation([])).toBe(false)
 	})
 
 	it("leaves a row whose events hold nothing exactly as it was", () => {
