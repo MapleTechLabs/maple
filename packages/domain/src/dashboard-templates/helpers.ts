@@ -1,4 +1,4 @@
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { METRICS_PERCENTILES } from "@maple/domain/query-engine"
 import {
 	DashboardTemplateId,
@@ -10,6 +10,7 @@ import type {
 	QueryBuilderFormulaPayload,
 	QueryBuilderMetricType,
 	QueryBuilderQueryDraftPayload,
+	QueryBuilderSpaceAggregation,
 } from "@maple/query-model"
 import { makeQueryDataSource } from "@maple/widgets/dashboard"
 import type { TemplateParameterValues, WidgetDef } from "./types"
@@ -35,7 +36,12 @@ export function makeQueryDraft(opts: {
 	metricName?: string
 	metricType?: QueryBuilderMetricType
 	isMonotonic?: boolean
+	/** Metrics only: how the series of a group combine. Absent keeps the aggregation's default. */
+	spaceAggregation?: QueryBuilderSpaceAggregation
+	/** The name the query's series draw under, where the query name would not say enough. */
+	legend?: string
 }): QueryBuilderQueryDraftPayload {
+	const legend = opts.legend ?? ""
 	const base = {
 		id: opts.id,
 		name: opts.name,
@@ -49,13 +55,13 @@ export function makeQueryDraft(opts: {
 			having: false,
 			orderBy: false,
 			limit: false,
-			legend: false,
+			legend: legend !== "",
 		},
 		groupBy: opts.groupBy ?? [],
 		having: "",
 		orderBy: "",
 		limit: "",
-		legend: "",
+		legend,
 	} as const satisfies Omit<QueryBuilderQueryDraftPayload, "dataSource">
 
 	if (opts.dataSource === "metrics") {
@@ -66,6 +72,10 @@ export function makeQueryDraft(opts: {
 			metricName: opts.metricName ?? "",
 			metricType: opts.metricType ?? "gauge",
 			isMonotonic: opts.isMonotonic ?? false,
+			...Option.match(Option.fromUndefinedOr(opts.spaceAggregation), {
+				onNone: () => undefined,
+				onSome: (spaceAggregation) => ({ spaceAggregation }),
+			}),
 		}
 	}
 	return { ...base, dataSource: opts.dataSource }
@@ -177,6 +187,7 @@ export function metricsTimeseries(opts: {
 	whereClause?: string
 	groupBy?: string[]
 	isMonotonic?: boolean
+	spaceAggregation?: QueryBuilderSpaceAggregation
 }) {
 	return makeQueryBuilderTimeseriesDataSource([
 		makeQueryDraft({
@@ -185,6 +196,47 @@ export function metricsTimeseries(opts: {
 			aggregation: opts.aggregation ?? "avg",
 		}),
 	])
+}
+
+/** One name a renamed metric arrives under, with what differs between the names. */
+export interface MetricCandidate {
+	metricName: string
+	metricType: QueryBuilderMetricType
+	aggregation?: string
+	isMonotonic?: boolean
+	spaceAggregation?: QueryBuilderSpaceAggregation
+	whereClause?: string
+}
+
+// The query builder names a set's queries A, B, C: enough for a metric's few spellings.
+const CANDIDATE_NAMES = ["A", "B", "C", "D"] as const
+
+/**
+ * A chart over a metric that instrumentation has renamed: one query per name, the current name
+ * first. A query with no rows draws nothing, so the chart shows whichever name the org sends, and
+ * each series is labelled with its metric name when two arrive. The names must share a unit.
+ */
+export function metricsTimeseriesAnyOf(opts: {
+	id: string
+	groupBy?: string[]
+	candidates: ReadonlyArray<MetricCandidate>
+}) {
+	return makeQueryBuilderTimeseriesDataSource(
+		Arr.map(Arr.zip(CANDIDATE_NAMES, opts.candidates), ([name, candidate]) =>
+			makeQueryDraft({
+				...candidate,
+				id: `${opts.id}-${Str.toLowerCase(name)}`,
+				name,
+				legend: candidate.metricName,
+				dataSource: "metrics",
+				aggregation: candidate.aggregation ?? "avg",
+				...Option.match(Option.fromUndefinedOr(opts.groupBy), {
+					onNone: () => undefined,
+					onSome: (groupBy) => ({ groupBy }),
+				}),
+			}),
+		),
+	)
 }
 
 export function metricsBreakdown(opts: {
