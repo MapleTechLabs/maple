@@ -6,8 +6,9 @@ import {
 	AlertIncidentId,
 	AlertPersistenceError,
 	AlertRuleUpsertRequest,
-	type AlertDestinationId,
+	AlertDestinationId,
 	type AlertRuleId,
+	type AlertFlowId,
 } from "@maple/domain/http"
 import { StatusPageComponentId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -62,7 +63,7 @@ const userId = asUserId("user_lifecycle_narrow")
 const decodeGraph = Schema.decodeUnknownSync(AlertFlowGraph)
 const decodeRunId = Schema.decodeUnknownSync(AlertFlowRunId)
 const decodeIncidentId = Schema.decodeUnknownSync(AlertIncidentId)
-const decodeDestinationId = (id: string) => id as AlertDestinationId
+const decodeDestinationId = Schema.decodeUnknownSync(AlertDestinationId)
 
 const makeNarrowConfig = () =>
 	ConfigProvider.layer(
@@ -87,10 +88,8 @@ const makeNarrowConfig = () =>
 const makeNarrowLayer = (
 	testDb: TestDb,
 	options: {
-		readonly alertFlowsEnabled?: boolean
 		readonly baseUrl?: string
 		readonly pushes?: Array<IncidentPushEvent>
-		readonly warehouseRowsByContext?: Readonly<Record<string, ReadonlyArray<Record<string, unknown>>>>
 		readonly lifecycleOverride?: (
 			real: (typeof AlertIncidentLifecycle)["Service"],
 		) => (typeof AlertIncidentLifecycle)["Service"]
@@ -99,11 +98,7 @@ const makeNarrowLayer = (
 	const envLive = EnvTestLive.pipe(Layer.provide(makeNarrowConfig()))
 	const databaseLive = testDb.layer
 	const runtimeLive = Layer.succeed(AlertRuntime, defaultTestRuntime)
-	const warehouseStub =
-		options.warehouseRowsByContext === undefined
-			? makeWarehouseStub({ tracesAggregateRows: [] })
-			: makeWarehouseStubByContext(options.warehouseRowsByContext)
-	const warehouseLive = Layer.succeed(WarehouseQueryService, warehouseStub)
+	const warehouseLive = Layer.succeed(WarehouseQueryService, makeWarehouseStub({ tracesAggregateRows: [] }))
 	const readModelsLive = Layer.effect(AlertReadModelsService, AlertReadModelsService.make).pipe(
 		Layer.provide(Layer.mergeAll(databaseLive, warehouseLive)),
 	)
@@ -121,16 +116,8 @@ const makeNarrowLayer = (
 			? OrgProductService.layer.pipe(Layer.provide(envLive))
 			: OrgProductService.fixed({ baseUrl: options.baseUrl, name: "Acme Product" })
 	const featureFlagsLive = Layer.succeed(OrganizationFeatureFlagsService, {
-		flags: () =>
-			Effect.succeed({
-				...ENABLED_ORGANIZATION_FEATURE_FLAGS,
-				alertFlows: options.alertFlowsEnabled ?? true,
-			}),
-		known: () =>
-			Effect.succeedSome({
-				...ENABLED_ORGANIZATION_FEATURE_FLAGS,
-				alertFlows: options.alertFlowsEnabled ?? true,
-			}),
+		flags: () => Effect.succeed(ENABLED_ORGANIZATION_FEATURE_FLAGS),
+		known: () => Effect.succeedSome(ENABLED_ORGANIZATION_FEATURE_FLAGS),
 	})
 	const baseLifecycleLive = Layer.effect(AlertIncidentLifecycle, AlertIncidentLifecycle.make).pipe(
 		Layer.provide(
@@ -163,18 +150,7 @@ const makeNarrowLayer = (
 		Layer.provide(InvestigationStarter.layer),
 		Layer.provide(databaseLive),
 	)
-	const backtestLive = Layer.effect(AlertFlowBacktestService, AlertFlowBacktestService.make).pipe(
-		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive, warehouseLive, featureFlagsLive)),
-	)
-	return Layer.mergeAll(
-		databaseLive,
-		rulesLive,
-		lifecycleLive,
-		resolverLive,
-		flowsLive,
-		runnerLive,
-		backtestLive,
-	)
+	return Layer.mergeAll(databaseLive, rulesLive, lifecycleLive, resolverLive, flowsLive, runnerLive)
 }
 
 const seedDestinationAndRule = Effect.gen(function* () {
@@ -278,6 +254,80 @@ const insertOpenIncident = (ruleId: AlertRuleId, ruleName: string, nowMs: number
 		return incidentId
 	})
 
+const seedLiveRun = (ruleId: AlertRuleId, flowId: AlertFlowId, nodeId: string) =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		const runId = decodeRunId(SecureRandom.uuidV4Unsafe())
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(AlertRuleStates).values({
+					orgId,
+					ruleId,
+					groupKey: "checkout",
+					consecutiveBreaches: 2,
+					consecutiveHealthy: 0,
+					historyJson: [],
+					lastStatus: "breached",
+					lastValue: 15,
+					lastSampleCount: 100,
+					lastEvaluatedAt: DEFAULT_CLOCK_EPOCH_MS,
+					lastError: null,
+					lastErrorKind: null,
+					signalSince: DEFAULT_CLOCK_EPOCH_MS,
+					signalSeverity: "critical",
+					updatedAt: DEFAULT_CLOCK_EPOCH_MS,
+				}),
+			),
+		)
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(AlertFlowRuns).values({
+					id: runId,
+					orgId,
+					flowId,
+					version: 1,
+					mode: "live",
+					groupKey: "checkout",
+					triggerRuleId: ruleId,
+					triggerNodeId: "errors",
+					status: "running",
+					tokensJson: {
+						tokens: [
+							{
+								nodeId,
+								enteredAtMs: DEFAULT_CLOCK_EPOCH_MS,
+								wakeAtMs: DEFAULT_CLOCK_EPOCH_MS,
+							},
+						],
+						visited: ["errors"],
+					},
+					contextJson: {
+						trigger: {
+							signalNodeId: "errors",
+							value: 15,
+							severity: "critical",
+							groupKey: "checkout",
+							labels: {},
+						},
+						signals: { errors: { value: 15 } },
+						gather: {},
+						diagnosis: null,
+					},
+					incidentId: null,
+					investigationId: null,
+					nextWakeAt: DEFAULT_CLOCK_EPOCH_MS,
+					claimedAt: null,
+					attempt: 0,
+					acted: false,
+					startedAt: DEFAULT_CLOCK_EPOCH_MS,
+					endedAt: null,
+					updatedAt: DEFAULT_CLOCK_EPOCH_MS,
+				}),
+			),
+		)
+		return runId
+	})
+
 describe("AlertIncidentLifecycle narrow assembly", () => {
 	it.effect(
 		"AlertIncidentResolver resolves an incident and queues a branded all-clear without AlertsService or delivery transports",
@@ -346,76 +396,8 @@ describe("AlertIncidentLifecycle narrow assembly", () => {
 						}),
 					}),
 				)
-				const runId = decodeRunId(SecureRandom.uuidV4Unsafe())
 				const database = yield* Database
-				yield* database.execute((db) =>
-					db.run(
-						PG.insertInto(AlertRuleStates).values({
-							orgId,
-							ruleId: rule.id,
-							groupKey: "checkout",
-							consecutiveBreaches: 2,
-							consecutiveHealthy: 0,
-							historyJson: [],
-							lastStatus: "breached",
-							lastValue: 15,
-							lastSampleCount: 100,
-							lastEvaluatedAt: DEFAULT_CLOCK_EPOCH_MS,
-							lastError: null,
-							lastErrorKind: null,
-							signalSince: DEFAULT_CLOCK_EPOCH_MS,
-							signalSeverity: "critical",
-							updatedAt: DEFAULT_CLOCK_EPOCH_MS,
-						}),
-					),
-				)
-				yield* database.execute((db) =>
-					db.run(
-						PG.insertInto(AlertFlowRuns).values({
-							id: runId,
-							orgId,
-							flowId: flow.id,
-							version: 1,
-							mode: "live",
-							groupKey: "checkout",
-							triggerRuleId: rule.id,
-							triggerNodeId: "errors",
-							status: "running",
-							tokensJson: {
-								tokens: [
-									{
-										nodeId: "tell",
-										enteredAtMs: DEFAULT_CLOCK_EPOCH_MS,
-										wakeAtMs: DEFAULT_CLOCK_EPOCH_MS,
-									},
-								],
-								visited: ["errors"],
-							},
-							contextJson: {
-								trigger: {
-									signalNodeId: "errors",
-									value: 15,
-									severity: "critical",
-									groupKey: "checkout",
-									labels: {},
-								},
-								signals: { errors: { value: 15 } },
-								gather: {},
-								diagnosis: null,
-							},
-							incidentId: null,
-							investigationId: null,
-							nextWakeAt: DEFAULT_CLOCK_EPOCH_MS,
-							claimedAt: null,
-							attempt: 0,
-							acted: false,
-							startedAt: DEFAULT_CLOCK_EPOCH_MS,
-							endedAt: null,
-							updatedAt: DEFAULT_CLOCK_EPOCH_MS,
-						}),
-					),
-				)
-
+				const runId = yield* seedLiveRun(rule.id, flow.id, "tell")
 				const runner = yield* AlertFlowRunner
 				const tick = yield* runner.runTick
 				assert.strictEqual(tick.claimed, 1)
@@ -429,7 +411,19 @@ describe("AlertIncidentLifecycle narrow assembly", () => {
 					),
 				)
 				assert.strictEqual(incidents.length, 1)
-				assert.strictEqual(incidents[0]?.status, "open")
+				const [incident] = incidents
+				assert.isDefined(incident)
+				assert.strictEqual(incident.status, "open")
+				const deliveries = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertDeliveryEvents)
+							.select("destinationId", "eventType", "status")
+							.where(($) => [$.orgId.eq(orgId), $.incidentId.eq(incident.id)]),
+					),
+				)
+				assert.deepStrictEqual(deliveries, [
+					{ destinationId, eventType: "trigger", status: "queued" },
+				])
 			}).pipe(Effect.provide(makeNarrowLayer(testDb)))
 		},
 	)
@@ -582,74 +576,7 @@ describe("AlertFlowsService.cancelRun lifecycle integration", () => {
 					}),
 				}),
 			)
-			const runId = decodeRunId(SecureRandom.uuidV4Unsafe())
-			yield* database.execute((db) =>
-				db.run(
-					PG.insertInto(AlertRuleStates).values({
-						orgId,
-						ruleId: rule.id,
-						groupKey: "checkout",
-						consecutiveBreaches: 2,
-						consecutiveHealthy: 0,
-						historyJson: [],
-						lastStatus: "breached",
-						lastValue: 15,
-						lastSampleCount: 100,
-						lastEvaluatedAt: DEFAULT_CLOCK_EPOCH_MS,
-						lastError: null,
-						lastErrorKind: null,
-						signalSince: DEFAULT_CLOCK_EPOCH_MS,
-						signalSeverity: "critical",
-						updatedAt: DEFAULT_CLOCK_EPOCH_MS,
-					}),
-				),
-			)
-			yield* database.execute((db) =>
-				db.run(
-					PG.insertInto(AlertFlowRuns).values({
-						id: runId,
-						orgId,
-						flowId: flow.id,
-						version: 1,
-						mode: "live",
-						groupKey: "checkout",
-						triggerRuleId: rule.id,
-						triggerNodeId: "errors",
-						status: "running",
-						tokensJson: {
-							tokens: [
-								{
-									nodeId: "sp",
-									enteredAtMs: DEFAULT_CLOCK_EPOCH_MS,
-									wakeAtMs: DEFAULT_CLOCK_EPOCH_MS,
-								},
-							],
-							visited: ["errors"],
-						},
-						contextJson: {
-							trigger: {
-								signalNodeId: "errors",
-								value: 15,
-								severity: "critical",
-								groupKey: "checkout",
-								labels: {},
-							},
-							signals: { errors: { value: 15 } },
-							gather: {},
-							diagnosis: null,
-						},
-						incidentId: null,
-						investigationId: null,
-						nextWakeAt: DEFAULT_CLOCK_EPOCH_MS,
-						claimedAt: null,
-						attempt: 0,
-						acted: false,
-						startedAt: DEFAULT_CLOCK_EPOCH_MS,
-						endedAt: null,
-						updatedAt: DEFAULT_CLOCK_EPOCH_MS,
-					}),
-				),
-			)
+			const runId = yield* seedLiveRun(rule.id, flow.id, "sp")
 			const runner = yield* AlertFlowRunner
 			const tick = yield* runner.runTick
 			assert.strictEqual(tick.acted, 1)

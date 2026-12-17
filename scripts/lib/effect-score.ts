@@ -2052,6 +2052,7 @@ const ProvisionSchema = Schema.Struct({
 const WriteSchema = Schema.Struct({
 	file: Schema.String,
 	line: Schema.Number,
+	offset: Schema.optionalKey(Schema.Number),
 	table: Schema.String,
 	operation: Schema.String,
 	owner: Schema.optionalKey(Schema.String),
@@ -2183,6 +2184,7 @@ export function parseBaselineReport(raw: unknown): ParseBaselineOutcome {
 				writes: auditData.writes.map((w) => ({
 					file: w.file,
 					line: w.line,
+					...(w.offset !== undefined ? { offset: w.offset } : undefined),
 					table: w.table,
 					operation: w.operation,
 					...(w.owner !== undefined ? { owner: w.owner } : undefined),

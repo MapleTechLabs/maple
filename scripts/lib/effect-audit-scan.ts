@@ -23,6 +23,7 @@ export interface Provision extends Site {
 }
 
 export interface Write extends Site {
+	offset?: number
 	table: string
 	operation: string
 	owner?: string
@@ -84,59 +85,59 @@ function isStaticString(
 	return Boolean(node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)))
 }
 
+// Blank non-code spans without shifting source positions, including newlines.
 function maskSqlCommentsAndStrings(sql: string) {
 	const chars = sql.split("")
-	for (let i = 0; i < chars.length; i = Num.increment(i)) {
-		const ch = chars[i]
-		const next = chars[Num.increment(i)]
-		if (ch === "-" && next === "-") {
-			chars[i] = " "
-			chars[Num.increment(i)] = " "
+	const dollar = /\$(?:[a-z_][a-z0-9_]*)?\$/iy
+	let i = 0
+	while (i < sql.length) {
+		const start = i
+		if (sql.startsWith("--", i)) {
+			const end = sql.indexOf("\n", i)
+			i = end === -1 ? sql.length : end
+		} else if (sql.startsWith("/*", i)) {
+			let depth = 1
 			i = Num.sum(i, 2)
-			while (i < chars.length && chars[i] !== "\n") {
-				chars[i] = " "
-				i = Num.increment(i)
+			while (i < sql.length && depth > 0) {
+				if (sql.startsWith("/*", i)) {
+					depth = Num.increment(depth)
+					i = Num.sum(i, 2)
+				} else if (sql.startsWith("*/", i)) {
+					depth = Num.decrement(depth)
+					i = Num.sum(i, 2)
+				} else i = Num.increment(i)
 			}
-			continue
-		}
-		if (ch === "/" && next === "*") {
-			chars[i] = " "
-			chars[Num.increment(i)] = " "
-			i = Num.sum(i, 2)
-			while (i < chars.length) {
-				if (chars[i] === "*" && chars[Num.increment(i)] === "/") {
-					chars[i] = " "
-					chars[Num.increment(i)] = " "
-					i = Num.increment(i)
-					break
-				}
-				if (chars[i] !== "\n") chars[i] = " "
-				i = Num.increment(i)
-			}
-			continue
-		}
-		if (ch === "'") {
-			chars[i] = " "
+		} else if (sql[i] === "'") {
 			i = Num.increment(i)
-			while (i < chars.length) {
-				if (chars[i] === "'") {
-					chars[i] = " "
-					if (chars[Num.increment(i)] === "'") {
-						chars[Num.increment(i)] = " "
-						i = Num.sum(i, 2)
-						continue
-					}
-					break
-				}
-				if (chars[i] !== "\n") chars[i] = " "
+			while (i < sql.length) {
+				const ch = sql[i]
+				i = Num.increment(i)
+				if (ch !== "'") continue
+				if (sql[i] !== "'") break
 				i = Num.increment(i)
 			}
+		} else {
+			dollar.lastIndex = i
+			const delimiter =
+				sql[i] === "$" && !/[\w$]/.test(sql[Num.decrement(i)] ?? "")
+					? dollar.exec(sql)?.[0]
+					: undefined
+			if (!delimiter) {
+				i = Num.increment(i)
+				continue
+			}
+			const end = sql.indexOf(delimiter, Num.sum(i, delimiter.length))
+			i = end === -1 ? sql.length : Num.sum(end, delimiter.length)
+		}
+		for (let j = start; j < i; j = Num.increment(j)) {
+			if (chars[j] !== "\n") chars[j] = " "
 		}
 	}
 	return chars.join("")
 }
 
 interface RawSqlMatch {
+	offset: number
 	operation: "insertInto" | "update" | "deleteFrom"
 	table: string
 	line: number
@@ -170,17 +171,15 @@ function extractRawSqlWrites(template: ts.TemplateLiteral, sqlTables: Map<string
 	}
 
 	const masked = maskSqlCommentsAndStrings(parts.join(""))
-	const lineAt = (offset: number) => {
+	const sourceOffset = (offset: number) => {
 		for (let i = Num.decrement(chunks.length); i >= 0; i = Num.decrement(i)) {
 			const chunk = chunks[i]
 			if (chunk && offset >= chunk.combinedStart) {
 				const delta = Num.min(Num.subtract(offset, chunk.combinedStart), chunk.length)
-				return Num.increment(
-					source.getLineAndCharacterOfPosition(Num.sum(chunk.sourceStart, delta)).line,
-				)
+				return Num.sum(chunk.sourceStart, delta)
 			}
 		}
-		return Num.increment(source.getLineAndCharacterOfPosition(template.getStart()).line)
+		return template.getStart()
 	}
 
 	const matches: RawSqlMatch[] = []
@@ -188,7 +187,13 @@ function extractRawSqlWrites(template: ts.TemplateLiteral, sqlTables: Map<string
 		if (!rawTable) return
 		const table = sqlTables.get(rawTable.toLowerCase())
 		if (!table) return
-		matches.push({ operation, table, line: lineAt(offset) })
+		const position = sourceOffset(offset)
+		matches.push({
+			operation,
+			table,
+			offset: position,
+			line: Num.increment(source.getLineAndCharacterOfPosition(position).line),
+		})
 	}
 
 	const insertRe =
@@ -253,6 +258,7 @@ interface HelperCallSite {
 }
 
 interface RawMutation extends Site {
+	offset: number
 	node: ts.Node
 	table: string
 	operation: string
@@ -337,6 +343,19 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		if (!spec) return
 		if (!spec.name) return spec.module
 		return spec.module === "effect" ? "effect/" + spec.name : undefined
+	}
+
+	function isCallbackArgument(call: ts.CallExpression, index: number) {
+		const signature = checker.getResolvedSignature(call)
+		const source = signature?.declaration?.resolve()?.getSourceFile().fileName
+		if (!source) return false
+		const path = auditPath(source)
+		if (/\/lib\.[^/]+\.d\.ts$/.test(path)) return index === 0
+		if (!/\/(?:effect\/dist|effect-orm|packages\/(?:backend|db)\/src)\//.test(path)) return false
+		const parameter = checker.getContextualTypeForArgumentAtIndex(call, index)
+		if (!parameter) return false
+		const members = parameter.isUnionType() ? parameter.getTypes() : [parameter]
+		return members.some((type) => type.getCallSignatures().length > 0)
 	}
 
 	function isOrmSqlTag(tag: ts.Expression) {
@@ -619,12 +638,15 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 					pipeNames.has(node.expression.text) &&
 					isPipeFunction(node.expression))
 			if (isCallbackCombinator) {
-				for (const arg of node.arguments) {
+				for (const [index, arg] of node.arguments.entries()) {
 					const unwrapped = unwrapExpression(arg)
 					if (!ts.isIdentifier(unwrapped) && !ts.isPropertyAccessExpression(unwrapped)) continue
 					const target = declaration(unwrapped)
 					if (target && isTopLevelHelperDeclaration(target) && isFunctionValuedHelper(target)) {
-						helperCalls.push({ call: node, target, site: site(unwrapped) })
+						// Use the resolved overload so data, options and Array.map's thisArg
+						// are not mistaken for callbacks, including in curried calls.
+						if (isCallbackArgument(node, index))
+							helperCalls.push({ call: node, target, site: site(unwrapped) })
 					}
 				}
 			}
@@ -765,6 +787,7 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		rawMutations.push({
 			node: call,
 			...site(call),
+			offset: call.getStart(),
 			table: def.name.getText(),
 			operation: call.expression.name.text,
 			source: "orm",
@@ -777,6 +800,7 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 				node: tagged,
 				file,
 				line: match.line,
+				offset: match.offset,
 				table: match.table,
 				operation: match.operation,
 				source: "raw-sql",
@@ -789,6 +813,7 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		const baseWrite: Write = {
 			file: mutation.file,
 			line: mutation.line,
+			offset: mutation.offset,
 			table: mutation.table,
 			operation: mutation.operation,
 			source: mutation.source,
@@ -797,7 +822,7 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		if (callers) {
 			for (const owner of callers) {
 				const ownerId = serviceAt(owner).id
-				const key = `${mutation.file}:${mutation.line}#${mutation.operation}#${mutation.table}#${ownerId}`
+				const key = `${mutation.file}:${mutation.offset}#${mutation.operation}#${mutation.table}#${ownerId}`
 				if (seenWrites.has(key)) continue
 				seenWrites.add(key)
 				writes.push({ ...baseWrite, owner: ownerId })
@@ -814,7 +839,7 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 				)
 				for (const [owner, callChain] of sortedOwners) {
 					const ownerId = serviceAt(owner).id
-					const key = `${mutation.file}:${mutation.line}#${mutation.operation}#${mutation.table}#${ownerId}`
+					const key = `${mutation.file}:${mutation.offset}#${mutation.operation}#${mutation.table}#${ownerId}`
 					if (seenWrites.has(key)) continue
 					seenWrites.add(key)
 					writes.push({ ...baseWrite, owner: ownerId, helper: name, callChain })
@@ -822,7 +847,7 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 				continue
 			}
 		}
-		const key = `${mutation.file}:${mutation.line}#${mutation.operation}#${mutation.table}#`
+		const key = `${mutation.file}:${mutation.offset}#${mutation.operation}#${mutation.table}#`
 		if (seenWrites.has(key)) continue
 		seenWrites.add(key)
 		writes.push(baseWrite)
@@ -937,7 +962,9 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		return multiple ? undefined : found
 	}
 
-	const layerCache = new Map<ts.Node, LayerDecomposition>()
+	// Cache only complete traversals at the same remaining depth.
+	const layerCache = new Map<ts.Node, Map<number, LayerDecomposition>>()
+	let truncations = 0
 	const seenProvisions = new Set<string>()
 
 	function recordProvisionEdges(
@@ -1029,7 +1056,11 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		) {
 			if (["fresh", "orDie", "memoize"].includes(stage.name.text)) return acc
 		}
-		return acc
+		if (ts.isArrowFunction(stage) || ts.isFunctionExpression(stage)) {
+			const returned = resolveSingleReturnExpr(stage)
+			if (returned) return decomposeLayer(returned, nextDepth, visiting)
+		}
+		return { provided: new Set(), components: [] }
 	}
 
 	function decomposeLayer(
@@ -1038,14 +1069,15 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		visiting = new Set<ts.Node>(),
 	): LayerDecomposition {
 		const node = unwrapExpression(expr)
-		const cached = layerCache.get(node)
-		if (cached) return cloneDecomposition(cached)
-
 		if (depth > MAX_LAYER_DEPTH || visiting.has(node)) {
+			truncations = Num.increment(truncations)
 			const { rout } = layerTypeServices(node)
 			return { provided: rout, components: [] }
 		}
 
+		const cached = layerCache.get(node)?.get(depth)
+		if (cached) return cloneDecomposition(cached)
+		const before = truncations
 		visiting.add(node)
 		const nextDepth = Num.increment(depth)
 		let result: LayerDecomposition
@@ -1196,7 +1228,11 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		} finally {
 			visiting.delete(node)
 		}
-		layerCache.set(node, cloneDecomposition(result))
+		if (before === truncations) {
+			const levels = layerCache.get(node) ?? new Map<number, LayerDecomposition>()
+			levels.set(depth, cloneDecomposition(result))
+			layerCache.set(node, levels)
+		}
 		return result
 	}
 

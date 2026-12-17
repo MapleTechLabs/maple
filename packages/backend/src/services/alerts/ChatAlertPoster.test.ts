@@ -261,7 +261,21 @@ describe("ChatAlertPoster", () => {
 				yield* TestClock.adjust("15 seconds")
 				const failure = yield* Fiber.join(fiber)
 				assert.strictEqual(failure._tag, "@maple/http/errors/AlertDeliveryError")
-				assert.include(failure.message, "timed out")
+				assert.include(failure.message, "timed out after 15000ms")
+				const poster = yield* ChatAlertPoster
+				const overridden = yield* Effect.forkChild(
+					poster
+						.post({
+							orgId: ORG,
+							workspaceId: WORKSPACE,
+							channelId: "channel-1",
+							blocks,
+							timeoutMs: 25,
+						})
+						.pipe(Effect.flip),
+				)
+				yield* TestClock.adjust("25 millis")
+				assert.include((yield* Fiber.join(overridden)).message, "timed out after 25ms")
 			}).pipe(Effect.provide(makeLayer(testDb, [], { hang: true })))
 		}),
 	)

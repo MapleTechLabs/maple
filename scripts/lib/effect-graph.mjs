@@ -19,7 +19,8 @@ const SEVERITY_RANK = {
 	"same-domain-review": 1,
 }
 
-export function summarizeSharedTables(byId, writes = []) {
+function summarizeSharedTables(byId, writes, writeSites) {
+	const sitesByTable = Map.groupBy(writeSites, (site) => site.table)
 	const ownedByTable = new Map()
 	const unattributedByTable = new Map()
 	for (const write of writes) {
@@ -86,6 +87,7 @@ export function summarizeSharedTables(byId, writes = []) {
 			severity: hasRepositoryViolation ? "violation" : "review",
 			domains,
 			writerCount: writers.length,
+			siteCount: sitesByTable.get(table).length,
 			writers,
 			unattributedWrites: unattributedByTable.get(table) || [],
 		})
@@ -126,7 +128,13 @@ export function indexGraph(raw, findings, writes = []) {
 		}
 	}
 
-	const sharedTables = summarizeSharedTables(byId, writes)
+	// One helper can be reached from several services. Keep the original write
+	// objects for navigation, but count the source operation only once.
+	const bySite = Map.groupBy(writes, (w) =>
+		JSON.stringify([w.file, w.line, w.offset, w.table, w.operation]),
+	)
+	const writeSites = Array.from(bySite.values(), (attributions) => ({ ...attributions[0], attributions }))
+	const sharedTables = summarizeSharedTables(byId, writes, writeSites)
 	for (const entry of sharedTables) {
 		for (const writer of entry.writers) {
 			const service = byId.get(writer.serviceId)
@@ -180,6 +188,7 @@ export function indexGraph(raw, findings, writes = []) {
 		directLinkCount,
 		provisionOnlyLinkCount,
 		sharedTables,
+		writeSites,
 		outgoing: Map.groupBy(links, (e) => e.source),
 		incoming: Map.groupBy(links, (e) => e.target),
 	}

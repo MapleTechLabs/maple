@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, posix, resolve, win32 } from "node:path"
 import { Effect, Graph } from "effect"
+import { indexGraph, queryGraph } from "./lib/effect-graph.mjs"
 import { graphReport, jsonReport, review, scoreReport, tree } from "./effect-audit"
 import { type Access, auditPath, type Provision, type Service, type Write } from "./lib/effect-audit-scan"
 import {
@@ -138,6 +139,10 @@ test("audit the implementation graph, with separate identities for aliases and s
 		expect(focused.matches).toEqual(["packages/core/src/storage.ts#OrderRepository"])
 		expect(focused.nodes).toHaveLength(3)
 		expect(focused.consumers).toHaveLength(2)
+		const focusedText = run("--focus", "OrderRepository")
+		for (const consumer of focused.consumers ?? []) {
+			expect(focusedText).toContain(consumer.via + " " + consumer.file + ":" + consumer.line)
+		}
 		expect(focused.writes).toMatchObject([{ table: "Orders", operation: "update" }])
 		expect(focused.edges.find((e) => e.source.endsWith("#BillingService"))?.sites).toMatchObject([
 			{ via: "yield*" },
@@ -154,6 +159,11 @@ test("audit the implementation graph, with separate identities for aliases and s
 		expect(issues.matches).toEqual(focused.matches)
 		expect(issues.nodes[0]?.findings.map((f) => f.rule)).toContain("repository-dependency")
 		const result: ReturnType<typeof jsonReport> = JSON.parse(run("--json"))
+		const rebuilt = indexGraph(result.services, result.findings, result.writes)
+		const exportedIssues = queryGraph(rebuilt, { mode: "issues", limit: 1 })
+		expect(exportedIssues.total).toBe(issues.totalMatches)
+		expect(exportedIssues.results.map((s) => s.id)).toEqual(issues.matches)
+		expect(rebuilt.services.flatMap((s) => s.issues)).toHaveLength(result.findings.length)
 		expect(result.files).toBe(7)
 		expect(result.services).toHaveLength(7)
 		expect(result.consumers.map((a) => a.via)).toEqual([
@@ -276,8 +286,20 @@ test("finds independent cycles and self-loops without treating a shared dependen
 	})
 	const findings = review({ files: 1, graph, consumers: [], writes: [] })
 	expect(findings).toHaveLength(2)
-	expect(findings).toContainEqual({ rule: "cycle", file: "graph.ts", line: 5, message: "C → C" })
-	expect(findings).toContainEqual({ rule: "cycle", file: "graph.ts", line: 2, message: "A → B → A" })
+	expect(findings).toContainEqual({
+		serviceId: "C",
+		rule: "cycle",
+		file: "graph.ts",
+		line: 5,
+		message: "C → C",
+	})
+	expect(findings).toContainEqual({
+		serviceId: "B",
+		rule: "cycle",
+		file: "graph.ts",
+		line: 2,
+		message: "A → B → A",
+	})
 	expect(Effect.runSync(tree(graph, "A")).match(/\[see above\]/g)).toHaveLength(3)
 })
 
@@ -492,6 +514,7 @@ test("attributes helper and static raw SQL writes, surfaces multi-writer tables 
 		expect(report.findings[0]?.message).toContain("OrderRepository")
 
 		// All three multi-writer tables are surfaced with accurate classifications.
+		expect(report.writeSiteCount).toBe(13)
 		const byTable = new Map(report.sharedTables.map((t) => [t.table, t]))
 		expect(byTable.get("Orders")).toMatchObject({
 			classification: "repository-violation",
@@ -509,6 +532,7 @@ test("attributes helper and static raw SQL writes, surfaces multi-writer tables 
 			severity: "review",
 			domains: ["backend/integrations"],
 			writerCount: 3,
+			siteCount: 5,
 		})
 
 		// Raw SQL & helper attribution details on focused service.
@@ -559,6 +583,58 @@ test("attributes helper and static raw SQL writes, surfaces multi-writer tables 
 		expect(fixture.run("--graph", "writes", "--search", "ScrapeTargets")).toContain(
 			"[same-domain-review] ScrapeTargets",
 		)
+	} finally {
+		fixture.cleanup()
+	}
+}, 30_000)
+
+test("counts same-line statements and attributes only invoked callbacks", () => {
+	const fixture = withFixture((write) => {
+		write(
+			"packages/db/src/tables/domain.ts",
+			`
+			import * as PG from "@maple-dev/effect-orm/postgres"
+			export const Orders = PG.table("orders", {})
+		`,
+		)
+		write(
+			"packages/core/src/orders.ts",
+			`
+			import { Context, Effect } from "effect"
+			import * as PG from "@maple-dev/effect-orm/postgres"
+			import { sql } from "@maple-dev/effect-orm/database"
+			import { Orders } from "../../db/src/tables/domain"
+			const clear = () => [PG.deleteFrom(Orders), PG.deleteFrom(Orders)]
+			const untouched = () => [PG.update(Orders), PG.update(Orders)]
+			const insert = () => PG.insertInto(Orders)
+			export class Writer extends Context.Service<Writer>()("writer", {
+				make: Effect.gen(function* () {
+					[1].map(clear)
+					Effect.map(Effect.succeed(1), insert)
+					sql\`SELECT $$ UPDATE orders SET x = 1 $$, $tag$ DELETE FROM orders $tag$;
+						/* /* nested */ INSERT INTO orders DEFAULT VALUES; */
+						UPDATE orders SET x = 2; UPDATE orders SET x = 3\`
+					return {}
+				}),
+			}) {}
+			export class Reader extends Context.Service<Reader>()("reader", {
+				make: Effect.gen(function* () {
+					[1].map(n => n, clear)
+					;[1].forEach(() => {}, untouched)
+					return {}
+				}),
+			}) {}
+		`,
+		)
+	})
+	try {
+		const report: ReturnType<typeof jsonReport> = JSON.parse(fixture.run("--json"))
+		expect(report.writeSiteCount).toBe(7)
+		expect(new Set(report.writes.map((w) => w.offset)).size).toBe(7)
+		expect(report.writes.filter((w) => !w.owner)).toHaveLength(2)
+		expect(report.writes.filter((w) => w.owner?.endsWith("#Reader"))).toEqual([])
+		expect(report.writes.filter((w) => w.owner?.endsWith("#Writer"))).toHaveLength(5)
+		expect(report.writes.filter((w) => w.source === "raw-sql").map((w) => w.line)).toEqual([15, 15])
 	} finally {
 		fixture.cleanup()
 	}
@@ -681,6 +757,18 @@ test("detects Effect layer composition dependencies without sibling false positi
 			)
 			export const DataFirst = supply(Outer.layer, LeafEnv.layer)
 			export const OpaqueProvided = makeOpaqueMerged().pipe(Layer.provide(Base.layer))
+			export const Replaced = SiblingA.layer.pipe(() => SiblingC.layer, Layer.provide(Base.layer))
+			declare const unknownStage: (input: typeof SiblingA.layer) => typeof SiblingB.layer
+			export const Unknown = SiblingA.layer.pipe(unknownStage, Layer.provide(Base.layer))
+
+			export class Deferred extends Context.Service<Deferred>()("deferred", {
+				make: Effect.gen(function* () { return yield* readBase }),
+			}) {
+				static readonly layer = Layer.effect(this, this.make)
+			}
+			const alias = Deferred.layer
+			export const TooDeep = ${"Layer.fresh(".repeat(15)}alias${")".repeat(15)}.pipe(Layer.provide(Base.layer))
+			export const Shallow = alias.pipe(Layer.provide(Base.layer))
 		`,
 		)
 	})
@@ -732,9 +820,11 @@ test("detects Effect layer composition dependencies without sibling false positi
 				target: "packages/core/src/layers.ts#Base",
 				kind: "layer-provision",
 				sites: [],
-				provisionSites: [{ via: "Layer.provideMerge" }],
+				provisionSites: [{ via: "Layer.provideMerge" }, { via: "Layer.provide" }],
 			},
 		])
+		const deferred = fixture.query("--focus", "Deferred")
+		expect(deferred.edges[0]?.provisionSites).toHaveLength(1)
 		const sibB = fixture.query("--focus", "SiblingB")
 		expect(sibB.edges).toEqual([])
 
@@ -1067,12 +1157,13 @@ test("scoring recommends continue for hard guardrail violations and caps overall
 	// Strict split service must not be double-counted in advisory serviceHotspots.
 	expect(report.advisory.categories.serviceHotspots.count).toBe(0)
 
-	// Raw `--json` findings (which omit `serviceId`) must score identically to live `scoreReport`.
-	const rawJson = jsonReport(
-		{ files: 5, graph, consumers, writes },
-		review({ files: 5, graph, consumers, writes }),
-	)
-	const fromRaw = parseBaselineReport(rawJson)
+	// Raw `--json` findings (including legacy ones omitting `serviceId`) must score identically to live `scoreReport`.
+	const rawJson = jsonReport({ files: 5, graph, consumers, writes })
+	const legacyRawJson = {
+		...rawJson,
+		findings: rawJson.findings.map(({ rule, file, line, message }) => ({ rule, file, line, message })),
+	}
+	const fromRaw = parseBaselineReport(legacyRawJson)
 	expect(fromRaw.ok).toBe(true)
 	if (fromRaw.ok) {
 		expect(fromRaw.report.scores).toEqual(report.scores)
@@ -1601,7 +1692,11 @@ test("scoring handles moved direct-storage sites, strict-split resizes, 899->900
 		writes: [],
 	}
 	const liveAmbig = scoreReport(ambigInput)
-	const rawAmbig = parseBaselineReport(jsonReport(ambigInput, review(ambigInput)))
+	const ambigRaw = jsonReport(ambigInput)
+	const rawAmbig = parseBaselineReport({
+		...ambigRaw,
+		findings: ambigRaw.findings.map(({ rule, file, line, message }) => ({ rule, file, line, message })),
+	})
 	expect(rawAmbig.ok).toBe(true)
 	if (rawAmbig.ok) {
 		expect(compareScoreReports(rawAmbig.report, liveAmbig, "raw.json").verdict).toBe("unchanged")

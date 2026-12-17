@@ -138,7 +138,7 @@ main {
 	color: var(--violet);
 	background: var(--soft);
 }
-body:has(#network.expanded) {
+body:has(#overview:not([hidden]) #network.expanded) {
 	overflow: hidden;
 }
 #canvas {

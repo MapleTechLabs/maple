@@ -5,7 +5,13 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
 import { openSecret, parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
 import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	makeStatementRecorder,
+	queryFirstRow,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
 import { emailPublicConfig, emailSecretConfig, type EmailDestinationMember } from "./AlertDestinationConfig"
 import { SecretConfigFromJson } from "./AlertDestinationHydration"
 import {
@@ -428,12 +434,7 @@ describe("AlertDestinationRevocation", () => {
 		() => {
 			const db = createTestDb(createdDbs)
 			const destId = "00000000-0000-4000-8000-000000000041"
-			const seenSql: Array<string> = []
-			const origQuery = db.pglite.query.bind(db.pglite)
-			db.pglite.query = ((sql: string, params?: Array<unknown>) => {
-				seenSql.push(sql)
-				return origQuery(sql, params)
-			}) as typeof db.pglite.query
+			const recorder = makeStatementRecorder()
 			return Effect.gen(function* () {
 				const revocation = yield* AlertDestinationRevocation
 				yield* seedEmailDestination(db, destId, orgId, [
@@ -448,7 +449,7 @@ describe("AlertDestinationRevocation", () => {
 						revocation.stripFromEmailDestinations(orgId, thirdId),
 					],
 					{ concurrency: 2 },
-				)
+				).pipe(Effect.withTracer(recorder.tracer))
 
 				const row = yield* Effect.promise(() =>
 					queryFirstRow<{
@@ -477,7 +478,7 @@ describe("AlertDestinationRevocation", () => {
 					members: [{ userId: stayerId, email: "stayer@example.com", name: "Stayer" }],
 				})
 				expect(
-					Arr.some(seenSql, (sql) =>
+					Arr.some(recorder.statements(), (sql) =>
 						/from\s+"?alert_destinations"?[\s\S]*\bfor\s+update\b/iu.test(sql),
 					),
 				).toBe(true)

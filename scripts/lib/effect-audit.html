@@ -518,6 +518,16 @@
 			#breakdown {
 				display: grid;
 			}
+			.write-owners {
+				display: flex;
+				flex-wrap: wrap;
+				justify-content: flex-end;
+				gap: 4px;
+			}
+			.write-owners button {
+				white-space: normal;
+				overflow-wrap: anywhere;
+			}
 			#scope-tabs {
 				flex-wrap: wrap;
 			}
@@ -709,7 +719,7 @@
 					</section>
 					<section class="panel">
 						<header>
-							<h2>Writes by table</h2>
+							<h2>Write sites by table</h2>
 							<small>Write sites</small>
 						</header>
 						<div id="tables"></div>
@@ -1248,7 +1258,7 @@
 			for (const service of services) record(service.file, (n) => n.keys.push(service))
 			for (const read of [...consumers, ...services.flatMap((s) => s.accesses)])
 				record(read.file, (n) => n.reads.push(read))
-			for (const write of writes) record(write.file, (n) => n.writes.push(write))
+			for (const write of graphIndex.writeSites) record(write.file, (n) => n.writes.push(write))
 			for (const finding of findings) record(finding.file, (n) => n.issues.push(finding))
 
 			const repo = pathInfo("")
@@ -1414,7 +1424,7 @@
 				offset = 0
 				$("scope-filter").value = ""
 				$("scope-tabs").replaceChildren()
-				for (const [id, label] of Object.entries({ ...metrics, writes: "Writes" })) {
+				for (const [id, label] of Object.entries({ ...metrics, writes: "Write sites" })) {
 					const b = button(
 						(id === "files" ? "Paths" : label) +
 							" " +
@@ -1440,8 +1450,9 @@
 						return n.table.toLowerCase() === query.slice(6)
 					return (
 						!query ||
-						[n.path, n.name, n.file, n.target, n.message, n.table, n.operation, n.owner].some(
-							(s) => s?.toLowerCase().includes(query),
+						n.attributions?.some((w) => w.owner?.toLowerCase().includes(query)) ||
+						[n.path, n.name, n.file, n.target, n.message, n.table, n.operation].some((s) =>
+							s?.toLowerCase().includes(query),
 						)
 					)
 				})
@@ -1478,19 +1489,8 @@
 						}
 						rows.append(row)
 					} else {
-						const service = byId.get(n.id || n.target || n.serviceId || n.owner)
 						if (category === "writes") {
-							const row = service
-								? button(
-										"",
-										() => {
-											tab = "Writes"
-											visit(service.id, n)
-											showView("service")
-										},
-										"row",
-									)
-								: element("div", "", "row")
+							const row = element("div", "", "row")
 							const label =
 								(n.source === "raw-sql" ? "raw SQL " : "") +
 								n.operation +
@@ -1499,13 +1499,24 @@
 								(n.helper ? " · via " + n.helper : "")
 							const body = element("span", label)
 							body.append(element("code", locationOf(n)))
-							row.append(
-								body,
-								element("span", service ? service.name + " →" : "No static service owner"),
-							)
+							const owners = element("span", "", "write-owners")
+							for (const write of n.attributions) {
+								const owner = byId.get(write.owner)
+								if (!owner) continue
+								owners.append(
+									button((names.get(owner.name) ? owner.name : owner.id) + " →", () => {
+										tab = "Writes"
+										visit(owner.id, write)
+										showView("service")
+									}),
+								)
+							}
+							if (!owners.childElementCount) owners.textContent = "No static service owner"
+							row.append(body, owners)
 							rows.append(row)
 							continue
 						}
+						const service = byId.get(n.id || n.target || n.serviceId)
 						const row = button(
 							"",
 							() => {

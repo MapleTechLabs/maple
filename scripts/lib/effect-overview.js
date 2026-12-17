@@ -51,7 +51,7 @@ function svg(tag, attributes, parent = $("wheel")) {
 		["Effect keys", services.length, "keys"],
 		["Dependencies", edges],
 		["Service reads", repo.reads.length, "reads"],
-		["Table writes", writes.length, "writes"],
+		["Write sites", repo.writes.length, "writes"],
 		["Findings", findings.length, "issues"],
 	]) {
 		const stat = key ? button("", () => openPath(repo, key)) : element("div")
@@ -91,12 +91,11 @@ function svg(tag, attributes, parent = $("wheel")) {
 			.sort((a, b) => b.largest.lines - a.largest.lines)
 			.map((s) => [s.name, s.largest.lines, () => openService(s), locationOf(s.largest)]),
 	)
-	const sharedByTable = new Map(graphIndex.sharedTables.map((t) => [t.table, t]))
 	ranking(
 		"tables",
-		grouped(writes, (w) => w.table).map(([name, sites]) => {
-			const shared = sharedByTable.get(name)
-			const label = shared ? `${name} (${shared.writerCount}w)` : name
+		grouped(repo.writes, (w) => w.table).map(([name, sites]) => {
+			const shared = sharedTablesByName.get(name)
+			const label = shared ? `${name} (${shared.writerCount} writers)` : name
 			const title = shared
 				? `${name} · ${shared.writerCount} service writers (${shared.classification})`
 				: name

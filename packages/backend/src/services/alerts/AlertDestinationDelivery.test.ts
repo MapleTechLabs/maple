@@ -8,14 +8,12 @@ import {
 	AlertDestinationStoredConfigInvalidError,
 	AlertIncidentId,
 	AlertRuleId,
-	AlertValidationError,
 	OrgId,
 } from "@maple/domain/http"
 import { MAPLE_PRODUCT_ID, ProductId } from "@maple/domain/product"
 import { EmailSender } from "@maple/backend/platform/bindings"
 import { EmailService } from "@maple/backend/platform/EmailService"
-import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
-import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
+import { destinationTestKey, sealTestDestination } from "./alert-destination-test-support"
 import { OrgProductService, type OrgLinks } from "@maple/backend/services/org/OrgProductService"
 import { requestBodyText } from "@maple/backend/services/warehouse/warehouse-driver-test-support"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
@@ -73,42 +71,27 @@ const testConfig = () =>
 			MAPLE_ROOT_PASSWORD: "test-root-password",
 			MAPLE_DEFAULT_ORG_ID: "default",
 			MAPLE_APP_BASE_URL: APP_BASE_URL,
-			MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+			MAPLE_INGEST_KEY_ENCRYPTION_KEY: destinationTestKey,
 			MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
 			INTERNAL_SERVICE_TOKEN: "test-internal-token",
 		}),
 	)
 
-const sealError = (message: string) => new AlertValidationError({ message, details: [] })
-
 const sealDestinationRow = (
-	secretPayload: unknown,
-	overrides: Partial<DeliverableDestination> = {},
-): Effect.Effect<DeliverableDestination, AlertValidationError> =>
-	Effect.gen(function* () {
-		const keyring = yield* parseSecretKeyring(
-			{ primary: Buffer.alloc(32, 7).toString("base64"), decryptOnly: Option.none() },
-			sealError,
-		)
-		const sealed = yield* sealSecret(
-			keyring,
-			alertDestinationSecretSlot,
-			{ orgId: ORG, id: DESTINATION_ID },
-			JSON.stringify(secretPayload),
-			sealError,
-		)
-		return {
+	secret: unknown,
+	overrides: Partial<Pick<DeliverableDestination, "type" | "configJson">> = {},
+) =>
+	sealTestDestination(
+		{
 			id: DESTINATION_ID,
 			orgId: ORG,
 			name: "Primary",
 			type: "pagerduty",
 			configJson: { summary: "PagerDuty", channelLabel: null },
-			secretCiphertext: sealed.ciphertext,
-			secretIv: sealed.iv,
-			secretTag: sealed.tag,
 			...overrides,
-		}
-	})
+		},
+		secret,
+	)
 
 describe("makeAlertNotificationPayload", () => {
 	it.effect("composes links and builds product-rebased payloads without transport or keyring deps", () =>
