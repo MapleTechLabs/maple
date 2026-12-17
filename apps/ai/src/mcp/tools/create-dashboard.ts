@@ -531,7 +531,7 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 			}
 
 			// Refused, not built: the widgets would lose the filter and read every service.
-			const unspellable = unspellableTemplateParameters(templateParams)
+			const unspellable = unspellableTemplateParameters(template, templateParams)
 			if (unspellable.length > 0) {
 				return yield* invalid(
 					unspellableTemplateParametersMessage(unspellable),

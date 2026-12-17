@@ -785,6 +785,16 @@ describe("v2 dashboards over HTTP", () => {
 		const after = await harness.request("GET", "/v2/dashboards?limit=100", key.secret)
 		expect(after.body.data).toEqual([])
 
+		// A metric name is a structured selector, never filter text: both quote kinds are fine there.
+		const overview = listed.body.data.find((t: { name: string }) => t.name === "Metric Overview")
+		const selected = await harness.request(
+			"POST",
+			`/v2/dashboards/templates/${overview.id}/preview`,
+			key.secret,
+			{ parameters: { metric_name: `it's "x"`, metric_type: "gauge" } },
+		)
+		expect(selected.status).toBe(200)
+
 		// One quote kind still builds.
 		const built = await harness.request("POST", `/v2/dashboards/templates/${go.id}/preview`, key.secret, {
 			parameters: { service_name: "o'brien-api" },

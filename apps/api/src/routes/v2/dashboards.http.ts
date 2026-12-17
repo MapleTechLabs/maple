@@ -840,7 +840,7 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 								message: "No such dashboard template.",
 							})
 
-						const unspellable = unspellableTemplateParameters(payload.parameters ?? {})
+						const unspellable = unspellableTemplateParameters(template, payload.parameters ?? {})
 						if (unspellable.length > 0) {
 							return yield* V2ParameterInvalid.make(
 								unspellableTemplateParametersMessage(unspellable),
@@ -891,7 +891,7 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 						}
 
 						// Refused, not built: the widgets would lose the filter and read every service.
-						const unspellable = unspellableTemplateParameters(provided)
+						const unspellable = unspellableTemplateParameters(template, provided)
 						if (unspellable.length > 0) {
 							return yield* V2ParameterInvalid.make(
 								unspellableTemplateParametersMessage(unspellable),

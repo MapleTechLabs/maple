@@ -263,11 +263,27 @@ describe("unspellableTemplateParameters", () => {
 		).toEqual([])
 	})
 
-	it("names a parameter holding both quote kinds, and no other", () => {
-		expect(
-			unspellableTemplateParameters({ service_name: BOTH, metric_name: "http.server.duration" }),
-		).toEqual(["service_name"])
-		expect(unspellableTemplateParameters({ service_name: "o'brien-api", metric_name: 'a"b' })).toEqual([])
-		expect(unspellableTemplateParameters({})).toEqual([])
+	const template = (id: string) =>
+		Option.getOrThrow(Arr.findFirst(DASHBOARD_TEMPLATES, (candidate) => candidate.id === id))
+
+	it("names a filter parameter holding both quote kinds, and no other", () => {
+		const go = template("go-runtime")
+		expect(unspellableTemplateParameters(go, { service_name: BOTH })).toEqual(["service_name"])
+		expect(unspellableTemplateParameters(go, { service_name: "o'brien-api" })).toEqual([])
+		expect(unspellableTemplateParameters(go, {})).toEqual([])
+	})
+
+	it("leaves a metric selector alone: it never enters filter text", () => {
+		const overview = template("metric-overview")
+		expect(unspellableTemplateParameters(overview, { metric_name: BOTH, metric_type: "gauge" })).toEqual(
+			[],
+		)
+		expect(unspellableTemplateParameters(overview, { metric_name: BOTH, service_name: BOTH })).toEqual([
+			"service_name",
+		])
+	})
+
+	it("ignores a parameter the template does not take", () => {
+		expect(unspellableTemplateParameters(template("go-runtime"), { database: BOTH })).toEqual([])
 	})
 })

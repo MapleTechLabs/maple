@@ -36,7 +36,7 @@ import type {
 	TemplatePreviewWidget,
 } from "./types"
 import { hasNoWhereSpelling } from "@maple/domain/where-clause"
-import { Number as Num, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 export const DASHBOARD_TEMPLATES: ReadonlyArray<TemplateDefinition> = [
 	serviceHealthTemplate,
@@ -75,14 +75,27 @@ export function getTemplate(id: string): TemplateDefinition | undefined {
 	return TEMPLATE_BY_ID.get(id)
 }
 
+// Read as a structured metric selector, never written into filter text.
+const SELECTOR_PARAMETERS: ReadonlyArray<string> = ["metric_name", "metric_type"]
+
 /**
- * The parameters no widget filter can spell. A template writes its parameters into where-clause
+ * The template's parameters no widget filter can spell. A template writes them into where-clause
  * text, and a clause that does not parse is dropped: the dashboard would read every service.
  */
-export const unspellableTemplateParameters = (values: TemplateParameterValues): ReadonlyArray<string> =>
+export const unspellableTemplateParameters = (
+	template: Pick<TemplateDefinition, "parameters">,
+	values: TemplateParameterValues,
+): ReadonlyArray<string> =>
 	Arr.map(
-		Arr.filter(Rec.toEntries(values), ([, value]) => value !== undefined && hasNoWhereSpelling(value)),
-		([key]) => key,
+		Arr.filter(template.parameters, (parameter) => {
+			const value = values[parameter.key]
+			return (
+				!Arr.contains(SELECTOR_PARAMETERS, parameter.key) &&
+				value !== undefined &&
+				hasNoWhereSpelling(value)
+			)
+		}),
+		(parameter): string => parameter.key,
 	)
 
 /** What a caller says about them: one sentence, naming each. */
