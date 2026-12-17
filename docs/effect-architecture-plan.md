@@ -1,6 +1,8 @@
 # Effect service architecture review
 
-Start with the alert setup check in onboarding. It needs two facts and currently constructs two full alert services. This is a smaller, more testable change than splitting the services with the most dependencies.
+The three changes below are implemented. The graph now covers 6,900 source files, 455 Effect keys and 830 directed dependencies. Fourteen services meet the exploratory split thresholds, down from sixteen. The stricter audit still has zero findings.
+
+The only changed edges are in onboarding. `OnboardingStepReads` now reads `AlertSetupReads`, which reads `Database`. This replaces its two direct dependencies on the full alert services. The other changes separate responsibilities inside existing services and keep their storage ownership intact.
 
 ## Reproduce the review
 
@@ -10,6 +12,8 @@ Run these from the repository root with dependencies installed. Each command sca
 bun run audit:effect --graph split --limit 10 --json
 bun run audit:effect --graph cross --from backend/org --to backend/alerts --json
 bun run audit:effect --focus OnboardingStepReads --json
+bun run audit:effect --focus AlertDestinationsService --json
+bun run audit:effect --focus EnterpriseSsoService --json
 bun run audit:effect --graph issues --json
 bun run audit:effect --graph all --json > /tmp/maple-graph.json
 ```
@@ -22,33 +26,27 @@ The scan at `2b69a0c2ae` covered 6,898 source files, 454 Effect keys and 830 dir
 
 Of 566 cross-domain links, 291 point to `backend/platform`. Check what a caller actually needs before changing the dependency. Domain names come from key declarations. For example, the query engine's `WarehouseExecutor` reads CLI `Mode` in [the CLI adapter](../apps/cli/src/core/warehouse.ts#L27). The query engine package itself does not need to import the CLI. The graph describes static construction and service reads. Use traces or query measurements for runtime cost.
 
-## Proposed changes in order
+## Implemented changes
 
 ### 1. Give onboarding a narrow alert setup read
 
-[OnboardingStepReads](../packages/backend/src/services/org/OnboardingChecklistService.ts#L193) loads rules with evaluation state and decodes every destination's public configuration. [The checklist](../packages/domain/src/onboarding-checklist.ts#L110) only tests whether each count is positive. Both org-to-alerts links come from this one check.
+[OnboardingStepReads](../packages/backend/src/services/org/OnboardingChecklistService.ts#L191) uses [AlertSetupReads](../packages/backend/src/services/alerts/AlertSetupReads.ts#L188) for two counts. Its direct dependencies fell from eight to seven. The reader shares the public lists' [rule visibility predicate](../packages/backend/src/services/alerts/AlertSetupReads.ts#L86) and [destination scope and validation](../packages/backend/src/services/alerts/AlertSetupReads.ts#L168). It only needs the database.
 
-- First add characterization tests for managed-only rules, a missing destination, disabled destinations, two different orgs, failed reads and malformed stored configuration. Run both checklist reads and reward claims. Today a failed read leaves the step incomplete.
-- Introduce one alerts-owned read interface for setup status. Share the [rule visibility predicate](../packages/backend/src/services/alerts/AlertRulesService.ts#L574) and [destination scope](../packages/backend/src/services/alerts/AlertDestinationsService.ts#L527). Keep the existing reward contract. Start with the existing validation semantics and remove the two full layers from onboarding.
-- Evaluate bounded existence queries separately. A raw row check could turn a decoding failure into a successful reward claim. Keep the validated path if parity fails. Measure rows returned and query count on the same fixtures before claiming a performance gain.
+[Checklist tests](../packages/backend/src/services/org/OnboardingChecklistService.test.ts#L280) exercise reads and reward claims. Managed rules and other organizations' destinations do not count. Disabled destinations count. A failed read or malformed public configuration leaves the step incomplete. The claim reservation and billing paths are unchanged.
 
-**Done when** `--focus OnboardingStepReads` shows one alerts dependency and neither full service, and the checklist and concurrent claim tests still pass. Keep the existing claim reservation and billing code unchanged.
+Keep the validated reads for now. A raw existence check would allow malformed rows to qualify. Measure rows returned and query count on the same fixtures before claiming any performance improvement.
 
 ### 2. Separate alert destination configuration from persistence
 
-[AlertDestinationsService](../packages/backend/src/services/alerts/AlertDestinationsService.ts#L426) has nine dependencies and a 772-line factory. The [update path](../packages/backend/src/services/alerts/AlertDestinationsService.ts#L674) mixes channel-specific validation, merging previous secrets, encryption and database writes.
+[Provider configuration](../packages/backend/src/services/alerts/AlertDestinationConfig.ts#L228) handles creation, updates, omitted and cleared values, and Linear team changes. [Provider tests](../packages/backend/src/services/alerts/AlertDestinationConfig.test.ts) exercise all ten types without constructing delivery or database layers.
 
-- Add table-driven cases for create and update, including omitted versus cleared values, unchanged destination type, invalid provider input, and Linear team changes.
-- Extract the exhaustive provider configuration decisions into an alerts module with explicit inputs. Reuse the existing hydration and delivery code. Keep permission checks, encryption and persistence under the public service.
-- Preserve the [single transaction](../packages/backend/src/services/alerts/AlertDestinationsService.ts#L969) for the destination update and Linear thread cleanup. Test rollback and the reset of automatic failure state.
+[AlertDestinationsService](../packages/backend/src/services/alerts/AlertDestinationsService.ts#L168) retains authorization, encryption, delivery and all five writes. The factory went from 772 to 446 lines. Its nine dependencies still merit review if a provider needs more infrastructure. The [transaction](../packages/backend/src/services/alerts/AlertDestinationsService.ts#L390) updates the destination and clears stale Linear threads together. A [database test](../packages/backend/src/services/alerts/AlertsService.linear.test.ts) forces cleanup to fail, checks rollback, then verifies that a successful edit clears the automatic failure state.
 
-**Done when** each provider's configuration can be tested without constructing delivery or database layers, all five existing write sites have an accounted-for owner, and callers keep the same API. A smaller factory alone is insufficient evidence of improvement.
+### 3. Isolate SCIM directory lifecycle
 
-### 3. Isolate SCIM directory lifecycle after the alert changes
+[The SCIM helper](../packages/backend/src/services/org/enterprise-sso/EnterpriseSsoService.ts#L667) owns directory setup, token rotation, pause, resume and deletion. It follows the existing domain helper pattern. The parent service retains entitlement decisions, reconciliation and the [conditional directory claim](../packages/backend/src/services/org/enterprise-sso/EnterpriseSsoService.ts#L1388). Its factory went from 996 to 859 lines with the same six dependencies and nine writes.
 
-[EnterpriseSsoService](../packages/backend/src/services/org/enterprise-sso/EnterpriseSsoService.ts#L648) has six dependencies and a 996-line factory. Start with [directory creation, rotation, pause and deletion](../packages/backend/src/services/org/enterprise-sso/EnterpriseSsoService.ts#L1288). Keep connection reconciliation and entitlement checks explicit at the boundary. Leave domain verification and role mapping alone for this change.
-
-**Done when** the existing SSO suite and focused directory tests cover concurrent setup, cleanup of an unclaimed directory, connection replacement, rotation after plan expiry and a failed timestamp write after rotation. Keep the public service and error types stable.
+[SSO tests](../packages/backend/src/services/org/enterprise-sso/EnterpriseSsoService.test.ts) cover concurrent setup, cleanup after lost or failed claims, connection replacement, rotation after plan expiry and a failed timestamp write after rotation. The public service and error types are unchanged.
 
 ## Leave these together for now
 
@@ -61,9 +59,11 @@ Use one independently revertible change per section. Compare the same focused gr
 
 ```bash
 bun run --cwd packages/backend test src/services/org/OnboardingChecklistService.test.ts src/services/alerts/AlertRulesService.test.ts src/services/alerts/AlertDestinationHydration.test.ts src/services/org/enterprise-sso/EnterpriseSsoService.test.ts
+bun run --cwd packages/backend test src/services/alerts/AlertDestinationConfig.test.ts src/services/alerts/AlertsService.{linear,rules,delivery,google-chat,teams-incidentio}.test.ts
+bun run --cwd apps/api test src/routes/v2/alerts.http.test.ts
 bun run --cwd packages/domain test src/onboarding-checklist.test.ts
 bun run --cwd packages/backend typecheck
 bun test scripts/effect-audit.test.ts scripts/effect-audit.browser.test.ts
 ```
 
-Add each new test file to its change's verification. Keep the exploratory filters advisory. After the first change lands, add a focused regression test that the checklist can run with only the alert setup reader supplied for alerts.
+Keep the exploratory filters advisory. A service can remain a useful orchestration point even with many dependencies.
