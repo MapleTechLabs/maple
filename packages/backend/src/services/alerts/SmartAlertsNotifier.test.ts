@@ -80,7 +80,8 @@ interface HarnessState {
 	sendEndsAtMs: number | null
 	hanging: boolean
 	/** Every destination answers that it sends nothing, as a chat workspace with alerts off does. */
-	skipping: boolean
+	/** Every destination that did not refuse sends nothing (`true`), or this many of them. */
+	skipping: boolean | number
 }
 
 const NOTHING = { sent: 0, failed: 0, expired: 0 }
@@ -104,7 +105,12 @@ const makeHarness = () => {
 				return {
 					delivered: destinationIds.length - failed,
 					failed,
-					...(state.skipping ? { skipped: destinationIds.length - failed } : undefined),
+					...(state.skipping === false
+						? undefined
+						: {
+								skipped:
+									state.skipping === true ? destinationIds.length - failed : state.skipping,
+							}),
 					destinations: [],
 				}
 			}),
@@ -382,6 +388,37 @@ describe("SmartAlertsNotifier", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("stamps a decision one destination took, and keeps asking the one that sent nothing", () => {
+		const { sent, state, layer } = makeHarness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(PAGER, "Pager")
+			yield* addDestination(CHANNEL, "Channel")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, {
+				pageDestinationIds: [],
+				warningDestinationIds: [PAGER, CHANNEL],
+			})
+			yield* reportEvents()
+			const notifier = yield* SmartAlertsNotifier
+			state.skipping = 1
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 1 })
+			assert.deepStrictEqual(yield* notifiedKinds, ["warn"])
+			// The one that sent nothing is asked again, and the decision is not counted twice.
+			yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
+			assert.strictEqual(sent.length, 2)
+			// Its switch is turned on: it takes the warning and the decision is settled.
+			state.skipping = false
+			yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
+			assert.strictEqual(sent.length, 3)
+			yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
+			assert.strictEqual(sent.length, 3)
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("opens a span for each send and none for a pass that sends nothing", () => {
 		const { layer } = makeHarness()
 		const { spans, tracer } = makeRecordingTracer()
@@ -422,6 +459,7 @@ describe("SmartAlertsNotifier", () => {
 		assert.strictEqual(outcomeOf(1, 1, 0), "partial")
 		assert.strictEqual(outcomeOf(0, 1, 0), "failed")
 		assert.strictEqual(outcomeOf(1, 0, 1), "skipped")
+		assert.strictEqual(outcomeOf(2, 0, 1), "partial")
 		assert.strictEqual(outcomeOf(1, 1, 1), "failed")
 		// Deleted or switched off after the settings were read: the page reached nobody.
 		assert.strictEqual(outcomeOf(0, 0, 0), "no_destination")
@@ -526,6 +564,28 @@ describe("SmartAlertsNotifier", () => {
 			yield* TestClock.adjust("1 minute")
 			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), NOTHING)
 			assert.strictEqual(sent.length, 1)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("counts every decision that leaves the window unsent, past the size of a pass", () => {
+		const { sent, layer } = makeHarness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(PAGER, "Pager")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, { pageDestinationIds: [PAGER], warningDestinationIds: [] })
+			yield* reportEvents(
+				Arr.makeBy(12, (index) => ({
+					minute: NOW - 300,
+					decision: "page" as const,
+					service: `service-${index}`,
+					reason: "severe_errors",
+				})),
+			)
+			yield* TestClock.setTime(NOW_MS + SMART_ALERTS_NOTIFY_WINDOW_MS - 299_000)
+			const notifier = yield* SmartAlertsNotifier
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, expired: 12 })
+			assert.deepStrictEqual(sent, [])
 		}).pipe(Effect.provide(layer))
 	})
 
