@@ -55,6 +55,7 @@ export interface ScoreFindingInput extends Site {
 	readonly message: string
 	readonly serviceId?: string | undefined
 	readonly targetServiceId?: string | undefined
+	readonly cycleServiceIds?: ReadonlyArray<string> | undefined
 }
 
 export interface ScoreAuditInput {
@@ -442,10 +443,29 @@ function normalizeFindingMessage(message: string): string {
 	return message.replace(/:\d+\b/g, "")
 }
 
+function canonicalCycleIdentity(ids: ReadonlyArray<string>): string | null {
+	if (ids.length === 0) return null
+	const ring =
+		ids.length > 1 && ids[0] === ids[Num.subtract(ids.length, 1)]
+			? ids.slice(0, Num.subtract(ids.length, 1))
+			: [...ids]
+	if (ring.length === 0) return null
+	let minIdx = 0
+	for (const [i, candidate] of ring.entries()) {
+		const best = ring[minIdx]
+		if (best !== undefined && candidate.localeCompare(best) < 0) {
+			minIdx = i
+		}
+	}
+	const rotated = [...ring.slice(minIdx), ...ring.slice(0, minIdx)]
+	return `cycle:${rotated.join("->")}`
+}
+
 function findingBaseIdentity(
 	rawRule: string,
 	serviceId: string | null,
 	targetServiceId: string | null,
+	cycleServiceIds: ReadonlyArray<string> | undefined,
 	file: string,
 	message: string,
 ): string {
@@ -453,6 +473,12 @@ function findingBaseIdentity(
 	// does not report a resolved finding plus a brand-new hard regression.
 	if (rawRule === "split") {
 		return `split:${serviceId ?? file}`
+	}
+	// Cycle identity uses the canonically rotated qualified service IDs along the cycle
+	// so replacing a node with a same-named declaration in another file is detected.
+	if (rawRule === "cycle" && cycleServiceIds !== undefined && cycleServiceIds.length > 0) {
+		const canonical = canonicalCycleIdentity(cycleServiceIds)
+		if (canonical !== null) return canonical
 	}
 	// Shared-write identity is tied to the structured boundary (writer, table, qualified repository owner)
 	// so changing update -> delete on the same table stays stable while changing repository owner is caught.
@@ -667,6 +693,7 @@ function resolveFindingTargetId(
 	serviceId: string | null,
 	index: ReturnType<typeof indexGraph>,
 	writes: ReadonlyArray<Write>,
+	consumedRepoAccesses: Map<string, number>,
 ): string | null {
 	if (finding.targetServiceId !== undefined && index.byId.has(finding.targetServiceId)) {
 		return finding.targetServiceId
@@ -706,14 +733,27 @@ function resolveFindingTargetId(
 		const targetName = match?.[1]
 		const source = serviceId !== null ? index.byId.get(serviceId) : undefined
 		if (source) {
-			const exactAccess = source.accesses.find(
-				(access) =>
-					access.file === finding.file &&
-					access.line === finding.line &&
-					(targetName === undefined || index.byId.get(access.target)?.name === targetName) &&
-					index.byId.has(access.target),
-			)
-			if (exactAccess) return exactAccess.target
+			const matchingAccessTargets = [
+				...new Set(
+					source.accesses
+						.filter(
+							(access) =>
+								access.file === finding.file &&
+								access.line === finding.line &&
+								(targetName === undefined ||
+									index.byId.get(access.target)?.name === targetName) &&
+								index.byId.has(access.target),
+						)
+						.map((access) => access.target),
+				),
+			].sort((a, b) => a.localeCompare(b))
+			if (matchingAccessTargets.length > 0) {
+				const groupKey = `${source.id}|${finding.file}|${finding.line}|${targetName ?? ""}`
+				const nextIdx = consumedRepoAccesses.get(groupKey) ?? 0
+				consumedRepoAccesses.set(groupKey, Num.increment(nextIdx))
+				const picked = matchingAccessTargets[nextIdx] ?? matchingAccessTargets[0]
+				if (picked !== undefined) return picked
+			}
 			if (targetName !== undefined) {
 				const matchingTargets = [...source.dependencies.keys()].filter(
 					(targetId) => index.byId.get(targetId)?.name === targetName,
@@ -726,6 +766,78 @@ function resolveFindingTargetId(
 	}
 
 	return finding.targetServiceId ?? null
+}
+
+function resolveCycleServiceIds(
+	finding: ScoreFindingInput,
+	serviceId: string | null,
+	index: ReturnType<typeof indexGraph>,
+): ReadonlyArray<string> | undefined {
+	if (finding.cycleServiceIds !== undefined && finding.cycleServiceIds.length > 0) {
+		return finding.cycleServiceIds
+	}
+	if (finding.rule !== "cycle" || serviceId === null) return undefined
+	const closingNode = index.byId.get(serviceId)
+	if (!closingNode) return undefined
+	const names = finding.message.split(" → ")
+	if (names.length < 2) return undefined
+	const ringNames =
+		names.length > 1 && names[0] === names[Num.subtract(names.length, 1)]
+			? names.slice(0, Num.subtract(names.length, 1))
+			: names
+	if (ringNames.length === 1) {
+		return [closingNode.id]
+	}
+	const startName = ringNames[0]
+	if (startName === undefined) return undefined
+	const startCandidates = [
+		...new Set(
+			closingNode.accesses
+				.filter(
+					(access) =>
+						access.file === finding.file &&
+						access.line === finding.line &&
+						index.byId.get(access.target)?.name === startName &&
+						index.byId.has(access.target),
+				)
+				.map((access) => access.target),
+		),
+	].sort((a, b) => a.localeCompare(b))
+	const fallbackStarts =
+		startCandidates.length > 0
+			? startCandidates
+			: [...closingNode.dependencies.keys()]
+					.filter((targetId) => index.byId.get(targetId)?.name === startName)
+					.sort((a, b) => a.localeCompare(b))
+
+	const lastIndex = Num.subtract(ringNames.length, 1)
+	const walk = (currId: string, step: number, path: string[], visited: Set<string>): string[] | null => {
+		if (step === lastIndex) {
+			return currId === closingNode.id ? path : null
+		}
+		const nextName = ringNames[Num.increment(step)]
+		const node = index.byId.get(currId)
+		if (!node || nextName === undefined) return null
+		const nextTargets = [...node.dependencies.keys()]
+			.filter((targetId) => index.byId.get(targetId)?.name === nextName)
+			.sort((a, b) => a.localeCompare(b))
+		for (const nextId of nextTargets) {
+			if (visited.has(nextId)) continue
+			visited.add(nextId)
+			path.push(nextId)
+			const found = walk(nextId, Num.increment(step), path, visited)
+			if (found !== null) return found
+			path.pop()
+			visited.delete(nextId)
+		}
+		return null
+	}
+
+	for (const startId of fallbackStarts) {
+		const found = walk(startId, 0, [startId], new Set([startId]))
+		if (found !== null) return found
+	}
+	return undefined
 }
 
 export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: number }): ScoreReport {
@@ -742,10 +854,18 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 	)
 
 	const consumers = input.consumers ?? []
+	const consumedRepoAccesses = new Map<string, number>()
 	const resolvedFindings = input.findings
 		.map((finding) => {
 			const serviceId = resolveFindingServiceId(finding, rawIndex, input.writes, consumers)
-			const targetServiceId = resolveFindingTargetId(finding, serviceId, rawIndex, input.writes)
+			const targetServiceId = resolveFindingTargetId(
+				finding,
+				serviceId,
+				rawIndex,
+				input.writes,
+				consumedRepoAccesses,
+			)
+			const cycleServiceIds = resolveCycleServiceIds(finding, serviceId, rawIndex)
 			return {
 				...finding,
 				serviceId,
@@ -753,6 +873,7 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 					finding.rule,
 					serviceId,
 					targetServiceId,
+					cycleServiceIds,
 					finding.file,
 					finding.message,
 				),
@@ -1250,11 +1371,16 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 	const writeAttributionRate = roundRatio(attributedWrites, totalWrites)
 	const unattributedWritesOnRepoTables = unattributedList.filter((w) => w.touchesRepositoryTable).length
 	const totalLinks = Num.sum(rawIndex.directLinkCount, rawIndex.provisionOnlyLinkCount)
+	const rawProvisionOnlyShare =
+		totalLinks === 0 ? 0 : Num.divideUnsafe(rawIndex.provisionOnlyLinkCount, totalLinks)
 	const provisionOnlyShare = roundShare(rawIndex.provisionOnlyLinkCount, totalLinks)
 	const servicesWithoutImplementation = rawIndex.services.filter(
 		(service) => service.implementations.length === 0,
 	).length
-	const missingImplShare = roundShare(servicesWithoutImplementation, rawIndex.services.length)
+	const rawMissingImplShare =
+		rawIndex.services.length === 0
+			? 0
+			: Num.divideUnsafe(servicesWithoutImplementation, rawIndex.services.length)
 
 	let confidence: ConfidenceLevel = "high"
 	const coverageCaveats: string[] = []
@@ -1279,7 +1405,7 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 			`Only ${formatPercent(rawWriteAttributionRate)} of writes (${attributedWrites}/${totalWrites}) were statically attributed to an Effect service.`,
 		)
 	}
-	if (rawIndex.services.length >= 10 && missingImplShare >= 0.6) {
+	if (rawIndex.services.length >= 10 && rawMissingImplShare >= 0.6) {
 		confidence = "low"
 		coverageCaveats.push(
 			`${servicesWithoutImplementation}/${rawIndex.services.length} Effect keys have no statically resolved factory implementation.`,
@@ -1303,11 +1429,11 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 		}
 		if (
 			rawIndex.provisionOnlyLinkCount >= 10 &&
-			provisionOnlyShare >= SCORE_POLICY.thresholds.mediumConfidenceMaxProvisionOnlyShare
+			rawProvisionOnlyShare >= SCORE_POLICY.thresholds.mediumConfidenceMaxProvisionOnlyShare
 		) {
 			confidence = "medium"
 			coverageCaveats.push(
-				`${formatPercent(provisionOnlyShare)} of links (${rawIndex.provisionOnlyLinkCount}/${totalLinks}) are only visible through Layer.provide/provideMerge.`,
+				`${formatPercent(rawProvisionOnlyShare)} of links (${rawIndex.provisionOnlyLinkCount}/${totalLinks}) are only visible through Layer.provide/provideMerge.`,
 			)
 		}
 	}
@@ -1618,13 +1744,15 @@ export function compareScoreReports(
 			currByKey.set(svc.key, kList)
 		}
 	}
+	// Prefer unambiguous unique Effect key matches first (even across domains), then fall back
+	// to unique same-domain + same-name matches for snapshots without keys.
 	const movedServiceId = new Map<string, string>()
 	const movedFromId = new Map<string, string>()
 	for (const [id, prev] of prevServices) {
 		if (currServices.has(id)) continue
-		const dnKey = `${prev.domain}#${prev.name}`
-		const prevGroup = prevByDomainName.get(dnKey)
-		const currGroup = currByDomainName.get(dnKey)
+		if (prev.key === undefined || prev.key.length === 0) continue
+		const prevGroup = prevByKey.get(prev.key)
+		const currGroup = currByKey.get(prev.key)
 		if (
 			prevGroup &&
 			prevGroup.length === 1 &&
@@ -1640,9 +1768,9 @@ export function compareScoreReports(
 	}
 	for (const [id, prev] of prevServices) {
 		if (currServices.has(id) || movedServiceId.has(id)) continue
-		if (prev.key === undefined || prev.key.length === 0) continue
-		const prevGroup = prevByKey.get(prev.key)
-		const currGroup = currByKey.get(prev.key)
+		const dnKey = `${prev.domain}#${prev.name}`
+		const prevGroup = prevByDomainName.get(dnKey)
+		const currGroup = currByDomainName.get(dnKey)
 		if (
 			prevGroup &&
 			prevGroup.length === 1 &&
@@ -1829,7 +1957,8 @@ export function compareScoreReports(
 				subject: prev.name,
 				detail: `${prev.name} left the split hotspot watchlist.`,
 			})
-			const newSiblings = addedServicesByDomain.get(prev.domain)
+			const siblingDomain = currServices.get(currId)?.domain ?? prev.domain
+			const newSiblings = addedServicesByDomain.get(siblingDomain)
 			if (newSiblings && newSiblings.length > 0) {
 				notes.push({
 					axis: "anti-gaming",
@@ -1909,7 +2038,18 @@ export function compareScoreReports(
 		}
 	}
 
-	// 6. Coverage regressions: hiding writes behind unattributed helpers is flagged explicitly.
+	// 6. Coverage regressions: empty scans and hiding writes behind unattributed helpers are flagged explicitly.
+	const isEmptyCurrentScanAgainstBaseline =
+		(current.coverage.files === 0 || current.coverage.services === 0) && baseline.coverage.services > 0
+	if (isEmptyCurrentScanAgainstBaseline) {
+		regressions.push({
+			axis: "coverage",
+			kind: "empty-scan",
+			subject: "Scan coverage",
+			detail: `Current scan resolved ${current.coverage.services} Effect keys across ${current.coverage.files} files (baseline had ${baseline.coverage.services} keys); comparison cannot verify improvements.`,
+		})
+	}
+
 	const unattributedDelta = Num.subtract(
 		current.coverage.unattributedWrites,
 		baseline.coverage.unattributedWrites,
@@ -2022,7 +2162,11 @@ export function compareScoreReports(
 
 	let verdict: ComparisonVerdict
 	let summary: string
-	if (hasHardRegression || (regressions.length > 0 && improvements.length === 0)) {
+	if (isEmptyCurrentScanAgainstBaseline) {
+		verdict = "regressed"
+		summary =
+			"Current scan resolved 0 files or 0 Effect keys against a non-empty baseline; comparison cannot verify improvements."
+	} else if (hasHardRegression || (regressions.length > 0 && improvements.length === 0)) {
 		verdict = "regressed"
 		summary = `Regressed against baseline (${plural(regressions.length, "regression")}, ${plural(improvements.length, "improvement")}).`
 	} else if (regressions.length > 0 && improvements.length > 0) {
@@ -2283,6 +2427,7 @@ const AuditReportBaselineSchema = Schema.Struct({
 			message: Schema.String,
 			serviceId: Schema.optionalKey(Schema.String),
 			targetServiceId: Schema.optionalKey(Schema.String),
+			cycleServiceIds: Schema.optionalKey(Schema.Array(Schema.String)),
 		}),
 	),
 	limitations: Schema.Struct({

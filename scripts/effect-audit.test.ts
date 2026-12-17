@@ -2486,3 +2486,203 @@ test("scoring handles qualified shared-write and repository-dependency targets, 
 		),
 	).toBe(true)
 })
+
+test("scoring handles qualified cycle fingerprints, multi-access raw repo-dep recovery, unrounded share thresholds, empty-scan comparison guard, key-first move priority, and moved-hotspot exit siblings", () => {
+	// 1. Replacing one node in a cycle with a same-named declaration in another file changes the cycle fingerprint.
+	const bFile = "packages/backend/src/services/org/B.ts"
+	const makeCycleReport = (aFile: string) => {
+		const graph = Graph.directed<Service, Access>((draft) => {
+			const a = Graph.addNode(draft, makeServiceNode(aFile, "A", 80))
+			const b = Graph.addNode(draft, makeServiceNode(bFile, "B", 80))
+			Graph.addEdge(draft, a, b, { file: aFile, line: 10, via: "yield*", target: `${bFile}#B` })
+			Graph.addEdge(draft, b, a, { file: bFile, line: 20, via: "yield*", target: `${aFile}#A` })
+		})
+		return scoreReport({ files: 2, graph, consumers: [], writes: [] })
+	}
+	const cycle1 = makeCycleReport("packages/backend/src/services/a1/A.ts")
+	const cycle2 = makeCycleReport("packages/backend/src/services/a2/A.ts")
+	expect(compareScoreReports(cycle1, cycle2, "cycle1.json").verdict).toBe("regressed")
+
+	// 2. Raw `--json` baseline without `targetServiceId` recovers two same-named BillingService targets on the same line.
+	const repoFile = "packages/backend/src/services/orders/OrderRepository.ts"
+	const bill1 = "packages/backend/src/services/a/BillingService.ts"
+	const bill2 = "packages/backend/src/services/b/BillingService.ts"
+	const multiDepGraph = Graph.directed<Service, Access>((draft) => {
+		const repo = Graph.addNode(draft, makeServiceNode(repoFile, "OrderRepository", 100))
+		const b1 = Graph.addNode(draft, makeServiceNode(bill1, "BillingService", 80))
+		const b2 = Graph.addNode(draft, makeServiceNode(bill2, "BillingService", 80))
+		Graph.addEdge(draft, repo, b1, {
+			file: repoFile,
+			line: 15,
+			via: "yield*",
+			target: `${bill1}#BillingService`,
+		})
+		Graph.addEdge(draft, repo, b2, {
+			file: repoFile,
+			line: 15,
+			via: "yield*",
+			target: `${bill2}#BillingService`,
+		})
+	})
+	const multiDepInput = { files: 3, graph: multiDepGraph, consumers: [], writes: [] }
+	const liveMultiDep = scoreReport(multiDepInput)
+	const rawMultiDep = jsonReport(multiDepInput)
+	const legacyMultiDep = parseBaselineReport({
+		...rawMultiDep,
+		findings: rawMultiDep.findings.map(({ rule, serviceId, file, line, message }) => ({
+			rule,
+			serviceId,
+			file,
+			line,
+			message,
+		})),
+	})
+	expect(legacyMultiDep.ok).toBe(true)
+	if (legacyMultiDep.ok) {
+		expect(compareScoreReports(legacyMultiDep.report, liveMultiDep, "raw.json").verdict).toBe("unchanged")
+	}
+
+	// 3. Unrounded missing-impl share (599/999 < 0.6 stays high; 600/1000 === 0.6 is low) and provision-only share (399/998 < 0.4 stays high).
+	const makeImplShareReport = (missing: number, total: number) => {
+		const graph = Graph.directed<Service, Access>((draft) => {
+			for (let i = 0; i < total; i++) {
+				const f = `packages/backend/src/services/org/S${i}.ts`
+				Graph.addNode(draft, makeServiceNode(f, `S${i}`, i < missing ? 0 : 40))
+			}
+		})
+		return scoreReport({ files: total, graph, consumers: [], writes: [] })
+	}
+	expect(makeImplShareReport(599, 999).coverage.confidence).toBe("high")
+	expect(makeImplShareReport(600, 1000).coverage.confidence).toBe("low")
+
+	const makeProvShareReport = (provOnly: number, direct: number) => {
+		const provisions: Provision[] = []
+		const graph = Graph.directed<Service, Access>((draft) => {
+			for (let i = 0; i < direct; i++) {
+				const sf = `packages/backend/src/services/org/DSrc${i}.ts`
+				const tf = `packages/backend/src/services/org/DTgt${i}.ts`
+				const s = Graph.addNode(draft, makeServiceNode(sf, `DSrc${i}`, 40))
+				const t = Graph.addNode(draft, makeServiceNode(tf, `DTgt${i}`, 40))
+				Graph.addEdge(draft, s, t, { file: sf, line: 10, via: "yield*", target: `${tf}#DTgt${i}` })
+			}
+			for (let i = 0; i < provOnly; i++) {
+				const sf = `packages/backend/src/services/org/PSrc${i}.ts`
+				const tf = `packages/backend/src/services/org/PTgt${i}.ts`
+				Graph.addNode(draft, makeServiceNode(sf, `PSrc${i}`, 40))
+				Graph.addNode(draft, makeServiceNode(tf, `PTgt${i}`, 40))
+				provisions.push({
+					file: sf,
+					line: 20,
+					source: `${sf}#PSrc${i}`,
+					target: `${tf}#PTgt${i}`,
+					via: "Layer.provide",
+				})
+			}
+		})
+		return scoreReport({ files: direct + provOnly, graph, consumers: [], writes: [], provisions })
+	}
+	expect(makeProvShareReport(399, 599).coverage.confidence).toBe("high")
+	expect(makeProvShareReport(400, 600).coverage.confidence).toBe("medium")
+
+	// 4. Empty current scan against a non-empty baseline with hard findings never reports `improved`.
+	const emptyNow = scoreReport({
+		files: 0,
+		graph: Graph.directed<Service, Access>(() => {}),
+		consumers: [],
+		writes: [],
+	})
+	const emptyCmp = compareScoreReports(cycle1, emptyNow, "cycle1.json")
+	expect(emptyCmp.verdict).toBe("regressed")
+	expect(emptyCmp.regressions.some((r) => r.axis === "coverage" && r.kind === "empty-scan")).toBe(true)
+
+	// 5. Unique Effect key takes precedence over a conflicting same-domain+name declaration.
+	const callerFile = "packages/backend/src/services/integrations/Caller.ts"
+	const oldOrgTarget = "packages/backend/src/services/org/Old.ts"
+	const newOrgSameName = "packages/backend/src/services/org/New.ts"
+	const movedBillingTarget = "packages/backend/src/services/billing/Moved.ts"
+	const keyPriorityBefore = scoreReport({
+		files: 2,
+		graph: Graph.directed<Service, Access>((draft) => {
+			const caller = Graph.addNode(draft, makeServiceNode(callerFile, "Caller", 100))
+			const oldTgt = Graph.addNode(draft, {
+				...makeServiceNode(oldOrgTarget, "Target", 80),
+				key: "@maple/original-target",
+			})
+			Graph.addEdge(draft, caller, oldTgt, {
+				file: callerFile,
+				line: 15,
+				via: "yield*",
+				target: `${oldOrgTarget}#Target`,
+			})
+		}),
+		consumers: [],
+		writes: [],
+	})
+	const keyPriorityAfter = scoreReport({
+		files: 3,
+		graph: Graph.directed<Service, Access>((draft) => {
+			Graph.addNode(draft, makeServiceNode(callerFile, "Caller", 100))
+			Graph.addNode(draft, {
+				...makeServiceNode(newOrgSameName, "Target", 80),
+				key: "@maple/different-target",
+			})
+			Graph.addNode(draft, {
+				...makeServiceNode(movedBillingTarget, "Target", 80),
+				key: "@maple/original-target",
+			})
+		}),
+		consumers: [],
+		writes: [],
+		provisions: [
+			{
+				file: callerFile,
+				line: 40,
+				source: `${callerFile}#Caller`,
+				target: `${movedBillingTarget}#Target`,
+				via: "Layer.provide",
+			},
+		],
+	})
+	expect(
+		compareScoreReports(keyPriorityBefore, keyPriorityAfter, "key-before.json").regressions.some(
+			(r) => r.axis === "anti-gaming" && r.kind === "layer-provision-shift",
+		),
+	).toBe(true)
+
+	// 6. Hotspot moved across domains (org -> billing under the same key) that exits the watchlist checks billing for new siblings.
+	const movedExitBefore = scoreReport({
+		files: 2,
+		graph: Graph.directed<Service, Access>((draft) => {
+			Graph.addNode(draft, {
+				...makeServiceNode("packages/backend/src/services/org/BigHot.ts", "BigHot", 945),
+				key: "@maple/big-hot",
+			})
+		}),
+		consumers: [],
+		writes: [],
+	})
+	const movedExitAfter = scoreReport({
+		files: 3,
+		graph: Graph.directed<Service, Access>((draft) => {
+			Graph.addNode(draft, {
+				...makeServiceNode("packages/backend/src/services/billing/BigHot.ts", "BigHot", 700),
+				key: "@maple/big-hot",
+			})
+			Graph.addNode(
+				draft,
+				makeServiceNode(
+					"packages/backend/src/services/billing/BillingSibling.ts",
+					"BillingSibling",
+					120,
+				),
+			)
+		}),
+		consumers: [],
+		writes: [],
+	})
+	expect(
+		compareScoreReports(movedExitBefore, movedExitAfter, "moved-exit.json").notes.some(
+			(n) => n.axis === "anti-gaming" && n.kind === "same-domain-service-added-on-shrink",
+		),
+	).toBe(true)
+})
