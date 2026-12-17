@@ -205,7 +205,12 @@ const filterField = (h: EditorH, v: EditorView, state: EditorState) => {
 			dataSource: source,
 			values: providerValuesOf(v, source),
 			lookups: {
-				attr: window === null ? null : { _tag: "Span", ...window },
+				attr:
+					window === null
+						? null
+						: source === "logs"
+							? { _tag: "Span", source: "logs", ...window }
+							: { _tag: "Span", ...window },
 				resource:
 					window === null
 						? null

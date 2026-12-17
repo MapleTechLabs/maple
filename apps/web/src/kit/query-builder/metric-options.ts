@@ -6,14 +6,11 @@ import {
 import { getMetricAttributeKeys, listMetrics } from "@maple/web-data/warehouse/metrics"
 import { Effect, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { QueryChange } from "./change"
+import { MetricTemporalitiesSchema, QueryChange } from "./change"
 import type { MetricKeys } from "./metrics-body"
 
 // The metric picker's reads, shared by every host of a metrics `QueryPanel`: one page of the
 // org's metrics for what was searched, and each picked metric's own keys.
-
-/** The temporalities a metric reported with; none when the catalog names none. */
-export const MetricTemporalitiesSchema = Schema.Array(Schema.Literals(["delta", "cumulative"]))
 
 /** One metric picker entry: `name::type`, its label, whether a sum is monotonic, its temporalities and its declared unit. */
 export const MetricOptionSchema = Schema.Struct({

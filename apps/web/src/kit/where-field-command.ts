@@ -1,4 +1,5 @@
 import { QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
+import { getLogAttributeValues } from "@maple/web-data/warehouse/logs"
 import { getMetricAttributeValues } from "@maple/web-data/warehouse/metrics"
 import { getResourceAttributeValues, getSpanAttributeValues } from "@maple/web-data/warehouse/traces"
 import { Effect, Option, Schema, Array as Arr } from "effect"
@@ -14,6 +15,8 @@ export const WhereValuesRequest = Schema.Union([
 		startTime: Schema.String,
 		endTime: Schema.String,
 		attributeKey: Schema.String,
+		/** `logs`: the key is a log record's, read from log records. A span's when absent. */
+		source: Schema.optional(Schema.Literals(["traces", "logs"])),
 	}),
 	Schema.TaggedStruct("Resource", {
 		startTime: Schema.String,
@@ -34,8 +37,19 @@ export type WhereValuesRequest = typeof WhereValuesRequest.Type
 /** The values read for the key the caret is in. */
 export const lookupWhereValues = (request: WhereValuesRequest) => {
 	switch (request._tag) {
-		case "Span":
-			return Effect.map(getSpanAttributeValues({ data: { ...request } }), valuesOf)
+		case "Span": {
+			const data = {
+				startTime: request.startTime,
+				endTime: request.endTime,
+				attributeKey: request.attributeKey,
+			}
+			return Effect.map(
+				request.source === "logs"
+					? getLogAttributeValues({ data })
+					: getSpanAttributeValues({ data }),
+				valuesOf,
+			)
+		}
 		case "Resource":
 			return Effect.map(
 				getResourceAttributeValues({

@@ -92,4 +92,18 @@ describe("where value reads", () => {
 			])
 		}),
 	)
+
+	it.effect(
+		"a logs query's attribute key reads log record values, a traces query's reads span values",
+		() =>
+			Effect.gen(function* () {
+				const key = { _tag: "Span", ...window, attributeKey: "order.id" } as const
+				assert.deepStrictEqual(yield* valuesQuery({ ...key, source: "logs" }), [
+					{ kind: "attributeValues", source: "logs", scope: "log", attributeKey: "order.id" },
+				])
+				assert.deepStrictEqual(yield* valuesQuery(key), [
+					{ kind: "attributeValues", source: "traces", scope: "span", attributeKey: "order.id" },
+				])
+			}),
+	)
 })

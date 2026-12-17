@@ -15,6 +15,7 @@ import {
 	WarehouseDateTimeString,
 	decodeInput,
 	executeQueryEngine,
+	extractAttributeValues,
 	extractCount,
 	extractFacets,
 	runWarehouseQuery,
@@ -398,6 +399,51 @@ const getLogAttributeKeysEffect = Effect.fn("QueryEngine.getLogAttributeKeys")(f
 	return {
 		data: Arr.map(result.data, (row) => ({
 			attributeKey: row.key,
+			usageCount: Number(row.count),
+		})),
+	}
+})
+
+const GetLogAttributeValuesInputSchema = Schema.Struct({
+	startTime: Schema.optional(WarehouseDateTimeString),
+	endTime: Schema.optional(WarehouseDateTimeString),
+	attributeKey: Schema.String,
+})
+
+export type GetLogAttributeValuesInput = typeof GetLogAttributeValuesInputSchema.Type
+
+/** The values of one log record attribute, from the same rollup as `getLogAttributeKeys`. */
+export function getLogAttributeValues({ data }: { data: GetLogAttributeValuesInput }) {
+	return getLogAttributeValuesEffect({ data })
+}
+
+const getLogAttributeValuesEffect = Effect.fn("QueryEngine.getLogAttributeValues")(function* ({
+	data,
+}: {
+	data: GetLogAttributeValuesInput
+}) {
+	const input = yield* decodeInput(GetLogAttributeValuesInputSchema, data ?? {}, "getLogAttributeValues")
+	yield* Effect.annotateCurrentSpan("attributeKey", input.attributeKey)
+	if (!input.attributeKey) return { data: [] }
+
+	const now = yield* Clock.currentTimeMillis
+	const fallback = defaultLogsTimeRange(now)
+	const response = yield* executeQueryEngine(
+		"queryEngine.getLogAttributeValues",
+		new QueryEngineExecuteRequest({
+			startTime: input.startTime ?? fallback.startTime,
+			endTime: input.endTime ?? fallback.endTime,
+			query: {
+				kind: "attributeValues" as const,
+				source: "logs" as const,
+				scope: "log" as const,
+				attributeKey: input.attributeKey,
+			},
+		}),
+	)
+	return {
+		data: Arr.map(extractAttributeValues(response), (row) => ({
+			attributeValue: row.value,
 			usageCount: Number(row.count),
 		})),
 	}
