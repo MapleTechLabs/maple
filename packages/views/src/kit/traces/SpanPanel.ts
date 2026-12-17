@@ -54,12 +54,21 @@ import {
 	SelectableValue,
 	SpanErrorSection,
 	SpanEventsSection,
+	SpanLinkedFromSection,
 	SpanLinksSection,
 	type SpanPanelViewEvents,
 	type SpanPanelViewState,
 	SpanScopeSection,
 } from "./SpanPanelParts"
-import { dataOf, LOG_LIMIT, matchRead, SpanDetailQuery, SpanLogsQuery, SpanProfileQuery } from "./SpanQueries"
+import {
+	dataOf,
+	LOG_LIMIT,
+	matchRead,
+	SpanDetailQuery,
+	SpanLinkedFromQuery,
+	SpanLogsQuery,
+	SpanProfileQuery,
+} from "./SpanQueries"
 
 // The span detail panel (Effect UI), as `../../traces/span-panel`: the span's header, stats,
 // platform and error blocks, then Details (events, links, attributes, scope) / Logs /
@@ -189,6 +198,18 @@ const SpanPanelDef = Html.component({
 				limit: LOG_LIMIT,
 				...readArgs(props),
 			}),
+		},
+		linkedFrom: {
+			query: SpanLinkedFromQuery,
+			args: ({ props }) =>
+				props.span.isMissing === true
+					? undefined
+					: {
+							traceId: props.span.traceId,
+							spanId: props.span.spanId,
+							timestamp: props.span.startTime,
+							refreshKey: props.refreshKey ?? "",
+						},
 		},
 		profile: {
 			query: SpanProfileQuery,
@@ -532,6 +553,7 @@ const AttributesBody = (
 	detail: AsyncResult.AsyncResult<Option.Option<SpanDetail>, LoadFailure>,
 	state: SpanPanelViewState,
 	isFilterable: boolean,
+	linkedFromSection: View.Content<SpanPanelMessage> | false,
 ) => {
 	const section = (scope: AttributeScope, attributes: Readonly<Record<string, string>>, title: string) =>
 		AttributesSection(h, state, VIEW_EVENTS, scope, attributes, title, { isFilterable })
@@ -576,6 +598,7 @@ const AttributesBody = (
 					SpanLinksSection(h, state, VIEW_EVENTS, full.links ?? [], (link) =>
 						SpanPanelMessage.ClickedLink({ traceId: link.traceId, spanId: link.spanId }),
 					),
+					linkedFromSection,
 					section("span", full.spanAttributes, "Span attributes"),
 					section("resource", full.resourceAttributes, "Resource attributes"),
 					SpanScopeSection(h, state, VIEW_EVENTS, full.scope),
@@ -781,12 +804,29 @@ export const SpanPanel = SpanPanelDef.make({
 		const panel = (value: string) => {
 			if (value === "details")
 				return [
-					h.div
-						.class("p-3 space-y-3")
-						.children(
-							SpanCard(h, props, state, serviceColor, traceState),
-							...AttributesBody(h, span, detail, state, props.canFilterAttributes),
+					h.div.class("p-3 space-y-3").children(
+						SpanCard(h, props, state, serviceColor, traceState),
+						...AttributesBody(
+							h,
+							span,
+							detail,
+							state,
+							props.canFilterAttributes,
+							// An add-on to the span's own row: while it loads or fails, nothing shows.
+							SpanLinkedFromSection(
+								h,
+								state,
+								VIEW_EVENTS,
+								Option.getOrUndefined(dataOf(h.queries.linkedFrom)),
+								props.timeZone,
+								(link) =>
+									SpanPanelMessage.ClickedLink({
+										traceId: link.traceId,
+										spanId: link.spanId,
+									}),
+							),
 						),
+					),
 				]
 			if (value === "profile" && hasProfileTab)
 				return [

@@ -5,7 +5,7 @@ import { SpanId, TraceId } from "@maple/domain"
 import { Effect, Layer, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { LoadFailure, toLoadFailure } from "../../data/load-failure"
-import { LogEntry, SpanDetail, SpanProfile, TraceSource } from "../../traces/trace-source"
+import { LogEntry, SpanDetail, SpanLinkedFrom, SpanProfile, TraceSource } from "../../traces/trace-source"
 
 // The span panel's reads (Effect UI) through `TraceSource`, the seam each app fills: the
 // dashboard from the API, Maple Local from `/local/query`. A source with a result cache answers
@@ -107,11 +107,32 @@ export class SpanProfileQuery extends Query.Service<SpanProfileQuery>()("maple/t
 	)
 }
 
+const NO_LINKING_SPANS: SpanLinkedFrom = { spans: [], truncated: false }
+
+/** The spans whose links name the span, newest first; none when the source cannot look them up. */
+export class SpanLinkedFromQuery extends Query.Service<SpanLinkedFromQuery>()("maple/traces/SpanLinkedFrom", {
+	args: { traceId: TraceId, spanId: SpanId, timestamp: Schema.String, refreshKey: Schema.String },
+	success: SpanLinkedFrom,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.gen(function* () {
+			const source = yield* TraceSource
+			return ({ refreshKey: _refreshKey, ...request }) =>
+				source.spanLinkedFrom === undefined
+					? Effect.succeed(NO_LINKING_SPANS)
+					: source.spanLinkedFrom(request)
+		}),
+	)
+}
+
 /** Every span panel read, over the `TraceSource` the app provides. */
 export const SpanQueriesLayer = Layer.mergeAll(
 	SpanDetailQuery.layer,
 	SpanLogsQuery.layer,
 	SpanProfileQuery.layer,
+	SpanLinkedFromQuery.layer,
 )
 
 /** A read's result as the view draws it: loading, failed, or its data (kept while a refresh runs). */
