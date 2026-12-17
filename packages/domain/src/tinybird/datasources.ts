@@ -63,6 +63,15 @@ const rowRetentionStorage = (timeColumn: string) => ({
 })
 
 /**
+ * An OTLP `dropped_*_count`. Nullable, so a row from before the column reads as unknown: a default
+ * of 0 would claim nothing was dropped. Parts without the column store nothing for it.
+ */
+const droppedCountColumn = (jsonPath: string) => column(t.uint32().nullable(), { jsonPath })
+
+/** `logs.EventName`: the `event.name` attribute the gateway stores the record's event name in. */
+export const LOG_EVENT_NAME_EXPR = "LogAttributes['event.name']"
+
+/**
  * OpenTelemetry logs datasource
  * Matches the official OpenTelemetry Collector Tinybird exporter format
  */
@@ -102,6 +111,20 @@ export const logs = defineDatasource("logs", {
 			jsonPath: "$.log_attributes",
 		}),
 		RetentionDays: retentionDaysColumn("logs"),
+		/**
+		 * When an OpenTelemetry component first saw the record: the sender's `ObservedTimestamp`, or
+		 * the gateway's receive time when the sender set none. NULL on a row written before the column.
+		 * `Timestamp` is the record's own time, else this one (`docs/otel-coverage-roadmap.md`, L8).
+		 */
+		ObservedTimestamp: column(utcDateTime64(9).nullable(), { jsonPath: "$.observed_timestamp" }),
+		/**
+		 * The record's event name as stored: its OTLP `EventName`, unless the emitter set an
+		 * `event.name` attribute of its own. Computed from the attribute, so every writer and every
+		 * row from before the column reads the same value.
+		 */
+		EventName: t.string().lowCardinality().defaultExpr(LOG_EVENT_NAME_EXPR),
+		/** Attributes the SDK dropped from the record. NULL (unknown) before the column, never 0. */
+		DroppedAttributesCount: droppedCountColumn("$.dropped_attributes_count"),
 		// The `*AttributeItems` search arrays are ClickHouse-only: see
 		// `clickhouse/clickhouse-only-columns.ts`.
 	},
@@ -267,6 +290,15 @@ export const traces = defineDatasource("traces", {
 		IsEntryPoint: t.uint8().defaultExpr(IS_ENTRY_POINT_EXPR),
 		RetentionDays: retentionDaysColumn("traces"),
 		EventsRetentionDays: eventsRetentionDaysColumn(),
+		/**
+		 * OTLP span flags: the W3C trace flags in bits 0-7, then whether the parent is known to be
+		 * remote (bit 8) and is remote (bit 9). NULL (unknown) on a row written before the column.
+		 */
+		Flags: column(t.uint32().nullable(), { jsonPath: "$.flags" }),
+		/** What the SDK dropped at its limits. NULL (unknown) before the columns, never 0. */
+		DroppedAttributesCount: droppedCountColumn("$.dropped_attributes_count"),
+		DroppedEventsCount: droppedCountColumn("$.dropped_events_count"),
+		DroppedLinksCount: droppedCountColumn("$.dropped_links_count"),
 		// The `*AttributeItems` search arrays are ClickHouse-only: see
 		// `clickhouse/clickhouse-only-columns.ts`.
 	},

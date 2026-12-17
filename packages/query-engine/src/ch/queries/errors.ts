@@ -467,7 +467,15 @@ export interface SpanDetailOpts {
 	 * `endTime` to `compile()`.
 	 */
 	narrowByTime?: boolean
+	/**
+	 * Reads the span's flags and what its SDK dropped (migration 0085). Off, each reads NULL, as
+	 * it does for a span stored before the columns: the row a warehouse without them can answer.
+	 */
+	fidelity?: boolean
 }
+
+/** A count or flag field nothing stored: unknown, which 0 would not say. */
+const UNKNOWN_UINT32 = CH.rawExpr("NULL", T.nullable(T.uint32))
 
 /**
  * Point lookup for everything one span stores that the trimmed `spanHierarchyQuery`
@@ -509,6 +517,10 @@ export function spanDetailQuery(opts: SpanDetailOpts) {
 			linksSpanId: CH.toJSONString($.LinksSpanId),
 			linksTraceState: CH.toJSONString($.LinksTraceState),
 			linksAttributes: CH.toJSONString($.LinksAttributes),
+			flags: opts.fidelity ? $.Flags : UNKNOWN_UINT32,
+			droppedAttributesCount: opts.fidelity ? $.DroppedAttributesCount : UNKNOWN_UINT32,
+			droppedEventsCount: opts.fidelity ? $.DroppedEventsCount : UNKNOWN_UINT32,
+			droppedLinksCount: opts.fidelity ? $.DroppedLinksCount : UNKNOWN_UINT32,
 		}))
 		.where(($) => [
 			$.TraceId.eq(opts.traceId),

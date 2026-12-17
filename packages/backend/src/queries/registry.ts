@@ -1139,6 +1139,33 @@ const cloudflareInfraZoneBreakdownTimeseries = defineQuery({
 		),
 })
 
+/** One log by its key. `fidelity` reads the columns migration 0085 added to `logs`. */
+const compileGetLog = (payload: GetLogRequest, orgId: OrgId, fidelity: boolean) => {
+	const { startTime, endTime } = partitionWindowAround(payload.timestamp)
+	const key = {
+		serviceName: payload.serviceName,
+		...(payload.traceId === undefined ? undefined : { traceId: payload.traceId }),
+		...(payload.spanId === undefined ? undefined : { spanId: payload.spanId }),
+	}
+	return CH.compile(CH.getLogByKeyQuery({ ...key, fidelity }), {
+		orgId,
+		startTime,
+		endTime,
+		timestamp: payload.timestamp,
+	})
+}
+
+/** One span's detail. `fidelity` reads the columns migration 0085 added to `traces`. */
+const compileSpanDetail = (payload: SpanDetailRequest, orgId: OrgId, fidelity: boolean) => {
+	// Without both bounds there is no window to narrow to, and passing a
+	// half-open range would widen the scan rather than prune it.
+	const narrowByTime = payload.startTime != null && payload.endTime != null
+	return CH.compile(
+		CH.spanDetailQuery({ traceId: payload.traceId, spanId: payload.spanId, narrowByTime, fidelity }),
+		narrowByTime ? { orgId, startTime: payload.startTime, endTime: payload.endTime } : { orgId },
+	)
+}
+
 export const Queries = {
 	...Core,
 
@@ -1149,24 +1176,19 @@ export const Queries = {
 	 */
 	getLog: defineQuery({
 		id: "getLog",
-		// 2: the row carries the scope name and version, as `listLogs` rows do.
-		revision: 2,
+		// 3: the row carries the observed time, the event name and the dropped attribute count.
+		revision: 3,
 		profile: "list",
 		cache: 15,
-		compile: (payload: GetLogRequest, orgId: OrgId) => {
-			const { startTime, endTime } = partitionWindowAround(payload.timestamp)
-			const key = {
-				serviceName: payload.serviceName,
-				...(payload.traceId === undefined ? undefined : { traceId: payload.traceId }),
-				...(payload.spanId === undefined ? undefined : { spanId: payload.spanId }),
-			}
-			return CH.compile(CH.getLogByKeyQuery(key), {
-				orgId,
-				startTime,
-				endTime,
-				timestamp: payload.timestamp,
-			})
-		},
+		compile: (payload: GetLogRequest, orgId: OrgId) => compileGetLog(payload, orgId, true),
+	}),
+
+	/** `getLog` for a warehouse below migration 0085: the name from the attribute, the rest unknown. */
+	getLogWithoutFidelity: defineQuery({
+		id: "getLogWithoutFidelity",
+		profile: "list",
+		cache: 15,
+		compile: (payload: GetLogRequest, orgId: OrgId) => compileGetLog(payload, orgId, false),
 	}),
 
 	/**
@@ -1176,23 +1198,19 @@ export const Queries = {
 	 */
 	spanDetail: defineQuery({
 		id: "spanDetail",
-		// 2: the row gained the span's events, links, scope and sampling columns.
-		revision: 2,
+		// 3: the row gained the span's flags and dropped counts.
+		revision: 3,
 		profile: "discovery",
 		cache: (payload: SpanDetailRequest, nowMs: number) => traceCacheTtlSeconds(payload.endTime, nowMs),
-		compile: (payload: SpanDetailRequest, orgId: OrgId) => {
-			// Without both bounds there is no window to narrow to, and passing a
-			// half-open range would widen the scan rather than prune it.
-			const narrowByTime = payload.startTime != null && payload.endTime != null
-			return CH.compile(
-				CH.spanDetailQuery({
-					traceId: payload.traceId,
-					spanId: payload.spanId,
-					narrowByTime,
-				}),
-				narrowByTime ? { orgId, startTime: payload.startTime, endTime: payload.endTime } : { orgId },
-			)
-		},
+		compile: (payload: SpanDetailRequest, orgId: OrgId) => compileSpanDetail(payload, orgId, true),
+	}),
+
+	/** `spanDetail` for a warehouse below migration 0085: flags and dropped counts read unknown. */
+	spanDetailWithoutFidelity: defineQuery({
+		id: "spanDetailWithoutFidelity",
+		profile: "discovery",
+		cache: (payload: SpanDetailRequest, nowMs: number) => traceCacheTtlSeconds(payload.endTime, nowMs),
+		compile: (payload: SpanDetailRequest, orgId: OrgId) => compileSpanDetail(payload, orgId, false),
 	}),
 
 	/** Event times and names for every span of a trace, for the timeline markers. */

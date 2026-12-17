@@ -1170,6 +1170,213 @@ fn a_log_is_stored_at_its_own_time_then_its_observed_time_then_the_receive_time(
 }
 
 #[test]
+fn a_log_row_carries_when_it_was_observed_and_what_the_sdk_dropped() {
+    let record = |time_unix_nano: u64, observed_time_unix_nano: u64| LogRecord {
+        time_unix_nano,
+        observed_time_unix_nano,
+        dropped_attributes_count: 7,
+        ..Default::default()
+    };
+    let (event, observed) = (1_700_000_000_000_000_000, 1_700_000_100_000_000_000);
+    let request = log_records_request(vec![
+        record(event, observed),
+        // No time of its own: stored at the observed time, which is kept as sent.
+        record(0, observed),
+        // Neither: the gateway is the first to observe it.
+        record(0, 0),
+        record(event, 0),
+        // Past what DateTime64 holds: as good as missing.
+        record(event, u64::MAX),
+        LogRecord {
+            dropped_attributes_count: u32::MAX,
+            ..record(event, observed)
+        },
+    ]);
+    let source = RowSource::Logs(&request);
+    let mut plan = source.plan("org_1", u64::MAX);
+    plan.received_unix_nano = 1_700_000_200_000_000_000;
+    let encoded = source.encode(&test_cfg().datasources, "org_1", &plan, &plan.pieces[0]);
+    let (frames, _) = within_estimate(&plan.total, encoded).unwrap();
+
+    let rows = log_rows(&frames);
+    let times: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|row| {
+            let text = |key: &str| row[key].as_str().unwrap();
+            (text("timestamp"), text("observed_timestamp"))
+        })
+        .collect();
+    let (at_event, at_observed, at_receive) = (
+        "2023-11-14 22:13:20.000000000",
+        "2023-11-14 22:15:00.000000000",
+        "2023-11-14 22:16:40.000000000",
+    );
+    assert_eq!(
+        times,
+        [
+            (at_event, at_observed),
+            (at_observed, at_observed),
+            (at_receive, at_receive),
+            (at_event, at_receive),
+            (at_event, at_receive),
+            (at_event, at_observed),
+        ]
+    );
+    let dropped: Vec<u64> = rows
+        .iter()
+        .map(|row| row["dropped_attributes_count"].as_u64().unwrap())
+        .collect();
+    assert_eq!(dropped, [7, 7, 7, 7, 7, u64::from(u32::MAX)]);
+}
+
+#[test]
+fn a_span_row_carries_its_flags_and_what_the_sdk_dropped() {
+    // Sampled, with a parent known to be remote: bits 0, 8 and 9.
+    let truncated = Span {
+        trace_id: vec![0xaa; 16],
+        span_id: vec![0xbb; 8],
+        flags: 0x301,
+        dropped_attributes_count: 3,
+        dropped_events_count: 2,
+        dropped_links_count: 1,
+        ..Default::default()
+    };
+    let largest = Span {
+        flags: u32::MAX,
+        dropped_attributes_count: u32::MAX,
+        dropped_events_count: u32::MAX,
+        dropped_links_count: u32::MAX,
+        ..truncated.clone()
+    };
+    let request = spans_request(vec![truncated, largest, Span::default()]);
+    let policy = SamplingPolicy::default();
+    // `encode_traces` holds the rows to their estimate, ten digits a field included.
+    let (frames, _) =
+        encode_traces(&test_cfg().datasources, "org_1", &request, &policy, &[]).unwrap();
+
+    let rows = log_rows(&frames);
+    let stored: Vec<[u64; 4]> = rows
+        .iter()
+        .map(|row| {
+            let number = |key: &str| row[key].as_u64().unwrap();
+            [
+                number("flags"),
+                number("dropped_attributes_count"),
+                number("dropped_events_count"),
+                number("dropped_links_count"),
+            ]
+        })
+        .collect();
+    let max = u64::from(u32::MAX);
+    // A span that dropped nothing says 0: unknown is only a row from before the columns.
+    assert_eq!(stored, [[0x301, 3, 2, 1], [max; 4], [0; 4]]);
+}
+
+/// Slack elsewhere in an estimate can hide a number it leaves out, so this holds
+/// the reservation to growing by exactly the digits the row gains.
+#[test]
+fn the_estimate_grows_with_the_new_numbers_by_as_much_as_the_rows_do() {
+    let cfg = test_cfg();
+    let sizes = |source: RowSource<'_>| {
+        let plan = source.plan("org_1", u64::MAX);
+        let (frames, _) = source
+            .encode(&cfg.datasources, "org_1", &plan, &plan.pieces[0])
+            .unwrap();
+        let written: usize = frames.iter().map(|frame| frame.payload.len()).sum();
+        (plan.total.row_bytes(), written as u64)
+    };
+    let policy = SamplingPolicy::default();
+    let span = |count: u32| {
+        let request = spans_request(vec![Span {
+            flags: count,
+            dropped_attributes_count: count,
+            dropped_events_count: count,
+            dropped_links_count: count,
+            ..Default::default()
+        }]);
+        sizes(RowSource::Traces {
+            request: &request,
+            policy: &policy,
+            mappings: &[],
+        })
+    };
+    let log = |count: u32| {
+        let request = log_records_request(vec![LogRecord {
+            dropped_attributes_count: count,
+            ..Default::default()
+        }]);
+        sizes(RowSource::Logs(&request))
+    };
+    for (kind, (reserved, written), (reserved_max, written_max)) in [
+        ("span", span(0), span(u32::MAX)),
+        ("log", log(0), log(u32::MAX)),
+    ] {
+        assert!(written_max > written, "a {kind} row writes its numbers");
+        assert_eq!(reserved_max - reserved, written_max - written, "{kind}");
+    }
+}
+
+/// A row as the build before migration 0085 wrote it: none of the keys this one adds.
+const LOG_ROW_BEFORE_0085: &str = r#"{"body":"payment failed","flags":1,"log_attributes":{"event.name":"checkout.failed"},"resource_attributes":{"service.name":"worker"},"resource_schema_url":"","retention_days":30,"scope_attributes":{},"scope_name":"","scope_schema_url":"","scope_version":"","service_name":"worker","severity_number":17,"severity_text":"ERROR","span_id":"","timestamp":"2023-11-14 22:13:21.123456789","trace_id":""}"#;
+
+#[test]
+fn a_wal_frame_the_previous_build_wrote_replays_as_it_was_written() {
+    let row: Value = serde_json::from_str(LOG_ROW_BEFORE_0085).unwrap();
+    for key in ["observed_timestamp", "dropped_attributes_count"] {
+        assert!(row.get(key).is_none(), "the old row holds no {key}");
+    }
+    let frame = EncodedFrame {
+        routing_key: 1,
+        org_id: "org_1".to_owned(),
+        signal: TelemetrySignal::Logs,
+        destination: ExportDestination::ClickHouse,
+        datasource: "logs".to_owned(),
+        row_count: 1,
+        payload: Bytes::from_static(LOG_ROW_BEFORE_0085.as_bytes()),
+        retention_days: Some(30),
+    };
+    // The frame layout is the one both builds write: version 3, rows as opaque bytes.
+    let encoded = encode_wal_frame(&frame).unwrap();
+    assert_eq!(encoded[4], 3);
+    let path = unique_test_dir("wal-before-0085").with_extension("wal");
+    std::fs::write(&path, encoded).unwrap();
+    let mut file = File::open(&path).unwrap();
+    let decoded = read_wal_frame(&mut file, 0).unwrap().unwrap();
+    drop(std::fs::remove_file(path));
+    // Replay hands the rows on untouched: nothing re-encodes them or expects the new keys.
+    assert_eq!(decoded.payload, LOG_ROW_BEFORE_0085.as_bytes());
+    assert_eq!(decoded.datasource, "logs");
+    assert_eq!(decoded.destination, ExportDestination::ClickHouse);
+}
+
+#[test]
+fn the_self_managed_insert_names_no_column_a_cluster_below_migration_85_lacks() {
+    // Naming one fails every batch on such a cluster; a key the insert does not read is skipped.
+    let unwritten = [
+        ("traces", "Flags", "flags"),
+        ("traces", "DroppedAttributesCount", "dropped_attributes_count"),
+        ("traces", "DroppedEventsCount", "dropped_events_count"),
+        ("traces", "DroppedLinksCount", "dropped_links_count"),
+        ("logs", "ObservedTimestamp", "observed_timestamp"),
+        ("logs", "DroppedAttributesCount", "dropped_attributes_count"),
+        ("logs", "EventName", "event_name"),
+    ];
+    for (datasource, column, key) in unwritten {
+        let mapping = clickhouse_insert_mappings::mapping_for(datasource).expect("a mapping");
+        assert!(!mapping.columns.contains(&column), "{datasource}.{column}");
+        assert!(!mapping.selects.contains(&key), "{datasource} reads {key}");
+        let declared = mapping
+            .input_schema
+            .split(", ")
+            .any(|field| field.split(' ').next() == Some(key));
+        assert!(!declared, "{datasource} declares {key}");
+    }
+    // Logs already read `flags`, into `TraceFlags`: the new span column is a different one.
+    let logs = clickhouse_insert_mappings::mapping_for("logs").expect("logs mapping");
+    assert!(logs.columns.contains(&"TraceFlags"));
+}
+
+#[test]
 fn log_event_name_lands_in_attributes_unless_the_emitter_set_one() {
     let encode = |log: LogRecord| {
         let request = ExportLogsServiceRequest {
@@ -3259,6 +3466,8 @@ fn metric_encoder_matches_all_tinybird_datasource_shapes() {
 mod schema_contract {
     pub(super) const LOGS: &[&str] = &[
         "retention_days",
+        "observed_timestamp",
+        "dropped_attributes_count",
         "timestamp",
         "trace_id",
         "span_id",
@@ -3279,6 +3488,10 @@ mod schema_contract {
     pub(super) const TRACES: &[&str] = &[
         "retention_days",
         "events_retention_days",
+        "flags",
+        "dropped_attributes_count",
+        "dropped_events_count",
+        "dropped_links_count",
         "start_time",
         "trace_id",
         "span_id",

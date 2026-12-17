@@ -5,7 +5,7 @@ import { spanDetail } from "./span-detail"
 import { WarehouseExecutor, type WarehouseExecutorApi } from "./WarehouseExecutor"
 import { compiledQueryOf } from "../execution/compiled-input"
 import { OrgId } from "@maple/domain"
-import { WarehouseQuotaExceededError } from "@maple/domain/http/warehouse-errors"
+import { WarehouseQuotaExceededError, WarehouseSchemaDriftError } from "@maple/domain/http/warehouse-errors"
 
 const TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 const SPAN_ID = "b7ad6b7169203331"
@@ -39,6 +39,11 @@ const detailRow = {
 	linksSpanId: JSON.stringify(["aaaaaaaaaaaaaaaa"]),
 	linksTraceState: JSON.stringify([""]),
 	linksAttributes: JSON.stringify([{ "messaging.batch": "7" }]),
+	// Sampled, parent known to be remote; the SDK cut three attributes and no event or link.
+	flags: 0x301,
+	droppedAttributesCount: 3,
+	droppedEventsCount: 0,
+	droppedLinksCount: 0,
 }
 
 const probeRow = {
@@ -74,7 +79,19 @@ type ExecutorOpts = {
 	readonly spanStart?: string
 	/** The span read itself runs past its time limit. */
 	readonly readOverBudget?: boolean
+	/** `traces` lacks this column: a read that names it fails as the warehouse reports the drift. */
+	readonly missingColumn?: string
 }
+
+/** The row a read that does not ask for flags or dropped counts answers. */
+const rowWithoutFidelity = {
+	...detailRow,
+	flags: null,
+	droppedAttributesCount: null,
+	droppedEventsCount: null,
+	droppedLinksCount: null,
+}
+const readsFidelity = (sql: string) => Str.includes("traces.DroppedAttributesCount")(sql)
 
 const makeExecutor = (sqls: string[], opts: ExecutorOpts = {}): WarehouseExecutorApi => ({
 	orgId: OrgId.make("org_test"),
@@ -106,11 +123,19 @@ const makeExecutor = (sqls: string[], opts: ExecutorOpts = {}): WarehouseExecuto
 					setting: "max_execution_time",
 				}),
 			)
+		if (opts.missingColumn !== undefined && Str.includes(`traces.${opts.missingColumn}`)(query.sql))
+			return Effect.fail(
+				new WarehouseSchemaDriftError({
+					message: `Missing columns: '${opts.missingColumn}' while processing query`,
+					pipeName: "spanDetail",
+				}),
+			)
 		const bounded = Str.includes("Timestamp >=")(query.sql)
 		const lower = probeBound(query.sql, ">=")
 		const reaches = opts.spanStart === undefined || (lower !== undefined && lower <= opts.spanStart)
+		const row = readsFidelity(query.sql) ? detailRow : rowWithoutFidelity
 		return query
-			.decodeFirstRow(!bounded || (opts.boundedHit === true && reaches) ? [detailRow] : [])
+			.decodeFirstRow(!bounded || (opts.boundedHit === true && reaches) ? [row] : [])
 			.pipe(Effect.orDie)
 	},
 	query: () => Effect.succeed({ data: [] }),
@@ -332,6 +357,54 @@ describe("spanDetail", () => {
 			assert.strictEqual(result.traceState, "vendor=1")
 			assert.strictEqual(result.sampleRate, 4)
 			assert.strictEqual(result.resourceSchemaUrl, "https://opentelemetry.io/schemas/1.27.0")
+		}),
+	)
+
+	it.effect("returns the span's flags and what the SDK dropped", () =>
+		Effect.gen(function* () {
+			const sqls: string[] = []
+			const result = yield* run(sqls, undefined, { boundedHit: true })
+			assert.lengthOf(
+				Arr.filter(sqls, (sql) => !isProbe(sql)),
+				1,
+			)
+			assert.strictEqual(result.flags, 0x301)
+			assert.strictEqual(result.droppedAttributesCount, 3)
+			// The SDK said it dropped none: a count, not the unknown a row before the columns reads.
+			assert.strictEqual(result.droppedEventsCount, 0)
+			assert.strictEqual(result.droppedLinksCount, 0)
+		}),
+	)
+
+	it.effect("reads the span from a warehouse without the flags and dropped counts, as unknown", () =>
+		Effect.gen(function* () {
+			const sqls: string[] = []
+			const result = yield* run(sqls, undefined, { boundedHit: true, missingColumn: "Flags" })
+			const reads = Arr.filter(sqls, (sql) => !isProbe(sql))
+			// The read that names the columns fails, then the same lookup runs without them.
+			assert.deepStrictEqual(Arr.map(reads, readsFidelity), [true, false])
+			assert.isTrue(result.found)
+			assert.strictEqual(result.span?.spanName, "GET /orders")
+			assert.strictEqual(result.sampleRate, 4)
+			assert.isNull(result.flags)
+			assert.isNull(result.droppedAttributesCount)
+			assert.isNull(result.droppedEventsCount)
+			assert.isNull(result.droppedLinksCount)
+		}),
+	)
+
+	it.effect("surfaces a schema drift that names another column", () =>
+		Effect.gen(function* () {
+			const sqls: string[] = []
+			const exit = yield* Effect.exit(
+				run(sqls, undefined, { boundedHit: true, missingColumn: "ScopeSchemaUrl" }),
+			)
+			assert.isTrue(Exit.isFailure(exit))
+			// No second read: only the columns this read added are forgiven.
+			assert.lengthOf(
+				Arr.filter(sqls, (sql) => !isProbe(sql)),
+				1,
+			)
 		}),
 	)
 

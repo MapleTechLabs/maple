@@ -1,6 +1,8 @@
 import { WarehouseConfigError, WarehouseSchemaDriftError } from "@maple/domain/http"
 import { Array as Arr, Schema, String as Str } from "effect"
 import { isMissingWarehouseColumn, isMissingWarehouseTable } from "@maple/query-engine"
+
+export { isMissingLogFidelityColumns, isMissingSpanFidelityColumns } from "@maple/query-engine"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 
 const isConfigError = Schema.is(WarehouseConfigError)

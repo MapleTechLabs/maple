@@ -389,13 +389,16 @@ read resource keys from the trace-fed scope. Nothing is backfilled: hours from b
 hold no temporality, sum labels only and trace resources only, and each read falls back for them
 (`docs/warehouse-rollups.md`).
 
-Lane f, runtime half (R16), built 2026-12-17 with no migration: the metric names every runtime
-template and the service page read are one sourced list (`packages/domain/src/runtime-metrics.ts`,
-current semconv names and the older ones still emitted). Go, .NET and Python templates exist, the
-Node and JVM ones read current and older names, and the service page has a Runtime card. Still
-open: an older name in another unit (Node event loop lag in ms or ns, .NET GC time in ns) is read
-on the card but not charted in a template; the card ignores the environment filter and is not shown
-to a namespace-limited role; no real runtime's metrics were ingested end to end. S14 is untouched.
+Migration a (ClickHouse migration 0085, local schema v77) covers T4, L8, L9 and the L6 column.
+`traces` stores the span's `Flags` and its three dropped counts, `logs` stores `ObservedTimestamp`,
+`DroppedAttributesCount` and a computed `EventName`. The span detail read and the log detail read
+return them, and `LogsFilters.eventNames` filters on the name. Still open for the consumer lanes: the
+span panel chip for a truncated span, the logs event name facet and events view, the list request
+and the tool parameters (`inspect_span` and `search_logs` do not show them yet). Nothing is
+backfilled: a row from before the deploy reads NULL for the numbers and the observed time, which
+means unknown, and computes its event name from the attribute it already holds. The hosted gateway
+does not write the new columns to a self-managed ClickHouse yet; see "Fidelity columns on `traces`
+and `logs`" in `docs/warehouse-rollups.md`.
 
 #### Wave 2 status (2026-12-17)
 
@@ -404,12 +407,20 @@ ClickHouse migration 0084). No consumer lane has started.
 
 | Migration                        | PRs   | State       | Still open after these PRs                                                                                          |
 | -------------------------------- | ----- | ----------- | ------------------------------------------------------------------------------------------------------------------- |
-| a Span and log fidelity          |       | not started |                                                                                                                     |
+| a Span and log fidelity          | #3519 | in review   | the hosted gateway does not write the six stored columns to a self-managed ClickHouse; the consumers named above    |
 | b Metric catalog and key rollups | #3478 | merged      | M12; `timestamp(target_info)` is exact to the 5-minute bucket; the consumers named above                            |
 | c Trace index                    | #3479 | merged      | a Maple Local store with a raised retention floor reads its index for 30 days only; the consumers named above       |
 | d Edges and endpoints            | #3469 | merged      | S6, S9, R3 and T3; the agent tool half of S5; the Dependencies tab and the dependencies tool                        |
 | e Infra rollup                   |       | not started | #3492 and #3493 fixed host CPU and memory state and the Kubernetes semconv names; cut the lane's scope against them |
 | f Runtime and GenAI              |       | not started |                                                                                                                     |
+
+Lane f, runtime half (R16), built 2026-12-17 with no migration: the metric names every runtime
+template and the service page read are one sourced list (`packages/domain/src/runtime-metrics.ts`,
+current semconv names and the older ones still emitted). Go, .NET and Python templates exist, the
+Node and JVM ones read current and older names, and the service page has a Runtime card. Still
+open: an older name in another unit (Node event loop lag in ms or ns, .NET GC time in ns) is read
+on the card but not charted in a template; the card ignores the environment filter and is not shown
+to a namespace-limited role; no real runtime's metrics were ingested end to end. S14 is untouched.
 
 The `last_reported_at` column that wave 1 left for the train merged as #3467: a split rule forgets
 a group after 24 hours without data and resolves its incident.
