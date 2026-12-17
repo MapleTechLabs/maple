@@ -49,6 +49,12 @@ export const SpanDetail = Schema.Struct({
 	/** How many population spans the stored row stands for; 1 when unsampled. */
 	sampleRate: Schema.optional(Schema.Number),
 	resourceSchemaUrl: Schema.optional(Schema.String),
+	/** OTLP span `flags`; `null` or absent where the row predates the column or the source does not read it. */
+	flags: Schema.optional(Schema.NullOr(Schema.Number)),
+	/** What the SDK left off the span at its limits. `null` or absent is unknown, 0 is nothing. */
+	droppedAttributesCount: Schema.optional(Schema.NullOr(Schema.Number)),
+	droppedEventsCount: Schema.optional(Schema.NullOr(Schema.Number)),
+	droppedLinksCount: Schema.optional(Schema.NullOr(Schema.Number)),
 })
 export type SpanDetail = typeof SpanDetail.Type
 

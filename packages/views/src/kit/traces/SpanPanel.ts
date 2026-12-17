@@ -19,6 +19,7 @@ import { AttributeScope } from "../../traces/span-panel/message"
 import { CopyState } from "../../traces/span-panel/model"
 import { getCloudPlatform, outcomeBadgeStyle, type PlatformInfo } from "../../traces/span-panel/platform"
 import { PROFILE_SPAN_CAP, subtreeIsCut, subtreeSpanIds, TAB_VALUES } from "../../traces/span-panel/update"
+import { droppedLabel, spanFlagLabels, spanFlagsHex } from "../../traces/span-fidelity"
 import { sampledLabel } from "../../traces/trace-coverage"
 import { SpanNodeData, toSpanNode } from "../../traces/trace-data"
 import type { LogEntry, SpanDetail, SpanProfile } from "../../traces/trace-source"
@@ -314,6 +315,7 @@ const SummaryStats = (
 	props: SpanPanelProps,
 	state: SpanPanelViewState,
 	sampled: Option.Option<string>,
+	dropped: Option.Option<string>,
 ) => {
 	const { span } = props
 	const node = toSpanNode(span)
@@ -365,6 +367,13 @@ const SummaryStats = (
 				Typography(h, { tone: "muted", mono: true })
 					.attr("title", "This span was kept by sampling and stands for that many spans")
 					.children(label),
+		}),
+		Option.match(dropped, {
+			onNone: () => null,
+			onSome: (label) =>
+				Typography(h, { tone: "warning" })
+					.attr("title", `The SDK dropped ${label} at its limits`)
+					.children("truncated"),
 		}),
 	)
 }
@@ -487,8 +496,11 @@ const SpanCard = (
 	state: SpanPanelViewState,
 	color: string,
 	traceState: string,
+	dropped: Option.Option<string>,
+	flags: number | null,
 ) => {
 	const { span } = props
+	const flagLabels = spanFlagLabels(flags)
 	return h.div.class("space-y-1").children(
 		Heading(h, { level: 4, variant: "label" }).children("Span"),
 		h.div.class("rounded-md border p-2 space-y-1 text-xs").children(
@@ -541,6 +553,29 @@ const SpanCard = (
 							[traceState],
 						),
 					]),
+				flags !== null &&
+					flagLabels.length > 0 &&
+					KeyValue(h, { label: "Flags", title: `OTLP span flags ${spanFlagsHex(flags)}` }, [
+						HStack(h, { gap: "2", wrap: true, justify: "end" }).children(
+							Arr.map(flagLabels, (flag) =>
+								Typography(h, { tone: flag.id === "not-sampled" ? "warning" : "foreground" })
+									.attrs({ title: flag.title, "data-flag": flag.id })
+									.children(flag.text),
+							),
+						),
+					]),
+				Option.match(dropped, {
+					onNone: () => false,
+					onSome: (label) =>
+						KeyValue(
+							h,
+							{
+								label: "Dropped by SDK",
+								title: "Left off the span when it passed the SDK's attribute, event or link limit",
+							},
+							[Typography(h, { tone: "warning" }).children(label)],
+						),
+				}),
 			),
 		),
 	)
@@ -784,6 +819,9 @@ export const SpanPanel = SpanPanelDef.make({
 			() => "",
 		)
 		const sampled = Option.flatMap(row, (found) => sampledLabel(found.sampleRate))
+		// Unknown counts and flags (a row from before the columns) draw nothing.
+		const dropped = Option.flatMap(row, droppedLabel)
+		const flags = Option.getOrNull(Option.flatMapNullishOr(row, (found) => found.flags))
 		const platform = getCloudPlatform(spanAttrs, span.spanName)
 		const ui = effectUiSpan(span.spanName, spanAttrs)
 		// Shown when the span has samples, and when the read failed: a failure is not "no samples".
@@ -807,7 +845,7 @@ export const SpanPanel = SpanPanelDef.make({
 			if (value === "details")
 				return [
 					h.div.class("p-3 space-y-3").children(
-						SpanCard(h, props, state, serviceColor, traceState),
+						SpanCard(h, props, state, serviceColor, traceState, dropped, flags),
 						...AttributesBody(
 							h,
 							span,
@@ -860,7 +898,7 @@ export const SpanPanel = SpanPanelDef.make({
 		return SidePanelFrame(h).children(
 			PanelHeader(h, span, state),
 			ScrollArea(h, { className: "min-h-0 flex-1", idPrefix: "span-panel-scroll" }).children(
-				SummaryStats(h, props, state, sampled),
+				SummaryStats(h, props, state, sampled, dropped),
 				CacheSummary(h, span),
 				platform !== null &&
 					PlatformSummary(

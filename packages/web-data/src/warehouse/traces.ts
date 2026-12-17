@@ -647,6 +647,12 @@ export interface SpanDetailResult {
 	/** How many population spans the stored row stands for; 1 when unsampled. */
 	sampleRate: number | undefined
 	resourceSchemaUrl: string | undefined
+	/** OTLP span `flags`; `null` where the row predates the column. */
+	flags: number | null
+	/** What the SDK dropped at its limits; `null` is unknown, 0 is nothing. */
+	droppedAttributesCount: number | null
+	droppedEventsCount: number | null
+	droppedLinksCount: number | null
 }
 
 export function getSpanDetail({ data }: { data: GetSpanDetailInput }) {
@@ -687,6 +693,10 @@ const getSpanDetailEffect = Effect.fn("QueryEngine.getSpanDetail")(function* ({
 		traceState: result.data?.traceState,
 		sampleRate: result.data?.sampleRate,
 		resourceSchemaUrl: result.data?.resourceSchemaUrl,
+		flags: result.data?.flags ?? null,
+		droppedAttributesCount: result.data?.droppedAttributesCount ?? null,
+		droppedEventsCount: result.data?.droppedEventsCount ?? null,
+		droppedLinksCount: result.data?.droppedLinksCount ?? null,
 	} satisfies SpanDetailResult
 })
 

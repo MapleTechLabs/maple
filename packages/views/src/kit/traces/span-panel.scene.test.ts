@@ -482,6 +482,89 @@ describe("span panel links, scope and sampling", () => {
 		))
 })
 
+describe("span panel truncation and flags", () => {
+	it("says what the SDK dropped from a truncated span, and what its flags say", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.loaded(
+					"detail",
+					Option.some({
+						...DETAIL,
+						flags: 0x301,
+						droppedAttributesCount: 3,
+						droppedEventsCount: 2,
+						droppedLinksCount: 1,
+					}),
+				)
+					.expect(text("truncated"))
+					.toExist()
+					.expect(text("Dropped by SDK"))
+					.toExist()
+					.expect(text("3 attributes, 2 events and 1 link"))
+					.toExist()
+					.expect(text("Flags"))
+					.toExist()
+					.expect(text("sampled"))
+					.toExist()
+					.expect(text("remote parent"))
+					.toExist()
+			}),
+		))
+
+	it("a span that dropped nothing shows its flags and no truncation", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.loaded(
+					"detail",
+					Option.some({
+						...DETAIL,
+						flags: 0x100,
+						droppedAttributesCount: 0,
+						droppedEventsCount: 0,
+						droppedLinksCount: 0,
+					}),
+				)
+					.expect(text("not sampled"))
+					.toExist()
+					.expect(text("truncated"))
+					.toBeAbsent()
+					.expect(text("Dropped by SDK"))
+					.toBeAbsent()
+					.expect(text("0 attributes"))
+					.toBeAbsent()
+			}),
+		))
+
+	it("a row from before the columns draws neither: unknown is not 0 dropped", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.loaded(
+					"detail",
+					Option.some({
+						...DETAIL,
+						flags: null,
+						droppedAttributesCount: null,
+						droppedEventsCount: null,
+						droppedLinksCount: null,
+					}),
+				)
+					.expect(text("db.statement"))
+					.toExist()
+					.expect(text("truncated"))
+					.toBeAbsent()
+					.expect(text("Dropped by SDK"))
+					.toBeAbsent()
+					.expect(text("Flags"))
+					.toBeAbsent()
+					.expect(text("sampled"))
+					.toBeAbsent()
+			}),
+		))
+})
+
 describe("span reads", () => {
 	const collect = <A>(stream: Stream.Stream<A>) => Effect.runPromise(Stream.runCollect(stream))
 
