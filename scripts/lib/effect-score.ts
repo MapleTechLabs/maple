@@ -346,6 +346,10 @@ const CONFIDENCE_RANK = {
 
 const location = (site: Site) => `${site.file}:${site.line}`
 
+function shellQuote(arg: string): string {
+	return /^[A-Za-z0-9_./:#-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`
+}
+
 function isInfrastructureDomain(domain: string): boolean {
 	return domain === "backend/platform" || domain.startsWith("lib/")
 }
@@ -447,6 +451,14 @@ function findingBaseIdentity(
 	if (rawRule === "split") {
 		return `split:${serviceId ?? file}`
 	}
+	// Shared-write identity is tied to the structured boundary (writer, table, repository owner)
+	// so changing update -> delete on the same table does not look like a new violation.
+	if (rawRule === "shared-write") {
+		const match = message.match(/^.+? calls .+ on (\S+?)(?: via .+)?\. (\S+) also writes it at /)
+		if (match?.[1] !== undefined && match[2] !== undefined) {
+			return `shared-write:${serviceId ?? file}:${match[1]}:${match[2]}`
+		}
+	}
 	// Include both serviceId and access file so moving a direct-storage read between route files
 	// produces a distinct identity, while stripping line numbers avoids false diffs on line shifts.
 	return `${rawRule}:${serviceId ?? ""}:${file}:${normalizeFindingMessage(message)}`
@@ -488,20 +500,25 @@ function countBidirectionalDomainPairs(
 }
 
 /**
- * Only treat a cross-domain write as helper-mediated when the helper lives outside the caller's
- * domain (for example, an owner-domain helper) or is shared by at least two services writing the
- * table. Moving an unmediated write into a private helper in the caller's own domain still counts
- * as an unmediated write so score gaming via private helper extraction is blocked.
+ * Only treat a cross-domain write as helper-mediated when the helper mutation site is shared by
+ * at least two services writing the table, or lives in an owner domain (a distinct domain that
+ * has its own in-domain writes to the table, directly or via domain-local helpers). Moving an
+ * unmediated write into a private helper in the caller's own domain or an unrelated third domain
+ * still counts as an unmediated write.
  */
 function summarizeUnmediatedCrossDomainTable(table: MultiWriterTable): DirectCrossDomainTableSummary | null {
 	if (table.classification !== "cross-domain-review") return null
 
 	const helperMutationKey = (write: Write): string =>
-		`${write.file}:${write.line}:${write.helper ?? ""}:${write.operation}`
+		`${write.file}:${write.line}:${write.offset ?? ""}:${write.helper ?? ""}:${write.operation}`
 
 	const helperMutationUsers = new Map<string, Set<string>>()
+	const ownerDomains = new Set<string>()
 	for (const writer of table.writers) {
 		for (const write of writer.writes) {
+			if (!write.helper || serviceDomain(write.file) === writer.domain) {
+				ownerDomains.add(writer.domain)
+			}
 			if (!write.helper) continue
 			const key = helperMutationKey(write)
 			const users = helperMutationUsers.get(key) ?? new Set<string>()
@@ -514,7 +531,8 @@ function summarizeUnmediatedCrossDomainTable(table: MultiWriterTable): DirectCro
 		if (!write.helper) return true
 		const helperDomain = serviceDomain(write.file)
 		const sharedAcrossWriters = (helperMutationUsers.get(helperMutationKey(write))?.size ?? 0) >= 2
-		return helperDomain === writerDomain && !sharedAcrossWriters
+		const mediatedByOwnerDomain = helperDomain !== writerDomain && ownerDomains.has(helperDomain)
+		return !sharedAcrossWriters && !mediatedByOwnerDomain
 	}
 
 	const unmediatedWriters = table.writers.filter((writer) =>
@@ -709,7 +727,7 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 			rule === "direct-storage"
 				? "bun run audit:effect --graph issues"
 				: resolvedService
-					? `bun run audit:effect --focus ${resolvedService.id}`
+					? `bun run audit:effect --focus ${shellQuote(resolvedService.id)}`
 					: "bun run audit:effect --graph issues"
 		reasons.push({
 			id: `hard:${finding.rule}:${finding.serviceId ?? finding.file}:${finding.line}`,
@@ -789,7 +807,7 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 				table: entry.table,
 				domains: entry.directDomains,
 				sites: entry.directWriters.map((w) => `${w.serviceName} (${w.domain}): ${w.site}`),
-				followUpCommand: `bun run audit:effect --graph writes --search ${entry.table}`,
+				followUpCommand: `bun run audit:effect --graph writes --search ${shellQuote(entry.table)}`,
 			},
 		})
 	}
@@ -1060,11 +1078,10 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 					? { domains: hotspot.crossBusinessDomains }
 					: undefined),
 				sites: [`${hotspot.file}:${hotspot.line}`],
-				followUpCommand: `bun run audit:effect --focus ${hotspot.id}`,
+				followUpCommand: `bun run audit:effect --focus ${shellQuote(hotspot.id)}`,
 			},
 		})
 	}
-	const hotspotsCappedPenalty = Num.min(SCORE_POLICY.advisoryCaps.serviceHotspots, hotspotsRawPenalty)
 
 	let sprawlRawPenalty = 0
 	for (const sprawl of crossDomainSprawl) {
@@ -1085,12 +1102,21 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 				serviceId: sprawl.id,
 				domains: sprawl.crossBusinessDomains,
 				sites: [`${sprawl.file}:${sprawl.line}`],
-				followUpCommand: `bun run audit:effect --focus ${sprawl.id}`,
+				followUpCommand: `bun run audit:effect --focus ${shellQuote(sprawl.id)}`,
 			},
 		})
 	}
-	const sprawlCappedPenalty = Num.min(SCORE_POLICY.advisoryCaps.crossDomainCoupling, sprawlRawPenalty)
 
+	// Cap service hotspots and cross-domain sprawl under their shared service-complexity budget
+	// (35 + 20 = 55) so moving a service from sprawl into a saturated hotspot bucket never drops points
+	// while the per-category capped penalties still sum to advisoryTotalPenalty.
+	const combinedServiceCap = Num.sum(
+		SCORE_POLICY.advisoryCaps.serviceHotspots,
+		SCORE_POLICY.advisoryCaps.crossDomainCoupling,
+	)
+	const hotspotsCappedPenalty = Num.min(combinedServiceCap, hotspotsRawPenalty)
+	const remainingServiceCap = Num.subtract(combinedServiceCap, hotspotsCappedPenalty)
+	const sprawlCappedPenalty = Num.min(remainingServiceCap, sprawlRawPenalty)
 	const advisoryTotalPenalty = Num.sum(
 		Num.sum(directWritesCappedPenalty, hotspotsCappedPenalty),
 		sprawlCappedPenalty,
@@ -1107,6 +1133,8 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 	const bidirectionalDomainPairs = countBidirectionalDomainPairs(rawIndex.links)
 
 	// 3. Scan coverage & uncertainty: strictly separate from hard & advisory scores.
+	// Count distinct mutation sites (rawIndex.writeSites) so a single helper called by many services
+	// does not inflate write attribution coverage.
 	const repositoryTables = new Set<string>()
 	for (const write of input.writes) {
 		if (!write.owner || write.helper) continue
@@ -1116,16 +1144,16 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 		}
 	}
 
-	const totalWrites = input.writes.length
-	const unattributedList: UnattributedWriteSite[] = input.writes
-		.filter((w) => !w.owner)
-		.map((w) => ({
-			table: w.table,
-			operation: w.operation,
-			source: w.source ?? "orm",
-			file: w.file,
-			line: w.line,
-			touchesRepositoryTable: repositoryTables.has(w.table),
+	const totalWrites = rawIndex.writeSites.length
+	const unattributedList: UnattributedWriteSite[] = rawIndex.writeSites
+		.filter((site) => site.attributions.every((w) => !w.owner))
+		.map((site) => ({
+			table: site.table,
+			operation: site.operation,
+			source: site.source ?? "orm",
+			file: site.file,
+			line: site.line,
+			touchesRepositoryTable: repositoryTables.has(site.table),
 		}))
 		.sort((a, b) =>
 			firstNonZero(
@@ -1386,13 +1414,13 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 					count: serviceHotspots.length,
 					rawPenalty: hotspotsRawPenalty,
 					cappedPenalty: hotspotsCappedPenalty,
-					cap: SCORE_POLICY.advisoryCaps.serviceHotspots,
+					cap: combinedServiceCap,
 				},
 				crossDomainCoupling: {
 					count: crossDomainSprawl.length,
 					rawPenalty: sprawlRawPenalty,
 					cappedPenalty: sprawlCappedPenalty,
-					cap: SCORE_POLICY.advisoryCaps.crossDomainCoupling,
+					cap: combinedServiceCap,
 				},
 			},
 			signals: {
@@ -1535,9 +1563,16 @@ export function compareScoreReports(
 	}
 
 	// 3. Anti-gaming Layer.provide target-shift check across EVERY service in the graph
-	// (including services moved to another file within the same domain).
+	// (including unambiguous one-to-one moves across files within the same domain for both callers and targets).
 	const prevServices = new Map(baseline.trackedServices.map((s) => [s.id, s]))
 	const currServices = new Map(current.trackedServices.map((s) => [s.id, s]))
+	const prevByDomainName = new Map<string, TrackedServiceSnapshot[]>()
+	for (const svc of baseline.trackedServices) {
+		const key = `${svc.domain}#${svc.name}`
+		const list = prevByDomainName.get(key) ?? []
+		list.push(svc)
+		prevByDomainName.set(key, list)
+	}
 	const currByDomainName = new Map<string, TrackedServiceSnapshot[]>()
 	for (const svc of current.trackedServices) {
 		const key = `${svc.domain}#${svc.name}`
@@ -1545,21 +1580,34 @@ export function compareScoreReports(
 		list.push(svc)
 		currByDomainName.set(key, list)
 	}
+	const movedServiceId = new Map<string, string>()
+	for (const [id, prev] of prevServices) {
+		if (currServices.has(id)) continue
+		const key = `${prev.domain}#${prev.name}`
+		const prevGroup = prevByDomainName.get(key)
+		const currGroup = currByDomainName.get(key)
+		if (
+			prevGroup &&
+			prevGroup.length === 1 &&
+			currGroup &&
+			currGroup.length === 1 &&
+			currGroup[0] &&
+			!prevServices.has(currGroup[0].id)
+		) {
+			movedServiceId.set(id, currGroup[0].id)
+		}
+	}
 	const layerShiftedServices = new Set<string>()
 	for (const [id, prev] of prevServices) {
-		let curr = currServices.get(id)
-		if (!curr) {
-			const moved = currByDomainName.get(`${prev.domain}#${prev.name}`)
-			if (moved && moved.length === 1 && moved[0] && !prevServices.has(moved[0].id)) {
-				curr = moved[0]
-			}
-		}
+		const mappedId = movedServiceId.get(id) ?? id
+		const curr = currServices.get(mappedId)
 		if (!curr) continue
 		const currDirect = new Set(curr.directTargets)
 		const currProvOnly = new Set(curr.provisionOnlyTargets)
-		const shiftedTargets = prev.directTargets.filter(
-			(target) => !currDirect.has(target) && currProvOnly.has(target),
-		)
+		const shiftedTargets = prev.directTargets.filter((target) => {
+			const mappedTarget = movedServiceId.get(target) ?? target
+			return !currDirect.has(mappedTarget) && currProvOnly.has(mappedTarget)
+		})
 		if (shiftedTargets.length > 0) {
 			layerShiftedServices.add(id)
 			layerShiftedServices.add(curr.id)
@@ -1575,10 +1623,11 @@ export function compareScoreReports(
 		}
 	}
 
-	// Track newly added services per domain so sibling splits when a hotspot shrinks are surfaced for review.
+	// Track newly added services per domain (excluding unambiguous file moves) so sibling splits are surfaced.
+	const movedCurrIds = new Set(movedServiceId.values())
 	const addedServicesByDomain = new Map<string, string[]>()
 	for (const [id, curr] of currServices) {
-		if (prevServices.has(id)) continue
+		if (prevServices.has(id) || movedCurrIds.has(id)) continue
 		const list = addedServicesByDomain.get(curr.domain) ?? []
 		list.push(curr.name)
 		addedServicesByDomain.set(curr.domain, list)
@@ -1614,21 +1663,26 @@ export function compareScoreReports(
 				subject: curr.name,
 				detail: `${curr.name} hotspot penalty increased (${prev.penalty} -> ${curr.penalty}; ${prev.lines} -> ${curr.lines} lines, ${prev.directDeps} -> ${curr.directDeps} deps).`,
 			})
-		} else if (curr.penalty < prev.penalty && !layerShiftedServices.has(id)) {
-			improvements.push({
-				axis: "advisory",
-				kind: "service-hotspot-improved",
-				subject: curr.name,
-				detail: `${curr.name} hotspot penalty decreased (${prev.penalty} -> ${curr.penalty}; ${prev.lines} -> ${curr.lines} lines, ${prev.directDeps} -> ${curr.directDeps} deps).`,
-			})
-			const newSiblings = addedServicesByDomain.get(prev.domain)
-			if (newSiblings && newSiblings.length > 0) {
-				notes.push({
-					axis: "anti-gaming",
-					kind: "same-domain-service-added-on-shrink",
-					subject: prev.name,
-					detail: `New same-domain service(s) appeared while ${prev.name} shrank (${newSiblings.join(", ")}); verify this isolated a real lifecycle rather than moving code sideways.`,
+		} else {
+			if (curr.penalty < prev.penalty && !layerShiftedServices.has(id)) {
+				improvements.push({
+					axis: "advisory",
+					kind: "service-hotspot-improved",
+					subject: curr.name,
+					detail: `${curr.name} hotspot penalty decreased (${prev.penalty} -> ${curr.penalty}; ${prev.lines} -> ${curr.lines} lines, ${prev.directDeps} -> ${curr.directDeps} deps).`,
 				})
+			}
+			// Check for new same-domain siblings whenever a hotspot shrinks (even if its point bucket did not change).
+			if ((curr.lines < prev.lines || curr.penalty < prev.penalty) && !layerShiftedServices.has(id)) {
+				const newSiblings = addedServicesByDomain.get(prev.domain)
+				if (newSiblings && newSiblings.length > 0) {
+					notes.push({
+						axis: "anti-gaming",
+						kind: "same-domain-service-added-on-shrink",
+						subject: prev.name,
+						detail: `New same-domain service(s) appeared while ${prev.name} shrank (${newSiblings.join(", ")}); verify this isolated a real lifecycle rather than moving code sideways.`,
+					})
+				}
 			}
 		}
 	}
@@ -2120,10 +2174,16 @@ export function parseBaselineReport(raw: unknown): ParseBaselineOutcome {
 	}
 
 	if ("schemaVersion" in raw) {
-		if (typeof raw.schemaVersion !== "number" || raw.schemaVersion !== SCORE_POLICY.schemaVersion) {
+		if (typeof raw.schemaVersion !== "number" || !Number.isFinite(raw.schemaVersion)) {
 			return {
 				ok: false,
-				message: `Unsupported baseline schemaVersion ${String(raw.schemaVersion)} (expected ${SCORE_POLICY.schemaVersion}). Re-generate the baseline or pass a raw audit:effect --json report.`,
+				message: `Invalid baseline schemaVersion (expected numeric version ${SCORE_POLICY.schemaVersion}). Re-generate the baseline or pass a raw audit:effect --json report.`,
+			}
+		}
+		if (raw.schemaVersion !== SCORE_POLICY.schemaVersion) {
+			return {
+				ok: false,
+				message: `Unsupported baseline schemaVersion ${raw.schemaVersion} (expected ${SCORE_POLICY.schemaVersion}). Re-generate the baseline or pass a raw audit:effect --json report.`,
 			}
 		}
 		const decoded = decodeScoreBaseline(raw)
@@ -2234,10 +2294,10 @@ export function formatScoreReport(report: ScoreReport, displayLimit?: number): s
 		`    - Unmediated cross-domain table writes: ${plural(report.advisory.categories.directCrossDomainWrites.count, "table")} (-${report.advisory.categories.directCrossDomainWrites.cappedPenalty}/${report.advisory.categories.directCrossDomainWrites.cap} pts)`,
 	)
 	lines.push(
-		`    - Near-threshold service hotspots: ${plural(report.advisory.categories.serviceHotspots.count, "service")} (-${report.advisory.categories.serviceHotspots.cappedPenalty}/${report.advisory.categories.serviceHotspots.cap} pts)`,
+		`    - Near-threshold service hotspots: ${plural(report.advisory.categories.serviceHotspots.count, "service")} (-${report.advisory.categories.serviceHotspots.cappedPenalty} pts, shared ${report.advisory.categories.serviceHotspots.cap}-pt service cap)`,
 	)
 	lines.push(
-		`    - Broad cross-domain sprawl: ${plural(report.advisory.categories.crossDomainCoupling.count, "service")} (-${report.advisory.categories.crossDomainCoupling.cappedPenalty}/${report.advisory.categories.crossDomainCoupling.cap} pts)`,
+		`    - Broad cross-domain sprawl: ${plural(report.advisory.categories.crossDomainCoupling.count, "service")} (-${report.advisory.categories.crossDomainCoupling.cappedPenalty} pts, shared ${report.advisory.categories.crossDomainCoupling.cap}-pt service cap)`,
 	)
 	lines.push(
 		`    - Exempted collaboration/coordinators (0 pts): ${plural(report.advisory.context.sameDomainSharedTables, "same-domain shared table")}, ${plural(report.advisory.context.helperMediatedCrossDomainTables, "shared/owner-mediated cross-domain table")}, ${plural(report.advisory.context.retainedCoordinators.length, "cohesive/read-only coordinator")}`,

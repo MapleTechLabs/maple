@@ -1871,3 +1871,316 @@ test("scoring handles moved direct-storage sites, strict-split resizes, 899->900
 		emptyFixture.cleanup()
 	}
 }, 30_000)
+
+test("scoring handles shared-write op changes, third-domain private helpers, shell quoting, shared service cap, distinct write-site coverage, moved targets, flat-bucket shrink siblings, and nonnumeric schemaVersion", () => {
+	// 1. Changing a non-owner shared-write from update -> deleteFrom on the same table keeps the same finding identity.
+	const repoFile = "packages/backend/src/services/orders/OrderRepository.ts"
+	const billingFile = "packages/backend/src/services/billing/BillingService.ts"
+	const swGraph = Graph.directed<Service, Access>((draft) => {
+		Graph.addNode(draft, makeServiceNode(repoFile, "OrderRepository", 120))
+		Graph.addNode(draft, makeServiceNode(billingFile, "BillingService", 120))
+	})
+	const swUpdate = scoreReport({
+		files: 2,
+		graph: swGraph,
+		consumers: [],
+		writes: [
+			{
+				file: repoFile,
+				line: 20,
+				table: "Orders",
+				operation: "insertInto",
+				owner: `${repoFile}#OrderRepository`,
+				source: "orm",
+			},
+			{
+				file: billingFile,
+				line: 40,
+				table: "Orders",
+				operation: "update",
+				owner: `${billingFile}#BillingService`,
+				source: "orm",
+			},
+		],
+	})
+	const swDelete = scoreReport({
+		files: 2,
+		graph: swGraph,
+		consumers: [],
+		writes: [
+			{
+				file: repoFile,
+				line: 20,
+				table: "Orders",
+				operation: "insertInto",
+				owner: `${repoFile}#OrderRepository`,
+				source: "orm",
+			},
+			{
+				file: billingFile,
+				line: 45,
+				table: "Orders",
+				operation: "deleteFrom",
+				owner: `${billingFile}#BillingService`,
+				source: "orm",
+			},
+		],
+	})
+	expect(compareScoreReports(swUpdate, swDelete, "update.json").verdict).toBe("unchanged")
+
+	// 2. Moving a private helper into an unrelated third domain (not an owner domain, not shared) does NOT clear the advisory.
+	const intFile = "packages/backend/src/services/integrations/IntWriter.ts"
+	const billFile = "packages/backend/src/services/billing/BillWriter.ts"
+	const thirdDomainHelper = "packages/backend/src/services/org/unrelated-helper.ts"
+	const thirdHelperGraph = Graph.directed<Service, Access>((draft) => {
+		Graph.addNode(draft, makeServiceNode(intFile, "IntWriter", 100))
+		Graph.addNode(draft, makeServiceNode(billFile, "BillWriter", 100))
+	})
+	const thirdHelperReport = scoreReport({
+		files: 3,
+		graph: thirdHelperGraph,
+		consumers: [],
+		writes: [
+			{
+				file: billFile,
+				line: 20,
+				table: "Invoices",
+				operation: "insertInto",
+				owner: `${billFile}#BillWriter`,
+				source: "orm",
+			},
+			{
+				file: thirdDomainHelper,
+				line: 15,
+				table: "Invoices",
+				operation: "update",
+				owner: `${intFile}#IntWriter`,
+				helper: "privateHelperInOrg",
+				source: "orm",
+			},
+		],
+	})
+	expect(thirdHelperReport.advisory.categories.directCrossDomainWrites.count).toBe(1)
+
+	// Conversely, an owner-domain helper (where the owner domain writes via its own local helpers, as in backend/status-pages) IS mediated.
+	const statusSvcFile = "packages/backend/src/services/status-pages/StatusPagesService.ts"
+	const alertSvcFile = "packages/backend/src/services/alerts/AlertLifecycle.ts"
+	const ownerHelperFile = "packages/backend/src/services/status-pages/auto-incidents.ts"
+	const ownerHelperGraph = Graph.directed<Service, Access>((draft) => {
+		Graph.addNode(draft, makeServiceNode(statusSvcFile, "StatusPagesService", 120))
+		Graph.addNode(draft, makeServiceNode(alertSvcFile, "AlertLifecycle", 120))
+	})
+	const ownerHelperReport = scoreReport({
+		files: 3,
+		graph: ownerHelperGraph,
+		consumers: [],
+		writes: [
+			{
+				file: statusSvcFile,
+				line: 40,
+				table: "StatusPageIncidents",
+				operation: "insertInto",
+				owner: `${statusSvcFile}#StatusPagesService`,
+				helper: "makeIncidentManagement",
+				source: "orm",
+			},
+			{
+				file: ownerHelperFile,
+				line: 205,
+				table: "StatusPageIncidents",
+				operation: "insertInto",
+				owner: `${alertSvcFile}#AlertLifecycle`,
+				helper: "openForFlowComponent",
+				source: "orm",
+			},
+		],
+	})
+	expect(ownerHelperReport.advisory.categories.directCrossDomainWrites.count).toBe(0)
+	expect(ownerHelperReport.advisory.context.helperMediatedCrossDomainTables).toBe(1)
+
+	// 3. Follow-up inspect commands quote dynamic arguments containing spaces.
+	const spacedFile = "packages/backend/src/services/org/Large Service.ts"
+	const spacedGraph = Graph.directed<Service, Access>((draft) => {
+		Graph.addNode(draft, makeServiceNode(spacedFile, "Huge", 960))
+	})
+	const spacedReport = scoreReport({ files: 1, graph: spacedGraph, consumers: [], writes: [] })
+	expect(spacedReport.reasons[0]?.evidence.followUpCommand).toBe(
+		`bun run audit:effect --focus '${spacedFile}#Huge'`,
+	)
+
+	// 4. Moving a service from 7-dep sprawl into an already-saturated hotspot bucket (>= 35 pts) never raises advisory score.
+	const makeSaturatedGraph = (moverDeps: number) =>
+		Graph.directed<Service, Access>((draft) => {
+			const extDomains = ["alerts", "billing", "auth", "cost", "slos", "uptime"]
+			const extNodes = extDomains.map((d, i) => {
+				const f = `packages/backend/src/services/${d}/Ext${i}.ts`
+				return {
+					id: `${f}#Ext${i}`,
+					node: Graph.addNode(draft, makeServiceNode(f, `Ext${i}`, 40)),
+				}
+			})
+			const localNodes = Array.from({ length: 4 }, (_, i) => {
+				const f = `packages/backend/src/services/integrations/Loc${i}.ts`
+				return {
+					id: `${f}#Loc${i}`,
+					node: Graph.addNode(draft, makeServiceNode(f, `Loc${i}`, 40)),
+				}
+			})
+			// 8 existing high-penalty hotspots (each 960L + 8 deps across 6 external domains -> >= 5 pts each => >= 40 pts raw).
+			for (let h = 0; h < 8; h++) {
+				const hf = `packages/backend/src/services/integrations/Hot${h}.ts`
+				const hn = Graph.addNode(draft, makeServiceNode(hf, `Hot${h}`, 960))
+				for (const target of [...extNodes, localNodes[0]!, localNodes[1]!]) {
+					Graph.addEdge(draft, hn, target.node, {
+						file: hf,
+						line: 20,
+						via: "yield*",
+						target: target.id,
+					})
+				}
+			}
+			// Mover: 520L with 6 external domains + (moverDeps - 6) local deps.
+			const moverFile = "packages/backend/src/services/integrations/Mover.ts"
+			const mover = Graph.addNode(draft, makeServiceNode(moverFile, "Mover", 520))
+			const targets = [...extNodes, ...localNodes.slice(0, moverDeps - extNodes.length)]
+			for (let i = 0; i < targets.length; i++) {
+				Graph.addEdge(draft, mover, targets[i]!.node, {
+					file: moverFile,
+					line: 10 + i,
+					via: "yield*",
+					target: targets[i]!.id,
+				})
+			}
+		})
+	const satBefore = scoreReport({ files: 20, graph: makeSaturatedGraph(7), consumers: [], writes: [] })
+	const satAfter = scoreReport({ files: 20, graph: makeSaturatedGraph(8), consumers: [], writes: [] })
+	expect(satAfter.scores.advisory).toBeLessThanOrEqual(satBefore.scores.advisory)
+	expect(
+		satBefore.advisory.categories.directCrossDomainWrites.cappedPenalty +
+			satBefore.advisory.categories.serviceHotspots.cappedPenalty +
+			satBefore.advisory.categories.crossDomainCoupling.cappedPenalty,
+	).toBe(satBefore.advisory.totalPenalty)
+	expect(
+		satAfter.advisory.categories.directCrossDomainWrites.cappedPenalty +
+			satAfter.advisory.categories.serviceHotspots.cappedPenalty +
+			satAfter.advisory.categories.crossDomainCoupling.cappedPenalty,
+	).toBe(satAfter.advisory.totalPenalty)
+
+	// 5. Coverage counts distinct writeSites so 16 callers of 1 helper mutation + 4 unattributed sites -> 1/5 (20%, low confidence, review).
+	const sharedHelperFile = "packages/backend/src/services/org/shared-write.ts"
+	const covWrites: Write[] = []
+	const covGraph = Graph.directed<Service, Access>((draft) => {
+		for (let i = 0; i < 16; i++) {
+			const f = `packages/backend/src/services/org/Caller${i}.ts`
+			Graph.addNode(draft, makeServiceNode(f, `Caller${i}`, 60))
+			covWrites.push({
+				file: sharedHelperFile,
+				line: 10,
+				offset: 120,
+				table: "AuditLog",
+				operation: "insertInto",
+				owner: `${f}#Caller${i}`,
+				helper: "writeAuditLog",
+				source: "orm",
+			})
+		}
+	})
+	for (let i = 0; i < 4; i++) {
+		covWrites.push({
+			file: `packages/backend/src/services/org/unattributed-${i}.ts`,
+			line: 20 + i,
+			table: "OtherTable",
+			operation: "update",
+			source: "orm",
+		})
+	}
+	const covReport = scoreReport({ files: 21, graph: covGraph, consumers: [], writes: covWrites })
+	expect(covReport.coverage.totalWrites).toBe(5)
+	expect(covReport.coverage.attributedWrites).toBe(1)
+	expect(covReport.coverage.unattributedWrites).toBe(4)
+	expect(covReport.coverage.confidence).toBe("low")
+	expect(covReport.action).toBe("review")
+
+	// 6. Moving a dependency target to another file in the same domain while shifting caller direct -> Layer.provide is caught.
+	const callerFile = "packages/backend/src/services/integrations/Caller.ts"
+	const oldTargetFile = "packages/backend/src/services/org/OldTarget.ts"
+	const newTargetFile = "packages/backend/src/services/org/NewTarget.ts"
+	const movedBeforeGraph = Graph.directed<Service, Access>((draft) => {
+		const caller = Graph.addNode(draft, makeServiceNode(callerFile, "Caller", 120))
+		const target = Graph.addNode(draft, makeServiceNode(oldTargetFile, "TargetService", 80))
+		Graph.addEdge(draft, caller, target, {
+			file: callerFile,
+			line: 15,
+			via: "yield*",
+			target: `${oldTargetFile}#TargetService`,
+		})
+	})
+	const movedAfterGraph = Graph.directed<Service, Access>((draft) => {
+		Graph.addNode(draft, makeServiceNode(callerFile, "Caller", 120))
+		Graph.addNode(draft, makeServiceNode(newTargetFile, "TargetService", 80))
+	})
+	const movedBefore = scoreReport({ files: 2, graph: movedBeforeGraph, consumers: [], writes: [] })
+	const movedAfter = scoreReport({
+		files: 2,
+		graph: movedAfterGraph,
+		consumers: [],
+		writes: [],
+		provisions: [
+			{
+				file: callerFile,
+				line: 40,
+				source: `${callerFile}#Caller`,
+				target: `${newTargetFile}#TargetService`,
+				via: "Layer.provide",
+			},
+		],
+	})
+	expect(
+		compareScoreReports(movedBefore, movedAfter, "moved.json").regressions.some(
+			(r) => r.axis === "anti-gaming" && r.kind === "layer-provision-shift",
+		),
+	).toBe(true)
+
+	// 7. Hotspot shrinking within the same 1-pt penalty bucket (945 -> 905 lines, 0 deps) still emits sibling review note.
+	const makeFlatBucketGraph = (lines: number, withSibling: boolean) =>
+		Graph.directed<Service, Access>((draft) => {
+			Graph.addNode(draft, makeServiceNode(intFile, "IntWriter", lines))
+			if (withSibling) {
+				Graph.addNode(
+					draft,
+					makeServiceNode(
+						"packages/backend/src/services/integrations/IntSibling.ts",
+						"IntSibling",
+						80,
+					),
+				)
+			}
+		})
+	const flatBefore = scoreReport({
+		files: 2,
+		graph: makeFlatBucketGraph(945, false),
+		consumers: [],
+		writes: [],
+	})
+	const flatAfter = scoreReport({
+		files: 3,
+		graph: makeFlatBucketGraph(905, true),
+		consumers: [],
+		writes: [],
+	})
+	expect(flatBefore.advisory.signals.serviceHotspots[0]?.penalty).toBe(
+		flatAfter.advisory.signals.serviceHotspots[0]?.penalty,
+	)
+	expect(
+		compareScoreReports(flatBefore, flatAfter, "flat.json").notes.some(
+			(n) => n.axis === "anti-gaming" && n.kind === "same-domain-service-added-on-shrink",
+		),
+	).toBe(true)
+
+	// 8. Nonnumeric schemaVersion (including null-prototype / broken toString object) returns { ok: false } without throwing.
+	const badSchemaResult = parseBaselineReport({ schemaVersion: { toString: null } })
+	expect(badSchemaResult.ok).toBe(false)
+	if (!badSchemaResult.ok) {
+		expect(badSchemaResult.message).toContain("Invalid baseline schemaVersion")
+	}
+})
