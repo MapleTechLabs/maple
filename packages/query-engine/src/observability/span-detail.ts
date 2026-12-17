@@ -2,11 +2,15 @@ import { Number as Num, Clock, DateTime, Effect, Option } from "effect"
 import * as CH from "../ch"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import { TRACE_LOOKUP_MAX_HOURS, locateTrace } from "./locate-trace"
+import { isMissingSpanFidelityColumns } from "../capabilities"
 
 import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "../datetime"
 import { parseProjectedAttributes, parseSpanDetailFields, type SpanDetailFields } from "@maple/query-client"
 
 const DEFAULT_RANGE_HOURS = 1
+
+const FIDELITY_FALLBACK_WARNING =
+	"traces predates its flags and dropped-count columns on this cluster; the span reads them as unknown. Apply ClickHouse schema to restore them."
 
 export interface SpanDetailInput {
 	readonly traceId: string
@@ -28,7 +32,8 @@ export interface SpanDetailInput {
 
 /**
  * One span's stored detail. The `SpanDetailFields` (events, links, scope, trace state,
- * sample rate, resource schema URL) are present when `found`.
+ * sample rate, resource schema URL, flags and dropped counts) are present when `found`.
+ * Flags and dropped counts are `null` where the row or the warehouse predates their columns.
  */
 export interface SpanDetailResult extends Partial<SpanDetailFields> {
 	readonly found: boolean
@@ -128,15 +133,33 @@ export const spanDetail = Effect.fn("Observability.spanDetail")(function* (input
 		} satisfies SpanDetailResult
 	}
 
-	const lookup = (bounded: boolean) =>
+	const read = (bounded: boolean, fidelity: boolean) =>
 		executor.compiledQueryFirst(
 			CH.compile(
-				CH.spanDetailQuery({ traceId: input.traceId, spanId: input.spanId, narrowByTime: bounded }),
+				CH.spanDetailQuery({
+					traceId: input.traceId,
+					spanId: input.spanId,
+					narrowByTime: bounded,
+					fidelity,
+				}),
 				bounded
 					? { orgId: executor.orgId, startTime: range.startTime, endTime: range.endTime }
 					: { orgId: executor.orgId },
 			),
 			{ profile: "discovery", context: "spanDetail" },
+		)
+	// A cluster below migration 0085 has no flags or dropped counts: the same span without them.
+	const lookup = (bounded: boolean) =>
+		read(bounded, true).pipe(
+			Effect.catchIf(isMissingSpanFidelityColumns, () =>
+				Effect.gen(function* () {
+					yield* Effect.logWarning(FIDELITY_FALLBACK_WARNING).pipe(
+						Effect.annotateLogs({ orgId: executor.orgId }),
+					)
+					yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
+					return yield* read(bounded, false)
+				}),
+			),
 		)
 	const firstRow = yield* lookup(true)
 	// A wrong hint should not hide the span: retry once unbounded. Probed bounds are the trace's own.
@@ -182,6 +205,10 @@ export const spanDetail = Effect.fn("Observability.spanDetail")(function* (input
 		traceState: detail.traceState,
 		sampleRate: detail.sampleRate,
 		resourceSchemaUrl: detail.resourceSchemaUrl,
+		flags: detail.flags,
+		droppedAttributesCount: detail.droppedAttributesCount,
+		droppedEventsCount: detail.droppedEventsCount,
+		droppedLinksCount: detail.droppedLinksCount,
 		widened,
 	} satisfies SpanDetailResult
 })

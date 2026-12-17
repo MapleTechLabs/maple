@@ -155,6 +155,10 @@ pub(crate) fn encode_traces(
                     "scope_version": scope_version,
                     "scope_attributes": scope_attrs,
                     "duration": span.end_time_unix_nano.saturating_sub(span.start_time_unix_nano),
+                    "flags": span.flags,
+                    "dropped_attributes_count": span.dropped_attributes_count,
+                    "dropped_events_count": span.dropped_events_count,
+                    "dropped_links_count": span.dropped_links_count,
                     "status_code": status_code(span.status.as_ref().map(|status| status.code).unwrap_or_default()),
                     "status_message": span.status.as_ref().map_or("", |status| status.message.as_str()),
                     "span_attributes": span_attrs,
@@ -242,8 +246,16 @@ fn encode_log_row(
     } else {
         received_unix_nano
     };
+    // What the sender observed, else the gateway, which is then the first to see the record.
+    let observed = if storable(log.observed_time_unix_nano) {
+        log.observed_time_unix_nano
+    } else {
+        received_unix_nano
+    };
     json_line(json!({
         "timestamp": format_timestamp_nano(time),
+        "observed_timestamp": format_timestamp_nano(observed),
+        "dropped_attributes_count": log.dropped_attributes_count,
         "trace_id": bytes_hex(&log.trace_id),
         "span_id": bytes_hex(&log.span_id),
         "flags": log.flags,

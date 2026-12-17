@@ -84,6 +84,7 @@ import { migration_0081_infra_rollup_k8s_semconv } from "./0081_infra_rollup_k8s
 import { migration_0082_trace_index_span_count_and_links } from "./0082_trace_index_span_count_and_links"
 import { migration_0083_dependency_edge_targets } from "./0083_dependency_edge_targets"
 import { migration_0084_metric_catalog_key_rollups } from "./0084_metric_catalog_key_rollups"
+import { migration_0085_span_log_fidelity } from "./0085_span_log_fidelity"
 import { Number as Num, Array as Arr } from "effect"
 
 /**
@@ -210,6 +211,7 @@ export const migrations: ReadonlyArray<ClickHouseMigration> = [
 	migration_0082_trace_index_span_count_and_links,
 	migration_0083_dependency_edge_targets,
 	migration_0084_metric_catalog_key_rollups,
+	migration_0085_span_log_fidelity,
 ] as const
 
 /** Highest migration `version` bundled — i.e. the schema level a fully-applied
