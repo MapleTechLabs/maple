@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DashboardTemplatePreviewKind, type PortableDashboardDocument } from "@maple/domain/http"
 import { DASHBOARD_TEMPLATES, buildTemplatePreview, listTemplateMetadata } from "./index"
+import { parseWhereClause } from "@maple/domain/where-clause"
 import { serviceWhereClause } from "./helpers"
 import type { WidgetDef } from "./types"
 import { Array as Arr, Option } from "effect"
@@ -225,7 +226,23 @@ describe("dashboard template requirements", () => {
 })
 
 describe("serviceWhereClause", () => {
-	it("escapes every quote and backslash in the service name", () => {
-		expect(serviceWhereClause('a"b\\c"\\')).toBe('service.name = "a\\"b\\\\c\\"\\\\"')
+	// The grammar has no escape character: the parser must read back the name as it was given.
+	it.each([
+		["a backslash", "a\\b"],
+		["a trailing backslash", "billing\\"],
+		["a double quote", 'a"b'],
+		["a single quote", "o'brien-api"],
+		["a space", "checkout api"],
+	])("round-trips a service name with %s through the where-clause parser", (_, name) => {
+		const parsed = parseWhereClause(serviceWhereClause(name))
+		expect(parsed.warnings).toEqual([])
+		expect(Arr.map(parsed.clauses, (clause) => [clause.key, clause.operator, clause.value])).toEqual([
+			["service.name", "=", name],
+		])
+	})
+
+	it("writes no clause for no service", () => {
+		expect(serviceWhereClause()).toBe("")
+		expect(serviceWhereClause("")).toBe("")
 	})
 })

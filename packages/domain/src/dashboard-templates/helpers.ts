@@ -13,6 +13,7 @@ import type {
 	QueryBuilderSpaceAggregation,
 } from "@maple/query-model"
 import { makeQueryDataSource } from "@maple/widgets/dashboard"
+import { quoteWhereValue } from "../where-clause"
 import type { TemplateParameterValues, WidgetDef } from "./types"
 
 /** The display half of a widget, so the shared chart presets are literal-typed. */
@@ -157,15 +158,10 @@ export function chartDisplayForMetric(aggregation: string): WidgetDisplay {
 	return CHART_DISPLAY_BAR
 }
 
-// Escape a user-supplied value before it is interpolated into a double-quoted
-// metric where-clause literal, so a value containing `"` (or `\`) can't break
-// out of the string. Metric where-clauses are ClickHouse-dialect string literals.
-export function escapeMetricStringLiteral(value: string): string {
-	return Str.replace(/[\\"]/g, "\\$&")(value)
-}
-
+// The where-clause grammar reads a quoted value as written and has no escape character, so an
+// escaped `\` or `"` would filter for a different name: `quoteWhereValue` picks the quote instead.
 export function serviceWhereClause(serviceName?: string): string {
-	return serviceName ? `service.name = "${escapeMetricStringLiteral(serviceName)}"` : ""
+	return serviceName ? `service.name = ${quoteWhereValue(serviceName)}` : ""
 }
 
 export function combineWhere(...clauses: Array<string | undefined>): string {
