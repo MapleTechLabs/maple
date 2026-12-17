@@ -173,6 +173,25 @@ const only = (statements: ReadonlyArray<string>) => {
 }
 const rootList = () => only(Arr.filter(seen, isRootList))
 
+describe("search_traces paging", () => {
+	it("offers the last supported offset and stops before the next request would be clamped", async () => {
+		const before = await search({ service: "paging-limit", offset: 9_999, limit: 1 })
+		expect(
+			Schema.decodeUnknownSync(SearchTracesOutput)(before.structuredContent).pagination?.nextOffset,
+		).toBe(10_000)
+		expect(markdown(before)).toContain("offset=10000")
+
+		const last = await search({ service: "paging-limit", offset: 10_000, limit: 1 })
+		expect(Schema.decodeUnknownSync(SearchTracesOutput)(last.structuredContent).pagination).toEqual({
+			offset: 10_000,
+			limit: 1,
+			hasMore: true,
+		})
+		expect(markdown(last)).toContain("Narrow the time range")
+		expect(markdown(last)).not.toContain("offset=10001")
+	})
+})
+
 describe("search_traces span kind and status", () => {
 	it("filters the entry span by kind and status code, in any casing", async () => {
 		const result = await search({ service: "kind-status", span_kind: "CLIENT", status_code: "Error" })

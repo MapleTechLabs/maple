@@ -35,16 +35,8 @@ export function registerGetDashboardTool(server: McpToolRegistrar) {
 					// `update_dashboard`'s `dashboard_json` and the incremental widget tools.
 					tags: dashboard.tags ? [...dashboard.tags] : [],
 					timeRange: dashboard.timeRange,
-					widgets: Arr.map(dashboard.widgets, (w) => ({
-						id: w.id,
-						visualization: w.visualization,
-						dataSource: w.dataSource,
-						display: w.display,
-						layout: w.layout,
-						// Only present when the widget is pinned to its own window; the absence
-						// means "follows the dashboard range", so it must not become `undefined`.
-						...(w.timeRange ? { timeRange: w.timeRange } : undefined),
-					})),
+					...(dashboard.sections ? { sections: dashboard.sections } : undefined),
+					widgets: dashboard.widgets,
 					createdAt: dashboard.createdAt,
 					updatedAt: dashboard.updatedAt,
 				},

@@ -16,10 +16,12 @@
 		"review:checklist": "bun scripts/pr-review-checklist.ts",
 		"review:signal": "bun scripts/pr-review-signal.ts",
 		"mcp:docs": "bun run scripts/generate-dashboard-skill.ts",
+		"mcp:app:test": "bun run mcp:app --check && bun run mcp:app --demo && node --test mcp-app/verify.mjs",
+		"mcp:app": "bun run scripts/build-mcp-app.ts",
 		"mcp:tools": "bun run scripts/generate-mcp-tool-descriptors.ts",
 		"measure-tokens": "bun run scripts/measure-token-cost.ts",
 		"test": "vitest run",
-		"typecheck": "tsrs --noEmit && tsrs --noEmit -p scripts/tsconfig.json"
+		"typecheck": "tsrs --noEmit && tsrs --noEmit -p scripts/tsconfig.json && tsrs --noEmit -p mcp-app/tsconfig.json"
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",
@@ -46,6 +48,7 @@
 		"@cloudflare/workers-types": "catalog:alchemy",
 		"@effect/vitest": "catalog:effect",
 		"@maple-dev/effect-sdk": "workspace:*",
+		"@maple/grid-engine": "workspace:*",
 		"@types/node": "catalog:tooling",
 		"@yielded/agent-testing": "0.1.0-beta.193",
 		"gpt-tokenizer": "^4.1.2",

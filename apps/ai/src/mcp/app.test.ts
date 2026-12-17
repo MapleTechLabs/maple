@@ -67,7 +67,12 @@ const McpResponseBody = Schema.Struct({
 			capabilities: Schema.optionalKey(Schema.Unknown),
 			instructions: Schema.optionalKey(Schema.String),
 			structuredContent: Schema.optionalKey(Schema.Unknown),
-			tools: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.String }))),
+			contents: Schema.optionalKey(Schema.Unknown),
+			tools: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({ name: Schema.String, _meta: Schema.optionalKey(Schema.Unknown) }),
+				),
+			),
 		}),
 	),
 	error: Schema.optionalKey(Schema.Union([Schema.String, Schema.Struct({ code: Schema.Number })])),
@@ -770,6 +775,40 @@ describe("MCP HTTP authorization", () => {
 			}).toEqual({
 				status: 200,
 				hasInspectTrace: true,
+			})
+			const uri = "ui://maple/investigate-v1.html"
+			for (const name of [
+				"inspect_trace",
+				"query_data",
+				"search_logs",
+				"service_map",
+				"get_dashboard",
+				"preview_dashboard",
+				"inspect_chart_data",
+				"search_traces",
+				"find_slow_traces",
+			]) {
+				expect(
+					Option.getOrUndefined(Arr.findFirst(tools, (tool) => tool.name === name)),
+				).toMatchObject({ _meta: { ui: { resourceUri: uri } } })
+			}
+			expect(
+				Option.getOrUndefined(Arr.findFirst(tools, (tool) => tool.name === "list_services")),
+			).not.toHaveProperty("_meta.ui")
+			const resource = await handler(
+				post({ jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri } }),
+				Context.empty(),
+			)
+			expect(await readBody(resource)).toMatchObject({
+				result: {
+					contents: [
+						{
+							uri,
+							mimeType: "text/html;profile=mcp-app",
+							text: expect.stringContaining("ui/initialize"),
+						},
+					],
+				},
 			})
 		} finally {
 			await dispose()
