@@ -33,7 +33,7 @@ import {
 import type { TemplateParameterValues, WidgetDef } from "@maple/backend/dashboard-templates"
 import { validateDashboardTimeRange } from "../lib/resolve-dashboard-time-range"
 import { MAX_LIST_RANGE_SECONDS, MAX_QUERY_RANGE_SECONDS, formatRangeSeconds } from "@maple/query-engine"
-import { makeRouteDataSource } from "@maple/widgets/dashboard"
+import { makeRouteDataSource, sanitizeDashboardSections } from "@maple/widgets/dashboard"
 import { collectDocumentRenderWarnings } from "../lib/validate-widget-renderability"
 import {
 	optionalJsonText,
@@ -575,7 +575,8 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 		untrustedOutput: true,
 		phrases: ["Previewing a dashboard"],
 		handler: Effect.fn("McpTool.previewDashboard")(function* (params) {
-			const { portable, imported } = yield* prepare(params)
+			const { portable: input, imported } = yield* prepare(params)
+			const portable = sanitizeDashboardSections(input)
 			return {
 				draft: {
 					name: portable.name,

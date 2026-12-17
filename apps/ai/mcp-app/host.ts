@@ -1,6 +1,6 @@
 // The MCP Apps postMessage transport. The embedding host alone supplies
 // tool results and proxies explicit user actions. No credentials enter the view.
-import { show } from "./view"
+import { resetView, show } from "./view"
 import { main, status, type Host } from "./ui"
 
 const host: Host = {}
@@ -73,6 +73,7 @@ window.addEventListener("message", (event: MessageEvent<Message>) => {
 	}
 	if (msg.method === "ui/resource-teardown") {
 		ready = false
+		resetView()
 		size.disconnect()
 		for (const call of pending.values()) call.reject(new Error("View closed"))
 		pending.clear()
@@ -85,14 +86,14 @@ window.addEventListener("message", (event: MessageEvent<Message>) => {
 			theme(msg.params?.theme)
 			break
 		case "ui/notifications/tool-cancelled":
-			main.textContent = "Request cancelled."
+			resetView("Request cancelled.")
 			break
 		case "ui/notifications/tool-result":
 			void Promise.resolve(msg.params ?? {})
 				.then(data)
 				.then((result) => show(result, host))
 				.catch((err: unknown) => {
-					main.textContent = String(err)
+					resetView(String(err))
 				})
 			break
 	}

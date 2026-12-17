@@ -35,12 +35,20 @@ await test("Maple MCP App", async (t) => {
 							: { serverTools: {}, updateModelContext: { text: {} } },
 					},
 				})
+			if (method === "tools/call" && window.deferRead) {
+				window.deferredId = id
+				return
+			}
 			if (method === "tools/call")
 				window.tell({
 					id,
 					result: { structuredContent: { found: true, spanName: "Full span details" } },
 				})
-			if (method === "ui/update-model-context") window.tell({ id, result: {} })
+			if (method === "ui/update-model-context") {
+				if (window.rejectSelection)
+					window.tell({ id, error: { code: -32000, message: "Selection denied" } })
+				else window.tell({ id, result: {} })
+			}
 		})
 		frame.srcdoc = html
 	}, appHtml)
@@ -63,8 +71,23 @@ await test("Maple MCP App", async (t) => {
 			window.tell({ method: "ui/notifications/tool-result", params: { structuredContent: trace } }),
 		{ traceId, rootDurationMs: 12, spans: [span], logs: [] },
 	)
+	await page.evaluate(() => {
+		window.rejectSelection = true
+	})
+	await frame.getByText("Use in chat").click()
+	await frame.getByText("Error: Selection denied").waitFor()
+	await page.evaluate(() => {
+		window.rejectSelection = false
+	})
 	await frame.getByText("Use in chat").click()
 	await frame.getByText("Added to context").waitFor()
+	assert.equal(await frame.getByText("Error: Selection denied").count(), 0)
+	assert.deepEqual(
+		await page.evaluate(() => window.sent.findLast((m) => m.method === "ui/update-model-context").params),
+		{
+			content: [{ type: "text", text: `Selected Maple trace ${traceId}, span ${spanId}.` }],
+		},
+	)
 	assert.equal(await frame.locator("img").count(), 0)
 	assert.equal(await frame.locator(".bar").evaluate((b) => b.style.width), "100%")
 	await frame.getByText("Full span →").click()
@@ -73,6 +96,7 @@ await test("Maple MCP App", async (t) => {
 		name: "inspect_span",
 		arguments: { trace_id: traceId, span_id: spanId, timestamp: "2026-12-17 10:42:00" },
 	})
+	assert.equal(await frame.getByText("← Back").evaluate((b) => document.activeElement === b), true)
 	await frame.getByText("← Back").click()
 	await frame.getByText("Full span →").waitFor()
 	await page.evaluate(() =>
@@ -116,6 +140,65 @@ await test("Maple MCP App", async (t) => {
 		await frame.getByText("Full span details").waitFor()
 		assert.deepEqual(await lastCall(), { name: "inspect_trace", arguments: args })
 	}
+	await show({ traceId, timestamp: start, rootDurationMs: 12, spans: [span], logs: [] })
+	await frame.getByText(/Time-limited trace/).waitFor()
+	await frame.getByText("Search full retention").click()
+	await frame.getByText("Full span details").waitFor()
+	assert.deepEqual(await lastCall(), { name: "inspect_trace", arguments: { trace_id: traceId } })
+
+	await show({ timeRange: { start, end }, spanLevel: true, traces: [{ ...row, spanId, startTime: start }] })
+	await frame.locator(".entry summary").click()
+	await frame.getByText(spanId, { exact: true }).waitFor()
+	await frame.getByText("Full span →").click()
+	await frame.getByText("Full span details").waitFor()
+	assert.deepEqual(await lastCall(), {
+		name: "inspect_span",
+		arguments: { trace_id: traceId, span_id: spanId, timestamp: start },
+	})
+
+	// A terminal host notification must win even if an earlier read succeeds later.
+	for (const { notification, expected, theme } of [
+		{
+			notification: { method: "ui/notifications/tool-cancelled" },
+			expected: "Request cancelled.",
+			theme: "light",
+		},
+		{
+			notification: {
+				method: "ui/notifications/tool-result",
+				params: { isError: true, content: [{ type: "text", text: "Rejected" }] },
+			},
+			expected: "Error: Rejected",
+			theme: "dark",
+		},
+	]) {
+		await page.evaluate(() => {
+			window.deferRead = true
+		})
+		await show({ timeRange: { start, end }, traces: [row] })
+		await frame.locator(".entry summary").click()
+		await frame.getByText("View trace →").click()
+		await page.waitForFunction(() => window.deferredId !== undefined)
+		await page.evaluate(
+			({ notification, theme }) => {
+				window.tell(notification)
+				window.tell({
+					id: window.deferredId,
+					result: { structuredContent: { found: true, spanName: "Stale" } },
+				})
+				// Messages from this frame are ordered. Wait for the theme change to confirm delivery.
+				window.tell({ method: "ui/notifications/host-context-changed", params: { theme } })
+				window.deferredId = undefined
+				window.deferRead = false
+			},
+			{ notification, theme },
+		)
+		await frame.locator(`html[style*="${theme}"]`).waitFor()
+		assert.equal(await frame.locator("main").innerText(), expected)
+		assert.equal(await frame.locator("main").evaluate((m) => m.inert), false)
+		assert.equal(await frame.locator("#status").textContent(), "")
+	}
+
 	const query = {
 		timeRange: { start, end },
 		metric: "p95_duration",
@@ -159,8 +242,36 @@ await test("Maple MCP App", async (t) => {
 		name: "search_traces",
 		arguments: { ...scope, root_only: true, span_name: "GET /cart" },
 	})
+	await show({ ...query, queryContext: { ...query.queryContext, rootSpansOnly: true } })
+	await drill.click()
+	await frame.getByText("Full span details").waitFor()
+	assert.deepEqual(await lastCall(), {
+		name: "search_traces",
+		arguments: { ...scope, root_only: true, span_name: undefined },
+	})
+
+	await show({
+		...query,
+		result: {
+			kind: "timeseries",
+			data: [
+				{ bucket: start, series: { value: 42 } },
+				{ bucket: "2026-12-17 10:42:15", series: {} },
+				{ bucket: "2026-12-17 10:42:30", series: {} },
+				{ bucket: "2026-12-17 10:42:45", series: { value: 63 } },
+			],
+		},
+	})
+	const grouped = await frame.locator(".plot").boundingBox()
+	await page.mouse.move(grouped.x + grouped.width / 3, grouped.y + 40)
+	await page.mouse.down()
+	await page.mouse.move(grouped.x + (grouped.width * 2) / 3, grouped.y + 40)
+	await page.mouse.up()
+	await frame.getByText("No values for these series.").waitFor()
+	await frame.getByText("Reset zoom").click()
+	await frame.locator(".plot").waitFor()
 	await show({ ...query, queryContext: { source: "metrics" }, metric: "rate", unit: "bytes" })
-	await frame.locator(".readout").waitFor()
+	await frame.locator(".readout").filter({ hasText: " B/s" }).waitFor()
 	assert.match(await frame.locator(".readout").innerText(), / B\/s/)
 	assert.match(await frame.locator(".tick").first().innerText(), / B\/s/)
 	const board = {
@@ -186,14 +297,26 @@ await test("Maple MCP App", async (t) => {
 			dataSource: {},
 		})),
 	}
+	board.widgets.push({ ...board.widgets[1], id: "overlap", display: { title: "overlap" } })
 	for (const result of [{ draft: board, warnings: [] }, { dashboard: board }]) {
 		await show(result)
 		await frame.getByText("draft" in result ? /Unsaved layout/ : /Saved dashboard/).waitFor()
-		assert.deepEqual(await frame.locator(".board strong").allTextContents(), ["overview", "a", "b"])
+		assert.deepEqual(await frame.locator(".board strong").allTextContents(), [
+			"overview",
+			"a",
+			"overlap",
+			"b",
+		])
 		assert.equal(await frame.locator(".board").count(), 3)
 		await frame.getByText("Checkout · API").waitFor()
 		for (const tile of await frame.locator(".tile summary").all()) await tile.click()
-		assert.equal(await frame.locator(".tile[open]").count(), 3)
+		assert.equal(await frame.locator(".tile[open]").count(), 4)
+		const positions = await frame
+			.locator(".board")
+			.nth(1)
+			.locator(".tile")
+			.evaluateAll((tiles) => tiles.map((tile) => tile.getBoundingClientRect().toJSON()))
+		assert.ok(positions[0].bottom <= positions[1].top)
 	}
 	await page.evaluate(() => window.tell({ id: 42, method: "ui/resource-teardown", params: {} }))
 	await page.waitForFunction(() => window.sent.some((m) => m.id === 42 && m.result))

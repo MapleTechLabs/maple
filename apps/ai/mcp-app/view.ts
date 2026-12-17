@@ -1,3 +1,4 @@
+import { normalizeLayout } from "@maple/grid-engine"
 import {
 	required,
 	button,
@@ -18,7 +19,7 @@ import {
 	type Host,
 	type Output,
 } from "./ui"
-import { logs, viewTrace, waterfall } from "./trace"
+import { fullSpan, logs, viewTrace, waterfall } from "./trace"
 import { breakdown, chart, series } from "./chart"
 
 function traces(data: Output<"find_slow_traces"> | Output<"search_traces">, actions: Actions) {
@@ -42,9 +43,17 @@ function traces(data: Output<"find_slow_traces"> | Output<"search_traces">, acti
 		)
 		row.append(
 			summary,
-			fields({ services: t.services.join(", "), trace: t.traceId, error: t.errorMessage }),
+			fields({
+				services: t.services.join(", "),
+				trace: t.traceId,
+				span: t.spanId,
+				error: t.errorMessage,
+			}),
 		)
-		if (actions.open) row.append(viewTrace(actions, t.traceId, t.startTime))
+		if (actions.open) {
+			row.append(viewTrace(actions, t.traceId, t.startTime))
+			if (t.spanId) row.append(fullSpan(actions, t.traceId, t.spanId, t.startTime))
+		}
 		list.append(row)
 	}
 	box.append(list)
@@ -119,15 +128,16 @@ function dashboard(data: Output<"get_dashboard"> | Output<"preview_dashboard">, 
 	)
 	if ("draft" in data) for (const w of data.warnings) box.append(warning(w))
 	// Coordinates start over on the root canvas and on each section tab.
-	const grids = new Map<string, { title: string; grid: HTMLElement }>()
+	type Widget = (typeof board.widgets)[number]
+	const grids = new Map<string, { title: string; widgets: Widget[] }>()
 	function canvas(sectionId?: string, tabId?: string, title?: string) {
 		const key = JSON.stringify([sectionId, tabId])
 		let group = grids.get(key)
 		if (!group) {
-			group = { title: title ?? [sectionId, tabId].filter(Boolean).join(" · "), grid: div("board") }
+			group = { title: title ?? [sectionId, tabId].filter(Boolean).join(" · "), widgets: [] }
 			grids.set(key, group)
 		}
-		return group.grid
+		return group.widgets
 	}
 	canvas()
 	for (const section of board.sections ?? []) {
@@ -136,29 +146,37 @@ function dashboard(data: Output<"get_dashboard"> | Output<"preview_dashboard">, 
 			canvas(section.id, tab.id, title)
 		}
 	}
-	for (const w of board.widgets) {
-		const tile = el("details", "tile")
-		const summary = el("summary")
-		summary.append(div("muted", w.visualization), el("strong", "", w.display.title || w.id))
-		tile.style.gridColumn = `${1 + w.layout.x} / span ${w.layout.w}`
-		tile.style.gridRow = `${1 + w.layout.y} / span ${w.layout.h}`
-		tile.append(summary)
-		if ("dashboard" in data && actions.open)
-			tile.append(
-				button("Load data →", () =>
-					actions.open?.("inspect_chart_data", {
-						dashboard_id: data.dashboard.id,
-						widget_id: w.id,
-						include_points: true,
-					}),
-				),
-			)
-		tile.append(fields({ size: `${w.layout.w} × ${w.layout.h}`, source: w.dataSource }))
-		canvas(w.sectionId, w.tabId).append(tile)
-	}
-	for (const { title, grid } of grids.values()) {
-		if (grid.childElementCount === 0) continue
+	for (const w of board.widgets) canvas(w.sectionId, w.tabId).push(w)
+	for (const { title, widgets } of grids.values()) {
+		if (widgets.length === 0) continue
 		if (title) box.append(el("h3", "", title))
+		const grid = div("board")
+		const layout = normalizeLayout(
+			widgets.map(({ id, layout: { x, y, w, h } }) => ({ i: id, x, y, w, h })),
+			12,
+			"vertical",
+		)
+		for (const [index, w] of widgets.entries()) {
+			const cell = required(layout[index])
+			const tile = el("details", "tile")
+			const summary = el("summary")
+			summary.append(div("muted", w.visualization), el("strong", "", w.display.title || w.id))
+			tile.style.gridColumn = `${1 + cell.x} / span ${cell.w}`
+			tile.style.gridRow = `${1 + cell.y} / span ${cell.h}`
+			tile.append(summary)
+			if ("dashboard" in data && actions.open)
+				tile.append(
+					button("Load data →", () =>
+						actions.open?.("inspect_chart_data", {
+							dashboard_id: data.dashboard.id,
+							widget_id: w.id,
+							include_points: true,
+						}),
+					),
+				)
+			tile.append(fields({ size: `${w.layout.w} × ${w.layout.h}`, source: w.dataSource }))
+			grid.append(tile)
+		}
 		box.append(grid)
 	}
 	return box
@@ -261,12 +279,20 @@ function render(data: Result, actions: Actions, requestedPoints = false) {
 }
 
 let generation = 0
-export function show(result: unknown, host: Host) {
-	const current = ++generation
-	const history: Node[][] = []
-	const actions: Actions = {}
+// Every host result, including errors and cancellation, supersedes earlier drilldowns.
+export function resetView(message = "") {
+	generation++
+	main.inert = false
 	status.textContent = ""
-	const { read, select } = host
+	main.textContent = message
+}
+
+export function show(result: unknown, host: Host) {
+	resetView()
+	const current = generation
+	const history: Node[][] = []
+	const actions: Actions = { select: host.select }
+	const { read } = host
 	if (read)
 		actions.open = (name, args) => {
 			if (main.inert) return
@@ -287,6 +313,7 @@ export function show(result: unknown, host: Host) {
 					)
 					main.replaceChildren(back, view)
 					status.textContent = ""
+					main.inert = false
 					back.focus()
 				})
 				.catch((err: unknown) => {
@@ -296,18 +323,5 @@ export function show(result: unknown, host: Host) {
 					if (generation === current) main.inert = false
 				})
 		}
-	if (select)
-		actions.select = (b, trace, span) => {
-			b.disabled = true
-			void select(trace, span)
-				.then(() => {
-					b.textContent = "Added to context"
-				})
-				.catch((err: unknown) => {
-					b.disabled = false
-					if (generation === current) status.textContent = String(err)
-				})
-		}
-	main.inert = false
 	main.replaceChildren(render(result as Result, actions))
 }

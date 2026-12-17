@@ -1,12 +1,7 @@
 import type { McpToolOutputs } from "@maple/domain/mcp-outputs"
 
 export type Output<T extends keyof typeof McpToolOutputs> = (typeof McpToolOutputs)[T]["Type"]
-export type ReadTool =
-	| "inspect_trace"
-	| "inspect_span"
-	| "search_traces"
-	| "find_slow_traces"
-	| "inspect_chart_data"
+export type ReadTool = "inspect_trace" | "inspect_span" | "search_traces" | "inspect_chart_data"
 export type Args = Record<string, string | number | boolean | undefined>
 export interface Host {
 	read?: (name: ReadTool, args: Args) => Promise<Record<string, unknown>>
@@ -75,5 +70,5 @@ export function warning(text: string) {
 export const empty = (text: string) => div("empty", text)
 export interface Actions {
 	open?: (name: ReadTool, args: Args) => void
-	select?: (b: HTMLButtonElement, traceId: string, spanId: string) => void
+	select?: Host["select"]
 }

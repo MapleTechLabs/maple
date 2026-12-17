@@ -261,6 +261,7 @@ jobs:
                         - 'apps/ai/scripts/build-mcp-app.ts'
                         - 'apps/ai/src/mcp/resources/**'
                         - 'apps/landing/public/brand/logo/maple-mark-fired.svg'
+                        - 'lib/grid-engine/**'
 
             - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
               with:
@@ -1066,7 +1067,7 @@ jobs:
 
             - uses: ./.github/actions/setup
               with:
-                  install-filters: "@maple-dev/browser"
+                  install-filters: "@maple-dev/browser ${{ needs.changes.outputs.mcp-app == 'true' && '@maple/ai' || '' }}"
 
             - name: Read Playwright version
               id: playwright
@@ -1085,7 +1086,6 @@ jobs:
               working-directory: packages/browser
               run: bun run playwright install chromium
 
-            # The MCP bundle uses Bun and the root workspace's Playwright, with no AI server dependencies.
             - name: Check the embedded MCP app bundle and exercise it in Chromium
               if: ${{ needs.changes.outputs.mcp-app == 'true' }}
               run: bun run --cwd apps/ai mcp:app:test

@@ -75,6 +75,16 @@ export function series(
 		key.append(label("", "mark"), label(name || "Value", "clip"))
 		legend.append(key)
 	}
+	function appendReset(target: HTMLElement) {
+		if (left !== 0 || right !== data.length - 1)
+			target.append(
+				button("Reset zoom", () => {
+					left = 0
+					right = data.length - 1
+					draw()
+				}),
+			)
+	}
 	function draw() {
 		const slice = data.slice(left, right + 1)
 		const start = required(slice[0]).time,
@@ -92,6 +102,7 @@ export function series(
 			}
 		if (!Number.isFinite(high)) {
 			graph.replaceChildren(empty("No values for these series."))
+			appendReset(graph)
 			return
 		}
 		low = Math.min(0, low)
@@ -211,14 +222,7 @@ export function series(
 			anchor = undefined
 		}
 		const controls = line(label(drill ? "Click to select · Drag to zoom" : "Drag to zoom", "muted"))
-		if (left !== 0 || right !== data.length - 1)
-			controls.append(
-				button("Reset zoom", () => {
-					left = 0
-					right = data.length - 1
-					draw()
-				}),
-			)
+		appendReset(controls)
 		if (lookups) controls.append(lookup)
 		graph.replaceChildren(
 			panel,
@@ -267,8 +271,6 @@ export function chart(q: Query, actions: Actions) {
 							start_time,
 							end_time,
 						}
-						if (ctx.rootSpansOnly && !ctx.spanName)
-							return () => actions.open?.("find_slow_traces", args)
 						return () =>
 							actions.open?.("search_traces", {
 								...args,

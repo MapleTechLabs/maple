@@ -30,6 +30,12 @@ export function viewTrace(actions: Actions, traceId: string, timestamp?: string)
 	)
 }
 
+export function fullSpan(actions: Actions, traceId: string, spanId: string, startTime?: string) {
+	return button("Full span →", () =>
+		actions.open?.("inspect_span", { trace_id: traceId, span_id: spanId, ...timeHint(startTime) }),
+	)
+}
+
 export function waterfall(trace: Output<"inspect_trace">, actions: Actions) {
 	const { spans, traceId } = trace
 	if (spans.length === 0) return empty("No spans returned for this trace.")
@@ -64,6 +70,15 @@ export function waterfall(trace: Output<"inspect_trace">, actions: Actions) {
 				`Partial trace · ${spans.length} spans shown${trace.rootMissing ? " · root missing" : ""}`,
 			),
 		)
+	}
+	if (trace.timestamp) {
+		const note = div("muted", "Time-limited trace. Spans separated by a day or more may be missing.")
+		if (actions.open)
+			note.append(
+				" ",
+				button("Search full retention", () => actions.open?.("inspect_trace", { trace_id: traceId })),
+			)
+		box.append(note)
 	}
 	const timeline = div("scroll waterfall")
 	const ticks = div("ticks")
@@ -106,19 +121,28 @@ export function waterfall(trace: Output<"inspect_trace">, actions: Actions) {
 			details.append(div("mono", clock(log.timestamp) + " " + log.body))
 		inspector.append(details)
 		const controls = line()
-		if (actions.open)
-			controls.append(
-				button("Full span →", () =>
-					actions.open?.("inspect_span", {
-						trace_id: traceId,
-						span_id: span.spanId,
-						...timeHint(span.startTime),
-					}),
-				),
+		if (actions.open) controls.append(fullSpan(actions, traceId, span.spanId, span.startTime))
+		const share = actions.select
+		if (share) {
+			const feedback = label("", "bad")
+			feedback.setAttribute("role", "status")
+			const add = button(
+				"Use in chat",
+				() => {
+					feedback.textContent = ""
+					add.disabled = true
+					void share(traceId, span.spanId)
+						.then(() => {
+							add.textContent = "Added to context"
+						})
+						.catch((err: unknown) => {
+							add.disabled = false
+							feedback.textContent = String(err)
+						})
+				},
+				"primary",
 			)
-		if (actions.select) {
-			const add = button("Use in chat", () => actions.select?.(add, traceId, span.spanId), "primary")
-			controls.append(add)
+			controls.append(feedback, add)
 		}
 		if (controls.childElementCount > 0) inspector.append(controls)
 	}

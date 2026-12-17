@@ -61,7 +61,7 @@ describe("read-only API key over MCP", () => {
 		}).pipe(Effect.provideService(CurrentMcpTenant, tenant(true))),
 	)
 
-	it.effect("keeps section and tab membership on dashboard previews", () =>
+	it.effect("defaults missing tab membership to the first tab on dashboard previews", () =>
 		Effect.gen(function* () {
 			const sections = [{ id: "s1", title: "Checkout", tabs: [{ id: "t1", title: "API" }] }]
 			const result = yield* call("preview_dashboard", {
@@ -74,7 +74,6 @@ describe("read-only API key over MCP", () => {
 						{
 							id: "w1",
 							sectionId: "s1",
-							tabId: "t1",
 							visualization: "stat",
 							dataSource: { kind: "raw_sql", sql: "SELECT 1" },
 							display: {},
