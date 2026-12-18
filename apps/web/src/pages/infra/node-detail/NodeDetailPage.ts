@@ -75,18 +75,31 @@ const scopeOf = (props: NodeDetailProps) => ({
 	clusterName: props.search.cluster,
 })
 
+const resolvedClusterOf = (
+	props: NodeDetailProps,
+	summary: AsyncResult.AsyncResult<{ readonly clusterName?: string | undefined } | null, unknown>,
+): Option.Option<string | undefined> =>
+	props.search.cluster !== undefined
+		? Option.some(props.search.cluster)
+		: AsyncResult.isInitial(summary)
+			? Option.none()
+			: Option.some(AsyncResult.isSuccess(summary) ? summary.value?.clusterName : undefined)
+
 const seriesArgs = (
 	props: NodeDetailProps,
 	window: AsyncResult.AsyncResult<
 		{ readonly window: Readonly<{ startTime: string; endTime: string }> },
 		unknown
 	>,
+	summary: AsyncResult.AsyncResult<{ readonly clusterName?: string | undefined } | null, unknown>,
 	metric: NodeMetric,
-) =>
-	AsyncResult.isSuccess(window)
+) => {
+	const cluster = resolvedClusterOf(props, summary)
+	return AsyncResult.isSuccess(window) && Option.isSome(cluster)
 		? {
 				orgId: props.context.orgId,
-				...scopeOf(props),
+				nodeName: props.nodeName,
+				clusterName: cluster.value,
 				metric,
 				...window.value.window,
 				bucketSeconds: bucketSecondsForRange(
@@ -95,6 +108,7 @@ const seriesArgs = (
 				),
 			}
 		: undefined
+}
 
 const NodeDetailDef = Html.component({
 	name: "NodeDetailPage",
@@ -116,39 +130,43 @@ const NodeDetailDef = Html.component({
 		},
 		pods: {
 			query: ListInfraPods,
-			args: ({ props, queries }) =>
-				AsyncResult.isSuccess(queries.window)
+			args: ({ props, queries }) => {
+				const cluster = resolvedClusterOf(props, queries.summary)
+				return AsyncResult.isSuccess(queries.window) && Option.isSome(cluster)
 					? {
 							orgId: props.context.orgId,
 							nodeNames: [props.nodeName],
-							...Option.match(Option.fromUndefinedOr(props.search.cluster), {
+							...Option.match(Option.fromUndefinedOr(cluster.value), {
 								onNone: () => undefined,
-								onSome: (cluster) => ({ clusters: [cluster] }),
+								onSome: (resolved) => ({ clusters: [resolved] }),
 							}),
 							...queries.window.value.window,
 							limit: NODE_PODS_LIMIT,
 						}
-					: undefined,
+					: undefined
+			},
 		},
 		cpu_utilization: {
 			query: ReadNodeSeries,
-			args: ({ props, queries }) => seriesArgs(props, queries.window, "cpu_utilization"),
+			args: ({ props, queries }) =>
+				seriesArgs(props, queries.window, queries.summary, "cpu_utilization"),
 		},
 		memory_utilization: {
 			query: ReadNodeSeries,
-			args: ({ props, queries }) => seriesArgs(props, queries.window, "memory_utilization"),
+			args: ({ props, queries }) =>
+				seriesArgs(props, queries.window, queries.summary, "memory_utilization"),
 		},
 		cpu_usage: {
 			query: ReadNodeSeries,
-			args: ({ props, queries }) => seriesArgs(props, queries.window, "cpu_usage"),
+			args: ({ props, queries }) => seriesArgs(props, queries.window, queries.summary, "cpu_usage"),
 		},
 		memory_usage: {
 			query: ReadNodeSeries,
-			args: ({ props, queries }) => seriesArgs(props, queries.window, "memory_usage"),
+			args: ({ props, queries }) => seriesArgs(props, queries.window, queries.summary, "memory_usage"),
 		},
 		uptime: {
 			query: ReadNodeSeries,
-			args: ({ props, queries }) => seriesArgs(props, queries.window, "uptime"),
+			args: ({ props, queries }) => seriesArgs(props, queries.window, queries.summary, "uptime"),
 		},
 		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },
 		themeColors: { query: ReadThemeColors, args: () => ({ tokens: INFRA_CHART_TOKENS }) },

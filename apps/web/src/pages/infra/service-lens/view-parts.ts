@@ -230,6 +230,9 @@ export const PodDistribution = <M>(
 						.key(key)
 						.children(
 							Typography(h, { tone: "foreground" }).children(node),
+							...(cluster
+								? [Typography(h, { tone: "muted" }).children("cluster ", cluster)]
+								: []),
 							Typography(h, { tone: "muted" }).children(countLabel(count, "pod")),
 							Typography(h, { tone: "muted", numeric: true }).children(
 								"worst ",

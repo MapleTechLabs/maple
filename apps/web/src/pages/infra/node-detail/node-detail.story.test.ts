@@ -62,16 +62,23 @@ const navigatedTo = (s: Steps): string => {
 }
 
 describe("kubernetes node", () => {
-	it("reads the summary, the node's pods (200) and every stacked metric strip in the window", () =>
+	it("scopes pods and metric strips to the summary cluster when ?cluster= is omitted", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* shown()
 					assert.deepInclude(argsOf(s, "summary"), { nodeName: NODE_NAME, ...WINDOW })
-					assert.deepInclude(argsOf(s, "pods"), { nodeNames: [NODE_NAME], limit: 200 })
-					assert.notProperty(argsOf(s, "pods"), "clusters")
+					assert.deepInclude(argsOf(s, "pods"), {
+						nodeNames: [NODE_NAME],
+						clusters: [SUMMARY.clusterName],
+						limit: 200,
+					})
 					Arr.forEach(METRICS, (metric) =>
-						assert.deepInclude(argsOf(s, metric), { nodeName: NODE_NAME, metric }),
+						assert.deepInclude(argsOf(s, metric), {
+							nodeName: NODE_NAME,
+							clusterName: SUMMARY.clusterName,
+							metric,
+						}),
 					)
 				}),
 			),
@@ -143,11 +150,7 @@ describe("kubernetes node", () => {
 						nodeDetailFixtureProps("org_acme", {}),
 					)
 					s.loaded("window", WINDOW_ANSWER)
-					s.keepPending("summary")
-						.keepPending("pods")
-						.keepPending("chartRuntime")
-						.keepPending("themeColors")
-					Arr.forEach(METRICS, (metric) => s.keepPending(metric))
+					s.keepPending("summary").keepPending("chartRuntime").keepPending("themeColors")
 					s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
 					s.expect(Locator.text("No metrics arrived for this node", { exact: false })).toHaveCount(
 						0,
