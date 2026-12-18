@@ -8,7 +8,7 @@ import {
 	type SmartAlertsShadowDecisionRow,
 } from "@maple/db/tables"
 import { SmartAlertsShadowPersistenceError } from "@maple/domain/http"
-import { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
+import { SmartAlertsShadowDecisionKind, type SmartAlertsEvidence } from "@maple/domain/smart-alerts-shadow"
 import type { AlertDestinationId, OrgId, UserId } from "@maple/primitives"
 import {
 	Array as Arr,
@@ -34,6 +34,8 @@ export interface SmartAlertsShadowReportEvent {
 	readonly decision: SmartAlertsShadowDecisionKind
 	readonly service: string
 	readonly reason: string
+	/** What the worker measured; null from a worker that sends none. */
+	readonly evidence?: SmartAlertsEvidence | null
 }
 
 /** One tick of the shadow worker for an org: where it got to and what it decided on the way. */
@@ -142,6 +144,35 @@ const decodeDecision = Schema.decodeUnknownSync(SmartAlertsShadowDecisionKind)
 /** Postgres text cannot hold NUL, and one such name must not fail every retry of its report. */
 const storable = Str.replaceAll("\u0000", "")
 
+/**
+ * Neither can jsonb, nor an escaped lone surrogate, which a text column only ever sees as U+FFFD.
+ * Text left empty drops its field, and an empty metric the evidence, never the decision.
+ */
+const storableJsonText = (text: string): Option.Option<string> =>
+	Option.liftPredicate(
+		Str.replace(
+			/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+			"\uFFFD",
+		)(storable(text)),
+		Str.isNonEmpty,
+	)
+
+const storableEvidence = (evidence: SmartAlertsEvidence | null): SmartAlertsEvidence | null => {
+	if (evidence === null) return null
+	const { target, ...rest } = evidence
+	return Option.match(storableJsonText(evidence.metric), {
+		onNone: () => null,
+		onSome: (metric) => ({
+			...rest,
+			metric,
+			...Option.match(Option.flatMap(Option.fromUndefinedOr(target), storableJsonText), {
+				onNone: () => undefined,
+				onSome: (text) => ({ target: text }),
+			}),
+		}),
+	})
+}
+
 /** The oldest minute still kept. Reads apply it too: an org that stopped reporting is never pruned. */
 const oldestKeptMinute = Effect.map(Clock.currentTimeMillis, (now) =>
 	Num.subtract(now, SMART_ALERTS_SHADOW_RETENTION_MS),
@@ -182,6 +213,7 @@ export class SmartAlertsShadowService extends Context.Service<
 										decision: event.decision,
 										service: storable(event.service),
 										reason: storable(event.reason),
+										evidenceJson: storableEvidence(event.evidence ?? null),
 										version: report.version,
 										recordedAt: now,
 										notifiedAt: null,

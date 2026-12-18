@@ -4,6 +4,7 @@ import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
 import { OrgId, UserId } from "@maple/domain/http"
 import {
 	SMART_ALERTS_SHADOW_WARMUP_MINUTES,
+	SmartAlertsEvidence,
 	SmartAlertsShadowDecisionKind,
 } from "@maple/domain/smart-alerts-shadow"
 import { Env } from "@maple/backend/platform/Env"
@@ -27,8 +28,8 @@ const orgField = Schema.String.check(Schema.isPattern(/^org_[A-Za-z0-9]{1,100}$/
 const MAX_REPORT_EVENTS = 100
 const MAX_REPORT_TEXT = 200
 // A JSON escape (`\u0001`, or any non-ASCII character from an ASCII-only encoder) is six bytes
-// per code unit: a full report of them is about 245 KB, so every valid one fits.
-const MAX_BODY_BYTES = 262144
+// per code unit: a full report of them, evidence included, is about 410 KB, so every valid one fits.
+const MAX_BODY_BYTES = 524288
 /**
  * How long a stored report waits on its sends. The worker gives a request 45 seconds, and one
  * that answers later is sent again; a pass that ran this long is picked up by the next report.
@@ -52,13 +53,14 @@ const decode = Schema.decodeUnknownEffect(
 				through: integer,
 				warmup: integer.check(Schema.isLessThanOrEqualTo(SMART_ALERTS_SHADOW_WARMUP_MINUTES)),
 				version: Schema.String.check(Schema.isPattern(/^[0-9A-Za-z.-]{1,40}$/)),
-				// [minute, decision, service, reason]
+				// [minute, decision, service, reason, evidence?]
 				events: Schema.Array(
 					Schema.Tuple([
 						integer,
 						SmartAlertsShadowDecisionKind,
 						Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_REPORT_TEXT)),
 						Schema.String.check(Schema.isMaxLength(MAX_REPORT_TEXT)),
+						Schema.optionalKey(SmartAlertsEvidence),
 					]),
 				).check(Schema.isMaxLength(MAX_REPORT_EVENTS)),
 			}),
@@ -121,11 +123,12 @@ export const shadowHandler =
 					through,
 					warmupMinutes: warmup,
 					version,
-					events: Arr.map(events, ([minute, decision, service, reason]) => ({
+					events: Arr.map(events, ([minute, decision, service, reason, evidence]) => ({
 						minute,
 						decision,
 						service,
 						reason,
+						evidence: evidence ?? null,
 					})),
 				}).pipe(Effect.mapError(() => "report"))
 				// Every report sends what is still unsent, so one that fails here goes out a minute on.

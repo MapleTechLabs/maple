@@ -105,7 +105,7 @@ const outboundError = (extra: {
 describe("chat alert blocks", () => {
 	it("is the alert card: title, summary, severity and group, chart, links, footer", () => {
 		const card = cardOf(buildChatAlertBlocks(inputFor()))
-		assert.strictEqual(card.title, "\u{1F6A8} Checkout error rate — Triggered")
+		assert.strictEqual(card.title, "\u{1F6A8} Checkout error rate: Triggered")
 		assert.strictEqual(card.color, "#e01e5a")
 		assert.include(card.summary, "**Error Rate** is **8%**")
 		assert.deepStrictEqual(

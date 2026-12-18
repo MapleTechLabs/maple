@@ -15,7 +15,7 @@ const token = (value: string) => value as ChatActionToken
 const alert = (overrides: Partial<ChatAlertBlock> = {}): ChatAlertBlock => ({
 	kind: "alert",
 	color: "#e01e5a",
-	title: "\u{1F6A8} High error rate — Triggered",
+	title: "\u{1F6A8} High error rate: Triggered",
 	summary: "**Error Rate** is **49.7%** — above the 5% threshold, measured over the last 5m.",
 	fields: [
 		{ label: "Severity", value: "\u{1F534} Critical" },
@@ -337,7 +337,7 @@ describe("renderDiscordMessage", () => {
 		expect(payload.content).toBe("")
 		expect(payload.embeds).toEqual([
 			{
-				title: "\u{1F6A8} High error rate — Triggered",
+				title: "\u{1F6A8} High error rate: Triggered",
 				url: "https://app.maple.dev/alerts/1",
 				color: 0xe01e5a,
 				description:

@@ -3,7 +3,7 @@ import { replaceWith } from "@maple/strings"
 import { alertsSignatureOf, buildSummaryLine } from "../../AlertDeliveryDispatch"
 import {
 	alertAccentColor,
-	displayGroup,
+	groupFieldOf,
 	eventTypeEmoji,
 	formatAlertHeadline,
 	formatSeverityLabel,
@@ -66,7 +66,7 @@ const deliveryUrl = (webhookUrl: string, requestId: string): string =>
 const buildGoogleChatMessage = (input: RenderInput<Config>) => {
 	const { context, templated, linkUrl, chatUrl, productName } = input
 	const accent = alertAccentColor(context.eventType, context.severity)
-	const group = displayGroup(context)
+	const group = groupFieldOf(context)
 	const title = templated?.title ?? `${eventTypeEmoji(context.eventType)} ${formatAlertHeadline(context)}`
 	const lead = templated
 		? markdownToCardHtml(truncate(templated.body, MAX_TEMPLATED_BODY_CHARS))
