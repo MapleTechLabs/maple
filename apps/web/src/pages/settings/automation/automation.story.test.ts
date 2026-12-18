@@ -19,6 +19,11 @@ import {
 } from "./AutomationTab"
 import * as fx from "./fixture-automation"
 import {
+	ErrorNotifications,
+	ErrorNotificationsMessage as Notif,
+	SaveErrorNotificationPolicy,
+} from "./ErrorNotifications"
+import {
 	GroupingRules,
 	GroupingRulesMessage as Rules,
 	RefreshGroupingRules,
@@ -240,4 +245,65 @@ describe("Escalation policy", () => {
 			}),
 		),
 	)
+})
+
+describe("Error tracking notifications", () => {
+	const notifications = (grants = ADMIN) =>
+		Effect.gen(function* () {
+			const s = yield* Story.make(ErrorNotifications, {
+				orgId: "org_parity",
+				grants,
+				isKnownMember: true,
+			})
+			s.loaded("policy", fx.errorNotificationPolicy())
+			s.loaded("destinations", fx.escalationDestinations())
+			return s
+		})
+
+	it("edits environment routing rules and saves normalized environmentRoutes", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* notifications()
+				const destinations = fx.escalationDestinations()
+				const firstDest = destinations[0]?.id ?? ""
+				s.send(Notif.ClickedAddRoute())
+				s.send(Notif.ChangedRouteEnvironments({ id: "route-3", value: " staging , STAGING " }))
+				s.send(Notif.ToggledRouteDestination({ id: "route-3", destinationId: firstDest }))
+				s.send(Notif.ClickedSave()).expectExact(SaveErrorNotificationPolicy)
+				expect(argsOf(s)).toMatchObject({
+					request: {
+						enabled: true,
+						environmentRoutes: [
+							{ environments: ["qa"] },
+							{ environments: ["uat", "prod"] },
+							{ environments: ["staging"], destinationIds: [firstDest] },
+						],
+					},
+				})
+				s.resolve(SaveErrorNotificationPolicy, Notif.Saved({ policy: fx.errorNotificationPolicy() }))
+				s.resolve(ShowToast, Component.noop)
+				expect(s.model.edits).toBeNull()
+			}),
+		))
+
+	it("rejects saving an environment route with no environment names", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* notifications()
+				s.send(Notif.ClickedAddRoute())
+				s.send(Notif.ClickedSave()).expectNone()
+				expect(s.model.validationError).toContain("needs at least one environment name")
+			}),
+		))
+
+	it("forbids a member without error_policy:manage from editing or saving", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* notifications(MEMBER)
+				s.send(Notif.ToggledRegression()).expectNone()
+				s.send(Notif.ClickedAddRoute()).expectNone()
+				s.send(Notif.ClickedSave()).expectNone()
+				expect(s.model.edits).toBeNull()
+			}),
+		))
 })

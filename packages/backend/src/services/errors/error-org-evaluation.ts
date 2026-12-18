@@ -63,6 +63,11 @@ import { actorRowToDocument, ErrorActorsService } from "./ErrorActorsService"
 import { ErrorIssueWorkflowService } from "./ErrorIssueWorkflowService"
 import { IssueFixVerificationService } from "./IssueFixVerificationService"
 import { ErrorPolicyService } from "./ErrorPolicyService"
+import {
+	type ErrorEnvironmentObservation,
+	hasAnyPolicyDestinations,
+	mergeEnvironmentObservations,
+} from "./error-notification-routing"
 import { describeCause, makeErrorDatabaseExecute, makePersistenceError } from "./error-persistence"
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { SYSTEM_USER_ID, TICK_MINUTE_MS, TICK_MAX_WINDOW_MS } from "./error-tick-window"
@@ -110,6 +115,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 	const fixVerification = yield* IssueFixVerificationService
 	const defaultPolicy = policies.defaultNotificationPolicy
 	const parsePolicyDestinations = policies.parseNotificationDestinationIds
+	const parsePolicyEnvironmentRoutes = policies.parseNotificationEnvironmentRoutes
 	const warehouse = yield* WarehouseQueryService
 	const earlyPromotionsPerDay = yield* EarlyPromotionsPerDay
 	// Starts the investigation agent when an incident opens (org opt-in).
@@ -616,6 +622,108 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					},
 				)
 
+		const policyDestinations = parsePolicyDestinations(policy.destinationIdsJson)
+		const policyEnvironmentRoutes = parsePolicyEnvironmentRoutes(policy.environmentRoutesJson)
+		const needsEnvironments =
+			rows.length > 0 &&
+			policy.enabled &&
+			(policy.notifyOnFirstSeen || policy.notifyOnRegression || policy.notifyOnResolve) &&
+			hasAnyPolicyDestinations(policyDestinations, policyEnvironmentRoutes)
+
+		// Query ClickHouse for triggering deployment environments only for fingerprints that do
+		// not already have an open incident: steady-state ticks pay zero ClickHouse overhead.
+		const environmentsByHash = new Map<string, ReadonlyArray<ErrorEnvironmentObservation>>()
+		if (needsEnvironments) {
+			const allHashes = Arr.dedupe(Arr.map(rows, (row) => row.fingerprintHash))
+			const openHashes = yield* dbExecute((db) =>
+				Effect.forEach(Arr.chunksOf(allHashes, 500), (chunk) =>
+					Effect.all([
+						db.run(
+							PG.from(ErrorIssues)
+								.innerJoin(ErrorIssueStates, "state", (issue, state) =>
+									PG.and(state.orgId.eq(issue.orgId), state.issueId.eq(issue.id)),
+								)
+								.select(($) => ({ fingerprintHash: $.fingerprintHash }))
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.kind.eq("error"),
+									$.fingerprintHash.in_(...chunk),
+									$.state.openIncidentId.isNotNull(),
+								]),
+						),
+						db.run(
+							PG.from(ErrorIssueFingerprints)
+								.innerJoin(ErrorIssueStates, "state", (alias, state) =>
+									PG.and(state.orgId.eq(alias.orgId), state.issueId.eq(alias.issueId)),
+								)
+								.select(($) => ({ fingerprintHash: $.fingerprintHash }))
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.fingerprintHash.in_(...chunk),
+									$.state.openIncidentId.isNotNull(),
+								]),
+						),
+					]).pipe(
+						Effect.map(([primaryOpen, aliasOpen]) => [
+							...Arr.map(primaryOpen, (row) => row.fingerprintHash),
+							...Arr.map(aliasOpen, (row) => row.fingerprintHash),
+						]),
+					),
+				).pipe(Effect.map((lists) => new Set(Arr.flatten(lists)))),
+			).pipe(
+				Effect.catch((error) =>
+					Effect.as(
+						Effect.logWarning("Error tick open-incident prefilter failed").pipe(
+							Effect.annotateLogs({ orgId, cause: describeCause(error) }),
+						),
+						new Set<string>(),
+					),
+				),
+			)
+			const candidateHashes = Arr.filter(allHashes, (hash) => !openHashes.has(hash))
+			if (candidateHashes.length > 0) {
+				const envRows = yield* Effect.forEach(Arr.chunksOf(candidateHashes, 500), (chunk) =>
+					warehouse
+						.compiledQuery(
+							tenant,
+							CH.compile(CH.errorTickEnvironmentsQuery({ fingerprintHashes: chunk }), {
+								orgId,
+								startTime: DateTime.makeUnsafe(windowStartMs),
+								endTime: DateTime.makeUnsafe(windowEndMs),
+							}),
+							{ profile: "list", context: "errorTickEnvironments" },
+						)
+						.pipe(
+							Effect.catch((error) =>
+								Effect.as(
+									Effect.logWarning("Error tick environment read failed").pipe(
+										Effect.annotateLogs({ orgId, cause: error.message }),
+									),
+									[],
+								),
+							),
+						),
+				).pipe(Effect.map(Arr.flatten))
+				for (const raw of envRows) {
+					const observation: ErrorEnvironmentObservation = {
+						deploymentEnv: toPgText(raw.deploymentEnv),
+						count: raw.count,
+						serviceVersions: Arr.isArray(raw.serviceVersions)
+							? Arr.filter(
+									Arr.map(raw.serviceVersions, (version) => String(version)),
+									(version) => version !== "",
+								)
+							: [],
+					}
+					const prior = environmentsByHash.get(raw.fingerprintHash) ?? []
+					environmentsByHash.set(
+						raw.fingerprintHash,
+						mergeEnvironmentObservations(prior, [observation]),
+					)
+				}
+			}
+		}
+
 		const persistence = yield* dbExecute((db) =>
 			persistErrorTickWindow(db, {
 				orgId,
@@ -633,12 +741,14 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					errorLabel: row.errorLabel,
 					topFrame: row.topFrame,
 					serviceVersions: row.serviceVersions,
+					environmentObservations: environmentsByHash.get(row.fingerprintHash) ?? [],
 					count: row.count,
 					firstSeenMs: row.firstSeenMs,
 					lastSeenMs: row.lastSeenMs,
 				})),
 				policy,
-				destinationIds: parsePolicyDestinations(policy.destinationIdsJson),
+				destinationIds: policyDestinations,
+				environmentRoutes: policyEnvironmentRoutes,
 				windowEndMs,
 				autoResolveMinutes: ERROR_INCIDENT_AUTO_RESOLVE_MINUTES,
 				claimToken: tickWindow.claimToken,

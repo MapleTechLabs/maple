@@ -98,6 +98,12 @@ interface GroupingFixture {
 }
 export const grouping: GroupingFixture = { samples: [], spans: [] }
 
+interface TickEnvironmentsFixture {
+	rows: ReadonlyArray<Record<string, unknown>>
+	onQuery?: (() => void) | undefined
+}
+export const tickEnvironments: TickEnvironmentsFixture = { rows: [], onQuery: undefined }
+
 /**
  * Typed warehouse stub. The scheduled tick is the only consumer that reaches
  * the warehouse in these tests, so the stub feeds synthetic `errorIssuesScan`
@@ -142,6 +148,10 @@ const makeWarehouseStub = (
 				// The previous-version hash of each scanned fingerprint a bump re-keyed.
 				if (options?.context === "errorFingerprintLineage") {
 					return Effect.orDie(compiledQueryOf(compiled).decodeRows(lineageRows?.() ?? []))
+				}
+				if (options?.context === "errorTickEnvironments") {
+					tickEnvironments.onQuery?.()
+					return Effect.orDie(compiledQueryOf(compiled).decodeRows(tickEnvironments.rows))
 				}
 				// Active-org discovery reads the same data the scan does, so model that
 				// consistency: surface the org iff it currently has error rows.

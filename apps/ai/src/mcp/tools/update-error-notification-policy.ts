@@ -26,7 +26,24 @@ export function registerUpdateErrorNotificationPolicyTool(server: McpToolRegistr
 			enabled: P.optionalFlag("Enable notifications overall"),
 			destination_ids: P.optionalResourceIdList(
 				"alertDestination",
-				"Alert destinations (from list_alert_destinations) to deliver to, replacing the current ones. Pass [] to clear them",
+				"Default alert destinations (from list_alert_destinations) to deliver to, replacing the current ones. Used for all environments when environment_routes is empty, or as the fallback route for missing/unmatched environments. Pass [] to clear them",
+			),
+			environment_routes: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({
+						environments: Schema.Array(Schema.String).annotate({
+							description:
+								"Deployment environment names to match (case-insensitive, e.g. ['qa'] or ['uat', 'prod'])",
+						}),
+						destination_ids: Schema.Array(Schema.String).annotate({
+							description:
+								"Alert destination UUIDs or REST ids (dest_...) for these environments; empty silences them",
+						}),
+					}),
+				).annotate({
+					description:
+						"Optional deployment-environment routing rules replacing the current ones. Pass [] to clear and use destination_ids for all environments",
+				}),
 			),
 			notify_on_first_seen: P.optionalFlag("Notify when a new error becomes an issue"),
 			notify_on_regression: P.optionalFlag("Notify when a resolved issue re-occurs"),
@@ -54,9 +71,25 @@ export function registerUpdateErrorNotificationPolicyTool(server: McpToolRegistr
 							P.decodeResourceId("alertDestination", "destination_ids"),
 						)
 
+			const environmentRoutes =
+				params.environment_routes === undefined
+					? undefined
+					: yield* Effect.forEach(params.environment_routes, (route) =>
+							Effect.forEach(
+								route.destination_ids,
+								P.decodeResourceId("alertDestination", "environment_routes"),
+							).pipe(
+								Effect.map((ids) => ({
+									environments: route.environments,
+									destinationIds: ids,
+								})),
+							),
+						)
+
 			const patch = yield* decodePatch({
 				...(params.enabled === undefined ? undefined : { enabled: params.enabled }),
 				...(destinationIds === undefined ? undefined : { destinationIds }),
+				...(environmentRoutes === undefined ? undefined : { environmentRoutes }),
 				...(params.notify_on_first_seen === undefined
 					? undefined
 					: { notifyOnFirstSeen: params.notify_on_first_seen }),

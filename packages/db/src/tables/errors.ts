@@ -35,6 +35,12 @@ import {
 import { Schema } from "effect"
 
 const StringList = Schema.Array(Schema.String)
+const StoredEnvironmentRoute = Schema.Struct({
+	environments: StringList,
+	destinationIds: StringList,
+})
+const StoredEnvironmentRouteList = Schema.Array(StoredEnvironmentRoute)
+export type StoredErrorNotificationEnvironmentRoute = typeof StoredEnvironmentRoute.Type
 
 /**
  * Actors are the subjects of every mutation on the issue system: humans and
@@ -355,6 +361,11 @@ export const ErrorIncidents = PG.table("error_incidents", {
 		lastTriggeredAt: PG.column(PG.timestamptzMillis, { name: "last_triggered_at" }),
 		resolvedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "resolved_at" }),
 		occurrenceCount: PG.column(PG.int4, { name: "occurrence_count", default: 0 }),
+		/** Distinct deployment environments observed in the tick that opened this incident; empty when absent. */
+		deploymentEnvsJson: PG.column(PG.jsonb(StringList), {
+			name: "deployment_envs_json",
+			default: [],
+		}),
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 		updatedAt: PG.column(PG.timestamptzMillis, { name: "updated_at" }),
 	},
@@ -370,6 +381,7 @@ export const ErrorIncidents = PG.table("error_incidents", {
 export const ERROR_NOTIFICATION_POLICY_DEFAULTS = {
 	enabled: true,
 	destinationIdsJson: [],
+	environmentRoutesJson: [],
 	notifyOnFirstSeen: true,
 	notifyOnRegression: true,
 	notifyOnResolve: false,
@@ -392,6 +404,10 @@ export const ErrorNotificationPolicies = PG.table("error_notification_policies",
 		destinationIdsJson: PG.column(PG.jsonb(StringList), {
 			name: "destination_ids_json",
 			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.destinationIdsJson,
+		}),
+		environmentRoutesJson: PG.column(PG.jsonb(StoredEnvironmentRouteList), {
+			name: "environment_routes_json",
+			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.environmentRoutesJson,
 		}),
 		notifyOnFirstSeen: PG.column(PG.bool, {
 			name: "notify_on_first_seen",

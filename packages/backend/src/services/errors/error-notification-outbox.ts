@@ -7,6 +7,11 @@ import type {
 	NotificationRequest,
 } from "@maple/backend/services/alerts/NotificationDispatcher"
 import type { makeErrorDatabaseExecute } from "./error-persistence"
+import {
+	formatErrorNotificationDedupeKey,
+	formatErrorNotificationGroupKey,
+	formatErrorNotificationTitle,
+} from "./error-notification-routing"
 
 const ErrorNotificationOutboxPayload = Schema.Struct({
 	kind: Schema.Literals(["open", "resolve"]),
@@ -14,6 +19,7 @@ const ErrorNotificationOutboxPayload = Schema.Struct({
 	incidentId: Schema.String,
 	serviceName: Schema.String,
 	exceptionType: Schema.String,
+	deploymentEnv: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	severity: Schema.Literals(["warning", "critical"]),
 	threshold: Schema.Number,
 	count: Schema.Number,
@@ -61,8 +67,15 @@ export const makeErrorNotificationOutbox = (
 	): NotificationRequest => ({
 		deliveryKey: row.deliveryKey,
 		ruleId: payload.issueId,
-		ruleName: `${payload.exceptionType} in ${payload.serviceName}`,
-		groupKey: payload.serviceName,
+		ruleName: formatErrorNotificationTitle({
+			exceptionType: payload.exceptionType,
+			serviceName: payload.serviceName,
+			deploymentEnv: payload.deploymentEnv,
+		}),
+		groupKey: formatErrorNotificationGroupKey({
+			serviceName: payload.serviceName,
+			deploymentEnv: payload.deploymentEnv,
+		}),
 		signalType: "error_rate",
 		severity: payload.severity,
 		comparator: "gte",
@@ -70,7 +83,11 @@ export const makeErrorNotificationOutbox = (
 		eventType: payload.kind === "open" ? "trigger" : "resolve",
 		incidentId: payload.incidentId,
 		incidentStatus: payload.kind === "open" ? "open" : "resolved",
-		dedupeKey: `error:${row.orgId}:${payload.issueId}`,
+		dedupeKey: formatErrorNotificationDedupeKey({
+			orgId: row.orgId,
+			issueId: payload.issueId,
+			deploymentEnv: payload.deploymentEnv,
+		}),
 		windowMinutes: 1,
 		value: payload.count,
 		sampleCount: payload.count,

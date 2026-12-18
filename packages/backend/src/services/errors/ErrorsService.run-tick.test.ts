@@ -1222,6 +1222,7 @@ describe("ErrorsService.runTick", () => {
 							orgId: ORG,
 							enabled: false,
 							destinationIdsJson: [],
+							environmentRoutesJson: [],
 							notifyOnFirstSeen: true,
 							notifyOnRegression: true,
 							notifyOnResolve: false,
