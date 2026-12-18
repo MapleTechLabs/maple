@@ -176,7 +176,9 @@ describe("query_data units on a metric", () => {
 	})
 
 	it("asks the catalog only for rows that declare a unit", async () => {
-		await call({ ...duration, metric: "p95" })
+		// Its own window: an earlier test sent this same call, and an identical call is answered
+		// from the repeat cache without reading the warehouse.
+		await call({ ...duration, metric: "p95", end_time: "2026-11-20 10:30:00" })
 		const catalogReads = Arr.filter(issued, isCatalogRead)
 		expect(catalogReads).toHaveLength(1)
 		expect(catalogReads[0]).toContain("MetricUnit != ''")
