@@ -521,6 +521,8 @@ export const podRestarts = defineQuery({
 
 export const listNodes = defineQuery({
 	id: "listNodes",
+	// 2: rows carry clusterName and group by (nodeName, clusterName).
+	revision: 2,
 	profile: "list",
 	cache: timeRangeCache,
 	compile: (payload: ListNodesRequest, orgId: OrgId) =>
@@ -529,6 +531,8 @@ export const listNodes = defineQuery({
 
 export const nodeDetailSummary = defineQuery({
 	id: "nodeDetailSummary",
+	// 2: rows carry clusterName and group by (nodeName, clusterName).
+	revision: 2,
 	profile: "aggregation",
 	cache: timeRangeCache,
 	compile: (payload: NodeDetailSummaryRequest, orgId: OrgId) =>
@@ -1203,6 +1207,8 @@ export const podFacets = defineQuery({
 
 export const nodeFacets = defineQuery({
 	id: "nodeFacets",
+	// 2: node facet counts are distinct (cluster, node) tuples.
+	revision: 2,
 	profile: "discovery",
 	// Bound Map-column decompression memory across the UNION fan-out.
 	settings: { maxThreads: 4 },

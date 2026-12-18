@@ -221,7 +221,7 @@ export const PodDistribution = <M>(
 						href: hrefOf(
 							AppRoute.InfraKubernetesNode({
 								nodeName: node,
-								search: cluster ? { ...timeSearch, cluster } : timeSearch,
+								search: { ...timeSearch, cluster },
 							}),
 						),
 						className:

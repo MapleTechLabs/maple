@@ -317,20 +317,28 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 			}
 			case "node": {
 				const node = target.name
-				const nodeScope = {
-					nodeName: node,
-					...Option.match(Option.fromUndefinedOr(target.cluster), {
-						onNone: () => undefined,
-						onSome: (clusterName) => ({ clusterName }),
-					}),
-				}
-				const [summary, cores, memoryWorkingSet] = yield* Effect.all(
+				const summary = yield* first(
+					CH.compile(
+						CH.nodeDetailSummaryQuery({
+							nodeName: node,
+							...Option.match(Option.fromUndefinedOr(target.cluster), {
+								onNone: () => undefined,
+								onSome: (clusterName) => ({ clusterName }),
+							}),
+						}),
+						params,
+					),
+					"nodeDetailSummary",
+				)
+				if (summary === undefined) return NOT_FOUND
+				const cluster = target.cluster ?? summary.clusterName
+				const [cores, memoryWorkingSet, pods, peers] = yield* Effect.all(
 					[
-						first(CH.compile(CH.nodeDetailSummaryQuery(nodeScope), params), "nodeDetailSummary"),
 						series(
 							CH.compile(
 								CH.nodeGaugeTimeseriesQuery({
-									...nodeScope,
+									nodeName: node,
+									clusterName: cluster,
 									metricName: "k8s.node.cpu.usage",
 								}),
 								seriesParams,
@@ -340,40 +348,26 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 						series(
 							CH.compile(
 								CH.nodeGaugeTimeseriesQuery({
-									...nodeScope,
+									nodeName: node,
+									clusterName: cluster,
 									metricName: "k8s.node.memory.working_set",
 								}),
 								seriesParams,
 							),
 							"nodeInfraTimeseries",
 						),
-					],
-					{ concurrency: 3 },
-				)
-				if (summary === undefined) return NOT_FOUND
-				const cluster = Option.orElse(Option.fromUndefinedOr(target.cluster), () =>
-					summary.clusterName ? Option.some(summary.clusterName) : Option.none(),
-				)
-				const [pods, peers] = yield* Effect.all(
-					[
 						children("pods", {
 							node,
-							...Option.match(cluster, {
-								onNone: () => undefined,
-								onSome: (value) => ({ cluster: value }),
-							}),
+							cluster,
 						}),
 						listInfraKind("nodes", {
 							window,
-							filters: Option.match(cluster, {
-								onNone: () => ({}),
-								onSome: (value) => ({ cluster: value }),
-							}),
+							filters: { cluster },
 							sort: "cpu",
 							limit: CHILD_LIMIT,
 						}),
 					],
-					{ concurrency: 2 },
+					{ concurrency: 4 },
 				)
 				const podCores = Arr.reduce(pods.rows, 0, (sum, pod) => Num.sum(sum, pod.cpuCores ?? 0))
 				const allPods = pods.summary === undefined || pods.rows.length >= pods.summary.total
@@ -389,7 +383,7 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 					entity: {
 						name: summary.nodeName,
 						lastSeen: iso(summary.lastSeen),
-						...(summary.clusterName ? { cluster: summary.clusterName } : undefined),
+						cluster: summary.clusterName,
 						...(hasKubeletUsage ? { cpuCores: summary.cpuUsage } : undefined),
 						...(hasKubeletUsage && summary.cpuAllocatable > 0
 							? { cpu: summary.cpuUtilization }

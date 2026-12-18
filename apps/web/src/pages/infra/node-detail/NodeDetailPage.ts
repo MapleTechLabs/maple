@@ -229,7 +229,7 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 		const queries = h.queries
 		const summary = valueOf(queries.summary)
 		const window = windowOf(queries.window)
-		const cluster = search.cluster || summary?.clusterName || undefined
+		const cluster = search.cluster ?? summary?.clusterName
 		const hero = PageHeroParts(h, {
 			kind: "Node",
 			title: props.nodeName,

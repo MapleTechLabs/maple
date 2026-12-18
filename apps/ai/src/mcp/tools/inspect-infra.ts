@@ -177,8 +177,11 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 			project: P.optionalText(
 				"AWS account id or Google Cloud project, when the same name exists in several",
 			),
-			cluster: P.optionalText(
-				"Kubernetes, ECS or GKE cluster, when the same node or resource name exists in several",
+			cluster: Schema.optional(
+				Schema.String.annotate({
+					description:
+						"Kubernetes, ECS or GKE cluster, when the same node or resource name exists in several",
+				}),
 			),
 			backend: P.optionalText("Google Cloud load balancing: the backend behind the URL map"),
 			section: P.optionalOneOf(
@@ -209,6 +212,10 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 			yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, kind: params.kind })
 			const window = { startTime: st, endTime: et }
 			const kind = params.kind
+			const trimmedCluster = params.cluster === undefined ? undefined : Str.trim(params.cluster)
+			const providerCluster = trimmedCluster === "" ? undefined : trimmedCluster
+			const infraCluster =
+				kind === "node" ? trimmedCluster : trimmedCluster === "" ? undefined : trimmedCluster
 			const result = yield* withTenantExecutor(
 				isProviderEntityKind(kind)
 					? inspectProvider(
@@ -221,7 +228,7 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 								resourceType: params.resource_type,
 								region: params.region,
 								project: params.project,
-								cluster: params.cluster,
+								cluster: providerCluster,
 								namespace: params.namespace,
 								backend: params.backend,
 							},
@@ -232,7 +239,7 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 								kind,
 								name: params.name,
 								namespace: params.namespace,
-								cluster: params.cluster,
+								cluster: infraCluster,
 								host: params.host,
 								workloadKind: params.workload_kind,
 							},

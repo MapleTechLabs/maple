@@ -161,12 +161,13 @@ export function getActiveInfraCorrelations(
 
 	const nodeName = attr(resourceAttributes, NODE_NAME_KEY)
 	if (nodeName) {
+		const rawCluster = resourceAttributes?.[CLUSTER_NAME_KEY]
 		out.push({
 			kind: "node",
 			title: "Node",
 			detectAttribute: NODE_NAME_KEY,
 			identifier: nodeName,
-			cluster: attr(resourceAttributes, CLUSTER_NAME_KEY),
+			cluster: typeof rawCluster === "string" ? rawCluster : undefined,
 			charts: NODE_CHARTS,
 		})
 	}

@@ -138,7 +138,10 @@ export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
 		? hrefOf(
 				AppRoute.InfraKubernetesNode({
 					nodeName: value.nodeName,
-					search: value.clusterName ? { ...timeSearch, cluster: value.clusterName } : timeSearch,
+					search:
+						value.clusterName !== undefined
+							? { ...timeSearch, cluster: value.clusterName }
+							: timeSearch,
 				}),
 			)
 		: undefined

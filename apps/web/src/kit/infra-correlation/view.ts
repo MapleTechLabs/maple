@@ -27,7 +27,7 @@ export const correlationHref = (correlation: InfraCorrelation): string => {
 			return hrefOf(
 				AppRoute.InfraKubernetesNode({
 					nodeName: correlation.identifier,
-					search: correlation.cluster ? { cluster: correlation.cluster } : {},
+					search: correlation.cluster !== undefined ? { cluster: correlation.cluster } : {},
 				}),
 			)
 		case "host":

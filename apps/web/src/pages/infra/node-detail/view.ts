@@ -115,7 +115,7 @@ export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
 	const { timeSearch, cluster } = inputs
 	const nodeAttrs = [
 		["k8s.node.name", inputs.nodeName],
-		["k8s.cluster.name", cluster],
+		["k8s.cluster.name", cluster, { allowEmpty: true }],
 	] as const
 	const hostHref = hrefOf(AppRoute.InfraHost({ hostName: inputs.nodeName, search: timeSearch }))
 	const clusterHref = cluster
@@ -241,7 +241,7 @@ export const MetricsArea = <M>(h: Html.H<M>, inputs: MetricsAreaInputs<M>) =>
 				metricName: strip.metricName,
 				attributes: [
 					["k8s.node.name", inputs.nodeName],
-					["k8s.cluster.name", inputs.cluster],
+					["k8s.cluster.name", inputs.cluster, { allowEmpty: true }],
 				],
 				timeSearch: inputs.timeSearch,
 			}),

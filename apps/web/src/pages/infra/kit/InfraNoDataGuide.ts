@@ -17,7 +17,7 @@ import { Array as Arr, Number as Num } from "effect"
 import { docsUrl, type DocsPage } from "../../../kit/docs"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
-import { logsHrefForResource } from "./DetailPivots"
+import { logsHrefForResource, type ResourceAttrCondition } from "./DetailPivots"
 import type { WorkloadKind } from "../../../queries/kubernetes"
 
 export type InfraResourceTarget =
@@ -62,7 +62,7 @@ type ResourceGuideConfig = Readonly<{
 	logsLink: Readonly<{
 		title: string
 		description: string
-		attrs: ReadonlyArray<readonly [key: string, value: string | undefined]>
+		attrs: ReadonlyArray<ResourceAttrCondition>
 	}>
 	expectedMetrics: ReadonlyArray<string>
 	steps: ReadonlyArray<DiagnosticStep>
@@ -213,7 +213,7 @@ const guideConfigFor = (target: InfraResourceTarget): ResourceGuideConfig => {
 					description: "See if logs are arriving for this node in this window",
 					attrs: [
 						["k8s.node.name", target.nodeName],
-						["k8s.cluster.name", target.cluster],
+						["k8s.cluster.name", target.cluster, { allowEmpty: true }],
 					],
 				},
 				expectedMetrics: [

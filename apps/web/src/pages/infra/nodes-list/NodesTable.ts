@@ -92,26 +92,11 @@ export type NodesTableInputs<M> = Readonly<{
 	onClearFilters: M
 }>
 
-const nodeLinkSearch = (nodes: ReadonlyArray<NodeRow>, node: NodeRow) => {
-	if (node.clusterName) return { cluster: node.clusterName }
-	// Distinguish an untagged node from a same-named node that carries a cluster.
-	const collidesWithClustered = Arr.some(
-		nodes,
-		(other) => other.nodeName === node.nodeName && other.clusterName !== "",
-	)
-	return collidesWithClustered ? { cluster: "" } : {}
-}
-
-const NodeLink = <M>(
-	h: Html.H<M>,
-	node: NodeRow,
-	nodes: ReadonlyArray<NodeRow>,
-	inputs: NodesTableInputs<M>,
-) =>
+const NodeLink = <M>(h: Html.H<M>, node: NodeRow, inputs: NodesTableInputs<M>) =>
 	DataTableRowLink(
 		h,
 		hrefOf(
-			AppRoute.InfraKubernetesNode({ nodeName: node.nodeName, search: nodeLinkSearch(nodes, node) }),
+			AppRoute.InfraKubernetesNode({ nodeName: node.nodeName, search: { cluster: node.clusterName } }),
 		),
 	)
 		.key(`${node.clusterName}/${node.nodeName}`)
@@ -176,5 +161,5 @@ export const NodesTable = <M>(h: Html.H<M>, nodes: ReadonlyArray<NodeRow>, input
 		columns(h, inputs.sort, inputs.onSort),
 		nodes.length === 0
 			? [DataTableEmpty(h, ["No nodes match these filters"], { onClear: inputs.onClearFilters })]
-			: Arr.map(nodes, (node) => NodeLink(h, node, nodes, inputs)),
+			: Arr.map(nodes, (node) => NodeLink(h, node, inputs)),
 	)

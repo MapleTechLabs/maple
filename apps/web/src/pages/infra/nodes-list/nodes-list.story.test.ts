@@ -122,7 +122,7 @@ describe("nodes list", () => {
 					).toHaveCount(1)
 					s.expect(HtmlLocator.role("link", { name: /solo-1/ })).toHaveAttribute(
 						"href",
-						"/infra/kubernetes/nodes/solo-1",
+						"/infra/kubernetes/nodes/solo-1?cluster=",
 					)
 				}),
 			),
