@@ -34,7 +34,18 @@ import {
 	IssueEscalations,
 	type IssueEscalationRow,
 } from "@maple/db/tables"
-import { DateTime, Array as Arr, Clock, Context, Effect, HashSet, Layer, Option, Schema } from "effect"
+import {
+	DateTime,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	HashSet,
+	Layer,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import * as Policy from "@maple/domain/policy"
 import { evaluateEscalationPolicy as evaluateRoutingPolicy } from "@maple/backend/services/alerts/escalation-policy"
@@ -175,7 +186,7 @@ const make: Effect.Effect<ErrorPolicyServiceApi, never, Database> = Effect.gen(f
 						onNone: () => [],
 						onSome: (route) => {
 							const environments = Arr.filter(
-								Arr.map(route.environments, (env) => env.trim()),
+								Arr.map(route.environments, (env) => Str.trim(env)),
 								(env) => env.length > 0,
 							)
 							if (environments.length === 0) return []

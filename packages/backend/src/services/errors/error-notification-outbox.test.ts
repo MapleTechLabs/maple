@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, it } from "@effect/vitest"
-import { Clock, Effect } from "effect"
+import { Array as Arr, Clock, Effect, Option } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorNotificationDeliveries } from "@maple/db/tables"
@@ -161,8 +161,10 @@ it.effect("includes deployment environment in ruleName, groupKey, dedupeKey, and
 		)
 		yield* drain()
 
-		const withEnv = dispatched.find((r) => r.deliveryKey === "with-env")
-		const withoutEnv = dispatched.find((r) => r.deliveryKey === "without-env")
+		const withEnv = Option.getOrUndefined(Arr.findFirst(dispatched, (r) => r.deliveryKey === "with-env"))
+		const withoutEnv = Option.getOrUndefined(
+			Arr.findFirst(dispatched, (r) => r.deliveryKey === "without-env"),
+		)
 		assert.isDefined(withEnv)
 		assert.isDefined(withoutEnv)
 		if (withEnv === undefined || withoutEnv === undefined) return
@@ -199,7 +201,7 @@ it.effect("includes deployment environment in ruleName, groupKey, dedupeKey, and
 		if (card?.kind === "alert") {
 			assert.include(card.title, "[QA] TypeError in checkout-api: Triggered")
 			assert.deepStrictEqual(
-				card.fields.find((f) => f.label === "Group"),
+				Option.getOrUndefined(Arr.findFirst(card.fields, (f) => f.label === "Group")),
 				{ label: "Group", value: "`checkout-api (qa)`" },
 			)
 		}

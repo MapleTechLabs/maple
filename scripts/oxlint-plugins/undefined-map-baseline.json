@@ -162,7 +162,6 @@
 	"apps/ai/src/mcp/tools/update-alert-rule.ts": [4, 5],
 	"apps/ai/src/mcp/tools/update-dashboard-widget.ts": 3,
 	"apps/ai/src/mcp/tools/update-dashboard.ts": 2,
-	"apps/ai/src/mcp/tools/update-error-notification-policy.ts": 7,
 	"apps/ai/src/mcp/tools/update-escalation-chain.ts": 4,
 	"apps/ai/src/mcp/tools/update-maintenance-window.ts": 5,
 	"apps/ai/src/mcp/tools/update-oncall-schedule.ts": 4,

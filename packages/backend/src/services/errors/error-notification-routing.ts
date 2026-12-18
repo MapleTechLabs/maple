@@ -72,10 +72,13 @@ export const mergeEnvironmentObservations = (
 					},
 		)
 	}
-	return Arr.sort(
-		[...merged.entries()],
-		Order.mapInput(Order.String, ([key]: readonly [string, ErrorEnvironmentObservation]) => key),
-	).map(([, value]) => value)
+	return Arr.map(
+		Arr.sort(
+			[...merged.entries()],
+			Order.mapInput(Order.String, ([key]: readonly [string, ErrorEnvironmentObservation]) => key),
+		),
+		([, value]) => value,
+	)
 }
 
 /**

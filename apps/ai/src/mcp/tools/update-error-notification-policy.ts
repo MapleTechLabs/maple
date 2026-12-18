@@ -1,5 +1,5 @@
 import { McpInvalidInputError, McpUnavailableError, type McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Effect, Option, Schema, Array as Arr } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { policyOutput, renderPolicy } from "../lib/error-notification-policy"
@@ -87,22 +87,38 @@ export function registerUpdateErrorNotificationPolicyTool(server: McpToolRegistr
 						)
 
 			const patch = yield* decodePatch({
-				...(params.enabled === undefined ? undefined : { enabled: params.enabled }),
-				...(destinationIds === undefined ? undefined : { destinationIds }),
-				...(environmentRoutes === undefined ? undefined : { environmentRoutes }),
-				...(params.notify_on_first_seen === undefined
-					? undefined
-					: { notifyOnFirstSeen: params.notify_on_first_seen }),
-				...(params.notify_on_regression === undefined
-					? undefined
-					: { notifyOnRegression: params.notify_on_regression }),
-				...(params.notify_on_resolve === undefined
-					? undefined
-					: { notifyOnResolve: params.notify_on_resolve }),
-				...(params.min_occurrence_count === undefined
-					? undefined
-					: { minOccurrenceCount: params.min_occurrence_count }),
-				...(params.severity === undefined ? undefined : { severity: params.severity }),
+				...Option.match(Option.fromUndefinedOr(params.enabled), {
+					onNone: () => undefined,
+					onSome: (enabled) => ({ enabled }),
+				}),
+				...Option.match(Option.fromUndefinedOr(destinationIds), {
+					onNone: () => undefined,
+					onSome: (ids) => ({ destinationIds: ids }),
+				}),
+				...Option.match(Option.fromUndefinedOr(environmentRoutes), {
+					onNone: () => undefined,
+					onSome: (routes) => ({ environmentRoutes: routes }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.notify_on_first_seen), {
+					onNone: () => undefined,
+					onSome: (notifyOnFirstSeen) => ({ notifyOnFirstSeen }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.notify_on_regression), {
+					onNone: () => undefined,
+					onSome: (notifyOnRegression) => ({ notifyOnRegression }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.notify_on_resolve), {
+					onNone: () => undefined,
+					onSome: (notifyOnResolve) => ({ notifyOnResolve }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.min_occurrence_count), {
+					onNone: () => undefined,
+					onSome: (minOccurrenceCount) => ({ minOccurrenceCount }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.severity), {
+					onNone: () => undefined,
+					onSome: (severity) => ({ severity }),
+				}),
 			}).pipe(
 				Effect.mapError(
 					(error) =>

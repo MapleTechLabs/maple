@@ -30,7 +30,7 @@ import { Skeleton, SkeletonBlock, SkeletonSlowNote } from "@maple/views/kit/Skel
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { routingTabHref } from "../../alerts/model/shared/escalation-chains"
 import { providerOf } from "../../alerts/model/shared/providers"
@@ -314,7 +314,7 @@ const EnvironmentRouteCard = (
 				IconButton(
 					h,
 					{
-						label: `Remove environment route ${route.environmentsText || route.id}`,
+						label: `Remove environment route ${Str.trim(route.environmentsText) || "new route"}`,
 						size: "icon-sm",
 						isDisabled: isLocked,
 					},
@@ -326,7 +326,7 @@ const EnvironmentRouteCard = (
 				value: route.destinationIds,
 				onToggle: (destinationId) => Msg.ToggledRouteDestination({ id: route.id, destinationId }),
 				isDisabled: isLocked,
-				ariaLabel: `Destinations for ${route.environmentsText || route.id}`,
+				ariaLabel: `Destinations for ${Str.trim(route.environmentsText) || "new route"}`,
 				size: "sm",
 			}),
 			route.destinationIds.length === 0 &&

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, expect, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Array as Arr, Effect, Option, Order } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorNotificationPolicies } from "@maple/db/tables"
@@ -50,7 +50,7 @@ const makeRecordingDispatcher = () => {
 				return {
 					delivered: destinationIds.length,
 					failed: 0,
-					destinations: destinationIds.map((destinationId) => ({
+					destinations: Arr.map(destinationIds, (destinationId) => ({
 						destinationId,
 						destinationName: destinationId,
 						status: "delivered" as const,
@@ -163,7 +163,7 @@ describe("Error tick environment routing", () => {
 
 			yield* errors.runTick
 
-			const byTitle = new Map(sent.map((entry) => [entry.request.ruleName, entry]))
+			const byTitle = new Map(Arr.map(sent, (entry) => [entry.request.ruleName, entry] as const))
 			assert.lengthOf(sent, 5)
 			expect(byTitle.get("[QA] TypeError in checkout-api")?.destinationIds).toEqual([DEST_QA])
 			expect(byTitle.get("[UAT] TypeError in checkout-api")?.destinationIds).toEqual([DEST_ALERTS])
@@ -233,7 +233,10 @@ describe("Error tick environment routing", () => {
 
 				// qa was pre-fix v1 only, so only uat and prod notify #alerts with distinct delivery keys.
 				assert.lengthOf(sent, 2)
-				const titles = sent.map((entry) => entry.request.ruleName).sort()
+				const titles = Arr.sort(
+					Arr.map(sent, (entry) => entry.request.ruleName),
+					Order.String,
+				)
 				expect(titles).toEqual([
 					"[PROD] TypeError in checkout-api",
 					"[UAT] TypeError in checkout-api",
@@ -241,7 +244,7 @@ describe("Error tick environment routing", () => {
 				for (const entry of sent) {
 					expect(entry.destinationIds).toEqual([DEST_ALERTS])
 				}
-				const deliveryKeys = new Set(sent.map((entry) => entry.request.deliveryKey))
+				const deliveryKeys = new Set(Arr.map(sent, (entry) => entry.request.deliveryKey))
 				expect(deliveryKeys.size).toBe(2)
 			}).pipe(Effect.provide(makeErrorsLayer(() => rows, undefined, undefined, undefined, dispatcher)))
 		},
@@ -286,9 +289,12 @@ describe("Error tick environment routing", () => {
 			yield* errors.runTick
 
 			assert.lengthOf(sent, 2)
-			expect(sent.map((e) => e.destinationIds[0] ?? "").sort((a, b) => a.localeCompare(b))).toEqual(
-				[DEST_QA, DEST_ALERTS].sort((a, b) => a.localeCompare(b)),
-			)
+			expect(
+				Arr.sort(
+					Arr.map(sent, (e) => e.destinationIds[0] ?? ""),
+					Order.String,
+				),
+			).toEqual(Arr.sort([DEST_QA, DEST_ALERTS], Order.String))
 			for (const entry of sent) {
 				expect(entry.request.ruleName).toBe("[PROD] TypeError in checkout-api")
 			}
@@ -367,7 +373,9 @@ describe("Error tick environment routing", () => {
 				yield* TestClock.setTime(TICK_MS + 35 * 60_000)
 				yield* runTicksUntilCaughtUp()
 
-				const resolveNotif = sent.find((e) => e.request.eventType === "resolve")
+				const resolveNotif = Option.getOrUndefined(
+					Arr.findFirst(sent, (e) => e.request.eventType === "resolve"),
+				)
 				assert.isDefined(resolveNotif)
 				expect(resolveNotif?.destinationIds).toEqual([DEST_QA])
 				expect(resolveNotif?.request.ruleName).toBe("[QA] TypeError in checkout-api")
