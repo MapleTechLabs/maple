@@ -18,6 +18,7 @@ import {
 	type PullRequestHead,
 	VcsRepoPersistenceError,
 	VcsRepoUnavailableError,
+	mergeStepKey,
 } from "@maple/domain/http"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend/platform/env-ports"
@@ -214,13 +215,21 @@ const layerFor = (
 			options.summaryFails?.value === true
 				? Effect.fail(new VcsRepoUnavailableError({ message: "GitHub comment write failed" }))
 				: Effect.sync(() => {
-						const existing = options.commentsByMarker?.get(input.marker)
+						const existing =
+							options.commentsByMarker !== undefined
+								? options.commentsByMarker.get(input.marker)
+								: `${input.marker}\n## Maple review\n\nExisting summary.`
 						const next = input.body(existing)
 						if (typeof next === "string") {
 							options.commentsByMarker?.set(input.marker, next)
 							recorded.summaryComments.push({ marker: input.marker, body: next })
 						}
-						return { url: "https://github.com/octo/repo/pull/612#issuecomment-1" }
+						return {
+							url:
+								typeof next === "string"
+									? "https://github.com/octo/repo/pull/612#issuecomment-1"
+									: null,
+						}
 					}),
 		writePullRequestCheck: (_installation, _repo, input) =>
 			options.checkFails?.value === true
@@ -1495,8 +1504,9 @@ describe("PrReviewConversationService summary refresh on settlement", () => {
 				resolved: [],
 			})
 			assert.lengthOf(recordedD.posted, 1)
-			// Existing comment carries a status notice, so the callback refuses to overwrite it.
+			// Existing comment carries a status notice, so neither the summary comment nor check run is overwritten.
 			assert.lengthOf(recordedD.summaryComments, 0)
+			assert.lengthOf(recordedD.checks, 0)
 		}).pipe(
 			Effect.provide(
 				layerFor(testDbD, recordedD, {
@@ -1569,4 +1579,70 @@ describe("PrReviewConversationService summary refresh on settlement", () => {
 			assert.lengthOf(recorded.checks, 0)
 		}).pipe(Effect.provide(layerFor(testDb, recorded)))
 	})
+
+	it.effect("skips both summary and check when no published comment exists for the current attempt", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		return Effect.gen(function* () {
+			yield* seed
+			// Simulates a partial same-head repeat that kept an older commentUrl while bumping commentAttempt.
+			yield* seedPublishedReview({ commentAttempt: 1 })
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment({ commentId: "951" }))
+			yield* conversations.submitReply(orgId, outcome.replyId!, "Dismissing F1.", {
+				dismissed: ["F1"],
+				resolved: [],
+			})
+			assert.lengthOf(recorded.posted, 1)
+			assert.lengthOf(recorded.summaryComments, 0)
+			assert.lengthOf(recorded.checks, 0)
+		}).pipe(Effect.provide(layerFor(testDb, recorded, { commentsByMarker: new Map() })))
+	})
+
+	it.effect(
+		"preserves live checkbox ticks from the existing summary comment before edit webhook syncs",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const recorded = record()
+			const step = new PrReviewMergeStep({
+				kind: "migration",
+				title: "Apply migration 0001",
+				subject: "packages/db/drizzle/0001.sql",
+				path: "packages/db/drizzle/0001.sql",
+				source: "diff",
+			})
+			const key = mergeStepKey(step)
+			const existingWithTick = Arr.join(
+				[
+					prReviewCommentMarker(REVIEW_ID, 0),
+					"## Maple review",
+					"### Before merge",
+					`- [x] **Migration** · Apply migration 0001 <!-- ms:${key} -->`,
+				],
+				"\n",
+			)
+			return Effect.gen(function* () {
+				yield* seed
+				yield* seedPublishedReview({ findings: [reportFinding("F1")], beforeMerge: [step] })
+				const conversations = yield* PrReviewConversationService
+				const outcome = yield* conversations.onPullRequestComment(
+					orgId,
+					comment({ commentId: "952" }),
+				)
+				yield* conversations.submitReply(orgId, outcome.replyId!, "Dismissing F1.", {
+					dismissed: ["F1"],
+					resolved: [],
+				})
+				assert.lengthOf(recorded.summaryComments, 1)
+				assert.include(at(recorded.summaryComments, 0).body, "- [x]")
+				assert.lengthOf(recorded.checks, 1)
+			}).pipe(
+				Effect.provide(
+					layerFor(testDb, recorded, {
+						commentsByMarker: new Map([[prReviewCommentMarker(REVIEW_ID, 0), existingWithTick]]),
+					}),
+				),
+			)
+		},
+	)
 })

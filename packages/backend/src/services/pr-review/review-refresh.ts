@@ -12,6 +12,7 @@ import {
 	PrReviewReport,
 	type VcsRepositoryId,
 	mergeStepKey,
+	parseMergeStepTicks,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindings, PrReviewMergeSteps, PrReviews, type PrReviewFindingRow } from "@maple/db/tables"
@@ -194,9 +195,8 @@ export const makeReviewRefresh = (
 			}
 
 			const storedReport = review.report
-			const [tracked, config, unchecked, beforeMerge] = yield* Effect.all(
+			const [config, unchecked, beforeMerge] = yield* Effect.all(
 				[
-					loadTracked(orgId, repositoryId, number),
 					repositories
 						.getEffectivePrReviewConfig(orgId, repositoryId)
 						.pipe(Effect.mapError(toPersistence)),
@@ -233,76 +233,118 @@ export const makeReviewRefresh = (
 				],
 				{ concurrency: "unbounded" },
 			)
-			const uncheckedCount =
-				typeof unchecked === "number" ? unchecked : uncheckedFixes(unchecked, tracked)
-
-			const trackedByHandle = new Map(Arr.map(tracked, (finding) => [finding.handle, finding] as const))
-			const openFindings = Arr.filter(storedReport.findings, (finding) => {
-				if (finding.handle === undefined) return true
-				const row = trackedByHandle.get(finding.handle)
-				return row === undefined || row.status === "open"
-			})
-			const openHandles = new Set(
-				Arr.flatMap(openFindings, (finding) =>
-					finding.handle === undefined ? [] : [finding.handle],
-				),
-			)
-			const carriedOpen = Arr.filter(
-				tracked,
-				(finding) => finding.status === "open" && !openHandles.has(finding.handle),
-			)
-			const carriedResolved = Arr.filter(
-				tracked,
-				(finding) => finding.status === "resolved" && finding.resolvedSha === review.headSha,
-			)
-			const hasIssues = Arr.some(
-				[...openFindings, ...carriedOpen],
-				(finding) => finding.severity !== "info",
-			)
-			const {
-				confidence: _confidence,
-				confidenceReason: _confidenceReason,
-				...reportBase
-			} = storedReport
-			const refreshedReport = new PrReviewReport({
-				...reportBase,
-				...Option.match(Option.fromUndefinedOr(beforeMerge), {
-					onNone: () => undefined,
-					onSome: (beforeMerge) => ({ beforeMerge }),
-				}),
-				findings: openFindings,
-				verdict: hasIssues
-					? "issues"
-					: storedReport.verdict === "issues"
-						? "clean"
-						: storedReport.verdict,
-			})
-			const carried: CarriedFindings = {
-				open: carriedOpen,
-				resolved: carriedResolved,
-				uncheckedFixes: uncheckedCount,
+			const mergeLiveTicks = (
+				steps: ReadonlyArray<PrReviewMergeStep> | undefined,
+				existing: string,
+			): ReadonlyArray<PrReviewMergeStep> | undefined => {
+				if (steps === undefined || steps.length === 0) return steps
+				const liveTicks = parseMergeStepTicks(existing)
+				if (liveTicks.size === 0) return steps
+				return Arr.map(steps, (step) => {
+					const key = step.key ?? mergeStepKey(step)
+					const ticked = liveTicks.get(key)
+					if (ticked === undefined) return step
+					const { done: _done, doneBy: _doneBy, ...base } = step
+					return new PrReviewMergeStep({
+						...base,
+						key,
+						...(ticked
+							? {
+									done: true,
+									...Option.match(Option.fromNullishOr(step.doneBy), {
+										onNone: () => undefined,
+										onSome: (doneBy) => ({ doneBy }),
+									}),
+								}
+							: undefined),
+					})
+				})
 			}
-			const publication = buildPublication({
-				reviewId: review.id,
-				commentAttempt: review.commentAttempt,
-				repositoryUrl: repo.value.htmlUrl,
-				isPrivate: repo.value.isPrivate,
-				number,
-				headSha: review.headSha,
-				baseSha: review.baseSha,
-				report: refreshedReport,
-				partial: false,
-				carried,
-				mention: provider.reviewerMention,
-				...(config.blockOnContractBreaks === true ? { blockOnContractBreaks: true } : undefined),
-			})
 
-			// Re-verify right before writing so a review reclaimed or started meanwhile is never overwritten.
-			const stillCurrent = yield* loadCurrentReview(orgId, repositoryId, number, headSha)
+			const buildCurrentPublication = (
+				currentTracked: ReadonlyArray<TrackedFinding>,
+				steps: ReadonlyArray<PrReviewMergeStep> | undefined,
+			) => {
+				const uncheckedCount =
+					typeof unchecked === "number" ? unchecked : uncheckedFixes(unchecked, currentTracked)
+				const trackedByHandle = new Map(
+					Arr.map(currentTracked, (finding) => [finding.handle, finding] as const),
+				)
+				const openFindings = Arr.filter(storedReport.findings, (finding) => {
+					if (finding.handle === undefined) return true
+					const row = trackedByHandle.get(finding.handle)
+					return row === undefined || row.status === "open"
+				})
+				const openHandles = new Set(
+					Arr.flatMap(openFindings, (finding) =>
+						finding.handle === undefined ? [] : [finding.handle],
+					),
+				)
+				const carriedOpen = Arr.filter(
+					currentTracked,
+					(finding) => finding.status === "open" && !openHandles.has(finding.handle),
+				)
+				const carriedResolved = Arr.filter(
+					currentTracked,
+					(finding) => finding.status === "resolved" && finding.resolvedSha === review.headSha,
+				)
+				const hasIssues = Arr.some(
+					[...openFindings, ...carriedOpen],
+					(finding) => finding.severity !== "info",
+				)
+				const {
+					confidence: _confidence,
+					confidenceReason: _confidenceReason,
+					...reportBase
+				} = storedReport
+				const refreshedReport = new PrReviewReport({
+					...reportBase,
+					...Option.match(Option.fromUndefinedOr(steps), {
+						onNone: () => undefined,
+						onSome: (beforeMerge) => ({ beforeMerge }),
+					}),
+					findings: openFindings,
+					verdict: hasIssues
+						? "issues"
+						: storedReport.verdict === "issues"
+							? "clean"
+							: storedReport.verdict,
+				})
+				const carried: CarriedFindings = {
+					open: carriedOpen,
+					resolved: carriedResolved,
+					uncheckedFixes: uncheckedCount,
+				}
+				return buildPublication({
+					reviewId: review.id,
+					commentAttempt: review.commentAttempt,
+					repositoryUrl: repo.value.htmlUrl,
+					isPrivate: repo.value.isPrivate,
+					number,
+					headSha: review.headSha,
+					baseSha: review.baseSha,
+					report: refreshedReport,
+					partial: false,
+					carried,
+					mention: provider.reviewerMention,
+					...(config.blockOnContractBreaks === true ? { blockOnContractBreaks: true } : undefined),
+				})
+			}
+
+			// Re-verify review attempt and re-read tracked findings right before writing so neither
+			// a replaced review nor a concurrent reply settlement is overwritten with a stale snapshot.
+			const [stillCurrent, latestTracked] = yield* Effect.all(
+				[
+					loadCurrentReview(orgId, repositoryId, number, headSha),
+					loadTracked(orgId, repositoryId, number),
+				],
+				{ concurrency: 2 },
+			)
 			if (Option.isNone(stillCurrent) || stillCurrent.value.commentAttempt !== review.commentAttempt) {
 				yield* Effect.annotateCurrentSpan("maple.pr_reply.summary_refresh_skipped", "review_replaced")
 				return false
 			}
+			const publication = buildCurrentPublication(latestTracked, beforeMerge)
 
 			const warn = (what: string) =>
 				Effect.catchCause((cause: Cause.Cause<unknown>) =>
@@ -317,29 +359,42 @@ export const makeReviewRefresh = (
 								}),
 							),
 				)
-			yield* Effect.all(
-				[
-					provider
-						.writePullRequestSummaryComment(installation, ref, {
-							number,
-							marker: publication.summaryComment.marker,
-							body: (existing) =>
-								isReviewStatusNotice(existing) ? undefined : publication.summaryComment.body,
-						})
-						.pipe(warn("summary comment")),
-					provider
-						.writePullRequestCheck(installation, ref, {
-							name: publication.checkName,
-							headSha: publication.headSha,
-							state: { status: "completed", conclusion: publication.conclusion },
-							title: publication.title,
-							summary: publication.summary,
-							annotations: publication.annotations,
-						})
-						.pipe(warn("check run")),
-				],
-				{ concurrency: "unbounded", discard: true },
-			)
+			// Gate the check update on an eligible published summary comment for this attempt:
+			// a missing marker (e.g. a partial repeat carrying an earlier attempt's commentUrl) or
+			// a status notice skips both writes so the check never diverges from the comment.
+			let summaryEligible = true
+			yield* provider
+				.writePullRequestSummaryComment(installation, ref, {
+					number,
+					marker: publication.summaryComment.marker,
+					body: (existing) => {
+						if (existing === undefined || isReviewStatusNotice(existing)) {
+							summaryEligible = false
+							return undefined
+						}
+						const mergedSteps = mergeLiveTicks(beforeMerge, existing)
+						if (mergedSteps === beforeMerge) return publication.summaryComment.body
+						return buildCurrentPublication(latestTracked, mergedSteps).summaryComment.body
+					},
+				})
+				.pipe(warn("summary comment"))
+			if (!summaryEligible) {
+				yield* Effect.annotateCurrentSpan(
+					"maple.pr_reply.summary_refresh_skipped",
+					"ineligible_comment",
+				)
+				return false
+			}
+			yield* provider
+				.writePullRequestCheck(installation, ref, {
+					name: publication.checkName,
+					headSha: publication.headSha,
+					state: { status: "completed", conclusion: publication.conclusion },
+					title: publication.title,
+					summary: publication.summary,
+					annotations: publication.annotations,
+				})
+				.pipe(warn("check run"))
 			return true
 		}).pipe(
 			Effect.catchCause((cause) =>
