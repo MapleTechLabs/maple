@@ -56,14 +56,14 @@
 		"@maple/widgets": "workspace:*",
 		"alchemy": "catalog:alchemy",
 		"effect": "catalog:effect",
-		"entities": "4.5.0",
+		"entities": "9.0.0",
 		"micromark-util-decode-string": "2.0.1"
 	},
 	"devDependencies": {
-		"@clerk/backend": "^3.36.2",
+		"@clerk/backend": "^3.41.0",
 		"@cloudflare/workers-types": "catalog:alchemy",
 		"@effect/vitest": "catalog:effect",
-		"@electric-sql/pglite": "^0.6.2",
+		"@electric-sql/pglite": "^0.6.3",
 		"@maple/oracle": "workspace:*",
 		"@types/node": "catalog:tooling",
 		"typescript": "catalog:tooling",
