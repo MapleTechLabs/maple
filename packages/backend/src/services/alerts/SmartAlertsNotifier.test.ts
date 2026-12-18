@@ -826,7 +826,7 @@ describe("SmartAlertsNotifier", () => {
 		assert.deepStrictEqual(page, smartAlertsNotification(ORG, row, "page", row.minute, base))
 		assert.strictEqual(page.detail, "Severe errors, http 5xx.")
 		assert.strictEqual(page.severity, "critical")
-		// The link opens the list on the decision's kind; an update opens on pages.
+		// The link opens the list on the decision's own kind.
 		assert.strictEqual(page.linkUrl, "https://app.maple.test/alerts/smart?decision=page")
 		assert.strictEqual(page.occurredAtMs, row.minute)
 		const update = smartAlertsNotification(
@@ -846,7 +846,7 @@ describe("SmartAlertsNotifier", () => {
 		assert.notStrictEqual(warning.ruleId, page.ruleId)
 		assert.strictEqual(warning.severity, "warning")
 		assert.strictEqual(warning.detail, "Smart Alerts raised a warning for this service.")
-		assert.strictEqual(update.linkUrl, "https://app.maple.test/alerts/smart?decision=page")
+		assert.strictEqual(update.linkUrl, "https://app.maple.test/alerts/smart?decision=update")
 		assert.strictEqual(warning.linkUrl, "https://app.maple.test/alerts/smart?decision=warn")
 		// A reason that already ends a sentence is not given a second full stop.
 		assert.strictEqual(

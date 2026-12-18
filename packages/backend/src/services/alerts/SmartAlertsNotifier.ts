@@ -171,8 +171,8 @@ export const smartAlertsNotification = (
 			row.evidenceJson == null
 				? reasonSentence(row.reason, fallback)
 				: evidenceSentence(row.evidenceJson),
-		// The list kept to this decision's kind: a page opens on pages, a warning on warnings.
-		linkUrl: `${appBaseUrl}/alerts/smart?decision=${kind === "update" ? "page" : kind}`,
+		// The list kept to this decision's own kind, so the decision itself is in it.
+		linkUrl: `${appBaseUrl}/alerts/smart?decision=${kind}`,
 		occurredAtMs: row.minute,
 	}
 }
