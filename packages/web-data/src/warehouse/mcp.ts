@@ -10,8 +10,8 @@ import {
 	McpSessionsRequest,
 	McpToolRequest,
 } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 /** The API's own bounds, so an over-long value is a load error here instead of a throw in its request class. */
 const text = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))
@@ -71,80 +71,65 @@ export const getMcpServers = Effect.fn("Mcp.servers")(function* ({
 	data: typeof McpWindowInput.Type
 }) {
 	const input = yield* decodeInput(McpWindowInput, data, "mcpServers")
-	return yield* runWarehouseQuery("mcpServers", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.mcpInternal.servers({ payload: new McpServersRequest(input) })
-		}),
+	return yield* runInternalHttp("mcpServers", (client) =>
+		client.mcpInternal.servers({ payload: new McpServersRequest(input) }),
 	)
 })
 
 export const getMcpOverview = Effect.fn("Mcp.overview")(function* ({ data }: { data: McpOverviewInput }) {
 	const input = yield* decodeInput(McpOverviewInput, data, "mcpOverview")
-	return yield* runWarehouseQuery("mcpOverview", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.mcpInternal.overview({
-				payload: new McpOverviewRequest({
-					service: input.service,
-					startTime: input.startTime,
-					endTime: input.endTime,
-					bucketSeconds: input.bucketSeconds,
-					...selection(input),
-					...(input.search !== undefined && { search: input.search }),
-					...(input.failingOnly === true && { failingOnly: true }),
-				}),
-			})
+	return yield* runInternalHttp("mcpOverview", (client) =>
+		client.mcpInternal.overview({
+			payload: new McpOverviewRequest({
+				service: input.service,
+				startTime: input.startTime,
+				endTime: input.endTime,
+				bucketSeconds: input.bucketSeconds,
+				...selection(input),
+				...(input.search !== undefined && { search: input.search }),
+				...(input.failingOnly === true && { failingOnly: true }),
+			}),
 		}),
 	)
 })
 
 export const getMcpTool = Effect.fn("Mcp.tool")(function* ({ data }: { data: McpToolInput }) {
 	const input = yield* decodeInput(McpToolInput, data, "mcpTool")
-	return yield* runWarehouseQuery("mcpTool", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.mcpInternal.tool({
-				payload: new McpToolRequest({
-					service: input.service,
-					tool: input.tool,
-					startTime: input.startTime,
-					endTime: input.endTime,
-					bucketSeconds: input.bucketSeconds,
-					...selection(input),
-					...(input.failingOnly === true && { failingOnly: true }),
-				}),
-			})
+	return yield* runInternalHttp("mcpTool", (client) =>
+		client.mcpInternal.tool({
+			payload: new McpToolRequest({
+				service: input.service,
+				tool: input.tool,
+				startTime: input.startTime,
+				endTime: input.endTime,
+				bucketSeconds: input.bucketSeconds,
+				...selection(input),
+				...(input.failingOnly === true && { failingOnly: true }),
+			}),
 		}),
 	)
 })
 
 export const getMcpSessions = Effect.fn("Mcp.sessions")(function* ({ data }: { data: McpSessionsInput }) {
 	const input = yield* decodeInput(McpSessionsInput, data, "mcpSessions")
-	return yield* runWarehouseQuery("mcpSessions", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.mcpInternal.sessions({
-				payload: new McpSessionsRequest({
-					service: input.service,
-					startTime: input.startTime,
-					endTime: input.endTime,
-					bucketSeconds: input.bucketSeconds,
-					...selection(input),
-					...(input.search !== undefined && { search: input.search }),
-					...(input.failingOnly === true && { failingOnly: true }),
-				}),
-			})
+	return yield* runInternalHttp("mcpSessions", (client) =>
+		client.mcpInternal.sessions({
+			payload: new McpSessionsRequest({
+				service: input.service,
+				startTime: input.startTime,
+				endTime: input.endTime,
+				bucketSeconds: input.bucketSeconds,
+				...selection(input),
+				...(input.search !== undefined && { search: input.search }),
+				...(input.failingOnly === true && { failingOnly: true }),
+			}),
 		}),
 	)
 })
 
 export const getMcpSession = Effect.fn("Mcp.session")(function* ({ data }: { data: McpSessionInput }) {
 	const input = yield* decodeInput(McpSessionInput, data, "mcpSession")
-	return yield* runWarehouseQuery("mcpSession", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.mcpInternal.session({ payload: new McpSessionRequest(input) })
-		}),
+	return yield* runInternalHttp("mcpSession", (client) =>
+		client.mcpInternal.session({ payload: new McpSessionRequest(input) }),
 	)
 })

@@ -1,14 +1,8 @@
 import { DateTime, Number as Num, Clock, Effect, Schema, Array as Arr } from "effect"
 import { PlanetScaleInfraTimeseriesRequest } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
 import { MapleApiV2Http } from "./warehouse-services"
-import {
-	WarehouseDateTimeString,
-	decodeInput,
-	runWarehouseQuery,
-	wireString,
-	runWarehouseQueryV2,
-} from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput, wireString, runWarehouseQueryV2 } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 import { default24hTimeRange as defaultTimeRange } from "./timeseries-utils"
 
 /**
@@ -198,18 +192,15 @@ export const getPlanetScaleInfraTimeseries = Effect.fn("QueryEngine.getPlanetSca
 		const now = yield* Clock.currentTimeMillis
 		const fallback = defaultTimeRange(now)
 
-		const result = yield* runWarehouseQuery("planetscaleInfraTimeseries", () =>
-			Effect.gen(function* () {
-				const client = yield* MapleInternalHttp
-				return yield* client.queryEngine.planetscaleInfraTimeseries({
-					payload: new PlanetScaleInfraTimeseriesRequest({
-						startTime: input.startTime ?? fallback.startTime,
-						endTime: input.endTime ?? fallback.endTime,
-						bucketSeconds: input.bucketSeconds,
-						database: input.database,
-						...(!(input.branch === undefined) ? { branch: input.branch } : undefined),
-					}),
-				})
+		const result = yield* runInternalHttp("planetscaleInfraTimeseries", (client) =>
+			client.queryEngine.planetscaleInfraTimeseries({
+				payload: new PlanetScaleInfraTimeseriesRequest({
+					startTime: input.startTime ?? fallback.startTime,
+					endTime: input.endTime ?? fallback.endTime,
+					bucketSeconds: input.bucketSeconds,
+					database: input.database,
+					...(!(input.branch === undefined) ? { branch: input.branch } : undefined),
+				}),
 			}),
 		)
 

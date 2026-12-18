@@ -8,8 +8,8 @@ import {
 	GcpInfraSparklinesRequest,
 	GcpInfraTimeseriesRequest,
 } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 import { getServiceDbQuerySummary } from "./service-map"
 
 /** /infra/gcp data access over the `gcp.*` metrics the Google Cloud poller stores. */
@@ -50,12 +50,9 @@ const getGcpInfraPresence = Effect.fn("QueryEngine.getGcpInfraPresence")(functio
 	data: (typeof WindowInputSchema)["Encoded"]
 }) {
 	const input = yield* decodeInput(WindowInputSchema, data, "getGcpInfraPresence")
-	const result = yield* runWarehouseQuery("gcpInfraPresence", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.gcpInfraPresence({
-				payload: new GcpInfraPresenceRequest(input),
-			})
+	const result = yield* runInternalHttp("gcpInfraPresence", (client) =>
+		client.queryEngine.gcpInfraPresence({
+			payload: new GcpInfraPresenceRequest(input),
 		}),
 	)
 	return { services: result.services }
@@ -68,12 +65,9 @@ const getGcpInfraMetrics = Effect.fn("QueryEngine.getGcpInfraMetrics")(function*
 	data: (typeof MetricsInputSchema)["Encoded"]
 }) {
 	const input = yield* decodeInput(MetricsInputSchema, data, "getGcpInfraMetrics")
-	const result = yield* runWarehouseQuery("gcpInfraMetrics", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.gcpInfraMetrics({
-				payload: new GcpInfraMetricsRequest(input),
-			})
+	const result = yield* runInternalHttp("gcpInfraMetrics", (client) =>
+		client.queryEngine.gcpInfraMetrics({
+			payload: new GcpInfraMetricsRequest(input),
 		}),
 	)
 	return { points: result.data }
@@ -110,12 +104,9 @@ export const getGcpInfraTimeseries = Effect.fn("QueryEngine.getGcpInfraTimeserie
 	data: (typeof TimeseriesInputSchema)["Encoded"]
 }) {
 	const input = yield* decodeInput(TimeseriesInputSchema, data, "getGcpInfraTimeseries")
-	const result = yield* runWarehouseQuery("gcpInfraTimeseries", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.gcpInfraTimeseries({
-				payload: new GcpInfraTimeseriesRequest(input),
-			})
+	const result = yield* runInternalHttp("gcpInfraTimeseries", (client) =>
+		client.queryEngine.gcpInfraTimeseries({
+			payload: new GcpInfraTimeseriesRequest(input),
 		}),
 	)
 	return { points: result.data }
@@ -135,12 +126,9 @@ export const getGcpInfraSparklines = Effect.fn("QueryEngine.getGcpInfraSparkline
 		services: yield* Effect.forEach(
 			services,
 			(service) =>
-				runWarehouseQuery("gcpInfraSparklines", () =>
-					Effect.gen(function* () {
-						const client = yield* MapleInternalHttp
-						return yield* client.queryEngine.gcpInfraSparklines({
-							payload: new GcpInfraSparklinesRequest({ ...input, service }),
-						})
+				runInternalHttp("gcpInfraSparklines", (client) =>
+					client.queryEngine.gcpInfraSparklines({
+						payload: new GcpInfraSparklinesRequest({ ...input, service }),
 					}),
 				).pipe(
 					Effect.map((result) => ({ service, points: result.data })),
@@ -158,12 +146,9 @@ export const getGcpCloudSqlTopQueries = Effect.fn("QueryEngine.getGcpCloudSqlTop
 	data: (typeof CloudSqlInputSchema)["Encoded"]
 }) {
 	const input = yield* decodeInput(CloudSqlInputSchema, data, "getGcpCloudSqlTopQueries")
-	const result = yield* runWarehouseQuery("gcpCloudSqlTopQueries", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.gcpCloudSqlTopQueries({
-				payload: new GcpCloudSqlInstanceRequest(input),
-			})
+	const result = yield* runInternalHttp("gcpCloudSqlTopQueries", (client) =>
+		client.queryEngine.gcpCloudSqlTopQueries({
+			payload: new GcpCloudSqlInstanceRequest(input),
 		}),
 	)
 	return { statements: result.data }
@@ -184,12 +169,9 @@ export const getGcpCloudSqlStatementSpans = Effect.fn("QueryEngine.getGcpCloudSq
 	data: (typeof StatementSpansInputSchema)["Encoded"]
 }) {
 	const input = yield* decodeInput(StatementSpansInputSchema, data, "getGcpCloudSqlStatementSpans")
-	const result = yield* runWarehouseQuery("gcpCloudSqlStatementSpans", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.gcpCloudSqlStatementSpans({
-				payload: new GcpCloudSqlStatementSpansRequest(input),
-			})
+	const result = yield* runInternalHttp("gcpCloudSqlStatementSpans", (client) =>
+		client.queryEngine.gcpCloudSqlStatementSpans({
+			payload: new GcpCloudSqlStatementSpansRequest(input),
 		}),
 	)
 	return { spans: result.data }
@@ -209,12 +191,9 @@ export const getGcpCloudSqlTraceSide = Effect.fn("QueryEngine.getGcpCloudSqlTrac
 	data: (typeof CloudSqlInputSchema)["Encoded"]
 }) {
 	const input = yield* decodeInput(CloudSqlInputSchema, data, "getGcpCloudSqlTraceSide")
-	const result = yield* runWarehouseQuery("gcpCloudSqlDatabases", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.gcpCloudSqlDatabases({
-				payload: new GcpCloudSqlInstanceRequest(input),
-			})
+	const result = yield* runInternalHttp("gcpCloudSqlDatabases", (client) =>
+		client.queryEngine.gcpCloudSqlDatabases({
+			payload: new GcpCloudSqlInstanceRequest(input),
 		}),
 	)
 	const databases = Arr.filter(result.databases, (database) => !SYSTEM_DATABASES.has(database))

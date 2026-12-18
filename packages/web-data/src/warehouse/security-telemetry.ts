@@ -8,8 +8,8 @@ import {
 	SecurityRuntimesRequest,
 	type SecurityRuntimesResponse,
 } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 const TimeWindowFields = { startTime: WarehouseDateTimeString, endTime: WarehouseDateTimeString } as const
 const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0))
@@ -38,12 +38,9 @@ const getSecurityExposureEffect = Effect.fn("QueryEngine.getSecurityExposure")(f
 }) {
 	const input = yield* decodeInput(SecurityExposureInputSchema, data, "getSecurityExposure")
 
-	const result = yield* runWarehouseQuery("securityExposure", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.securityExposure({
-				payload: new SecurityExposureRequest(input),
-			})
+	const result = yield* runInternalHttp("securityExposure", (client) =>
+		client.queryEngine.securityExposure({
+			payload: new SecurityExposureRequest(input),
 		}),
 	)
 
@@ -61,12 +58,9 @@ const getSecurityRuntimesEffect = Effect.fn("QueryEngine.getSecurityRuntimes")(f
 }) {
 	const input = yield* decodeInput(SecurityRuntimesInputSchema, data, "getSecurityRuntimes")
 
-	const result = yield* runWarehouseQuery("securityRuntimes", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.securityRuntimes({
-				payload: new SecurityRuntimesRequest(input),
-			})
+	const result = yield* runInternalHttp("securityRuntimes", (client) =>
+		client.queryEngine.securityRuntimes({
+			payload: new SecurityRuntimesRequest(input),
 		}),
 	)
 

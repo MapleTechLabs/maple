@@ -43,9 +43,8 @@ import {
 	decodeInput,
 	executeQueryEngine,
 	invalidWarehouseInput,
-	runWarehouseQuery,
 } from "./effect-utils"
-import { MapleInternalHttp } from "./warehouse-services"
+import { runInternalHttp } from "./internal-http"
 import type { ServiceDetailTimeSeriesPoint, ServiceTimeSeriesPoint } from "./services"
 import { QUERY_BUILDER_DATA_SOURCES, QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 const dateTimeString = WarehouseDateTimeString
@@ -869,18 +868,15 @@ const getServiceDetailOverviewEffect = Effect.fn("QueryEngine.getServiceDetailOv
 		environments: toEnvFilter(input.environments),
 	})
 
-	const result = yield* runWarehouseQuery("serviceDetailOverview", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.serviceDetailOverview({
-				payload: new ServiceDetailOverviewRequest({
-					serviceName: input.serviceName,
-					startTime,
-					endTime,
-					timeseries: timeseriesRequest,
-					releasesBucketSeconds: bucketSeconds,
-				}),
-			})
+	const result = yield* runInternalHttp("serviceDetailOverview", (client) =>
+		client.queryEngine.serviceDetailOverview({
+			payload: new ServiceDetailOverviewRequest({
+				serviceName: input.serviceName,
+				startTime,
+				endTime,
+				timeseries: timeseriesRequest,
+				releasesBucketSeconds: bucketSeconds,
+			}),
 		}),
 	)
 

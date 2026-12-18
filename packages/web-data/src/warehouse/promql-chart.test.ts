@@ -23,7 +23,10 @@ const recordingApi = () => {
 		Layer.effect(
 			MapleInternalHttp,
 			HttpApiClient.make(MapleInternalApi, { baseUrl: "https://api.test" }),
-		).pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))),
+		).pipe(
+			Layer.provide(FetchHttpClient.layer),
+			Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
+		),
 	)
 	return { sent, layer }
 }
@@ -34,7 +37,9 @@ describe("getPromqlChart", () => {
 	it.effect("draws a widget whose stored display type this build does not know, as table rows", () => {
 		const api = recordingApi()
 		return Effect.gen(function* () {
-			const result = yield* getPromqlChart({ data: { promql: "up", displayType: "timeseries", ...window } })
+			const result = yield* getPromqlChart({
+				data: { promql: "up", displayType: "timeseries", ...window },
+			})
 			expect(result.data).toEqual(rows)
 			expect(api.sent).toHaveLength(1)
 			expect(api.sent[0]).not.toHaveProperty("displayType")
