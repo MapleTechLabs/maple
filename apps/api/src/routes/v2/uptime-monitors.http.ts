@@ -15,6 +15,7 @@ import { Effect, Array as Arr, Record as Rec } from "effect"
 import { UPTIME_REDACTED_HEADER_VALUE } from "@maple/domain/uptime"
 import { redactUrlCredentials } from "@maple/domain/url-redaction"
 import { auditDiff } from "@/routes/v2/audit-changes"
+import { toCamelKeys } from "@/routes/v2/wire-keys"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
 import {
@@ -157,23 +158,10 @@ export const HttpV2UptimeMonitorsLive = HttpApiBuilder.group(MapleApiV2, "uptime
 					yield* Policy.check(tenant.permissions, "uptime_monitors:manage", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
+					const { config, ...rest } = payload
 					const created = yield* service.create(tenant.orgId, {
-						name: payload.name,
-						kind: payload.kind,
-						config: uptimeConfigFromWire(payload.config),
-						...(payload.interval_seconds === undefined
-							? undefined
-							: { intervalSeconds: payload.interval_seconds }),
-						...(payload.failures_to_down === undefined
-							? undefined
-							: { failuresToDown: payload.failures_to_down }),
-						...(payload.service_name === undefined
-							? undefined
-							: { serviceName: payload.service_name }),
-						...(payload.enabled === undefined ? undefined : { enabled: payload.enabled }),
-						...(payload.destination_ids === undefined
-							? undefined
-							: { destinationIds: payload.destination_ids }),
+						...toCamelKeys(rest),
+						config: uptimeConfigFromWire(config),
 						createdBy: tenant.userId,
 					})
 					yield* recordHttpAudit("uptime_monitor.created", {
@@ -210,24 +198,10 @@ export const HttpV2UptimeMonitorsLive = HttpApiBuilder.group(MapleApiV2, "uptime
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const current = yield* service.get(tenant.orgId, params.id)
+					const { config, ...rest } = payload
 					const updated = yield* service.update(tenant.orgId, params.id, {
-						...(payload.name === undefined ? undefined : { name: payload.name }),
-						...(payload.config === undefined
-							? undefined
-							: { config: uptimeConfigFromWire(payload.config) }),
-						...(payload.interval_seconds === undefined
-							? undefined
-							: { intervalSeconds: payload.interval_seconds }),
-						...(payload.failures_to_down === undefined
-							? undefined
-							: { failuresToDown: payload.failures_to_down }),
-						...(payload.service_name === undefined
-							? undefined
-							: { serviceName: payload.service_name }),
-						...(payload.enabled === undefined ? undefined : { enabled: payload.enabled }),
-						...(payload.destination_ids === undefined
-							? undefined
-							: { destinationIds: payload.destination_ids }),
+						...toCamelKeys(rest),
+						...(config === undefined ? undefined : { config: uptimeConfigFromWire(config) }),
 						updatedBy: tenant.userId,
 					})
 					yield* recordHttpAudit("uptime_monitor.updated", {

@@ -16,6 +16,7 @@ import { MapleApiV2, paginateOffsetQuery, timestamp } from "@maple/domain/http/v
 import type { V2AnomalyIncident, V2AnomalyIncidentTimeseries, V2AnomalySettings } from "@maple/domain/http/v2"
 import { Effect, Array as Arr } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { toCamelKeys } from "@/routes/v2/wire-keys"
 import * as Policy from "@maple/domain/policy"
 import { AnomalyDetectionService } from "@maple/backend/services/alerts/AnomalyDetectionService"
 import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
@@ -243,20 +244,7 @@ export const HttpV2AnomaliesLive = HttpApiBuilder.group(MapleApiV2, "anomalies",
 					const settings = yield* anomalies.updateSettings(
 						tenant.orgId,
 						tenant.userId,
-						new AnomalyDetectorSettingsUpdateRequest({
-							...(payload.enabled !== undefined ? { enabled: payload.enabled } : undefined),
-							...(payload.sensitivity !== undefined
-								? { sensitivity: payload.sensitivity }
-								: undefined),
-							...(payload.muted_signals !== undefined
-								? {
-										mutedSignals: payload.muted_signals,
-									}
-								: undefined),
-							...(payload.included_environments !== undefined
-								? { includedEnvironments: payload.included_environments }
-								: undefined),
-						}),
+						new AnomalyDetectorSettingsUpdateRequest(toCamelKeys(payload)),
 					)
 
 					yield* recordHttpAudit("anomaly_settings.updated", {
