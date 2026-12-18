@@ -4,6 +4,12 @@ import { Effect, Layer, Option } from "effect"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend/platform/env-ports"
 import {
+	AlertingClusterWake,
+	ApiClusterWake,
+	OrgEraserClusterWake,
+	PollersClusterWake,
+} from "@maple/backend/platform/cluster-wake"
+import {
 	ApiV2RateLimit,
 	AuditEventsQueueProducer,
 	AwsEventsRateLimit,
@@ -52,6 +58,10 @@ export const offlinePortsWith = (env: Record<string, unknown>) =>
 		Layer.succeed(MapleDbConnection, Option.none()),
 		Layer.succeed(EmailSender, Option.none()),
 		Layer.succeed(SchemaApplyWorkflow, { create: rejectIO }),
+		Layer.succeed(PollersClusterWake, { trigger: () => Effect.void }),
+		Layer.succeed(AlertingClusterWake, { trigger: () => Effect.void }),
+		Layer.succeed(OrgEraserClusterWake, { trigger: () => Effect.void }),
+		Layer.succeed(ApiClusterWake, { trigger: () => Effect.void }),
 		// Every session call fails: the probe must not reach a Durable Object.
 		fakeChatSessionsLayer(() => ({})),
 		envPorts({

@@ -63,6 +63,10 @@ type ServerOutcome = { readonly events: number; readonly failed: boolean }
 
 export interface FleetAuditServiceApi {
 	readonly pollAll: Effect.Effect<FleetAuditPollResult, IntegrationsPersistenceError>
+	/** Single-connection poll for the Effect Cluster `IntegrationPollerEntity`. */
+	readonly pollConnectionById: (
+		connectionId: FleetConnectionRow["id"],
+	) => Effect.Effect<{ readonly nextAtMs: number | null }, IntegrationsPersistenceError>
 }
 
 /**
@@ -347,7 +351,28 @@ export class FleetAuditService extends Context.Service<FleetAuditService, FleetA
 				} satisfies FleetAuditPollResult
 			}).pipe(Effect.withSpan("FleetAuditService.pollAll"))
 
-			return { pollAll } satisfies FleetAuditServiceApi
+			const pollConnectionById = Effect.fn("FleetAuditService.pollConnectionById")(function* (
+				connectionId: FleetConnectionRow["id"],
+			) {
+				const now = yield* Clock.currentTimeMillis
+				yield* withLease(fleetLease(connectionId), now, pollClaimed)
+				const [row] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(FleetConnections)
+							.select("authFailedAt", "holdUntil")
+							.where(($) => [$.id.eq(connectionId)])
+							.limit(1),
+					),
+				)
+				if (row === undefined || row.authFailedAt !== null) return { nextAtMs: null }
+				const after = yield* Clock.currentTimeMillis
+				const cadence = Num.sum(after, Num.multiply(5, 60_000))
+				return {
+					nextAtMs: row.holdUntil !== null && row.holdUntil > cadence ? row.holdUntil : cadence,
+				}
+			})
+
+			return { pollAll, pollConnectionById } satisfies FleetAuditServiceApi
 		}),
 	},
 ) {

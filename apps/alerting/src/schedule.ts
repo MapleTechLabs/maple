@@ -1,13 +1,13 @@
 import { Array as Arr, Record as Rec } from "effect"
 
 /**
- * The core observability schedule: latency-sensitive alert, error, escalation, anomaly,
- * maintenance-window and service-map-rollup lanes. Each cron fans out to independent lanes, and
- * each lane runs as its own placed invocation (`./tick-dispatch.ts`) with its own Postgres pool,
- * outbound slots and CPU budget. Kept free of the tick graph so the Worker shell can read it at
- * startup without importing `./scheduled`.
+ * The core observability schedule: latency-sensitive alert evaluation, error ingestion, status page
+ * publishing, anomaly detection, maintenance-window materialization, service-map rollups, and hourly
+ * cluster reconciliation.
  *
- * Third-party integration pollers, syncs and digests live in `apps/pollers`.
+ * Per-item stateful lifecycles (error fix verification, status-page custom domains, alert flow run
+ * wakes, per-destination alert deliveries, escalation member paging, issue escalations, and smart
+ * alerts notifications) now run on Effect Cluster Workflows and Entities hosted by this Worker.
  */
 interface CronSchedule {
 	readonly lanes: ReadonlyArray<string>
@@ -23,12 +23,9 @@ interface CronSchedule {
  * within the Workers limit of six simultaneous connections (`scheduled.test.ts` checks).
  */
 export const ALERTING_SCHEDULE = {
-	// `error` also runs fix verification, chained after it (see `./scheduled.ts`).
-	// Under two periods, not one: the alert tick drains deliveries after it
-	// evaluates, so a one-minute bound would starve the drain on a slow minute.
 	// `alert_long_query` runs the raw SQL rules allowed a longer query (see `alertSchedulerLaneOf`).
 	"* * * * *": {
-		lanes: ["alert", "alert_long_query", "error", "escalation"],
+		lanes: ["alert", "alert_long_query", "error", "status_pages"],
 		deadline: "110 seconds",
 	},
 	"*/5 * * * *": {
@@ -40,8 +37,9 @@ export const ALERTING_SCHEDULE = {
 		lanes: ["maintenance_windows"],
 		deadline: "10 minutes",
 	},
+	// `cluster_reconcile` idempotently seeds any pre-existing/orphaned rows onto Effect Cluster.
 	"0 * * * *": {
-		lanes: ["service_map_rollup"],
+		lanes: ["service_map_rollup", "cluster_reconcile"],
 		deadline: "15 minutes",
 	},
 } as const satisfies Record<string, CronSchedule>

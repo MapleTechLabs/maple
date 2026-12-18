@@ -1036,13 +1036,19 @@ export const makeAlertDeliveryWorker = (options: {
 
 	const processDeliveryBatch = Effect.fn("AlertsService.processDeliveryBatch")(function* (
 		deadline: number,
+		scope?: { readonly orgId: OrgId; readonly destinationId: AlertDestinationRow["id"] },
 	) {
 		const currentTime = yield* now
 		const rows = yield* dbExecute((db) =>
 			db.run(
 				PG.from(AlertDeliveryEvents)
 					.select()
-					.where(($) => [claimableDeliveryWhere($, currentTime)])
+					.where(($) => [
+						claimableDeliveryWhere($, currentTime),
+						...(scope === undefined
+							? []
+							: [$.orgId.eq(scope.orgId), $.destinationId.eq(scope.destinationId)]),
+					])
 					.orderBy(["scheduledAt", "asc"])
 					.limit(DELIVERY_DRAIN_LIMIT),
 			),
@@ -2032,5 +2038,57 @@ export const makeAlertDeliveryWorker = (options: {
 		return yield* Ref.get(totals)
 	})
 
-	return { processQueuedDeliveries } as const
+	/**
+	 * Drains queued deliveries for a single `(orgId, destinationId)` inside its Effect Cluster
+	 * `AlertDeliveryDestinationEntity`. Returns the earliest `scheduledAt` of any remaining
+	 * retrying/queued rows for that destination, or `null` when drained.
+	 */
+	const processDestinationDeliveries = Effect.fn("AlertsService.processDestinationDeliveries")(function* (
+		orgId: OrgId,
+		destinationId: AlertDestinationRow["id"],
+	) {
+		const currentTimeMs = yield* now
+		const deadline = Num.sum(currentTimeMs, DELIVERY_DRAIN_BUDGET_MS)
+		const scope = { orgId, destinationId }
+		yield* processDeliveryBatch(deadline, scope).pipe(
+			Effect.zipWith(
+				now,
+				(batch, time) => batch.claimedCount === DELIVERY_DRAIN_LIMIT && time < deadline,
+			),
+			Effect.repeat({ while: (more) => more }),
+		)
+		const [nextPending] = yield* dbExecute((db) =>
+			db.run(
+				PG.from(AlertDeliveryEvents)
+					.select("scheduledAt")
+					.where(($) => [
+						$.orgId.eq(orgId),
+						$.destinationId.eq(destinationId),
+						$.status.in_("pending", "retrying"),
+					])
+					.orderBy(["scheduledAt", "asc"])
+					.limit(1),
+			),
+		)
+		return { nextAtMs: nextPending?.scheduledAt ?? null }
+	})
+
+	/** Finds distinct `(orgId, destinationId)` pairs with claimable delivery rows right now. */
+	const listDueDestinations = Effect.fn("AlertsService.listDueDestinations")(function* () {
+		const currentTimeMs = yield* now
+		yield* repairLatePages().pipe(isolate("Late page repair failed", {}))
+		yield* sendLedger.prune(currentTimeMs).pipe(isolate("Send ledger prune failed", {}))
+		const rows = yield* dbExecute((db) =>
+			db.run(
+				PG.from(AlertDeliveryEvents)
+					.select("orgId", "destinationId", "scheduledAt")
+					.where(($) => [claimableDeliveryWhere($, currentTimeMs)])
+					.orderBy(["scheduledAt", "asc"])
+					.limit(DELIVERY_DRAIN_LIMIT),
+			),
+		)
+		return Arr.dedupeWith(rows, (a, b) => a.orgId === b.orgId && a.destinationId === b.destinationId)
+	})
+
+	return { processQueuedDeliveries, processDestinationDeliveries, listDueDestinations } as const
 }

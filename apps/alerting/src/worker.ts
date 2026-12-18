@@ -1,10 +1,16 @@
 /**
- * The alerting Worker (alchemy single-module form): one handler per cron. Ticks
- * live in `./scheduled`, imported on the first fire to keep the api graph off
- * startup. Every fire reports success, so ticks must log their own failures.
+ * The alerting Worker (alchemy single-module form): hosts Effect Cluster Workflows and Entities
+ * for fix verifications, status-page custom domains, alert flow wakes, per-destination alert
+ * deliveries, escalation member paging, issue escalations, and smart-alerts notifications, plus
+ * periodic crons for alert rule evaluation, error ingestion, status page publishing, anomaly
+ * detection, maintenance windows, service-map rollups, and hourly cluster reconciliation.
  */
 import {
 	AiWorker,
+	ALERTING_CLUSTER_SECRET,
+	authorizeClusterTrigger,
+	CLUSTER_TRIGGER_PATH,
+	clusterJurisdictionFor,
 	MapleDb,
 	mapleDbEnv,
 	MapleStack,
@@ -18,10 +24,18 @@ import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { WORKER_PURE_OPTIONS, WORKER_SOURCE_MAP_OUTPUT } from "@maple/infra/worker-build"
 import { isolateColoCache, lookupColo } from "@maple/infra/worker-colo"
 import { dischargeRuntimeContext, workerEnvLayer } from "@maple/infra/worker-runtime"
-import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
+import { eventTelemetry, WorkerTelemetry } from "@maple/infra/worker-telemetry"
+import { AlertingClusterTrigger } from "@maple/backend/platform/cluster-wake"
 import { bindChatSessions } from "@maple/backend/platform/chat-sessions"
+import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { bindEmailSender } from "@maple/backend/platform/email-sender"
 import { type ObjectStore, ObjectStoreError } from "@maple/backend/platform/bindings"
+import {
+	ALERTING_CLUSTER_ENTITIES,
+	dispatchAlertingClusterTrigger,
+	makeAlertingClusterLayers,
+} from "@maple/backend/services/alerts/alerting-cluster"
+import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCloudflareCluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
 import { Cause, Config, Context, Effect, Option, Ref } from "effect"
@@ -32,10 +46,6 @@ import { ALERTING_HOP_SECRET, authorizeTickRequest, dispatchTick, SELF_BINDING }
 import { CHAT_ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/chat-platform/anticipated"
 import { isAnticipatedAlertingFailure } from "@maple/backend/services/alerts/expected-failures"
 
-/**
- * Runtime env, imported type-only by `./scheduled.ts`. Config vars stay `unknown` since they are
- * read through the ConfigProvider (`workerEnvLayer`), never off `env`.
- */
 export type AlertingWorkerEnv = Record<string, unknown>
 
 /** `__ALCHEMY_RUNTIME__` folds to `true` in the bundle, so the stack-side branch is tree-shaken. */
@@ -43,7 +53,6 @@ const props = Effect.gen(function* () {
 	if (globalThis.__ALCHEMY_RUNTIME__) return { main: import.meta.url }
 	const stack = yield* MapleStack
 	const { stage, region, domains, devEnv, db } = stack
-	// For `IncidentClassifier`. Yielded, not `Worker.ref`: a ref cannot see a sibling this deploy creates.
 	const ai = yield* AiWorker
 	const env = yield* resolveWorkerEnv("alerting", alertingConfiguredEnv(stage, region, domains))
 	return {
@@ -51,33 +60,25 @@ const props = Effect.gen(function* () {
 		...mapleWorkerProps("alerting", stack),
 		workersDev: false,
 		build: { pure: WORKER_PURE_OPTIONS, output: WORKER_SOURCE_MAP_OUTPUT },
-		// Ticks run in the fetch handler (`./tick-dispatch.ts`), which gets 30 s CPU by default where
-		// an hourly cron got 15 min. The paid-plan ceiling keeps the long ticks within budget.
 		limits: { cpuMs: 300_000 },
-		// `devEnv` last, so `.env.local` cannot override the inter-app URLs.
 		env: {
 			...mapleDbEnv(db, "alerting"),
 			AI_WORKER: ai,
-			// Cron fires hop through it so their ticks run where placement applies.
 			[SELF_BINDING]: Cloudflare.Workers.Self,
-			// Minted once and kept in state; bound to this Worker alone.
 			[ALERTING_HOP_SECRET]: yield* makeRandom("AlertingHopSecret"),
+			[ALERTING_CLUSTER_SECRET]:
+				stack.clusterTriggerSecrets?.alerting ?? (yield* makeRandom("AlertingClusterSecret")),
 			...env,
 			...devEnv,
 		},
 	}
 })
 
-/**
- * Non-prod stages share live org data, so their crons would iterate real orgs
- * with stage-local credentials (failures, duplicate emails). Off unless overridden.
- */
 const CronGate = Config.all({
 	environment: Config.option(Config.String("MAPLE_ENVIRONMENT")),
 	allowNonProd: Config.option(Config.String("MAPLE_ALERTING_ALLOW_NONPROD")),
 })
 
-/** The gate as this fire's env says; a value that is not a string reads as unset, which keeps crons off. */
 const cronGateFor = (env: Record<string, unknown>) =>
 	CronGate.pipe(
 		Effect.map(({ environment, allowNonProd }) => ({
@@ -88,12 +89,10 @@ const cronGateFor = (env: Record<string, unknown>) =>
 				Option.contains(allowNonProd, "true"),
 		})),
 		Effect.orElseSucceed(() => ({ environment: Option.none<string>(), enabled: false })),
-		// The fire's env is the boundary this config belongs to.
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
 		Effect.provide(workerEnvLayer(env)),
 	)
 
-/** The read side of an R2 bucket as the backend's `ObjectStore` port. */
 const readOnlyObjectStore = (client: Cloudflare.R2.ReadBucketClient): ObjectStore => ({
 	getBytes: (key) =>
 		dischargeRuntimeContext(client.get(key)).pipe(
@@ -104,29 +103,27 @@ const readOnlyObjectStore = (client: Cloudflare.R2.ReadBucketClient): ObjectStor
 		),
 })
 
-/** The env of the fire that builds the isolate's symbolicator. */
 class FireEnv extends Context.Service<FireEnv, Record<string, unknown>>()("@maple/alerting/FireEnv") {}
+
+const telemetryOptions = {
+	serviceName: "alerting",
+	anticipatedErrorIdentifiers: CHAT_ANTICIPATED_ERROR_IDENTIFIERS,
+	isAnticipatedError: isAnticipatedAlertingFailure,
+}
+const wakeTelemetry = eventTelemetry(telemetryOptions)
 
 export default class Alerting extends Cloudflare.Worker<Alerting>()(
 	"alerting",
 	props,
 	Effect.gen(function* () {
-		// Lazy and recoverable: a rejected import retries on the next fire.
 		const scheduled = yield* cachedRecoverable(Effect.promise(() => import("./scheduled")))
-		// Its own Hyperdrive config on prd, so alerting cannot starve api's pool.
 		yield* MapleDb
-		// `send_email`, prd only; handed to each fire's graph as `EmailSender`.
 		const email = yield* bindEmailSender
-		// maple-ai's chat Durable Object, where ticks start investigations; handed to each fire's graph.
 		const chatSessions = yield* bindChatSessions
-		// Where published status pages live; ticks publish snapshots and import break-glass posts.
 		const statusKv = yield* Cloudflare.KV.ReadWriteNamespace(StatusSnapshotsKv)
 		const statusBucket = yield* Cloudflare.R2.ReadWriteBucket(StatusSnapshotsBucket)
-		// Uploaded source maps, read-only: the errors tick keys minified stacks on their mapped frames.
 		const sourceMapsClient = yield* Cloudflare.R2.ReadBucket(SourceMapsBucket)
 		const sourceMaps = readOnlyObjectStore(sourceMapsClient)
-		// The symbolicator, built once per isolate on the first fire (it needs the env), so its
-		// parsed-map and lookup caches outlive one tick. Single-flight: concurrent lanes share one.
 		const symbolicator = yield* cachedRecoverable(
 			Effect.gen(function* () {
 				const { makeStackSymbolicator } = yield* scheduled
@@ -134,13 +131,153 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 				return yield* makeStackSymbolicator(env, sourceMaps)
 			}),
 		)
-		// Once per isolate, not once per fire.
 		const loggedNonProdSkip = yield* Ref.make(false)
-		// Once per isolate too: an isolate never changes data center.
 		const http = yield* HttpClient.HttpClient
 		const isolateColo = yield* isolateColoCache(
 			lookupColo().pipe(Effect.provideService(HttpClient.HttpClient, http)),
 		)
+
+		const environment = yield* Cloudflare.WorkerEnvironment
+		const jurisdiction = yield* clusterJurisdictionFor(environment)
+
+		// Mutable ref populated immediately once `AlchemyCloudflareCluster.make` completes, so entity
+		// handlers and cron lanes can wake sibling alerting entities in-process without an HTTP hop.
+		const wakeTriggerRef = yield* Ref.make<(trigger: AlertingClusterTrigger) => Effect.Effect<void>>(
+			() => Effect.void,
+		)
+		const localClusterWake = {
+			trigger: (payload: AlertingClusterTrigger) =>
+				Effect.flatMap(Ref.get(wakeTriggerRef), (fn) => fn(payload)),
+		}
+
+		const clusterDeps = Effect.gen(function* () {
+			const [kv, bucket] = yield* dischargeRuntimeContext(Effect.all([statusKv.raw, statusBucket.raw]))
+			return {
+				env: environment,
+				email,
+				chatSessions,
+				statusPages: Option.some({ kv, bucket }),
+				clusterWake: Option.some(localClusterWake),
+			}
+		})
+
+		const withEntityBoundary = <A, E>(
+			spanName: string,
+			attributes: Record<string, string>,
+			fallback: A,
+			effect: Effect.Effect<A, E>,
+		): Effect.Effect<A> =>
+			Effect.gen(function* () {
+				if (!(yield* cronGateFor(environment)).enabled) return fallback
+				return yield* effect
+			}).pipe(
+				Effect.timeout("4 minutes"),
+				Effect.withSpan(spanName, { attributes }),
+				Effect.catchCause((cause) =>
+					Cause.hasInterruptsOnly(cause)
+						? Effect.interrupt
+						: Effect.logWarning(`[AlertingCluster] ${spanName} failed`).pipe(
+								Effect.annotateLogs({ ...attributes, cause: summarizeCause(cause) }),
+								Effect.as(fallback),
+							),
+				),
+				// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Durable Object entity boundary
+				Effect.provide(wakeTelemetry),
+				Effect.provideService(Cloudflare.WorkerEnvironment, environment),
+			)
+
+		const clusterLayer = makeAlertingClusterLayers({
+			fixVerification: (orgId, verificationId) =>
+				withEntityBoundary(
+					"alerting.cluster.fix_verification",
+					{ orgId, "maple.verification.id": verificationId },
+					{ nextAtMs: null },
+					Effect.gen(function* () {
+						const { runFixVerificationWake } = yield* scheduled
+						const deps = yield* clusterDeps
+						return yield* runFixVerificationWake(deps, orgId, verificationId)
+					}),
+				),
+			customDomain: (input) =>
+				withEntityBoundary(
+					"alerting.cluster.custom_domain",
+					{
+						orgId: input.orgId,
+						"maple.status_page.id": input.pageId,
+						"maple.status_page.hostname": input.hostname,
+					},
+					{ nextAtMs: null },
+					Effect.gen(function* () {
+						const { runCustomDomainWake } = yield* scheduled
+						const deps = yield* clusterDeps
+						return yield* runCustomDomainWake(deps, input)
+					}),
+				),
+			alertFlowRun: (orgId, runId) =>
+				withEntityBoundary(
+					"alerting.cluster.alert_flow_run",
+					{ orgId, "maple.alert_flow.run_id": runId },
+					{ nextWakeAt: null },
+					Effect.gen(function* () {
+						const { runAlertFlowWake } = yield* scheduled
+						const deps = yield* clusterDeps
+						return yield* runAlertFlowWake(deps, orgId, runId)
+					}),
+				),
+			alertDelivery: (orgId, destinationId) =>
+				withEntityBoundary(
+					"alerting.cluster.alert_delivery",
+					{ orgId, "maple.delivery.destination_id": destinationId },
+					{ nextAtMs: null },
+					Effect.gen(function* () {
+						const { runAlertDeliveryWake } = yield* scheduled
+						const deps = yield* clusterDeps
+						return yield* runAlertDeliveryWake(deps, orgId, destinationId)
+					}),
+				),
+			alertMemberDelivery: (orgId) =>
+				withEntityBoundary(
+					"alerting.cluster.alert_member_delivery",
+					{ orgId },
+					{ nextAtMs: null },
+					Effect.gen(function* () {
+						const { runAlertMemberDeliveryWake } = yield* scheduled
+						const deps = yield* clusterDeps
+						return yield* runAlertMemberDeliveryWake(deps, orgId)
+					}),
+				),
+			issueEscalation: (orgId, escalationId) =>
+				withEntityBoundary(
+					"alerting.cluster.issue_escalation",
+					{ orgId, "maple.escalation.id": escalationId },
+					{ nextAtMs: null },
+					Effect.gen(function* () {
+						const { runIssueEscalationWake } = yield* scheduled
+						const deps = yield* clusterDeps
+						return yield* runIssueEscalationWake(deps, orgId, escalationId)
+					}),
+				),
+			smartAlerts: (orgId) =>
+				withEntityBoundary(
+					"alerting.cluster.smart_alerts",
+					{ orgId },
+					{ nextAtMs: null },
+					Effect.gen(function* () {
+						const { runSmartAlertsWake } = yield* scheduled
+						const deps = yield* clusterDeps
+						return yield* runSmartAlertsWake(deps, orgId)
+					}),
+				),
+		})
+
+		// @effect-diagnostics-next-line experimentalApiUsage:off -- Cloudflare adapter pinned alongside Effect
+		const cluster = yield* AlchemyCloudflareCluster.make({
+			entities: [...ALERTING_CLUSTER_ENTITIES],
+			jurisdiction,
+			layer: clusterLayer,
+		})
+
+		yield* Ref.set(wakeTriggerRef, (trigger) => cluster.provide(dispatchAlertingClusterTrigger(trigger)))
 
 		const runTick = (cron: string, lane: string, env: Record<string, unknown>) =>
 			Effect.gen(function* () {
@@ -157,9 +294,16 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 					chatSessions,
 					Option.some({ kv, bucket }),
 					Option.some(stacks),
+					Option.some(localClusterWake),
+					(triggers) =>
+						cluster.provide(
+							Effect.forEach(triggers, dispatchAlertingClusterTrigger, {
+								concurrency: 4,
+								discard: true,
+							}),
+						),
 				)
 			}).pipe(
-				// Interrupts are isolate teardown, not a failed run.
 				Effect.catchCause((cause) =>
 					Cause.hasInterruptsOnly(cause)
 						? Effect.void
@@ -172,8 +316,6 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 				),
 			)
 
-		// One placed invocation per lane, so a stalled lane cannot hold up the others.
-		// Answers whether the lane still has to run inline.
 		const dispatchLane = (cron: string, lane: string, env: Record<string, unknown>) =>
 			dispatchTick(cron, lane, env).pipe(
 				Effect.andThen(Effect.annotateCurrentSpan("maple.alerting.dispatch", "placed")),
@@ -181,7 +323,6 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 				Effect.catchTags({
 					"@maple/alerting/errors/TickDispatchUnavailable": () =>
 						Effect.annotateCurrentSpan("maple.alerting.dispatch", "inline").pipe(Effect.as(true)),
-					// A failed hop is not retried inline: the placed handler may have run part of the lane.
 					"@maple/alerting/errors/TickDispatchError": (error) =>
 						Effect.logError("Placed alerting tick failed", error).pipe(
 							Effect.annotateLogs({ "maple.alerting.cron": cron, "maple.alerting.lane": lane }),
@@ -215,7 +356,6 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 						Effect.annotateLogs({ cron: controller.cron }),
 					)
 				}
-				// The fire's own colo, beside the placed handler's, says whether the hop moved the tick.
 				const fireColo = yield* isolateColo
 				const inline = yield* Effect.filter(
 					schedule.lanes,
@@ -223,12 +363,8 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 						dispatchLane(controller.cron, lane, env).pipe(
 							Effect.annotateSpans("maple.alerting.fire_colo", fireColo),
 						),
-					{
-						concurrency: 6,
-					},
+					{ concurrency: 6 },
 				)
-				// One at a time: inline lanes share this invocation's six outbound
-				// connections, and each lane's pool may open up to five.
 				yield* Effect.forEach(
 					inline,
 					(lane) =>
@@ -242,10 +378,22 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 				)
 			})
 
-		// Reached only through `SELF_BINDING`: the Worker has no route and no workers.dev URL.
+		// Reached only through private Service Bindings (`SELF_BINDING` / `ALERTING_WORKER`).
 		const fetch = Effect.gen(function* () {
 			const request = yield* Cloudflare.Request
 			const env = yield* Cloudflare.WorkerEnvironment
+			if (new URL(request.url).pathname === CLUSTER_TRIGGER_PATH) {
+				const trigger = yield* authorizeClusterTrigger(
+					request,
+					env,
+					ALERTING_CLUSTER_SECRET,
+					AlertingClusterTrigger,
+				)
+				if ((yield* cronGateFor(env)).enabled) {
+					yield* cluster.provide(dispatchAlertingClusterTrigger(trigger))
+				}
+				return HttpServerResponse.empty({ status: 202 })
+			}
 			const tick = yield* authorizeTickRequest(request, env)
 			const colo = yield* isolateColo
 			yield* runTick(tick.cron, tick.lane, env).pipe(
@@ -257,9 +405,12 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 			)
 			return HttpServerResponse.empty({ status: 204 })
 		}).pipe(
-			Effect.catchTag("@maple/alerting/errors/TickRequestRefused", ({ status }) =>
-				Effect.succeed(HttpServerResponse.empty({ status })),
-			),
+			Effect.catchTags({
+				"@maple/alerting/errors/TickRequestRefused": ({ status }) =>
+					Effect.succeed(HttpServerResponse.empty({ status })),
+				"@maple/infra/ClusterTriggerRefused": ({ status }) =>
+					Effect.succeed(HttpServerResponse.empty({ status })),
+			}),
 		)
 
 		yield* Effect.forEach(ALERTING_CRONS, (cron) => Cloudflare.Workers.cron(cron, onFire), {
@@ -268,7 +419,6 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 
 		return { fetch }
 	}).pipe(
-		// The init is the entry point: the cron source needs the host Worker.
 		Effect.provide([
 			Cloudflare.Hyperdrive.ConnectBinding,
 			Cloudflare.Email.SendBinding,
@@ -277,11 +427,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 			Cloudflare.R2.ReadBucketBinding,
 			Cloudflare.Workers.CronEventSourceLive,
 			FetchHttpClient.layer,
-			WorkerTelemetry({
-				serviceName: "alerting",
-				anticipatedErrorIdentifiers: CHAT_ANTICIPATED_ERROR_IDENTIFIERS,
-				isAnticipatedError: isAnticipatedAlertingFailure,
-			}),
+			WorkerTelemetry(telemetryOptions),
 		]),
 	),
 ) {}

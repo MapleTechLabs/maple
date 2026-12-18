@@ -157,6 +157,10 @@ export interface PlanetScaleListEventsOptions {
 
 export interface PlanetScaleServiceApi {
 	readonly pollAllOrgs: Effect.Effect<PlanetScalePollSummary, IntegrationsPersistenceError>
+	/** Single-org inventory & webhook poll for the Effect Cluster `IntegrationPollerEntity`. */
+	readonly pollOrgById: (
+		orgId: OrgId,
+	) => Effect.Effect<{ readonly active: boolean }, IntegrationsPersistenceError>
 	/** The org's (non-deleted) database inventory, for the API surface. */
 	readonly listDatabases: (
 		orgId: OrgId,
@@ -1129,8 +1133,23 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 				return { events, nextCursor }
 			})
 
+			const pollOrgById = Effect.fn("PlanetScaleService.pollOrgById")(function* (orgId: OrgId) {
+				const [connection] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(PlanetscaleConnections)
+							.select()
+							.where(($) => [$.orgId.eq(orgId)])
+							.limit(1),
+					),
+				)
+				if (connection === undefined) return { active: false }
+				yield* pollOrg(connection).pipe(Effect.tap(() => syncWebhooks(connection)))
+				return { active: true }
+			})
+
 			return {
 				pollAllOrgs,
+				pollOrgById,
 				listDatabases,
 				listEvents,
 				queryInsights,

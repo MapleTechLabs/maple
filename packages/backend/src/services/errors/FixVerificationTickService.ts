@@ -1,11 +1,19 @@
 import {
+	type ErrorIssueVerificationId,
 	type ErrorPersistenceError,
 	MAX_VERIFICATION_ATTEMPTS,
+	type OrgId,
 	type VerificationVerdict,
 } from "@maple/domain/http"
 import { UserId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ErrorIssuePullRequests, ErrorIssues, type ErrorIssueVerificationRow } from "@maple/db/tables"
+import {
+	ErrorIssuePullRequests,
+	ErrorIssues,
+	ErrorIssueVerifications,
+	Investigations,
+	type ErrorIssueVerificationRow,
+} from "@maple/db/tables"
 import { CH } from "@maple/query-engine"
 import {
 	Number as Num,
@@ -133,6 +141,15 @@ export interface FixVerificationTickServiceApi {
 	 * invocation for something that self-heals.
 	 */
 	readonly runTick: Effect.Effect<FixVerificationTickResult>
+	/**
+	 * Single-verification step for the Effect Cluster `FixVerificationWorkflow`.
+	 * Returns the next epoch ms to wake (when still waiting, deferred, running an investigation, or
+	 * re-armed for another attempt) or `null` once the verification is terminal.
+	 */
+	readonly verifyOne: (
+		orgId: OrgId,
+		verificationId: ErrorIssueVerificationId,
+	) => Effect.Effect<{ readonly nextAtMs: number | null }>
 }
 
 const make: Effect.Effect<
@@ -470,7 +487,203 @@ const make: Effect.Effect<
 		),
 	)
 
-	return { runTick: runTickSafely } satisfies FixVerificationTickServiceApi
+	const verifyOne: FixVerificationTickServiceApi["verifyOne"] = Effect.fn("FixVerificationTick.verifyOne")(
+		function* (orgId: OrgId, verificationId: ErrorIssueVerificationId) {
+			const nowMs = yield* Clock.currentTimeMillis
+			const [row] = yield* dbExecute((db) =>
+				db.run(
+					PG.from(ErrorIssueVerifications)
+						.select()
+						.where(($) => [$.orgId.eq(orgId), $.id.eq(verificationId)])
+						.limit(1),
+				),
+			)
+			if (row === undefined) return { nextAtMs: null }
+			if (row.status === "running") {
+				const investigationId = row.investigationId
+				if (investigationId === null) {
+					return { nextAtMs: Num.sum(nowMs, 60_000) }
+				}
+				const [inv] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(Investigations)
+							.select("status", "reportJson")
+							.where(($) => [$.orgId.eq(orgId), $.id.eq(investigationId)])
+							.limit(1),
+					),
+				)
+				if (inv === undefined || inv.status === "investigating") {
+					return { nextAtMs: Num.sum(nowMs, 60_000) }
+				}
+				const { verdict, reason } = verdictFromRun(inv.status)
+				const summary =
+					typeof inv.reportJson === "object" &&
+					inv.reportJson !== null &&
+					"summary" in inv.reportJson &&
+					typeof inv.reportJson.summary === "string"
+						? inv.reportJson.summary
+						: null
+				const note = summary === null ? reason : `${reason}\n\n${summary}`
+				yield* verification.applyVerdict(row, verdict, note, nowMs)
+				const [after] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(ErrorIssueVerifications)
+							.select("status", "verifyAfter")
+							.where(($) => [$.orgId.eq(orgId), $.id.eq(verificationId)])
+							.limit(1),
+					),
+				)
+				if (after !== undefined && after.status === "waiting") {
+					return { nextAtMs: after.verifyAfter }
+				}
+				return { nextAtMs: null }
+			}
+			if (row.status !== "waiting") return { nextAtMs: null }
+			if (row.verifyAfter > nowMs) return { nextAtMs: row.verifyAfter }
+
+			const context = yield* dbExecute((db) =>
+				db.run(
+					PG.from(ErrorIssues)
+						.innerJoin(ErrorIssuePullRequests, "pr", (issue, pr) =>
+							pr.id
+								.eq(row.pullRequestId)
+								.and(pr.orgId.eq(issue.orgId))
+								.and(pr.issueId.eq(issue.id)),
+						)
+						.select(($) => ({
+							fingerprintHash: $.fingerprintHash,
+							workflowState: $.workflowState,
+							url: $.pr.url,
+						}))
+						.where(($) => [$.orgId.eq(row.orgId), $.id.eq(row.issueId)])
+						.limit(1),
+				),
+			)
+			const subject = context[0]
+			if (subject === undefined) {
+				yield* verification.abandonVerification(row, nowMs)
+				return { nextAtMs: null }
+			}
+			const split = yield* occurrenceSplit(row, subject.fingerprintHash, nowMs).pipe(
+				Effect.asSome,
+				Effect.catchCause((cause) =>
+					Cause.hasInterruptsOnly(cause)
+						? Effect.interrupt
+						: Effect.logWarning("[FixVerification] occurrence split unavailable").pipe(
+								Effect.annotateLogs({
+									orgId: row.orgId,
+									verificationId: row.id,
+									error: summarizeCause(cause),
+								}),
+								Effect.andThen(verification.deferVerification(row, nowMs)),
+								Effect.as(
+									Option.none<{
+										postMerge: number
+										staleClients: number
+										unattributed: number
+									}>(),
+								),
+							),
+				),
+			)
+			if (Option.isNone(split)) {
+				return { nextAtMs: Num.sum(nowMs, 60_000) }
+			}
+			if (split.value.postMerge > 0) {
+				yield* verification.applyVerdict(
+					row,
+					"not_fixed",
+					`${split.value.postMerge} occurrence(s) since the merge came from builds that were not running when the fix landed.`,
+					nowMs,
+				)
+				return { nextAtMs: null }
+			}
+			if (split.value.unattributed > 0) {
+				yield* verification.applyVerdict(
+					row,
+					"inconclusive",
+					"Occurrences since the merge carried no service.version (or the version scan was truncated), so they cannot be attributed to a pre- or post-merge build.",
+					nowMs,
+				)
+			} else {
+				const hadUsableRate = row.baselineRatePerHour > 0
+				if (!hadUsableRate && split.value.staleClients === 0) {
+					yield* verification.applyVerdict(
+						row,
+						"inconclusive",
+						"This error fired too rarely before the merge for silence afterwards to confirm the fix.",
+						nowMs,
+					)
+				} else {
+					const enqueued = yield* enqueueFixVerification({
+						verification: row,
+						pullRequestUrl: subject.url,
+						postMergeOccurrences: split.value.postMerge,
+						staleClientOccurrences: split.value.staleClients,
+					}).pipe(
+						Effect.provideService(Database, database),
+						Effect.provideService(InvestigationStarter, starter),
+						Effect.catchCause((cause) =>
+							Cause.hasInterruptsOnly(cause)
+								? Effect.interrupt
+								: Effect.logWarning(
+										"[FixVerification] could not enqueue verification agent",
+									).pipe(
+										Effect.annotateLogs({
+											orgId: row.orgId,
+											verificationId: row.id,
+											error: summarizeCause(cause),
+										}),
+										Effect.as({ enqueued: false, reason: "error" } as const),
+									),
+						),
+					)
+					if (enqueued.enqueued) {
+						yield* verification.markRunning(row, enqueued.investigationId, nowMs)
+						return { nextAtMs: Num.sum(nowMs, 60_000) }
+					}
+					const fallbackVerdict: VerificationVerdict =
+						Num.increment(row.attempt) >= MAX_VERIFICATION_ATTEMPTS || hadUsableRate
+							? "verified"
+							: "inconclusive"
+					yield* verification.applyVerdict(
+						row,
+						fallbackVerdict,
+						fallbackVerdict === "verified"
+							? `No occurrences from post-merge builds across the verification window. (Verified from the occurrence data; no agent pass ran: ${enqueued.reason}.)`
+							: `Verification could not reach a confident answer and no agent pass was available: ${enqueued.reason}.`,
+						nowMs,
+					)
+				}
+			}
+			const [after] = yield* dbExecute((db) =>
+				db.run(
+					PG.from(ErrorIssueVerifications)
+						.select("status", "verifyAfter")
+						.where(($) => [$.orgId.eq(orgId), $.id.eq(verificationId)])
+						.limit(1),
+				),
+			)
+			if (after !== undefined && after.status === "waiting") {
+				return { nextAtMs: after.verifyAfter }
+			}
+			return { nextAtMs: null }
+		},
+		Effect.catchCause((cause) =>
+			Cause.hasInterruptsOnly(cause)
+				? Effect.interrupt
+				: Effect.logWarning("[FixVerification] single-row verification failed").pipe(
+						Effect.annotateLogs({ error: summarizeCause(cause) }),
+						Effect.andThen(
+							Clock.currentTimeMillis.pipe(
+								Effect.map((now) => ({ nextAtMs: Num.sum(now, 60_000) })),
+							),
+						),
+					),
+		),
+	)
+
+	return { runTick: runTickSafely, verifyOne } satisfies FixVerificationTickServiceApi
 })
 
 export class FixVerificationTickService extends Context.Service<

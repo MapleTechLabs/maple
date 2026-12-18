@@ -16,6 +16,7 @@ import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import * as Tables from "@maple/db/tables"
 import { Array as Arr, Clock, Context, Effect, Layer, Option } from "effect"
+import { OrgEraserClusterWake } from "@maple/backend/platform/cluster-wake"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { Env } from "@maple/backend/platform/Env"
@@ -97,6 +98,10 @@ export class OrganizationDeletionService extends Context.Service<
 				)
 			yield* purge("org_id", ORG_DELETE_REGISTRY.orgScoped)
 			yield* purge("approved_org_id", ORG_DELETE_REGISTRY.approvedOrgScoped)
+			const eraserWake = yield* Effect.serviceOption(OrgEraserClusterWake)
+			if (Option.isSome(eraserWake)) {
+				yield* eraserWake.value.trigger({ _tag: "OrgErasure", orgId })
+			}
 		})
 
 		const deleteClerkOrganization = Effect.fn("OrganizationDeletionService.deleteClerkOrganization")(

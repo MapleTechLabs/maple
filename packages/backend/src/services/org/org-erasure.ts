@@ -569,3 +569,65 @@ export const runOrgErasures = Effect.gen(function* () {
 	),
 	Effect.withSpan("OrgErasure.tick"),
 )
+
+/**
+ * Single-org step for the Effect Cluster `OrgErasureWorkflow`. Drains one bounded chunk of
+ * `orgId`'s pending erasure rows (still enforcing the global `MAX_WAREHOUSE_JOBS` cap in Postgres)
+ * and returns the exact next epoch ms to wake, or `null` once every target for `orgId` is gone.
+ */
+export const runOrgErasureStep = (orgId: OrgId) =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		const now = yield* Clock.currentTimeMillis
+		const others = yield* database.execute((db) =>
+			db.run(
+				PG.from(OrgErasures)
+					.select()
+					.where(($) => [
+						$.orgId.eq(orgId),
+						$.nextAttemptAt.lte(now),
+						$.kind.neq("warehouse"),
+						PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
+					])
+					.orderBy(($) => [[$.nextAttemptAt, "asc"]])
+					.limit(DRAIN_BATCH),
+			),
+		)
+		// Respect global warehouse concurrency cap while prioritizing this org's in-flight / ranked jobs.
+		const allWarehouse = yield* warehouseRowsToRun(database, now)
+		const warehouse = Arr.filter(allWarehouse, (row) => row.orgId === orgId)
+		const due = [...others, ...warehouse]
+		yield* Effect.forEach(
+			due,
+			(row) =>
+				Effect.flatMap(claimRow(database, row, now), (claim) =>
+					Option.isNone(claim)
+						? Effect.void
+						: eraseClaimed(claim.value, database, now).pipe(Effect.asVoid),
+				),
+			{ concurrency: SESSION_CONCURRENCY, discard: true },
+		)
+		const remaining = yield* database.execute((db) =>
+			db.run(
+				PG.from(OrgErasures)
+					.select("kind", "nextAttemptAt", "jobId")
+					.where(($) => [$.orgId.eq(orgId)]),
+			),
+		)
+		if (remaining.length === 0) return { nextAtMs: null }
+		const after = yield* Clock.currentTimeMillis
+		const minDue = Arr.reduce(remaining, Number.MAX_SAFE_INTEGER, (min, row) =>
+			Num.ReducerMin.combine(min, row.nextAttemptAt),
+		)
+		if (minDue > after) return { nextAtMs: minDue }
+		const hasOnlyWarehouse = Arr.every(remaining, (row) => row.kind === "warehouse")
+		// Poll async warehouse deletes every minute; R2 pagination / chat sessions step every 15s.
+		return { nextAtMs: Num.sum(after, hasOnlyWarehouse ? 60_000 : 15_000) }
+	}).pipe(Effect.withSpan("OrgErasure.step", { attributes: { orgId } }))
+
+/** Distinct org IDs with pending erasure rows, for hourly Cluster seeding. */
+export const listPendingErasureOrgs = Effect.gen(function* () {
+	const database = yield* Database
+	const rows = yield* database.execute((db) => db.run(PG.from(OrgErasures).select("orgId").limit(200)))
+	return Arr.dedupe(Arr.map(rows, (row) => row.orgId))
+})

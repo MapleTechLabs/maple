@@ -11,6 +11,7 @@ import { AlertFlowRuns, AlertFlows, AlertRuleStates } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
 import { Array as Arr, Effect, Exit, Option, Order } from "effect"
 import { TriggerEndedDeferred } from "./alert-flow-workflow"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { completeDeferredForActiveRuns, lockFlowGroupSlot } from "./pg-workflow-engine"
 
 /** An enabled flow as the rule tick needs it: which rules it routes and what a run starts on. */
@@ -150,11 +151,12 @@ export const startFlowRun = (
 				gather: {},
 				diagnosis: null,
 			}
+			const runId = makeRunId()
 			return db
 				.run(
 					PG.insertInto(AlertFlowRuns)
 						.values({
-							id: makeRunId(),
+							id: runId,
 							orgId: episode.orgId,
 							flowId: flow.id,
 							version: flow.version,
@@ -178,9 +180,29 @@ export const startFlowRun = (
 							endedAt: null,
 							updatedAt: episode.nowMs,
 						})
-						.onConflictDoNothing(),
+						.onConflictDoNothing()
+						.returning("id"),
 				)
-				.pipe(Effect.asVoid)
+				.pipe(
+					Effect.flatMap((inserted) =>
+						inserted.length === 0
+							? Effect.void
+							: Effect.serviceOption(AlertingClusterWake).pipe(
+									Effect.flatMap(
+										Option.match({
+											onNone: () => Effect.void,
+											onSome: (wake) =>
+												wake.trigger({
+													_tag: "AlertFlowRun",
+													orgId: episode.orgId,
+													runId,
+													immediate: true,
+												}),
+										}),
+									),
+								),
+					),
+				)
 		},
 	})
 

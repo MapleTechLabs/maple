@@ -234,6 +234,12 @@ export interface AlertMemberNotifierApi {
 		{ readonly processedCount: number; readonly failureCount: number },
 		AlertPersistenceError
 	>
+	/** Single-org drain for the Effect Cluster `AlertMemberDeliveryEntity`. */
+	readonly drainForOrg: (
+		orgId: OrgId,
+	) => Effect.Effect<{ readonly nextAtMs: number | null }, AlertPersistenceError>
+	/** Orgs with claimable member notifications right now. */
+	readonly listDueOrgs: Effect.Effect<ReadonlyArray<OrgId>, AlertPersistenceError>
 }
 
 export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, AlertMemberNotifierApi>()(
@@ -655,7 +661,7 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 				return "failed" as const
 			})
 
-			const drainBatch = (deadline: number) =>
+			const drainBatch = (deadline: number, orgId?: OrgId) =>
 				Effect.gen(function* () {
 					const nowMs = yield* runtime.now
 					// Across orgs: the scheduler is the system actor.
@@ -663,7 +669,10 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 						db.run(
 							PG.from(AlertMemberNotifications)
 								.select()
-								.where(($) => [claimable($, nowMs)])
+								.where(($) => [
+									claimable($, nowMs),
+									...(orgId === undefined ? [] : [$.orgId.eq(orgId)]),
+								])
 								.orderBy(["scheduledAt", "asc"])
 								.limit(DRAIN_LIMIT),
 						),
@@ -734,7 +743,45 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 				return result
 			}).pipe(Effect.withSpan("AlertMemberNotifier.drain"))
 
-			return { drain } satisfies AlertMemberNotifierApi
+			const drainForOrg: AlertMemberNotifierApi["drainForOrg"] = Effect.fn(
+				"AlertMemberNotifier.drainForOrg",
+			)(function* (orgId: OrgId) {
+				const currentTimeMs = yield* runtime.now
+				const deadline = Num.sum(currentTimeMs, DRAIN_BUDGET_MS)
+				yield* drainBatch(deadline, orgId).pipe(
+					Effect.zipWith(
+						runtime.now,
+						(batch, time) => batch.claimedCount === DRAIN_LIMIT && time < deadline,
+					),
+					Effect.repeat({ while: (more) => more }),
+				)
+				const [nextPending] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(AlertMemberNotifications)
+							.select("scheduledAt")
+							.where(($) => [$.orgId.eq(orgId), $.status.eq("queued")])
+							.orderBy(["scheduledAt", "asc"])
+							.limit(1),
+					),
+				)
+				return { nextAtMs: nextPending?.scheduledAt ?? null }
+			})
+
+			const listDueOrgs: AlertMemberNotifierApi["listDueOrgs"] = Effect.gen(function* () {
+				const nowMs = yield* runtime.now
+				const rows = yield* dbExecute((db) =>
+					db.run(
+						PG.from(AlertMemberNotifications)
+							.select("orgId", "scheduledAt")
+							.where(($) => [claimable($, nowMs)])
+							.orderBy(["scheduledAt", "asc"])
+							.limit(DRAIN_LIMIT),
+					),
+				)
+				return Arr.dedupe(Arr.map(rows, (row) => row.orgId))
+			})
+
+			return { drain, drainForOrg, listDueOrgs } satisfies AlertMemberNotifierApi
 		}),
 	},
 ) {

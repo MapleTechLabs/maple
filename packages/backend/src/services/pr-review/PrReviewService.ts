@@ -51,6 +51,7 @@ import {
 	Schema,
 } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { PollersClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
@@ -291,7 +292,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					const latest = yield* database.execute((db) =>
 						db.run(
 							PG.from(PrReviews)
-								.select("id", "postMergeStatus")
+								.select("id", "postMergeStatus", "commentAttempt")
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.repositoryId.eq(repositoryId),
@@ -305,16 +306,14 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					)
 					const row = latest[0]
 					if (row === undefined || row.postMergeStatus !== null) return
+					const dueAt = Num.sum(merge.mergedAtMs, Duration.toMillis(POST_MERGE_FIRST_LOOK))
 					yield* database.execute((db) =>
 						db.run(
 							PG.update(PrReviews)
 								.set({
 									mergeCommitSha: merge.mergeCommitSha,
 									postMergeStatus: "waiting",
-									postMergeAfter: Num.sum(
-										merge.mergedAtMs,
-										Duration.toMillis(POST_MERGE_FIRST_LOOK),
-									),
+									postMergeAfter: dueAt,
 									updatedAt: nowMs,
 								})
 								.where(($) => [
@@ -324,6 +323,16 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 								]),
 						),
 					)
+					const pollersWake = yield* Effect.serviceOption(PollersClusterWake)
+					if (Option.isSome(pollersWake)) {
+						yield* pollersWake.value.trigger({
+							_tag: "PostMergeReview",
+							orgId,
+							reviewId: row.id,
+							commentAttempt: row.commentAttempt,
+							dueAt,
+						})
+					}
 					yield* Effect.annotateCurrentSpan("maple.pr_review.post_merge_scheduled", row.id)
 				}).pipe(
 					Effect.catchCause((cause) =>

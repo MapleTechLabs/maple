@@ -18,9 +18,12 @@ import * as Redacted from "effect/Redacted"
 import { AwsRegionMismatchError, resolveAwsRegion } from "@maple/infra/aws"
 import { withSecretGuard } from "@maple/infra/secret-guard"
 import {
+	AlertingWorker,
 	ApiWorker,
 	AuditArchiveBucket,
 	AiWorker,
+	OrgEraserWorker,
+	PollersWorker,
 	SandboxWorker,
 	SecurityAuditWorker,
 	declareStatusDomainsOrigin,
@@ -286,8 +289,14 @@ const MapleStackLive = Layer.effect(
 		const shadowToken = shouldMintShadowToken(deployment, MAPLE_SHADOW_PHASE)
 			? yield* Alchemy.makeRandom("SmartAlertsServiceToken")
 			: undefined
+		const clusterTriggerSecrets = {
+			alerting: yield* Alchemy.makeRandom("AlertingClusterSecret"),
+			pollers: yield* Alchemy.makeRandom("PollersClusterSecret"),
+			orgEraser: yield* Alchemy.makeRandom("OrgEraserClusterSecret"),
+		}
 		const context: MapleStackContext = {
 			...(shadowToken === undefined ? undefined : { shadowToken }),
+			clusterTriggerSecrets,
 			...deployment,
 			domains,
 			profile,
@@ -421,9 +430,28 @@ export default Alchemy.Stack(
 			? SecurityAudit
 			: Effect.provideService(SecurityAudit, SandboxWorker, sandbox)
 		yield* serveWorker("security-audit", securityAudit)
+
+		// Yielded before api so api can bind private Service Bindings for immediate Effect Cluster wakes.
+		const alerting = yield* Effect.provideService(Alerting, AiWorker, ai)
+		yield* serveWorker("alerting", alerting)
+		if (!isDevServer)
+			yield* uploadWorkerSourceMaps({ fqn: "alerting", service: "alerting", after: alerting.versionId })
+
+		// Third-party integration pollers, syncs and digests, split out of alerting.
+		const pollers = yield* Pollers
+		yield* serveWorker("pollers", pollers)
+		if (!isDevServer)
+			yield* uploadWorkerSourceMaps({ fqn: "pollers", service: "pollers", after: pollers.versionId })
+
+		// Erases deleted orgs' data via Effect Cluster; never served publicly, it alone holds the warehouse delete token.
+		const orgEraser = yield* OrgEraser
+
 		// The sandbox too where one deploys: api's VCS sync runs the repository scans in it.
 		const api = yield* Effect.provideService(MapleApi, AiWorker, ai).pipe(
 			Effect.provideService(SecurityAuditWorker, securityAudit),
+			Effect.provideService(AlertingWorker, alerting),
+			Effect.provideService(PollersWorker, pollers),
+			Effect.provideService(OrgEraserWorker, orgEraser),
 			(withWorkers) =>
 				sandbox === undefined
 					? withWorkers
@@ -493,20 +521,6 @@ export default Alchemy.Stack(
 		const landing = sharedApps ? yield* Landing : undefined
 
 		const localUi = sharedApps ? yield* LocalUi : undefined
-
-		const alerting = yield* Effect.provideService(Alerting, AiWorker, ai)
-		yield* serveWorker("alerting", alerting)
-		if (!isDevServer)
-			yield* uploadWorkerSourceMaps({ fqn: "alerting", service: "alerting", after: alerting.versionId })
-
-		// Third-party integration pollers, syncs and digests, split out of alerting.
-		const pollers = yield* Pollers
-		yield* serveWorker("pollers", pollers)
-		if (!isDevServer)
-			yield* uploadWorkerSourceMaps({ fqn: "pollers", service: "pollers", after: pollers.versionId })
-
-		// Erases deleted orgs' data on a cron; never served, it alone holds the warehouse delete token.
-		const orgEraser = yield* OrgEraser
 
 		// Chat-platform ingress. Its Live layer registers its Durable Object classes.
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide

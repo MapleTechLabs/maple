@@ -67,6 +67,14 @@ interface EscalationTickResult {
 
 export interface EscalationServiceApi {
 	readonly runEscalationTick: Effect.Effect<EscalationTickResult, AlertPersistenceError>
+	/**
+	 * Single-row drain for the Effect Cluster `IssueEscalationEntity`. Returns the next retry
+	 * epoch ms if delivery failed transiently, or `null` when settled/skipped/exhausted.
+	 */
+	readonly processById: (
+		orgId: OrgId,
+		escalationId: IssueEscalationRow["id"],
+	) => Effect.Effect<{ readonly nextAtMs: number | null }, AlertPersistenceError>
 }
 
 /*
@@ -385,7 +393,50 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 			}
 		}).pipe(Effect.withSpan("EscalationService.runEscalationTick"))
 
-		return EscalationService.of({ runEscalationTick })
+		const processById: EscalationServiceApi["processById"] = Effect.fn("EscalationService.processById")(
+			function* (orgId: OrgId, escalationId: IssueEscalationRow["id"]) {
+				const now = yield* Clock.currentTimeMillis
+				const [row] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(IssueEscalations)
+							.select()
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.id.eq(escalationId),
+								$.status.eq("queued"),
+								PG.or(
+									$.claimedAt.isNull(),
+									$.claimedAt.lt(Num.subtract(now, CLAIM_LEASE_MS)),
+								),
+							])
+							.limit(1),
+					),
+				)
+				if (row === undefined) return { nextAtMs: null }
+				const policyCache = new Map<OrgId, IssueEscalationPolicyRow | null>()
+				const outcome = yield* processOne(row, policyCache).pipe(
+					Effect.catchCause((cause) =>
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logError("Escalation processing failed").pipe(
+									Effect.annotateLogs({
+										escalationId: row.id,
+										orgId: row.orgId,
+										cause: summarizeCause(cause),
+									}),
+									Effect.as("failed" as const),
+								),
+					),
+				)
+				if (outcome === "retried") {
+					const after = yield* Clock.currentTimeMillis
+					return { nextAtMs: Num.sum(after, 60_000) }
+				}
+				return { nextAtMs: null }
+			},
+		)
+
+		return EscalationService.of({ runEscalationTick, processById })
 	},
 )
 

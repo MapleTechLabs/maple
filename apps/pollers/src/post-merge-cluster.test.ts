@@ -4,12 +4,10 @@ import {
 	PostMergeWorkflow,
 	postMergeWorkflowLayer,
 } from "@maple/backend/services/pr-review/post-merge-workflow"
-import { resolveWorkerEnv } from "@maple/infra/secret-guard"
-import { ConfigProvider, Effect, Layer, Option, Schema } from "effect"
+import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { WorkflowEngine } from "effect/workflow"
-import { matchesRollout, rolloutFor, seedPostMerge } from "./post-merge-cluster"
-import { postMergeClusterEnv, preserveEmptyRolloutOverrides } from "./resources/env"
+import { seedPostMerge } from "./post-merge-cluster"
 
 const wake = Schema.decodeSync(PostMergeWake)({
 	orgId: "org_rollout",
@@ -19,43 +17,8 @@ const wake = Schema.decodeSync(PostMergeWake)({
 	dueAt: 60_000,
 })
 
-describe("post-merge cluster rollout", () => {
-	it.effect("distinguishes missing and blank overrides at deployment", () =>
-		Effect.gen(function* () {
-			const deployFrom = (provider: ConfigProvider.ConfigProvider) =>
-				resolveWorkerEnv("pollers", postMergeClusterEnv).pipe(
-					Effect.updateService(ConfigProvider.ConfigProvider, preserveEmptyRolloutOverrides),
-					Effect.provideService(ConfigProvider.ConfigProvider, provider),
-					Effect.flatMap((bindings) =>
-						rolloutFor({ MAPLE_ENVIRONMENT: "production", ...bindings }),
-					),
-				)
-			const deploy = (env: Record<string, string>) => deployFrom(ConfigProvider.fromEnv({ env }))
-			const dotEnv = ConfigProvider.fromDotEnvContents(
-				'MAPLE_POST_MERGE_CLUSTER_ORG=""\nMAPLE_POST_MERGE_CLUSTER_MODE=active',
-			)
-			assert.isTrue(Option.isNone(yield* deployFrom(dotEnv)))
-			assert.isTrue(matchesRollout(yield* deploy({}), wake))
-			for (const value of ["", "  "]) {
-				assert.isTrue(Option.isNone(yield* deploy({ MAPLE_POST_MERGE_CLUSTER_MODE: value })))
-				assert.isTrue(
-					Option.isNone(
-						yield* deploy({
-							MAPLE_POST_MERGE_CLUSTER_ORG: value,
-							MAPLE_POST_MERGE_CLUSTER_MODE: "active",
-						}),
-					),
-				)
-			}
-			const scoped = yield* deploy({
-				MAPLE_POST_MERGE_CLUSTER_ORG: " org_rollout ",
-				MAPLE_POST_MERGE_CLUSTER_MODE: " active ",
-			})
-			assert.deepStrictEqual(Option.getOrThrow(scoped), { orgId: wake.orgId })
-		}),
-	)
-
-	it.effect("defaults production to active and routes each deadline to its own organization", () => {
+describe("post-merge cluster workflow", () => {
+	it.effect("seeds upcoming reviews across all organizations and runs each at its deadline", () => {
 		const calls: Array<PostMergeWake> = []
 		const layer = postMergeWorkflowLayer((input) =>
 			Effect.sync(() => {
@@ -64,10 +27,8 @@ describe("post-merge cluster rollout", () => {
 			}),
 		).pipe(Layer.provideMerge(WorkflowEngine.layerMemory))
 		return Effect.gen(function* () {
-			const rollout = yield* rolloutFor({ MAPLE_ENVIRONMENT: "production" })
 			const other = Schema.decodeSync(PostMergeWake)({ ...wake, orgId: "org_other" })
-			assert.isFalse(matchesRollout(rollout, { ...wake, mode: "shadow" }))
-			yield* seedPostMerge(Option.getOrThrow(rollout), {
+			yield* seedPostMerge({
 				upcoming: (orgId) => {
 					assert.isUndefined(orgId)
 					return Effect.succeed([wake, other])
@@ -75,47 +36,8 @@ describe("post-merge cluster rollout", () => {
 			})
 			yield* TestClock.adjust("1 minute")
 			assert.sameDeepMembers(calls, [wake, other])
-			for (const call of calls) assert.isTrue(matchesRollout(rollout, call))
 		}).pipe(Effect.provide(layer))
 	})
-
-	it.effect("stops pending alarms on rollback and fails closed on invalid overrides", () =>
-		Effect.gen(function* () {
-			const production = { MAPLE_ENVIRONMENT: "production" }
-			for (const overrides of [
-				{ MAPLE_POST_MERGE_CLUSTER_MODE: "off" },
-				{ MAPLE_POST_MERGE_CLUSTER_MODE: "typo" },
-				{ MAPLE_POST_MERGE_CLUSTER_MODE: "shadow" },
-				{ MAPLE_POST_MERGE_CLUSTER_ORG: " " },
-			]) {
-				const rollout = yield* rolloutFor({ ...production, ...overrides })
-				assert.isTrue(Option.isNone(rollout))
-				assert.isFalse(matchesRollout(rollout, wake))
-			}
-			const scoped = yield* rolloutFor({ ...production, MAPLE_POST_MERGE_CLUSTER_ORG: "org_other" })
-			assert.isFalse(matchesRollout(scoped, wake))
-		}),
-	)
-
-	it.effect("requires an explicit organization and mode outside production", () =>
-		Effect.gen(function* () {
-			const env = { MAPLE_POST_MERGE_CLUSTER_ORG: wake.orgId, MAPLE_POST_MERGE_CLUSTER_MODE: "active" }
-			const enabled = yield* rolloutFor(env)
-			assert.isTrue(matchesRollout(enabled, wake))
-			assert.isFalse(matchesRollout(enabled, { ...wake, mode: "shadow" }))
-			const other = yield* rolloutFor({ ...env, MAPLE_POST_MERGE_CLUSTER_ORG: "org_other" })
-			assert.isFalse(matchesRollout(other, wake))
-			const unset = yield* rolloutFor({})
-			const preview = yield* rolloutFor({
-				MAPLE_ENVIRONMENT: "pr-123",
-				MAPLE_POST_MERGE_CLUSTER_MODE: "active",
-			})
-			assert.isTrue(Option.isNone(preview))
-			const invalid = yield* rolloutFor({ ...env, MAPLE_POST_MERGE_CLUSTER_MODE: "true" })
-			assert.isTrue(Option.isNone(unset))
-			assert.isTrue(Option.isNone(invalid))
-		}),
-	)
 
 	it.effect("retries a transient failure once per deadline and bounds persistent failures", () => {
 		const calls: Array<number> = []
@@ -149,12 +71,9 @@ describe("post-merge cluster rollout", () => {
 			// Old journals still decode, but must never trigger the active callback.
 			yield* PostMergeWorkflow.execute({ ...wake, mode: "shadow" })
 			assert.deepStrictEqual(calls, [])
-			const seed = seedPostMerge(
-				{ orgId: wake.orgId },
-				{
-					upcoming: () => Effect.succeed([wake]),
-				},
-			)
+			const seed = seedPostMerge({
+				upcoming: () => Effect.succeed([wake]),
+			})
 			yield* seed
 			yield* seed
 			yield* TestClock.adjust("59 seconds")

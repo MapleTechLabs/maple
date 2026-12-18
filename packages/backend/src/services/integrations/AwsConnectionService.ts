@@ -174,6 +174,10 @@ export interface AwsConnectionServiceApi {
 	>
 	/** The hourly sweep: every connection not checked within the hour, except paused ones. */
 	readonly checkDue: Effect.Effect<AwsCheckSweep, IntegrationsPersistenceError>
+	/** Single-connection check for the Effect Cluster `IntegrationPollerEntity`. */
+	readonly checkConnectionById: (
+		connectionId: AwsConnectionId,
+	) => Effect.Effect<{ readonly nextAtMs: number | null }, IntegrationsPersistenceError>
 	/** Deleting the row is the disconnect: Maple stops assuming the role. */
 	readonly delete: (
 		orgId: OrgId,
@@ -857,6 +861,41 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 				return { connection: connectionOf(row), cleanupScript }
 			})
 
+			const checkConnectionById = Effect.fn("AwsConnectionService.checkConnectionById")(function* (
+				connectionId: AwsConnectionId,
+			) {
+				if (signer === undefined) return { nextAtMs: null }
+				const now = yield* Clock.currentTimeMillis
+				const [claimed] = yield* dbExecute((db) =>
+					db.run(
+						PG.update(AwsConnections)
+							.set({ checkLeaseUntil: Num.sum(now, CHECK_LEASE_MS) })
+							.where(($) => [$.id.eq(connectionId), leaseClaimable($.checkLeaseUntil, now)])
+							.returning(),
+					),
+				)
+				if (claimed !== undefined) {
+					yield* runCheck(signer, claimed).pipe(
+						isolatePollFailure(
+							"AWS connection check failed",
+							{ "maple.aws.connection_id": connectionId },
+							undefined,
+						),
+					)
+				}
+				const [exists] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(AwsConnections)
+							.select("id")
+							.where(($) => [$.id.eq(connectionId)])
+							.limit(1),
+					),
+				)
+				if (exists === undefined) return { nextAtMs: null }
+				const after = yield* Clock.currentTimeMillis
+				return { nextAtMs: Num.sum(after, CHECK_INTERVAL_MS) }
+			})
+
 			return {
 				status,
 				create,
@@ -865,6 +904,7 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 				rotateEventsKey,
 				check,
 				checkDue,
+				checkConnectionById,
 				delete: deleteConnection,
 			} satisfies AwsConnectionServiceApi
 		}),

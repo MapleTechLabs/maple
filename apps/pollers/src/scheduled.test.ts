@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
-import { CloudflareAnalyticsService } from "@maple/backend/services/integrations/CloudflareAnalyticsService"
-import { PlanetScaleService } from "@maple/backend/services/integrations/PlanetScaleService"
+import { DigestService } from "@maple/backend/services/digest/DigestService"
+import { SecretResealService } from "@maple/backend/services/secrets/SecretResealService"
 import { Cause, Context, Effect, Exit, Fiber, Layer, Option, Order, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { env as workerEnv } from "../test/stubs/cloudflare-workers"
@@ -42,16 +42,16 @@ const buildLane = <L extends PollerTickLane>(lane: L) =>
 	)
 
 describe("pollers Effect root", () => {
-	it.effect("acquires every lane's partitioned production layer graph", () =>
+	it.effect("acquires every remaining cron lane's partitioned production layer graph", () =>
 		Effect.forEach(ALL_LANES, buildLane, { discard: true }),
 	)
 
-	it.effect("partitions each poller lane from unrelated integration pollers", () =>
+	it.effect("partitions each poller lane from unrelated sweep services", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
-				const ctx = yield* Layer.build(layerPollerTick("cloudflare_analytics", workerEnv))
-				expect(Option.isSome(Context.getOption(ctx, CloudflareAnalyticsService))).toBe(true)
-				expect(Option.isNone(Context.getOption(ctx, PlanetScaleService))).toBe(true)
+				const ctx = yield* Layer.build(layerPollerTick("digest", workerEnv))
+				expect(Option.isSome(Context.getOption(ctx, DigestService))).toBe(true)
+				expect(Option.isNone(Context.getOption(ctx, SecretResealService))).toBe(true)
 			}),
 		),
 	)
@@ -73,56 +73,50 @@ describe("pollers Effect root", () => {
 		}),
 	)
 
-	it("eliminates the 2-59/5 stagger cron, caps concurrent self-hops to 6, and dispatches gcp_security in the first wave", () => {
+	it("removes 1-minute and 5-minute integration crons now served by Effect Cluster and keeps hops <= 6", () => {
+		expect(POLLERS_CRONS).not.toContain("* * * * *")
+		expect(POLLERS_CRONS).not.toContain("*/5 * * * *")
 		expect(POLLERS_CRONS).not.toContain("2-59/5 * * * *")
 		expect(MAX_CONCURRENT_HOPS).toBeLessThanOrEqual(6)
-		const fiveMinLanes = POLLERS_SCHEDULE["*/5 * * * *"].lanes
-		expect(fiveMinLanes.indexOf("gcp_security")).toBeGreaterThanOrEqual(0)
-		expect(fiveMinLanes.indexOf("gcp_security")).toBeLessThan(MAX_CONCURRENT_HOPS)
+		const lanes = Arr.flatMap(POLLERS_CRONS, (cron) => scheduleFor(cron)?.lanes ?? [])
+		expect(lanes).toContain("cluster_reconcile")
 	})
 
 	it("bounds queued lanes to the fire's shared deadline so no lane crosses into the next fire", () => {
-		expect(deadlineMsFor("*/5 * * * *")).toBe(270_000)
-		// A lane queued until t=260s gets only 10s left (finishing by t=270s, 30s before the t=300s fire).
-		expect(remainingDeadlineMs("*/5 * * * *", 1_000_000, 1_260_000)).toBe(10_000)
-		expect(remainingDeadlineMs("*/5 * * * *", 1_000_000, 1_270_000)).toBe(0)
-		expect(remainingDeadlineMs("*/5 * * * *", 1_000_000, 1_290_000)).toBe(0)
-		// Explicit timeoutMs can tighten a lane's budget, never extend it past the cron's ceiling.
-		expect(clampDeadlineMs("*/5 * * * *", 10_000)).toBe(10_000)
-		expect(clampDeadlineMs("*/5 * * * *", 999_999)).toBe(270_000)
+		expect(deadlineMsFor("*/15 * * * *")).toBe(600_000)
+		expect(remainingDeadlineMs("*/15 * * * *", 1_000_000, 1_590_000)).toBe(10_000)
+		expect(remainingDeadlineMs("*/15 * * * *", 1_000_000, 1_600_000)).toBe(0)
+		expect(clampDeadlineMs("*/15 * * * *", 10_000)).toBe(10_000)
+		expect(clampDeadlineMs("*/15 * * * *", 999_999)).toBe(600_000)
 	})
 
 	it.effect("honors a tighter remaining fire budget and defers when exhausted", () =>
 		Effect.gen(function* () {
 			const calls: Array<string> = []
 			const ticks = recordingTicks(calls, {
-				gcpSecurity: Effect.never.pipe(
-					Effect.onInterrupt(() => Effect.sync(() => calls.push("gcpSecurity interrupted"))),
+				digest: Effect.never.pipe(
+					Effect.onInterrupt(() => Effect.sync(() => calls.push("digest interrupted"))),
 				),
 			})
-			// Exhausted budget defers without starting the lane.
-			yield* selectLaneProgram("*/5 * * * *", "gcp_security", ticks, 0)
+			yield* selectLaneProgram("*/15 * * * *", "digest", ticks, 0)
 			expect(calls).toEqual([])
 
-			// Tighter remaining budget interrupts before the full 270s cron deadline.
-			const fiber = yield* Effect.forkChild(
-				selectLaneProgram("*/5 * * * *", "gcp_security", ticks, 10_000),
-			)
+			const fiber = yield* Effect.forkChild(selectLaneProgram("*/15 * * * *", "digest", ticks, 10_000))
 			yield* TestClock.adjust("9 seconds")
 			expect(fiber.pollUnsafe()).toBeUndefined()
 			yield* TestClock.adjust("1 second")
 			const exit = yield* Fiber.await(fiber)
 			expect(Exit.isSuccess(exit)).toBe(true)
-			expect(calls).toEqual(["gcpSecurity interrupted"])
+			expect(calls).toEqual(["digest interrupted"])
 		}),
 	)
 
 	it.effect("fails closed for an unknown cron or a lane of another cron", () =>
 		Effect.gen(function* () {
 			const calls: Array<string> = []
-			yield* selectLaneProgram("2-59/5 * * * *", "vercel", recordingTicks(calls))
-			yield* selectLaneProgram("0 * * * *", "vercel", recordingTicks(calls))
-			yield* selectLaneProgram("* * * * *", "nope", recordingTicks(calls))
+			yield* selectLaneProgram("*/5 * * * *", "vercel", recordingTicks(calls))
+			yield* selectLaneProgram("0 * * * *", "digest", recordingTicks(calls))
+			yield* selectLaneProgram("*/15 * * * *", "nope", recordingTicks(calls))
 			expect(calls).toEqual([])
 		}),
 	)
@@ -131,17 +125,17 @@ describe("pollers Effect root", () => {
 		Effect.gen(function* () {
 			const calls: Array<string> = []
 			const ticks = recordingTicks(calls, {
-				supabaseLogs: Effect.never.pipe(
-					Effect.onInterrupt(() => Effect.sync(() => calls.push("supabaseLogs interrupted"))),
+				sessionChecks: Effect.never.pipe(
+					Effect.onInterrupt(() => Effect.sync(() => calls.push("sessionChecks interrupted"))),
 				),
 			})
-			const fiber = yield* Effect.forkChild(selectLaneProgram("* * * * *", "supabase_logs", ticks))
-			yield* TestClock.adjust("109 seconds")
+			const fiber = yield* Effect.forkChild(selectLaneProgram("*/15 * * * *", "session_checks", ticks))
+			yield* TestClock.adjust("599 seconds")
 			expect(fiber.pollUnsafe()).toBeUndefined()
 			yield* TestClock.adjust("1 second")
 			const exit = yield* Fiber.await(fiber)
 			expect(Exit.isSuccess(exit)).toBe(true)
-			expect(calls).toEqual(["supabaseLogs interrupted"])
+			expect(calls).toEqual(["sessionChecks interrupted"])
 		}),
 	)
 

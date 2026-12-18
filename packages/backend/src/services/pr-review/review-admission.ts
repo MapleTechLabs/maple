@@ -6,7 +6,7 @@ import {
 	PrReviewId,
 	type PrReviewSkipReason,
 	type PrReviewStatus,
-	type PullRequestEventJob,
+	PullRequestEventJob,
 	type VcsRepo,
 	type VcsRepositoryId,
 } from "@maple/domain/http"
@@ -26,6 +26,7 @@ import {
 	Number as Num,
 } from "effect"
 import { ChatSessions } from "@maple/backend/platform/bindings"
+import { ApiClusterWake } from "@maple/backend/platform/cluster-wake"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import type { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import type { makeRepoUpstream } from "./repo-upstream"
@@ -82,6 +83,7 @@ const DAY_MS = 86_400_000
 const utcDayStart = (nowMs: number): number => Num.subtract(nowMs, Num.remainder(nowMs, DAY_MS))
 
 const newReviewId = (): PrReviewId => Schema.decodeSync(PrReviewId)(randomUUID())
+const encodePullRequestEventJobJson = Schema.encodeSync(Schema.fromJsonString(PullRequestEventJob))
 
 export const makeReviewAdmission = (options: {
 	readonly dbExecute: ReviewDbExecute
@@ -428,6 +430,22 @@ export const makeReviewAdmission = (options: {
 					.pipe(Effect.mapError(toPersistence))
 				if (Option.isSome(closedRepo)) {
 					const nowMs = yield* Clock.currentTimeMillis
+					const apiCluster = yield* Effect.serviceOption(ApiClusterWake)
+					if (Option.isSome(apiCluster)) {
+						yield* apiCluster.value
+							.trigger({
+								_tag: "PrReviewPushCancel",
+								orgId,
+								repositoryId: closedRepo.value.id,
+								prNumber: job.number,
+							})
+							.pipe(
+								Effect.ignore({
+									log: "Warn",
+									message: "Failed to cancel pending PrReviewDebounceEntity on PR close",
+								}),
+							)
+					}
 					if (job.merged) {
 						// Stamped on every review of the pull request, for time to merge.
 						const repositoryId = closedRepo.value.id
@@ -714,19 +732,36 @@ export const makeReviewAdmission = (options: {
 				),
 			)
 			if (inserted.length > 0) {
-				if (job.action === "synchronize" && syncQueue !== undefined && !requested) {
-					const deferred = yield* syncQueue
-						.send(
-							{ ...job, deferredReview: true },
-							{ delaySeconds: PR_REVIEW_PUSH_DEBOUNCE_SECONDS },
-						)
-						.pipe(
-							Effect.as(true),
-							Effect.orElseSucceed(() => false),
-						)
-					if (deferred) {
+				if (job.action === "synchronize" && !requested) {
+					const apiCluster = yield* Effect.serviceOption(ApiClusterWake)
+					if (Option.isSome(apiCluster)) {
+						const dueAt = Num.sum(nowMs, Num.multiply(PR_REVIEW_PUSH_DEBOUNCE_SECONDS, 1000))
+						yield* apiCluster.value.trigger({
+							_tag: "PrReviewPushDebounce",
+							orgId,
+							repositoryId: repo.id,
+							prNumber: job.number,
+							headSha,
+							dueAt,
+							jobJson: encodePullRequestEventJobJson({ ...job, deferredReview: true }),
+						})
 						yield* annotate("deferred", { "maple.pr_review.id": reviewId })
 						return { reviewId, outcome: "deferred" as const }
+					}
+					if (syncQueue !== undefined) {
+						const deferred = yield* syncQueue
+							.send(
+								{ ...job, deferredReview: true },
+								{ delaySeconds: PR_REVIEW_PUSH_DEBOUNCE_SECONDS },
+							)
+							.pipe(
+								Effect.as(true),
+								Effect.orElseSucceed(() => false),
+							)
+						if (deferred) {
+							yield* annotate("deferred", { "maple.pr_review.id": reviewId })
+							return { reviewId, outcome: "deferred" as const }
+						}
 					}
 				}
 				return yield* start({ orgId, reviewId, repo, job, headSha, superseded, nowMs, config })

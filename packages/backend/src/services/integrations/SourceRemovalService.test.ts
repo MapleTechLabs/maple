@@ -109,6 +109,7 @@ const makeLayer = (testDb: TestDb, calls: string[], useRealTargets = false) => {
 			setup: die,
 			check: die,
 			checkDue: die(),
+			checkConnectionById: die,
 			rotateEventsKey: die,
 			delete: (_orgId, connectionId) =>
 				Effect.as(record(`aws:${connectionId}`), {

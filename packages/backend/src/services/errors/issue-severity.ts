@@ -18,6 +18,7 @@ import type { MapleDb, MapleDbError } from "@maple/db/client"
 import { Actors, ErrorIssueEvents, ErrorIssues, IssueEscalations } from "@maple/db/tables"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { TRIAGE_AGENT_NAME } from "@maple/domain/system-agents"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { currentTxid } from "@maple/backend/platform/electric-txid"
 import { ensureAgentActorRow } from "./agent-actor-row"
 
@@ -153,7 +154,7 @@ export const writeIssueSeverity = (
 		}
 		const reason = severity === null ? null : escalationReasonFor(from, severity)
 		if (severity !== null && reason !== null) {
-			yield* db.run(
+			const inserted = yield* db.run(
 				PG.insertInto(IssueEscalations)
 					.values({
 						id: write.escalation.id,
@@ -173,8 +174,19 @@ export const writeIssueSeverity = (
 						createdAt: timestamp,
 						processedAt: null,
 					})
-					.onConflictDoNothing(),
+					.onConflictDoNothing()
+					.returning("id"),
 			)
+			if (inserted.length > 0) {
+				const alertingWake = yield* Effect.serviceOption(AlertingClusterWake)
+				if (Option.isSome(alertingWake)) {
+					yield* alertingWake.value.trigger({
+						_tag: "IssueEscalation",
+						orgId,
+						escalationId: write.escalation.id,
+					})
+				}
+			}
 		}
 		return rows
 	})

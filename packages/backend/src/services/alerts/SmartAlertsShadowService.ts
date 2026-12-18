@@ -23,6 +23,7 @@ import {
 	String as Str,
 } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 
 /** How long a stored decision is kept, counted from the minute it is about. */
@@ -264,6 +265,12 @@ export class SmartAlertsShadowService extends Context.Service<
 					db.run(PG.deleteFrom(SmartAlertsShadowState).where(($) => [$.orgId.eq(orgId)])),
 				)
 				return { stored: 0 }
+			}
+			if (inserted.length > 0) {
+				const alertingWake = yield* Effect.serviceOption(AlertingClusterWake)
+				if (Option.isSome(alertingWake)) {
+					yield* alertingWake.value.trigger({ _tag: "SmartAlertsNotify", orgId })
+				}
 			}
 			return { stored: inserted.length }
 		})

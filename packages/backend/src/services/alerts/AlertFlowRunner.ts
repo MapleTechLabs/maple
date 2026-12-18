@@ -42,6 +42,15 @@ export interface AlertFlowTickResult {
 
 export interface AlertFlowRunnerApi {
 	readonly runTick: Effect.Effect<AlertFlowTickResult, AlertPersistenceError>
+	/**
+	 * Single-run advance for the Effect Cluster `AlertFlowRunEntity`. Keeps `PgWorkflowEngine`
+	 * as the authoritative transactional state/journal engine and returns the exact next epoch ms
+	 * to wake (or `null` when the run is terminal or waiting on an external event with no timer).
+	 */
+	readonly advanceById: (
+		orgId: AlertFlowRunRow["orgId"],
+		runId: AlertFlowRunRow["id"],
+	) => Effect.Effect<{ readonly nextWakeAt: number | null }, AlertPersistenceError>
 }
 
 export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowRunnerApi>()(
@@ -205,7 +214,94 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 				return result
 			}).pipe(Effect.withSpan("AlertFlowRunner.runTick"))
 
-			return { runTick } satisfies AlertFlowRunnerApi
+			const advanceById: AlertFlowRunnerApi["advanceById"] = Effect.fn("AlertFlowRunner.advanceById")(
+				function* (orgId: AlertFlowRunRow["orgId"], runId: AlertFlowRunRow["id"]) {
+					const tickStart = yield* runtime.now
+					const [due] = yield* dbExecute((db) =>
+						db.run(
+							PG.from(AlertFlowRuns)
+								.select("id", "attempt", "status", "nextWakeAt", "claimedAt")
+								.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)])
+								.limit(1),
+						),
+					)
+					if (due === undefined || (due.status !== "running" && due.status !== "incident_open")) {
+						return { nextWakeAt: null }
+					}
+					if (due.nextWakeAt !== null && due.nextWakeAt > Num.sum(tickStart, FLOW_WAKE_SLACK_MS)) {
+						return { nextWakeAt: due.nextWakeAt }
+					}
+					const { run: claimed, nowMs } = yield* claim({ id: due.id, attempt: due.attempt })
+					if (Option.isSome(claimed)) {
+						const run = claimed.value
+						const step = Effect.gen(function* () {
+							if (run.failures >= MAX_FAILURES) {
+								yield* alerts.flowResolveRun(
+									run.orgId,
+									run.id,
+									"Resolved: the alert flow run failed to advance and was stopped",
+								)
+								yield* failRun(run, nowMs)
+								return
+							}
+							yield* advance(run, nowMs)
+						})
+						yield* step.pipe(
+							Effect.catchCauseIf(
+								(cause) => !Cause.hasInterruptsOnly(cause),
+								(cause) =>
+									Effect.gen(function* () {
+										yield* Effect.logError("Alert flow run failed to advance").pipe(
+											Effect.annotateLogs({
+												runId: run.id,
+												error: summarizeCause(cause),
+											}),
+										)
+										yield* dbExecute((db) =>
+											db.run(
+												PG.update(AlertFlowRuns)
+													.set({
+														failures: Num.increment(run.failures),
+														claimedAt: null,
+													})
+													.where(($) => [
+														$.id.eq(run.id),
+														$.attempt.eq(run.attempt),
+													]),
+											),
+										).pipe(Effect.ignore)
+									}),
+							),
+							Effect.onInterrupt(() =>
+								dbExecute((db) =>
+									db.run(
+										PG.update(AlertFlowRuns)
+											.set({ claimedAt: null })
+											.where(($) => [$.id.eq(run.id), $.attempt.eq(run.attempt)]),
+									),
+								).pipe(Effect.ignore),
+							),
+						)
+					}
+					const [refreshed] = yield* dbExecute((db) =>
+						db.run(
+							PG.from(AlertFlowRuns)
+								.select("status", "nextWakeAt")
+								.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)])
+								.limit(1),
+						),
+					)
+					if (
+						refreshed === undefined ||
+						(refreshed.status !== "running" && refreshed.status !== "incident_open")
+					) {
+						return { nextWakeAt: null }
+					}
+					return { nextWakeAt: refreshed.nextWakeAt }
+				},
+			)
+
+			return { runTick, advanceById } satisfies AlertFlowRunnerApi
 		}),
 	},
 ) {

@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto"
  * the window is ingested. The org row (`databaseId` "") is the tick lease and the failure summary.
  */
 import { IntegrationsPersistenceError, UserId } from "@maple/domain/http"
+import type { OrgId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	PlanetscaleConnections,
@@ -85,6 +86,10 @@ export interface PlanetScaleMetricsPollSummary {
 
 export interface PlanetScaleMetricsServiceApi {
 	readonly pollAll: Effect.Effect<PlanetScaleMetricsPollSummary, IntegrationsPersistenceError>
+	/** Single-org metrics poll for the Effect Cluster `IntegrationPollerEntity`. */
+	readonly pollOrgById: (
+		orgId: OrgId,
+	) => Effect.Effect<{ readonly active: boolean }, IntegrationsPersistenceError>
 }
 
 type OrgOutcome =
@@ -518,7 +523,34 @@ export class PlanetScaleMetricsService extends Context.Service<
 			}
 		}).pipe(Effect.withSpan("PlanetScaleMetricsService.pollAll"))
 
-		return { pollAll } satisfies PlanetScaleMetricsServiceApi
+		const pollOrgById = Effect.fn("PlanetScaleMetricsService.pollOrgById")(function* (orgId: OrgId) {
+			const currentTimeMs = yield* Clock.currentTimeMillis
+			const deadlineMs = Num.sum(currentTimeMs, POLL_BUDGET_MS)
+			const [connection] = yield* dbExecute((db) =>
+				db.run(
+					PG.from(PlanetscaleConnections)
+						.select()
+						.where(($) => [$.orgId.eq(orgId)])
+						.limit(1),
+				),
+			)
+			if (connection === undefined) return { active: false }
+			yield* pollOrg(connection, deadlineMs).pipe(
+				Effect.catchTags({
+					"@maple/http/errors/IngestKeyEncryptionError": (error) =>
+						Effect.logWarning("PlanetScale metrics poll ingest key encryption error").pipe(
+							Effect.annotateLogs({ orgId, error: error.message }),
+						),
+					"@maple/http/errors/IngestKeyPersistenceError": (error) =>
+						Effect.logWarning("PlanetScale metrics poll ingest key persistence error").pipe(
+							Effect.annotateLogs({ orgId, error: error.message }),
+						),
+				}),
+			)
+			return { active: true }
+		})
+
+		return { pollAll, pollOrgById } satisfies PlanetScaleMetricsServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(

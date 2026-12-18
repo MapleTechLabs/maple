@@ -1,10 +1,11 @@
 import { VcsQueueError, VcsSyncJob } from "@maple/domain/http"
-import { Number as Num, Context, Effect, Layer, Schema, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import {
 	RepoScanQueueProducer,
 	VcsBackfillQueueProducer,
 	VcsSyncQueueProducer,
 } from "@maple/backend/platform/bindings"
+import { ApiClusterWake } from "@maple/backend/platform/cluster-wake"
 
 // Vendor-agnostic queue producer sending Schema-encoded `VcsSyncJob`s for every
 // provider (discriminated by `job.provider`). Webhook deltas and bulk refreshes go
@@ -114,8 +115,34 @@ export class VcsSyncQueue extends Context.Service<VcsSyncQueue, VcsSyncQueueApi>
 				[VCS_BACKFILL_QUEUE]: yield* VcsBackfillQueueProducer,
 				[REPO_SCAN_QUEUE]: yield* RepoScanQueueProducer,
 			}
+			const apiCluster = yield* Effect.serviceOption(ApiClusterWake)
 			const toQueueError = (error: { readonly message: string }) =>
 				new VcsQueueError({ message: error.message })
+
+			const dispatchBackfillToCluster = (job: VcsSyncJob, delaySeconds?: number) =>
+				Effect.gen(function* () {
+					if (Option.isNone(apiCluster)) return false
+					const now = yield* Clock.currentTimeMillis
+					const dueAt =
+						delaySeconds === undefined
+							? now
+							: Num.sum(now, Num.multiply(clampQueueDelaySeconds(delaySeconds), 1000))
+					const externalRepoId = "externalRepoId" in job ? job.externalRepoId : "installation"
+					const branch = "branch" in job && typeof job.branch === "string" ? job.branch : undefined
+					yield* apiCluster.value.trigger({
+						_tag: "VcsBackfill",
+						orgId: "orgId" in job && typeof job.orgId === "string" ? job.orgId : job.provider,
+						externalInstallationId: job.externalInstallationId,
+						externalRepoId,
+						...Option.match(Option.fromUndefinedOr(branch), {
+							onNone: () => undefined,
+							onSome: (value) => ({ branch: value }),
+						}),
+						dueAt,
+						jobJson: encodeJson(encodeJob(job)),
+					})
+					return true
+				})
 
 			const send = Effect.fn("VcsSyncQueue.send", {
 				kind: "producer",
@@ -127,6 +154,10 @@ export class VcsSyncQueue extends Context.Service<VcsSyncQueue, VcsSyncQueueApi>
 					"vcs.job.kind": job.kind,
 					"vcs.provider": job.provider,
 				})
+				if (destination === VCS_BACKFILL_QUEUE) {
+					const routed = yield* dispatchBackfillToCluster(job, options?.delaySeconds)
+					if (routed) return
+				}
 				const body = encodeJob(job)
 				const delay =
 					options?.delaySeconds === undefined
@@ -177,8 +208,16 @@ export class VcsSyncQueue extends Context.Service<VcsSyncQueue, VcsSyncQueueApi>
 						[VCS_BACKFILL_QUEUE, backfill],
 						[REPO_SCAN_QUEUE, repoScans],
 					] as const,
-					([destination, group]) =>
-						group.length === 0 ? Effect.void : sendBatchTo(destination, group),
+					([destination, group]) => {
+						if (group.length === 0) return Effect.void
+						if (destination === VCS_BACKFILL_QUEUE && Option.isSome(apiCluster)) {
+							return Effect.forEach(group, (job) => dispatchBackfillToCluster(job), {
+								concurrency: 4,
+								discard: true,
+							})
+						}
+						return sendBatchTo(destination, group)
+					},
 					{ discard: true },
 				)
 			}

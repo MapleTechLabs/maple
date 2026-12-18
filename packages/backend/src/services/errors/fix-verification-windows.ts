@@ -20,6 +20,7 @@ import {
 	type ErrorIssueVerificationRow,
 } from "@maple/db/tables"
 import { DateTime, Duration, Number as Num, Array as Arr, Cause, Effect, Option, Schema } from "effect"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import type { makeErrorDatabaseExecute } from "./error-persistence"
 import type { IssueFixVerificationServiceApi } from "./IssueFixVerificationService"
@@ -179,6 +180,17 @@ export const makeFixVerificationWindows = (
 			),
 		)
 		if (opened.length === 0) return
+
+		const alertingWake = yield* Effect.serviceOption(AlertingClusterWake)
+		if (Option.isSome(alertingWake)) {
+			yield* alertingWake.value.trigger({
+				_tag: "FixVerification",
+				orgId,
+				verificationId,
+				attempt: 0,
+				verifyAfter: verifyAfterMs,
+			})
+		}
 
 		yield* workflow.recordEvent(orgId, issue.id, systemActor.id, "verification_started", {
 			payload: {
