@@ -254,12 +254,12 @@ export const makeReviewProvider = (
 			cachedThreads !== undefined
 				? Effect.succeed(cachedThreads)
 				: provider.success.fetchReviewThreads(installation, ref, review.number).pipe(
-						Effect.orElseSucceed((): ReadonlyArray<PullRequestReviewThread> => []),
 						Effect.tap((threads) =>
 							Effect.sync(() => {
 								cachedThreads = threads
 							}),
 						),
+						Effect.orElseSucceed((): ReadonlyArray<PullRequestReviewThread> => []),
 					)
 		// An early end gets the retry notice, not a half review that reads as finished. The partial
 		// report stays stored for the review page.
