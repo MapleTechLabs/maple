@@ -14,7 +14,7 @@ import {
 	MAX_ERROR_NOTIFICATION_ENV_ROUTES,
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Alert, AlertTitle } from "@maple/views/kit/Alert"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { DocsLink } from "@maple/views/kit/DocsLink"
@@ -42,6 +42,7 @@ import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { ShowToast } from "../../../app-requests"
 import {
 	ErrorNotificationPolicyTag,
+	EscalationDestinationsTag,
 	ReadErrorNotificationPolicy,
 	ReadEscalationDestinations,
 } from "../../../queries/settings-automation"
@@ -123,7 +124,7 @@ export class SaveErrorNotificationPolicy extends Command.Service<SaveErrorNotifi
 export class RefreshErrorNotificationPolicy extends Command.Service<RefreshErrorNotificationPolicy>()(
 	"automation/RefreshErrorNotificationPolicy",
 	{
-		invalidates: () => [ErrorNotificationPolicyTag],
+		invalidates: () => [ErrorNotificationPolicyTag, EscalationDestinationsTag],
 	},
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)
@@ -342,9 +343,18 @@ const DestinationsSection = (
 	props: ErrorNotificationsProps,
 	draft: ErrorNotificationDraft,
 	destinations: ReadonlyArray<AlertDestinationDocument> | null,
+	destinationsFailure: LoadFailure | null,
 ) => {
 	const isLocked = !canManageOf(props) || model.isSaving
 	if (destinations === null) {
+		if (destinationsFailure !== null) {
+			return ErrorState(h, {
+				failure: destinationsFailure,
+				title: "Couldn't load alert destinations",
+				variant: "row",
+				onRetry: Msg.ClickedRetry(),
+			})
+		}
 		return h.div
 			.class("space-y-2")
 			.children(Skeleton(h, { className: "h-24 w-full" }), SkeletonSlowNote(h))
@@ -421,6 +431,7 @@ const PolicyForm = (
 	props: ErrorNotificationsProps,
 	draft: ErrorNotificationDraft,
 	destinations: ReadonlyArray<AlertDestinationDocument> | null,
+	destinationsFailure: LoadFailure | null,
 ) => {
 	const isLocked = !canManageOf(props) || model.isSaving
 	const minCountIds = {
@@ -547,7 +558,7 @@ const PolicyForm = (
 					}),
 				),
 			),
-			DestinationsSection(h, model, props, draft, destinations),
+			DestinationsSection(h, model, props, draft, destinations, destinationsFailure),
 			HStack(h, {
 				align: "stretch",
 				justify: "end",
@@ -579,6 +590,9 @@ const view: Impl["view"] = (h, model) => {
 		? Option.getOrNull(AsyncResult.error(h.queries.policy))
 		: null
 	const destinations = Option.getOrNull(AsyncResult.value(h.queries.destinations))
+	const destinationsFailure = AsyncResult.isFailure(h.queries.destinations)
+		? toLoadFailure(Option.getOrUndefined(AsyncResult.error(h.queries.destinations)))
+		: null
 	return SettingsSection(
 		h,
 		{
@@ -591,7 +605,7 @@ const view: Impl["view"] = (h, model) => {
 		},
 		[
 			draft !== null
-				? PolicyForm(h, model, h.props, draft, destinations)
+				? PolicyForm(h, model, h.props, draft, destinations, destinationsFailure)
 				: failure !== null
 					? ErrorState(h, {
 							failure,

@@ -2279,6 +2279,20 @@ SELECT
         GROUP BY fingerprintHash
         FORMAT JSON
 
+-- builder:errors:errorTickEnvironmentsQuery:fingerprints  [1906cf68]
+SELECT
+          toString(error_events.FingerprintHash) AS fingerprintHash,
+          error_events.DeploymentEnv AS deploymentEnv,
+          groupUniqArray(error_events.ServiceVersion) AS serviceVersions,
+          count() AS count
+        FROM error_events
+        WHERE error_events.OrgId = 'org_sql_catalog'
+          AND error_events.Timestamp >= '2026-01-01 10:30:00'
+          AND error_events.Timestamp < '2026-01-03 14:15:00'
+          AND error_events.FingerprintHash IN (toUInt64('11640393269246331608'))
+        GROUP BY fingerprintHash, deploymentEnv
+        FORMAT JSON
+
 -- builder:errors:errorTickFirstErrorMinuteQuery:first-error-minute  [b184bf95]
 SELECT
           error_fingerprints_minutely.Minute AS minute

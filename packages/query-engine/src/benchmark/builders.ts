@@ -2466,6 +2466,17 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () => CH.compileUnsafe(CH.errorTickFirstErrorMinuteQuery(), window),
 	},
 	{
+		// ErrorsService triggering-environment lookup for fingerprints firing in a tick window.
+		module: "errors",
+		name: "errorTickEnvironmentsQuery",
+		label: "fingerprints",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.errorTickEnvironmentsQuery({ fingerprintHashes: ["11640393269246331608"] }),
+				window,
+			),
+	},
+	{
 		// ErrorsService errorIssueEnvFingerprints
 		module: "errors",
 		name: "errorFingerprintsQuery",

@@ -17,6 +17,7 @@ import { LiveArgs, liveRows, liveRowsSchema, orgLiveQuery, watchedRows } from ".
 
 export const EscalationPolicyTag = Query.Tag("escalationPolicy")
 export const EscalationAttemptsTag = Query.Tag("escalationAttempts")
+export const EscalationDestinationsTag = Query.Tag("escalationDestinations")
 export const GroupingRulesTag = Query.Tag("groupingRules")
 export const ErrorNotificationPolicyTag = Query.Tag("errorNotificationPolicy")
 
@@ -62,7 +63,11 @@ export class ListRecentEscalations extends Query.Service<ListRecentEscalations>(
 /** The alert destinations a rule can route to, newest edit first, live. */
 export class ReadEscalationDestinations extends Query.StreamService<ReadEscalationDestinations>()(
 	"maple/ReadEscalationDestinations",
-	{ args: orgArgs, success: Schema.Array(AlertDestinationDocument) },
+	{
+		args: orgArgs,
+		success: Schema.Array(AlertDestinationDocument),
+		tags: [EscalationDestinationsTag],
+	},
 ) {
 	static readonly layer = this.toLayer(
 		orgLiveQuery((set) =>
