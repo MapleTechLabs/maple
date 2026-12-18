@@ -159,6 +159,39 @@ describe("settledFindings", () => {
 		assert.strictEqual(settle([retracted], new Set(["src/other.ts"])), "open")
 	})
 
+	it("ignores human verdicts posted before Maple reopened a regressed finding, while honoring later ones", () => {
+		const reopened = thread({
+			isResolved: false,
+			comments: [
+				BOT_COMMENT,
+				reply("Fixed in abc1234"),
+				{
+					commentId: "2",
+					author: BOT_COMMENT.author,
+					isBot: true,
+					body: "Fixed in `abc1234`.",
+					thumbsUp: 0,
+					thumbsDown: 0,
+				},
+				{
+					commentId: "3",
+					author: BOT_COMMENT.author,
+					isBot: true,
+					body: "This problem comes back in `def5678` at `src/a.ts:12`.",
+					thumbsUp: 0,
+					thumbsDown: 0,
+				},
+			],
+		})
+		assert.strictEqual(settle([reopened], new Set(["src/other.ts"])), "open")
+
+		const resolvedAgain = thread({
+			isResolved: false,
+			comments: [...reopened.comments, reply("Fixed in 9999999")],
+		})
+		assert.strictEqual(settle([resolvedAgain], new Set(["src/other.ts"])), "resolved")
+	})
+
 	it("judges each clause on its own", () => {
 		for (const body of [
 			"Fixed in c88ba3a. Please re-review.",

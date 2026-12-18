@@ -249,18 +249,10 @@ export const makeReviewProvider = (
 			})
 			return
 		}
-		let cachedThreads: ReadonlyArray<PullRequestReviewThread> | undefined
 		const loadThreads = () =>
-			cachedThreads !== undefined
-				? Effect.succeed(cachedThreads)
-				: provider.success.fetchReviewThreads(installation, ref, review.number).pipe(
-						Effect.tap((threads) =>
-							Effect.sync(() => {
-								cachedThreads = threads
-							}),
-						),
-						Effect.orElseSucceed((): ReadonlyArray<PullRequestReviewThread> => []),
-					)
+			provider.success
+				.fetchReviewThreads(installation, ref, review.number)
+				.pipe(Effect.orElseSucceed((): ReadonlyArray<PullRequestReviewThread> => []))
 		// An early end gets the retry notice, not a half review that reads as finished. The partial
 		// report stays stored for the review page.
 		if (request.partial === true) {
@@ -438,6 +430,29 @@ export const makeReviewProvider = (
 								PG.update(PrReviewFindings)
 									.set({ commentId })
 									.where(($) => [$.id.eq(key)]),
+							),
+						),
+					{ discard: true },
+				)
+				// If a regressed finding could neither reopen its old thread nor record a new
+				// inline comment, detach the stale resolved commentId so the next review does not
+				// mistake the old resolved thread for a human resolution of the regression.
+				const inlineReceiptKeys = new Set(Arr.map(published.success.inlineComments, ({ key }) => key))
+				const detachedReopened = Arr.filter(
+					reopened,
+					({ previous }) =>
+						previous.commentId !== null &&
+						!reopenedInThread.has(previous.handle) &&
+						!inlineReceiptKeys.has(previous.id),
+				)
+				yield* Effect.forEach(
+					detachedReopened,
+					({ previous }) =>
+						dbExecute((db) =>
+							db.run(
+								PG.update(PrReviewFindings)
+									.set({ commentId: null })
+									.where(($) => [$.id.eq(previous.id)]),
 							),
 						),
 					{ discard: true },

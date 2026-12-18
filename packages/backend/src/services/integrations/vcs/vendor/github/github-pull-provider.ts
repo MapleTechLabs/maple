@@ -172,17 +172,17 @@ export const makePullProvider = (client: Context.Service.Shape<typeof GithubAppC
 
 	const unresolveReviewThread: VcsProviderClient["unresolveReviewThread"] = (installation, repo, input) =>
 		client
-			.unresolveReviewThread(installation.externalInstallationId, input.threadId)
+			.replyToReviewComment(
+				installation.externalInstallationId,
+				repo.owner,
+				repo.name,
+				input.number,
+				input.commentId,
+				input.reply,
+			)
 			.pipe(
 				Effect.andThen(
-					client.replyToReviewComment(
-						installation.externalInstallationId,
-						repo.owner,
-						repo.name,
-						input.number,
-						input.commentId,
-						input.reply,
-					),
+					client.unresolveReviewThread(installation.externalInstallationId, input.threadId),
 				),
 				Effect.asVoid,
 				Effect.mapError(toVcsError),

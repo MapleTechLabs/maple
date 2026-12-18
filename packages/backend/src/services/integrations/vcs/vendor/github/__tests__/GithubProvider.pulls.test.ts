@@ -1333,17 +1333,17 @@ describe("GithubProvider hiding earlier review comments", () => {
 })
 
 describe("GithubProvider unresolving review threads", () => {
-	it.effect("unresolves the thread via GraphQL and replies on its root comment", () => {
+	it.effect("replies on the thread root comment and then unresolves the thread via GraphQL", () => {
 		const requests: Array<string> = []
 		const bodies: Array<string> = []
 		const layer = providerLayer(
 			[
 				tokenResponse(),
-				jsonResponse({ data: { unresolveReviewThread: { thread: { id: "PRRT_1" } } } }),
 				jsonResponse({
 					id: 901,
 					html_url: "https://github.com/octo/shop/pull/612#discussion_r901",
 				}),
+				jsonResponse({ data: { unresolveReviewThread: { thread: { id: "PRRT_1" } } } }),
 			],
 			requests,
 			bodies,
@@ -1357,22 +1357,19 @@ describe("GithubProvider unresolving review threads", () => {
 				reply: "This problem comes back in `3333333` at `src/a.ts:12`.",
 			})
 			assert.lengthOf(requests, 3)
-			assert.match(nth(requests, 1), /\/graphql$/)
-			assert.include(nth(bodies, 1), "unresolveReviewThread")
-			assert.deepEqual(JSON.parse(nth(bodies, 1)).variables, { threadId: "PRRT_1" })
-			assert.match(nth(requests, 2), /\/repos\/octo\/shop\/pulls\/612\/comments\/420\/replies$/)
-			assert.deepEqual(JSON.parse(nth(bodies, 2)), {
+			assert.match(nth(requests, 1), /\/repos\/octo\/shop\/pulls\/612\/comments\/420\/replies$/)
+			assert.deepEqual(JSON.parse(nth(bodies, 1)), {
 				body: "This problem comes back in `3333333` at `src/a.ts:12`.",
 			})
+			assert.match(nth(requests, 2), /\/graphql$/)
+			assert.include(nth(bodies, 2), "unresolveReviewThread")
+			assert.deepEqual(JSON.parse(nth(bodies, 2)).variables, { threadId: "PRRT_1" })
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("fails without posting a reply when GitHub refuses to unresolve the thread", () => {
+	it.effect("fails without unresolving the thread when GitHub rejects the reopen reply", () => {
 		const requests: Array<string> = []
-		const layer = providerLayer(
-			[tokenResponse(), jsonResponse({ errors: [{ message: "Could not resolve to a node" }] })],
-			requests,
-		)
+		const layer = providerLayer([tokenResponse(), jsonResponse({ message: "Not Found" }, 404)], requests)
 		return Effect.gen(function* () {
 			const provider = yield* GithubProvider
 			const exit = yield* Effect.exit(

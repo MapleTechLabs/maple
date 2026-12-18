@@ -146,12 +146,27 @@ const verdictOf = (body: string): ReplyVerdict | undefined => {
 	return Arr.some(statements, affirmsDismissal) ? "dismissed" : undefined
 }
 
+const REOPEN_REPLY_PREFIX = "This problem comes back in `"
+
+/** Replies on a thread posted after Maple's latest reopen comment, so pre-regression verdicts do not settle a reopened finding. */
+const repliesSinceReopen = (thread: PullRequestReviewThread) => {
+	const poster = thread.comments[0]?.author
+	const replies = thread.comments.slice(1)
+	const lastReopen = Arr.findLastIndex(
+		replies,
+		(reply) =>
+			(reply.author === poster || reply.isBot === true) &&
+			Str.startsWith(REOPEN_REPLY_PREFIX)(Str.trim(reply.body)),
+	)
+	return Option.isSome(lastReopen) ? replies.slice(Num.increment(lastReopen.value)) : replies
+}
+
 /** The last reply on a thread that states a verdict, and who wrote it; the poster's and bots' say nothing. */
 const latestVerdict = (
 	thread: PullRequestReviewThread,
 ): { readonly verdict: ReplyVerdict; readonly author: string } | undefined => {
 	const poster = thread.comments[0]?.author
-	return Arr.flatMap(thread.comments.slice(1), (reply) => {
+	return Arr.flatMap(repliesSinceReopen(thread), (reply) => {
 		const verdict = reply.author === poster || reply.isBot === true ? undefined : verdictOf(reply.body)
 		return verdict === undefined ? [] : [{ verdict, author: reply.author }]
 	}).at(-1)
@@ -275,7 +290,7 @@ export const latestReplies = (
 			const thread = threadForFinding(finding, threads)
 			const poster = thread?.comments[0]?.author
 			const reply = Arr.findLast(
-				thread?.comments.slice(1) ?? [],
+				thread === undefined ? [] : repliesSinceReopen(thread),
 				(comment) => comment.author !== poster && comment.isBot !== true,
 			)
 			return Option.isNone(reply)
