@@ -60,11 +60,7 @@ const cases: ReadonlyArray<readonly [string, Record<string, unknown>, Schema.Cod
 	["list_metrics", WINDOW, ListMetricsOutput],
 	["explore_attributes", { ...WINDOW, source: "traces" }, ExploreAttributesOutput],
 	["explore_attributes", { ...WINDOW, source: "services" }, ExploreAttributesOutput],
-	[
-		"compare_periods",
-		{ current_start: "2026-09-24 05:00:00", current_end: "2026-09-24 06:00:00" },
-		ComparePeriodsOutput,
-	],
+	["compare_periods", {}, ComparePeriodsOutput],
 	["query_data", { ...WINDOW, source: "traces", kind: "timeseries" }, QueryDataOutput],
 	["describe_warehouse_tables", {}, DescribeWarehouseTablesOutput],
 	["describe_warehouse_tables", { table: "traces" }, DescribeWarehouseTablesOutput],

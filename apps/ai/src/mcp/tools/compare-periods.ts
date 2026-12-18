@@ -2,6 +2,7 @@ import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { CH, parseWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
+import { readHorizonDays } from "../lib/read-horizon"
 import { withTenantExecutor } from "../lib/query-warehouse"
 import { resolveComparisonWindows, type Period } from "../lib/deploys"
 import {
@@ -13,7 +14,7 @@ import {
 } from "../lib/format"
 import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
-import { Number as Num, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Clock, Effect, Schema, Array as Arr } from "effect"
 import { ComparePeriodsOutput } from "@maple/domain/mcp-outputs"
 
 type Output = typeof ComparePeriodsOutput.Type
@@ -68,7 +69,7 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 		name: "compare_periods",
 		title: "Compare Periods",
 		description:
-			"Compare inbound HTTP requests/sec and entry spans/sec between two periods, overall and per service. Compare entry-span error rate and P95, and flag regressions (error_rate_up, latency_up, throughput_drop). Rates are sampling-weighted over each full window of retained traces. A drop uses HTTP requests/sec when observed, otherwise entry spans/sec.",
+			"Compare inbound HTTP requests/sec and entry spans/sec between two periods, overall and per service. Compare entry-span error rate and P95, and flag regressions (error_rate_up, latency_up, throughput_drop). Both periods must fit within trace retention. Traffic rates are sampling-weighted over each full window. A drop uses HTTP requests/sec when observed, otherwise entry spans/sec.",
 		parameters: Schema.Struct({
 			current_start: P.optionalTimestamp(
 				"Start of the current period (default: 1 hour before current_end)",
@@ -105,6 +106,23 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 					message: "Both periods must have positive duration.",
 					parameter: currentSeconds <= 0 ? "current_start" : "previous_start",
 				})
+
+			// A partial window would divide surviving traffic by the full duration and bias the comparison.
+			const horizonDays = yield* readHorizonDays("traces")
+			const now = yield* Clock.currentTimeMillis
+			const cutoff = Num.subtract(now, Num.multiply(horizonDays, 86_400_000))
+			const expired = Arr.filter(
+				["current", "previous"] as const,
+				(name) => parseWarehouseDateTime(windows[name].st) < cutoff,
+			)
+			if (expired.length > 0) {
+				const affected =
+					expired.length === 2 ? "Both periods start" : `The ${expired[0]} period starts`
+				return yield* new McpInvalidInputError({
+					message: `${affected} before this organization’s ${horizonDays}-day trace retention window. Choose two periods entirely within that window. For older entry span totals, use list_services for each period.`,
+					parameter: params.around_time !== undefined ? "around_time" : `${expired[0]}_start`,
+				})
+			}
 
 			const rows = yield* withTenantExecutor(
 				Effect.gen(function* () {

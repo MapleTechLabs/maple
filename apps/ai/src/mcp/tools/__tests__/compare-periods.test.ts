@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Schema, Array as Arr, String as Str } from "effect"
+import { formatWarehouseDateTime } from "@maple/query-engine"
+import { DEFAULT_RETENTION_DAYS } from "@maple/domain/retention"
 import { ComparePeriodsOutput } from "@maple/domain/mcp-outputs"
 import { installFakeWarehouse, restoreWarehouse } from "../../__evals__/fake-warehouse"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
@@ -56,7 +58,9 @@ afterAll(async () => {
 	await rt.dispose()
 })
 
-const WINDOW = { current_start: "2026-09-24 05:00:00", current_end: "2026-09-24 06:00:00" }
+const now = DateTime.nowUnsafe().epochMilliseconds
+const minutesAgo = (minutes: number) => formatWarehouseDateTime(now - minutes * 60_000)
+const WINDOW = { current_start: minutesAgo(60), current_end: minutesAgo(0) }
 const call = (params: Record<string, unknown>) =>
 	runToolDirect(rt, "compare_periods", params) as Promise<McpToolResult>
 
@@ -90,8 +94,8 @@ describe("compare_periods", () => {
 			...WINDOW,
 			service: "frontend",
 			environment: "production",
-			current_start: "2026-09-24 05:50:00",
-			previous_start: "2026-09-24 05:20:00",
+			current_start: minutesAgo(10),
+			previous_start: minutesAgo(40),
 		})
 		const output = Schema.decodeUnknownSync(ComparePeriodsOutput)(result.structuredContent)
 		expect(output.overall.current.httpRequestsPerSecond).toBe(18.98)
@@ -104,7 +108,7 @@ describe("compare_periods", () => {
 		expect(issuedSql).toContain("['http.request.method']")
 		expect(issuedSql).toContain("['http.method']")
 		expect(issuedSql).toContain("sumIf(traces.SampleRate")
-		expect(issuedSql).toContain("Timestamp < '2026-09-24 05:50:00'")
+		expect(issuedSql).toContain(`Timestamp < '${minutesAgo(10)}'`)
 		expect(issuedSql).toContain("'production'")
 	})
 
@@ -117,6 +121,41 @@ describe("compare_periods", () => {
 		expect(text).toContain("| Entry spans/s | 0 | 0.000278 |")
 		expect(text).toContain("| Entry spans (observed) | 0 | 1 |")
 		expect(text).toContain("| quiet | 0 | 0.000278 | 0 | 0.000278 |")
+	})
+
+	it("refuses expired or partially retained windows before reading traffic", async () => {
+		const horizon = DEFAULT_RETENTION_DAYS.traces * 24 * 60
+		for (const [bounds, message] of [
+			[
+				{
+					...WINDOW,
+					previous_start: minutesAgo(horizon + 60),
+					previous_end: minutesAgo(horizon + 30),
+				},
+				"The previous period starts",
+			],
+			[
+				{
+					current_start: minutesAgo(horizon + 10),
+					current_end: minutesAgo(horizon - 10),
+					previous_start: minutesAgo(120),
+					previous_end: minutesAgo(60),
+				},
+				"The current period starts",
+			],
+			[{ around_time: minutesAgo(horizon + 60) }, "Both periods start"],
+			[
+				{ current_start: minutesAgo(horizon - 10), current_end: minutesAgo(horizon - 30) },
+				"The previous period starts",
+			],
+		] as const) {
+			issuedSql = ""
+			const result = await call(bounds)
+			expect(result.isError).toBe(true)
+			expect(markdown(result)).toContain(message)
+			expect(markdown(result)).toContain("trace retention")
+			expect(issuedSql).toBe("")
+		}
 	})
 
 	it("rejects empty windows before computing a rate", async () => {
