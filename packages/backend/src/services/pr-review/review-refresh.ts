@@ -1,0 +1,359 @@
+/**
+ * Re-render and update the current head's summary comment and check run after a reply settles
+ * one or more findings, without running a new review.
+ *
+ * Read-only against Postgres: the stored review report stays immutable for analytics, while the
+ * summary comment and check run are re-rendered from the latest tracked finding statuses.
+ */
+import {
+	type GitCommitSha,
+	type OrgId,
+	PrReviewMergeStep,
+	PrReviewReport,
+	type VcsRepositoryId,
+	mergeStepKey,
+} from "@maple/domain/http"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { PrReviewFindings, PrReviewMergeSteps, PrReviews, type PrReviewFindingRow } from "@maple/db/tables"
+import { Array as Arr, Cause, Effect, Option, Result } from "effect"
+import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import type { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
+import { type TrackedFinding, uncheckedFixes } from "./findings"
+import type { makeRepoUpstream } from "./repo-upstream"
+import { ACTIVE_STATUSES, type ReviewDbExecute, toPersistence } from "./review-persistence"
+import { buildPublication, type CarriedFindings, isReviewStatusNotice } from "./review-publication"
+
+const toTracked = (row: PrReviewFindingRow): TrackedFinding => ({
+	id: row.id,
+	handle: row.handle,
+	path: row.path,
+	line: row.line,
+	category: row.category,
+	severity: row.severity,
+	title: row.title,
+	status: row.status,
+	commentId: row.commentId ?? null,
+	resolvedSha: row.resolvedSha ?? null,
+})
+
+export const makeReviewRefresh = (
+	dbExecute: ReviewDbExecute,
+	repositories: VcsRepository["Service"],
+	{ upstreamFor }: Pick<Effect.Success<typeof makeRepoUpstream>, "upstreamFor">,
+) => {
+	/**
+	 * The published completed review for `headSha`, only while no review of this pull request is
+	 * queued or running. Partial or failed-publish rows have no summary comment and return none.
+	 */
+	const loadCurrentReview = (
+		orgId: OrgId,
+		repositoryId: VcsRepositoryId,
+		number: number,
+		headSha: GitCommitSha,
+	) =>
+		Effect.gen(function* () {
+			const active = yield* dbExecute((db) =>
+				db.run(
+					PG.from(PrReviews)
+						.select("id")
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.repositoryId.eq(repositoryId),
+							$.number.eq(number),
+							$.status.in_(...ACTIVE_STATUSES),
+						])
+						.limit(1),
+				),
+			)
+			if (active.length > 0) return Option.none()
+			const rows = yield* dbExecute((db) =>
+				db.run(
+					PG.from(PrReviews)
+						.select(
+							"id",
+							"headSha",
+							"baseSha",
+							"commentAttempt",
+							"reportJson",
+							"commentUrl",
+							"publishError",
+						)
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.repositoryId.eq(repositoryId),
+							$.number.eq(number),
+							$.headSha.eq(headSha),
+							$.status.eq("completed"),
+						])
+						.limit(1),
+				),
+			)
+			const row = rows[0]
+			if (
+				row === undefined ||
+				row.reportJson === null ||
+				row.commentUrl === null ||
+				row.publishError !== null
+			) {
+				return Option.none()
+			}
+			return Option.some({
+				id: row.id,
+				headSha: row.headSha,
+				baseSha: row.baseSha,
+				commentAttempt: row.commentAttempt,
+				report: row.reportJson,
+			})
+		})
+
+	const loadTracked = (orgId: OrgId, repositoryId: VcsRepositoryId, number: number) =>
+		dbExecute((db) =>
+			db.run(
+				PG.from(PrReviewFindings)
+					.select()
+					.where(($) => [$.orgId.eq(orgId), $.repositoryId.eq(repositoryId), $.number.eq(number)]),
+			),
+		).pipe(Effect.map((rows) => Arr.map(rows, toTracked)))
+
+	const loadReviewHistory = (orgId: OrgId, repositoryId: VcsRepositoryId, number: number) =>
+		dbExecute((db) =>
+			db.run(
+				PG.from(PrReviews)
+					.select(($) => ({
+						headSha: $.headSha,
+						wholeDiff: PG.sql(PG.bool)`coalesce((${$.reportJson}->>'wholeDiff')::boolean, false)`,
+					}))
+					.where(($) => [
+						$.orgId.eq(orgId),
+						$.repositoryId.eq(repositoryId),
+						$.number.eq(number),
+						$.status.eq("completed"),
+					])
+					.orderBy(($) => [[$.finishedAt, "desc"]]),
+			),
+		)
+
+	const loadMergeSteps = (orgId: OrgId, repositoryId: VcsRepositoryId, number: number) =>
+		dbExecute((db) =>
+			db.run(
+				PG.from(PrReviewMergeSteps)
+					.select("key", "kind", "title", "status", "doneBy")
+					.where(($) => [$.orgId.eq(orgId), $.repositoryId.eq(repositoryId), $.number.eq(number)]),
+			),
+		)
+
+	/**
+	 * Refresh the summary comment and check run for `headSha` using the current tracked findings.
+	 * Never fails: a refresh error is logged so an already-posted reply is never marked failed.
+	 */
+	const refreshSummary = (
+		orgId: OrgId,
+		repositoryId: VcsRepositoryId,
+		number: number,
+		headSha: GitCommitSha,
+	): Effect.Effect<boolean> =>
+		Effect.gen(function* () {
+			const current = yield* loadCurrentReview(orgId, repositoryId, number, headSha)
+			if (Option.isNone(current)) {
+				yield* Effect.annotateCurrentSpan(
+					"maple.pr_reply.summary_refresh_skipped",
+					"no_current_review",
+				)
+				return false
+			}
+			const review = current.value
+			const repo = yield* repositories
+				.getRepositoryById(orgId, repositoryId)
+				.pipe(Effect.mapError(toPersistence))
+			if (Option.isNone(repo)) return false
+			const upstream = yield* upstreamFor(orgId, repo.value)
+			if (Option.isNone(upstream)) return false
+			const { provider, installation, ref } = upstream.value
+
+			// Confirm the pull request has not moved past the head this reply read.
+			const liveHead = yield* provider
+				.fetchPullRequestHead(installation, ref, number)
+				.pipe(Effect.result)
+			if (Result.isFailure(liveHead)) {
+				yield* Effect.logWarning(
+					"[PrReply] could not verify pull request head before summary refresh",
+				).pipe(
+					Effect.annotateLogs({
+						orgId,
+						reviewId: review.id,
+						number,
+						error: liveHead.failure.message,
+					}),
+				)
+				yield* Effect.annotateCurrentSpan("maple.pr_reply.summary_refresh_skipped", "head_unreadable")
+				return false
+			}
+			if (liveHead.success.headSha !== headSha) {
+				yield* Effect.annotateCurrentSpan("maple.pr_reply.summary_refresh_skipped", "stale_head")
+				return false
+			}
+
+			const storedReport = review.report
+			const [tracked, config, unchecked, beforeMerge] = yield* Effect.all(
+				[
+					loadTracked(orgId, repositoryId, number),
+					repositories
+						.getEffectivePrReviewConfig(orgId, repositoryId)
+						.pipe(Effect.mapError(toPersistence)),
+					storedReport.wholeDiff === true
+						? Effect.succeed(0)
+						: loadReviewHistory(orgId, repositoryId, number),
+					storedReport.beforeMerge === undefined || storedReport.beforeMerge.length === 0
+						? Effect.succeed(storedReport.beforeMerge)
+						: loadMergeSteps(orgId, repositoryId, number).pipe(
+								Effect.map((steps) => {
+									if (steps.length === 0) return storedReport.beforeMerge
+									const byKey = new Map(Arr.map(steps, (step) => [step.key, step] as const))
+									return Arr.map(storedReport.beforeMerge ?? [], (step) => {
+										const key = step.key ?? mergeStepKey(step)
+										const row = byKey.get(key)
+										if (row === undefined) return step
+										const { done: _done, doneBy: _doneBy, ...base } = step
+										return new PrReviewMergeStep({
+											...base,
+											key,
+											...(row.status === "done"
+												? {
+														done: true,
+														...Option.match(Option.fromNullishOr(row.doneBy), {
+															onNone: () => undefined,
+															onSome: (doneBy) => ({ doneBy }),
+														}),
+													}
+												: undefined),
+										})
+									})
+								}),
+							),
+				],
+				{ concurrency: "unbounded" },
+			)
+			const uncheckedCount =
+				typeof unchecked === "number" ? unchecked : uncheckedFixes(unchecked, tracked)
+
+			const trackedByHandle = new Map(Arr.map(tracked, (finding) => [finding.handle, finding] as const))
+			const openFindings = Arr.filter(storedReport.findings, (finding) => {
+				if (finding.handle === undefined) return true
+				const row = trackedByHandle.get(finding.handle)
+				return row === undefined || row.status === "open"
+			})
+			const openHandles = new Set(
+				Arr.flatMap(openFindings, (finding) =>
+					finding.handle === undefined ? [] : [finding.handle],
+				),
+			)
+			const carriedOpen = Arr.filter(
+				tracked,
+				(finding) => finding.status === "open" && !openHandles.has(finding.handle),
+			)
+			const carriedResolved = Arr.filter(
+				tracked,
+				(finding) => finding.status === "resolved" && finding.resolvedSha === review.headSha,
+			)
+			const hasIssues = Arr.some(
+				[...openFindings, ...carriedOpen],
+				(finding) => finding.severity !== "info",
+			)
+			const {
+				confidence: _confidence,
+				confidenceReason: _confidenceReason,
+				...reportBase
+			} = storedReport
+			const refreshedReport = new PrReviewReport({
+				...reportBase,
+				...Option.match(Option.fromUndefinedOr(beforeMerge), {
+					onNone: () => undefined,
+					onSome: (beforeMerge) => ({ beforeMerge }),
+				}),
+				findings: openFindings,
+				verdict: hasIssues
+					? "issues"
+					: storedReport.verdict === "issues"
+						? "clean"
+						: storedReport.verdict,
+			})
+			const carried: CarriedFindings = {
+				open: carriedOpen,
+				resolved: carriedResolved,
+				uncheckedFixes: uncheckedCount,
+			}
+			const publication = buildPublication({
+				reviewId: review.id,
+				commentAttempt: review.commentAttempt,
+				repositoryUrl: repo.value.htmlUrl,
+				isPrivate: repo.value.isPrivate,
+				number,
+				headSha: review.headSha,
+				baseSha: review.baseSha,
+				report: refreshedReport,
+				partial: false,
+				carried,
+				mention: provider.reviewerMention,
+				...(config.blockOnContractBreaks === true ? { blockOnContractBreaks: true } : undefined),
+			})
+
+			// Re-verify right before writing so a review reclaimed or started meanwhile is never overwritten.
+			const stillCurrent = yield* loadCurrentReview(orgId, repositoryId, number, headSha)
+			if (Option.isNone(stillCurrent) || stillCurrent.value.commentAttempt !== review.commentAttempt) {
+				yield* Effect.annotateCurrentSpan("maple.pr_reply.summary_refresh_skipped", "review_replaced")
+				return false
+			}
+
+			const warn = (what: string) =>
+				Effect.catchCause((cause: Cause.Cause<unknown>) =>
+					Cause.hasInterruptsOnly(cause)
+						? Effect.interrupt
+						: Effect.logWarning(`[PrReply] could not refresh the review ${what}`).pipe(
+								Effect.annotateLogs({
+									orgId,
+									reviewId: review.id,
+									number,
+									cause: summarizeCause(cause),
+								}),
+							),
+				)
+			yield* Effect.all(
+				[
+					provider
+						.writePullRequestSummaryComment(installation, ref, {
+							number,
+							marker: publication.summaryComment.marker,
+							body: (existing) =>
+								isReviewStatusNotice(existing) ? undefined : publication.summaryComment.body,
+						})
+						.pipe(warn("summary comment")),
+					provider
+						.writePullRequestCheck(installation, ref, {
+							name: publication.checkName,
+							headSha: publication.headSha,
+							state: { status: "completed", conclusion: publication.conclusion },
+							title: publication.title,
+							summary: publication.summary,
+							annotations: publication.annotations,
+						})
+						.pipe(warn("check run")),
+				],
+				{ concurrency: "unbounded", discard: true },
+			)
+			return true
+		}).pipe(
+			Effect.catchCause((cause) =>
+				Cause.hasInterruptsOnly(cause)
+					? Effect.interrupt
+					: Effect.logWarning("[PrReply] could not refresh the review summary").pipe(
+							Effect.annotateLogs({ orgId, number, cause: summarizeCause(cause) }),
+							Effect.as(false),
+						),
+			),
+			Effect.withSpan("PrReviewConversationService.refreshSummary", {
+				attributes: { orgId, "vcs.pull_request.number": number },
+			}),
+		)
+
+	return { refreshSummary }
+}

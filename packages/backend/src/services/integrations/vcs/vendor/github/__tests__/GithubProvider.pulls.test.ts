@@ -360,6 +360,41 @@ describe("GithubProvider publishing a review", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("forwards annotations and completed conclusions on writePullRequestCheck", () => {
+		const requests: Array<string> = []
+		const bodies: Array<string> = []
+		const completed = { id: 8, status: "completed", html_url: "https://github.com/octo/shop/runs/8" }
+		const layer = providerLayer(
+			[tokenResponse(), noRunningCheck(), jsonResponse(completed, 201)],
+			requests,
+			bodies,
+		)
+		return Effect.gen(function* () {
+			const provider = yield* GithubProvider
+			const writtenCheck = yield* provider.writePullRequestCheck(INSTALLATION, REPO, {
+				name: "Maple / review",
+				headSha: "abc123",
+				state: { status: "completed", conclusion: "success" },
+				title: "Confidence 10/10 · No issues found",
+				summary: "Updated summary.",
+				annotations: [
+					{
+						path: "src/a.ts",
+						startLine: 10,
+						endLine: 10,
+						level: "warning",
+						title: "correctness: Issue F2",
+						message: "Details for F2.",
+					},
+				],
+			})
+			assert.equal(writtenCheck.url, "https://github.com/octo/shop/runs/8")
+			assert.include(bodies[2], `"conclusion":"success"`)
+			assert.include(bodies[2], `"path":"src/a.ts"`)
+			assert.include(bodies[2], `"annotation_level":"warning"`)
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("still posts the comment when the installation cannot write check runs", () => {
 		const requests: Array<string> = []
 		const layer = providerLayer(
