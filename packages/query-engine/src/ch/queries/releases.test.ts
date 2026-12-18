@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { releasesListQuery, serviceVersionsQuery } from "./releases"
+import { String as Str } from "effect"
 import { OrgId } from "@maple/domain"
 
 const baseParams = {
@@ -35,6 +36,21 @@ describe("releasesListQuery", () => {
 })
 
 describe("serviceVersionsQuery", () => {
+	it("probes only hours missing revisions for the since_deploy service and environment", () => {
+		const { sql } = compileUnsafe(
+			serviceVersionsQuery({ serviceName: "api", minutePrecision: false, environments: ["prod"] }),
+			{ ...baseParams, startTime: "2026-01-02 10:17:00", endTime: "2026-01-16 10:17:00" },
+		)
+		const [, lookup] = Str.split(sql, "toStartOfHour(toStartOfFiveMinutes(traces.Timestamp)) IN (SELECT")
+		expect(lookup).toContain("service_overview_hourly.Hour AS hour")
+		expect(lookup).toContain("service_overview_hourly.OrgId = 'org_1'")
+		expect(lookup).toContain("service_overview_hourly.ServiceName = 'api'")
+		expect(lookup).toContain("service_overview_hourly.DeploymentEnv IN ('prod')")
+		expect(lookup).toContain("service_overview_hourly.CommitSha IN ('', 'unknown', 'N/A')")
+		expect(lookup).toContain("Hour >= toStartOfHour(toDateTime('2026-01-02 10:17:00'))")
+		expect(lookup).toContain("Hour <= toStartOfHour(toDateTime('2026-01-16 10:17:00'))")
+	})
+
 	it("limits the raw version lookup to services with missing revisions across both partial hours", () => {
 		const { sql } = compileUnsafe(
 			serviceVersionsQuery({ minutePrecision: true, environments: ["prod"] }),

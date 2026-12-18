@@ -1,5 +1,10 @@
 import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
-import { CH, parseWarehouseDateTime } from "@maple/query-engine"
+import {
+	CH,
+	MAX_LIST_RANGE_SECONDS,
+	MAX_UNFILTERED_BREAKDOWN_RANGE_SECONDS,
+	parseWarehouseDateTime,
+} from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { MIN_RETENTION_DAYS } from "@maple/domain/retention"
@@ -23,6 +28,9 @@ type Output = typeof ComparePeriodsOutput.Type
 type RegressionFlag = NonNullable<Output["services"][number]["flags"]>[number]
 
 type Row = typeof CH.servicePeriodRowSchema.Type
+
+const fleetHours = Num.divideUnsafe(MAX_UNFILTERED_BREAKDOWN_RANGE_SECONDS, 3600)
+const serviceHours = Num.divideUnsafe(MAX_LIST_RANGE_SECONDS, 3600)
 
 // A single request in a long window must stay distinguishable from zero.
 const formatRate = (rate: number) =>
@@ -108,8 +116,7 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 	server.define({
 		name: "compare_periods",
 		title: "Compare Periods",
-		description:
-			"Compare inbound HTTP requests/sec and entry spans/sec between two periods, overall and per service. Compare entry-span error rate and P95, and flag regressions (error_rate_up, latency_up, throughput_drop). Both periods must fit within trace retention. Traffic rates are sampling-weighted over each full window. A drop uses HTTP requests/sec when observed, otherwise entry spans/sec.",
+		description: `Compare inbound HTTP requests/sec and entry spans/sec between two periods, overall and per service. Compare entry-span error rate and P95, and flag regressions (error_rate_up, latency_up, throughput_drop). Each period must be within trace retention and at most ${fleetHours} hours across services or ${serviceHours} hours with a service. Traffic rates are sampling-weighted over each full window. A drop uses HTTP requests/sec when observed, otherwise entry spans/sec.`,
 		parameters: Schema.Struct({
 			current_start: P.optionalTimestamp(
 				"Start of the current period (default: 1 hour before current_end)",
@@ -145,6 +152,18 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 				return yield* new McpInvalidInputError({
 					message: "Both periods must have positive duration.",
 					parameter: currentSeconds <= 0 ? "current_start" : "previous_start",
+				})
+
+			// Only service narrows the primary key. An environment filter still reads the fleet.
+			const maxSeconds =
+				service === undefined ? MAX_UNFILTERED_BREAKDOWN_RANGE_SECONDS : MAX_LIST_RANGE_SECONDS
+			if (currentSeconds > maxSeconds || previousSeconds > maxSeconds)
+				return yield* new McpInvalidInputError({
+					message:
+						service === undefined
+							? `Each period can span at most ${fleetHours} hours across services. Shorten the periods or specify a service for up to ${serviceHours} hours each.`
+							: `Each period can span at most ${serviceHours} hours for one service. Shorten the periods.`,
+					parameter: currentSeconds > maxSeconds ? "current_start" : "previous_start",
 				})
 
 			yield* checkTraceRetention(windows, params.around_time !== undefined)

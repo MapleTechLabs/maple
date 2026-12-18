@@ -261,22 +261,29 @@ export function serviceVersionsQuery(opts: ServiceDeploymentsOpts) {
 		...versionColumns($),
 		serviceVersion: CH.lit(""),
 	}))
-	// The hourly rollup includes unversioned entry spans. Use it to prune by the traces
-	// sort key (OrgId, ServiceName, ...), even for a fleet mixing revisions and versions.
-	// Include both partial hours here. The exact window and revision check stay below.
-	const missingRevisions = from(Datasources.serviceOverviewHourly)
-		.select(($) => ({ service: $.ServiceName }))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.Hour.gte(utcHourFloor("startTime")),
-			$.Hour.lte(utcHourFloor("endTime")),
-			CH.when(opts.serviceName, (name: string) => $.ServiceName.eq(name)),
-			opts.environments !== undefined && opts.environments.length > 0
-				? CH.inList($.DeploymentEnv, opts.environments)
-				: undefined,
-			CH.inList($.CommitSha, PLACEHOLDER_COMMIT_SHAS),
-		])
-		.groupBy("service")
+	// Probe the hourly rollup for entry spans without revisions. With a fixed service
+	// (including since_deploy), only those hours need raw attributes. Across a fleet,
+	// prune by service to keep the set small. Both paths include partial hours.
+	const missingRevisions = from(Datasources.serviceOverviewHourly).where(($) => [
+		$.OrgId.eq(orgIdParam),
+		$.Hour.gte(utcHourFloor("startTime")),
+		$.Hour.lte(utcHourFloor("endTime")),
+		CH.when(opts.serviceName, (name: string) => $.ServiceName.eq(name)),
+		opts.environments !== undefined && opts.environments.length > 0
+			? CH.inList($.DeploymentEnv, opts.environments)
+			: undefined,
+		CH.inList($.CommitSha, PLACEHOLDER_COMMIT_SHAS),
+	])
+	const needsVersionLookup = ($: T.ColumnAccessor<typeof Datasources.traces.columns>) => {
+		if (!opts.serviceName) {
+			const services = missingRevisions.select(($) => ({ service: $.ServiceName })).groupBy("service")
+			return inSubquery($.ServiceName, services)
+		}
+		// Floor the sort-key bucket (rather than Timestamp) so the primary index can skip hours.
+		const bucket = CH.compileTypedFnCall(Datasources.TRACE_BUCKET_FN, T.dateTime.schema, $.Timestamp)
+		const hours = missingRevisions.select(($) => ({ hour: $.Hour })).groupBy("hour")
+		return inSubquery(CH.toStartOfHour(bucket), hours)
+	}
 	const versions = from(Datasources.traces)
 		.select(($) => ({
 			serviceName: $.ServiceName,
@@ -308,7 +315,7 @@ export function serviceVersionsQuery(opts: ServiceDeploymentsOpts) {
 			// A source can retain raw traces longer than the hourly rollup's 365-day TTL.
 			utcHourFloor("startTime")
 				.lt(CH.rawExpr("toDateTime(today() - INTERVAL 364 DAY)", T.dateTime))
-				.or(inSubquery($.ServiceName, missingRevisions)),
+				.or(needsVersionLookup($)),
 			CH.has(CH.mapKeys($.ResourceAttributes), CH.lit("service.version")),
 			CH.inList($.ResourceAttributes.get("vcs.ref.head.revision"), PLACEHOLDER_COMMIT_SHAS),
 			CH.notInList($.ResourceAttributes.get("service.version"), PLACEHOLDER_COMMIT_SHAS),

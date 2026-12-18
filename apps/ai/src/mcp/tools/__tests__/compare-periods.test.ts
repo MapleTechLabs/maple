@@ -126,6 +126,31 @@ describe("compare_periods", () => {
 		expect(text).toContain("| quiet | 0 | 0.000278 | 0 | 0.000278 |")
 	})
 
+	it("bounds each raw scan before querying and allows longer windows only for a named service", async () => {
+		const day = 24 * 60
+		for (const [bounds, parameter, hours] of [
+			[{ current_start: minutesAgo(day + 1), environment: "prod" }, "current_start", 24],
+			[{ previous_start: minutesAgo(day + 61) }, "previous_start", 24],
+			[{ service: "api", current_start: minutesAgo(7 * day + 1) }, "current_start", 168],
+		] as const) {
+			issuedSql = ""
+			const result = await call({ ...WINDOW, ...bounds })
+			expect(result.isError).toBe(true)
+			expect(markdown(result)).toContain(parameter)
+			expect(markdown(result)).toContain(`at most ${hours} hours`)
+			expect(issuedSql).toBe("")
+		}
+		for (const params of [
+			{ current_start: minutesAgo(day) },
+			{ service: "api", current_start: minutesAgo(7 * day) },
+		]) {
+			issuedSql = ""
+			const result = await call({ ...WINDOW, ...params })
+			expect(result.isError).not.toBe(true)
+			expect(issuedSql).not.toBe("")
+		}
+	})
+
 	it("refuses expired or partially retained windows before reading traffic", async () => {
 		const horizon = DEFAULT_RETENTION_DAYS.traces * 24 * 60
 		for (const [bounds, message] of [

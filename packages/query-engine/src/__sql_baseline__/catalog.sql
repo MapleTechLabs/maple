@@ -11823,7 +11823,7 @@ SELECT
         LIMIT 500
         FORMAT JSON
 
--- builder:releases:serviceVersionsQuery:minutePrecision  [3ac56a63]
+-- builder:releases:serviceVersionsQuery:minutePrecision  [0e051ed2]
 SELECT
           ranked.serviceName AS serviceName,
           ranked.environment AS environment,
@@ -11938,15 +11938,15 @@ SELECT
           AND traces.Timestamp <= '2026-01-03 14:15:00'
           AND traces.ServiceName = 'api'
           AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
-          AND (toStartOfHour(toDateTime('2026-01-01 10:30:00')) < toDateTime(today() - INTERVAL 364 DAY) OR traces.ServiceName IN (SELECT
-          service_overview_hourly.ServiceName AS service
+          AND (toStartOfHour(toDateTime('2026-01-01 10:30:00')) < toDateTime(today() - INTERVAL 364 DAY) OR toStartOfHour(toStartOfFiveMinutes(traces.Timestamp)) IN (SELECT
+          service_overview_hourly.Hour AS hour
         FROM service_overview_hourly
         WHERE service_overview_hourly.OrgId = 'org_sql_catalog'
           AND service_overview_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
           AND service_overview_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_overview_hourly.ServiceName = 'api'
           AND service_overview_hourly.CommitSha IN ('', 'unknown', 'N/A')
-        GROUP BY service))
+        GROUP BY hour))
           AND has(mapKeys(traces.ResourceAttributes), 'service.version')
           AND traces.ResourceAttributes['vcs.ref.head.revision'] IN ('', 'unknown', 'N/A')
           AND traces.ResourceAttributes['service.version'] NOT IN ('', 'unknown', 'N/A')
