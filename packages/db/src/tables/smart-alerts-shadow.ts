@@ -1,4 +1,5 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
+import { SmartAlertsEvidence } from "@maple/domain/smart-alerts-shadow"
 import { AlertDestinationId, OrgId } from "@maple/primitives"
 import { Schema } from "effect"
 
@@ -33,6 +34,8 @@ export const SmartAlertsShadowDecisions = PG.table("smart_alerts_shadow_decision
 		decision: PG.text,
 		service: PG.text,
 		reason: PG.text,
+		/** What the worker measured when it decided; null from a worker that sends none. */
+		evidenceJson: PG.column(PG.nullable(PG.jsonb(SmartAlertsEvidence)), { name: "evidence_json" }),
 		version: PG.text,
 		recordedAt: PG.column(PG.timestamptzMillis, { name: "recorded_at" }),
 		/** When a destination of the org first took it; null while unsent. */

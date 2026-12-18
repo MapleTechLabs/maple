@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { SmartAlertsShadowDecisions, type SmartAlertsShadowDecisionRow } from "@maple/db/tables"
 import { SmartAlertsShadowPersistenceError } from "@maple/domain/http"
+import type { SmartAlertsEvidence } from "@maple/domain/smart-alerts-shadow"
 import type { AlertDestinationId, OrgId } from "@maple/primitives"
 import {
 	Array as Arr,
@@ -22,6 +23,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { Env } from "@maple/backend/platform/Env"
+import { formatSignalMetric, formatWindow } from "./alert-formatting"
 import { NotificationDispatcher, type NotificationRequest } from "./NotificationDispatcher"
 import { SmartAlertsShadowService } from "./SmartAlertsShadowService"
 
@@ -48,6 +50,9 @@ export const SMART_ALERTS_NOTIFY_LEASE_MS = Duration.toMillis(Duration.seconds(3
 const PAGE_LOOKBACK_MS = Duration.toMillis(Duration.days(1))
 const ONE_DAY_MS = Duration.toMillis(Duration.days(1))
 const ONE_MINUTE_MS = Duration.toMillis(Duration.minutes(1))
+
+/** The longest service name every card title shows whole, Smart Alerts prefix and event included. */
+const SERVICE_SHOWN_WHOLE_IN_TITLE = 100
 
 /** The decisions that reach someone. The rest are held back or for review. */
 const NOTIFIED = {
@@ -97,6 +102,28 @@ const reasonSentence = (reason: string, fallback: string): string => {
 	return /[.!?]$/u.test(text) ? Str.capitalize(text) : `${Str.capitalize(text)}.`
 }
 
+const metricOf = (evidence: SmartAlertsEvidence, value: number): string =>
+	formatSignalMetric(value, {
+		label: evidence.metric,
+		unit: evidence.unit === "per_minute" ? "rpm" : evidence.unit,
+	})
+
+/**
+ * What the worker measured as one sentence, e.g. "P95 latency was 1,840ms on GET /sync over 5m,
+ * 3.3x its 560ms baseline." The reason code alone ("Latency.") says what, never how far off.
+ */
+export const evidenceSentence = (evidence: SmartAlertsEvidence): string => {
+	const target = evidence.target === undefined ? "" : ` on ${evidence.target}`
+	const window = evidence.windowMinutes === undefined ? "" : ` over ${formatWindow(evidence.windowMinutes)}`
+	const baseline =
+		evidence.baseline === undefined
+			? ""
+			: evidence.baseline > 0
+				? `, ${Num.round(Num.divideUnsafe(evidence.value, evidence.baseline), 1)}x its ${metricOf(evidence, evidence.baseline)} baseline`
+				: `, against a ${metricOf(evidence, evidence.baseline)} baseline`
+	return `${Str.capitalize(evidence.metric)} was ${metricOf(evidence, evidence.value)}${target}${window}${baseline}.`
+}
+
 /**
  * A short ASCII stand-in for text the worker sent. Keys built from it go into headers, provider
  * dedup fields and logs, where a service name may be too long, non-ASCII, or the org's own data.
@@ -112,7 +139,9 @@ const NO_RESULT: SmartAlertsNotifyResult = { sent: 0, failed: 0, expired: 0 }
  */
 export const smartAlertsNotification = (
 	orgId: OrgId,
-	row: Pick<SmartAlertsShadowDecisionRow, "minute" | "service" | "reason">,
+	row: Pick<SmartAlertsShadowDecisionRow, "minute" | "service" | "reason"> & {
+		readonly evidenceJson?: SmartAlertsEvidence | null
+	},
 	kind: NotifiedKind,
 	pageMinute: number,
 	appBaseUrl: string,
@@ -124,6 +153,9 @@ export const smartAlertsNotification = (
 		ruleId: kind === "warn" ? "smart-alerts-warning" : "smart-alerts-page",
 		ruleName: `Smart Alerts ${label} for ${row.service}`,
 		groupKey: row.service,
+		// The rule name says the service already, so a card need not repeat it as a field. A long
+		// name can lose its tail in a clamped title (Slack's header is 150), so it keeps the field.
+		groupInTitle: row.service.length <= SERVICE_SHOWN_WHOLE_IN_TITLE,
 		// The signal type whose summary line is the sender's own sentence.
 		signalType: "audit",
 		signalDisplay: { label: "Smart Alerts", unit: "count" },
@@ -139,8 +171,12 @@ export const smartAlertsNotification = (
 		windowMinutes: 1,
 		value: null,
 		sampleCount: null,
-		detail: reasonSentence(row.reason, fallback),
-		linkUrl: `${appBaseUrl}/alerts/smart`,
+		detail:
+			row.evidenceJson == null
+				? reasonSentence(row.reason, fallback)
+				: evidenceSentence(row.evidenceJson),
+		// The list kept to this decision's own kind, so the decision itself is in it.
+		linkUrl: `${appBaseUrl}/alerts/smart?decision=${kind}`,
 		occurredAtMs: row.minute,
 	}
 }
