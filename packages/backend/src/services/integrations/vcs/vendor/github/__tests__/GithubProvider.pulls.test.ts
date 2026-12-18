@@ -395,6 +395,32 @@ describe("GithubProvider publishing a review", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("patches an existing completed check run in place instead of posting a duplicate", () => {
+		const requests: Array<string> = []
+		const bodies: Array<string> = []
+		const existing = { id: 9, status: "completed", html_url: "https://github.com/octo/shop/runs/9" }
+		const layer = providerLayer(
+			[tokenResponse(), jsonResponse({ check_runs: [existing] }), jsonResponse(existing)],
+			requests,
+			bodies,
+		)
+		return Effect.gen(function* () {
+			const provider = yield* GithubProvider
+			const writtenCheck = yield* provider.writePullRequestCheck(INSTALLATION, REPO, {
+				name: "Maple / review",
+				headSha: "abc123",
+				state: { status: "completed", conclusion: "success" },
+				title: "Confidence 10/10 · No issues found",
+				summary: "Updated summary after reply settled findings.",
+				annotations: [],
+			})
+			assert.equal(writtenCheck.url, "https://github.com/octo/shop/runs/9")
+			assert.isTrue(Str.endsWith("/repos/octo/shop/check-runs/9")(nth(requests, 2)))
+			assert.include(bodies[2], `"conclusion":"success"`)
+			assert.notInclude(bodies[2], "head_sha")
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("still posts the comment when the installation cannot write check runs", () => {
 		const requests: Array<string> = []
 		const layer = providerLayer(
