@@ -33,6 +33,7 @@ beforeAll(() => {
 			match: (sql) => Str.includes("AS httpRequests")(sql),
 			rows: (sql) => {
 				issuedSql = sql
+				if (Str.includes("'quiet'")(sql)) return [row("current", "quiet", 1, 0, 1)]
 				if (Str.includes("'frontend'")(sql))
 					return [
 						row("current", "frontend", 22924, 0, 11388),
@@ -105,6 +106,17 @@ describe("compare_periods", () => {
 		expect(issuedSql).toContain("sumIf(traces.SampleRate")
 		expect(issuedSql).toContain("Timestamp < '2026-09-24 05:50:00'")
 		expect(issuedSql).toContain("'production'")
+	})
+
+	it("shows a single request per hour distinctly from no traffic in both tables", async () => {
+		const result = await call({ ...WINDOW, service: "quiet" })
+		const output = Schema.decodeUnknownSync(ComparePeriodsOutput)(result.structuredContent)
+		expect(output.overall.current.httpRequestsPerSecond).toBe(1 / 3600)
+		const text = markdown(result)
+		expect(text).toContain("| HTTP requests/s | 0 | 0.000278 |")
+		expect(text).toContain("| Entry spans/s | 0 | 0.000278 |")
+		expect(text).toContain("| Entry spans (observed) | 0 | 1 |")
+		expect(text).toContain("| quiet | 0 | 0.000278 | 0 | 0.000278 |")
 	})
 
 	it("rejects empty windows before computing a rate", async () => {

@@ -296,20 +296,26 @@ describe("remote MCP operations map onto local output shapes", () => {
 	})
 
 	it("compare emits one row per period with traffic, and no invented p99", async () => {
+		const current = {
+			httpRequests: 120,
+			httpRequestsPerSecond: 120 / 3600,
+			entrySpansPerSecond: 200 / 3600,
+		}
+		const previous = { httpRequests: 0, httpRequestsPerSecond: 0, entrySpansPerSecond: 0 }
 		reply = {
 			status: 200,
 			body: toolResult({
 				currentPeriod: TIME_RANGE,
 				previousPeriod: TIME_RANGE,
 				overall: {
-					current: { totalSpans: 200, totalErrors: 10, errorRate: 0.05 },
-					previous: { totalSpans: 100, totalErrors: 0, errorRate: 0 },
+					current: { ...current, totalSpans: 200, totalErrors: 10, errorRate: 0.05 },
+					previous: { ...previous, totalSpans: 0, totalErrors: 0, errorRate: 0 },
 				},
 				services: [
 					{
 						name: "api",
-						current: { throughput: 200, errorRate: 0.05, p95Ms: 40 },
-						previous: { throughput: 0, errorRate: 0, p95Ms: 0 },
+						current: { ...current, throughput: 200, errorRate: 0.05, p95Ms: 40 },
+						previous: { ...previous, throughput: 0, errorRate: 0, p95Ms: 0 },
 					},
 				],
 			}),

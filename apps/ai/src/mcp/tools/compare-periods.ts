@@ -21,6 +21,12 @@ type RegressionFlag = NonNullable<Output["services"][number]["flags"]>[number]
 
 type Row = typeof CH.servicePeriodRowSchema.Type
 
+// A single request in a long window must stay distinguishable from zero.
+const formatRate = (rate: number) =>
+	rate > 0 && rate < 0.001
+		? rate.toLocaleString("en-US", { maximumSignificantDigits: 3 })
+		: formatNumber(rate)
+
 const durationSeconds = (p: Period) =>
 	Num.divideUnsafe(Num.subtract(parseWarehouseDateTime(p.et), parseWarehouseDateTime(p.st)), 1000)
 
@@ -171,24 +177,24 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 					[
 						[
 							"HTTP requests/s",
-							formatNumber(previous.httpRequestsPerSecond),
-							formatNumber(current.httpRequestsPerSecond),
+							formatRate(previous.httpRequestsPerSecond),
+							formatRate(current.httpRequestsPerSecond),
 							formatDelta(current.httpRequestsPerSecond, previous.httpRequestsPerSecond),
 						],
 						[
 							"Entry spans/s",
-							formatNumber(previous.entrySpansPerSecond),
-							formatNumber(current.entrySpansPerSecond),
+							formatRate(previous.entrySpansPerSecond),
+							formatRate(current.entrySpansPerSecond),
 							formatDelta(current.entrySpansPerSecond, previous.entrySpansPerSecond),
 						],
 						[
-							"Entry spans",
+							"Entry spans (observed)",
 							formatNumber(previous.totalSpans),
 							formatNumber(current.totalSpans),
 							formatDelta(current.totalSpans, previous.totalSpans),
 						],
 						[
-							"Total errors",
+							"Errors (observed)",
 							formatNumber(previous.totalErrors),
 							formatNumber(current.totalErrors),
 							formatDelta(current.totalErrors, previous.totalErrors),
@@ -220,10 +226,10 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 						],
 						Arr.map(output.services, (s) => [
 							s.name,
-							formatNumber(s.previous.httpRequestsPerSecond),
-							formatNumber(s.current.httpRequestsPerSecond),
-							formatNumber(s.previous.entrySpansPerSecond),
-							formatNumber(s.current.entrySpansPerSecond),
+							formatRate(s.previous.httpRequestsPerSecond),
+							formatRate(s.current.httpRequestsPerSecond),
+							formatRate(s.previous.entrySpansPerSecond),
+							formatRate(s.current.entrySpansPerSecond),
 							formatPercent(s.previous.errorRate),
 							formatPercent(s.current.errorRate),
 							formatDurationFromMs(s.previous.p95Ms),
@@ -268,7 +274,7 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 					["Service", output.service ?? "all services"],
 					["Environment", output.environment],
 					["HTTP", "Server spans with http.request.method or http.method"],
-					["Rates", "Sampling-weighted per second over each full period"],
+					["Traffic rates", "Sampling-weighted per second over each full period"],
 					["Errors and P95", "All entry spans (server, consumer and root spans)"],
 				],
 				blocks,

@@ -2889,7 +2889,48 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 
-	// MCP `service_deployments`, `route_usage` and `ingest_freshness`.
+	// MCP compare_periods uses a single statement for both windows.
+	{
+		module: "services",
+		name: "servicePeriodQuery",
+		label: "comparePeriods",
+		compile: () =>
+			runCompile(
+				CH.compilePeriodCompare(
+					CH.servicePeriodQuery({ serviceName: "api", environments: ["production"] }),
+					{
+						orgId: ORG_ID,
+						currentStart: START_TIME,
+						currentEnd: END_TIME,
+						previousStart: "2025-12-30 06:45:00",
+						previousEnd: START_TIME,
+					},
+					CH.servicePeriodRowSchema,
+				),
+			),
+	},
+	// MCP service_deployments and since_deploy include service.version alongside revisions.
+	{
+		module: "releases",
+		name: "serviceVersionsQuery",
+		label: "minutePrecision",
+		compile: () =>
+			CH.compileUnsafe(CH.serviceVersionsQuery({ serviceName: "api", minutePrecision: true }), window, {
+				rowSchema: CH.serviceVersionsRowSchema,
+			}),
+	},
+	{
+		module: "releases",
+		name: "serviceVersionsQuery",
+		label: "hourInterior",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.serviceVersionsQuery({ environments: ["production"], minutePrecision: false }),
+				window,
+				{ rowSchema: CH.serviceVersionsRowSchema },
+			),
+	},
+	// Git comparisons only use revisions.
 	{
 		module: "releases",
 		name: "serviceDeploymentsQuery",

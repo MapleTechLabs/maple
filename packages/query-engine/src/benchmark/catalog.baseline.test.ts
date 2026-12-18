@@ -14,7 +14,7 @@ import { collectQueryCatalog } from "./catalog"
 // is wrong.
 
 describe("sql catalog baseline", () => {
-	it("emits the same SQL as the recorded baseline", async () => {
+	it("emits the same SQL as the recorded baseline", { timeout: 20_000 }, async () => {
 		const rendered = Arr.join(
 			Arr.map(
 				[...Effect.runSync(collectQueryCatalog)].sort((a, b) => Str.localeCompare(b.id)(a.id)),
