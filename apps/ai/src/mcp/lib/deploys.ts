@@ -108,14 +108,20 @@ export const deployWindows = Effect.fn("McpTool.deployWindows")(function* (
 		warehouseDateTime(now),
 		"versions",
 	)
-	// Without an environment, the newest one that has a previous version to compare against.
-	const hasPrevious = (env: string) => Arr.filter(deploys, (row) => row.environment === env).length >= 2
+	// Only the latest row in each environment can anchor a deploy. Prefer the
+	// newest usable pair, keeping the specific error if every pair is ambiguous.
+	const histories = Arr.groupBy(deploys, (row) => row.environment)
+	const candidates = Arr.filter(deploys, (row) => {
+		const history = histories[row.environment]
+		return history?.[0] === row && history.length >= 2
+	})
 	const env =
 		environment ??
-		Arr.findFirst(deploys, (row) => hasPrevious(row.environment)).pipe(
+		Arr.findFirst(candidates, (row) => row.comparisonIssue === "").pipe(
 			Option.map((row) => row.environment),
 			Option.getOrUndefined,
-		)
+		) ??
+		candidates[0]?.environment
 	const [newest, previous] = Arr.filter(deploys, (row) => row.environment === env)
 	const boundaryMs = newest === undefined ? 0 : DateTime.toEpochMillis(newest.firstSeen)
 	if (

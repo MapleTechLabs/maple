@@ -213,6 +213,30 @@ describe("compare_log_patterns", () => {
 		expect(output.deploy?.commitSha).toBe(NEW_SHA)
 	})
 
+	it("skips an ambiguous environment only when the caller did not select it", async () => {
+		const staging = [
+			{
+				...version("", formatWarehouseDateTime(DEPLOY_MS + 60_000), "staging"),
+				serviceVersion: "1.2.3",
+				comparisonIssue: "mixed_identifiers",
+			},
+			{
+				...version("c".repeat(40), formatWarehouseDateTime(DEPLOY_MS - 60_000), "staging"),
+				comparisonIssue: "mixed_identifiers",
+			},
+		]
+		deployRows = [...staging, ...TWO_VERSIONS]
+		const explicit = await call({ since_deploy: true, service: "checkout", environment: "staging" })
+		expect(explicit.isError).toBe(true)
+		expect(markdown(explicit)).toContain("same release")
+		expect(logSql).toEqual([])
+
+		const automatic = await call({ since_deploy: true, service: "checkout" })
+		expect(automatic.isError, markdown(automatic)).not.toBe(true)
+		expect(decode(automatic).deploy).toMatchObject({ environment: "production", commitSha: NEW_SHA })
+		expect(Arr.every(logSql, (sql) => Str.includes("'production'")(sql))).toBe(true)
+	})
+
 	it("asks to come back when the deploy is seconds old", async () => {
 		deployRows = [
 			version(NEW_SHA, formatWarehouseDateTime(DateTime.nowUnsafe().epochMilliseconds - 10_000)),
