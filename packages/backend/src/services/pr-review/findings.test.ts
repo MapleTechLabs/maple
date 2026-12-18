@@ -326,23 +326,49 @@ describe("withoutRepeats", () => {
 		assert.lengthOf(withoutRepeats([finding(30)], [tracked()]).fresh, 1)
 	})
 
-	it("lets a fix a review confirmed be raised again, in case it regressed", () => {
+	it("reopens a fix a review confirmed when it regresses, keeping its original handle", () => {
 		const fixed = tracked({ status: "resolved", resolvedSha: "abc1234" })
-		assert.lengthOf(withoutRepeats([finding(10)], [fixed]).fresh, 1)
+		const regressed = finding(12, "Off-by-one")
+		const brandNew = finding(40, "Unchecked null customer id")
+		const result = withoutRepeats([regressed, brandNew], [fixed])
+		assert.deepEqual(result.fresh, [brandNew])
+		assert.deepEqual(result.reopened, [{ previous: fixed, finding: regressed }])
+		assert.equal(result.repeated, 0)
+		assert.lengthOf(result.restatedResolved, 0)
 	})
 
-	it("keeps a finding a person closed quiet, but reports it for auto-approval", () => {
+	it("reopens a resolved finding at most once when restated twice in the same review", () => {
+		const fixed = tracked({ status: "resolved", resolvedSha: "abc1234" })
+		const first = finding(10, "Off by one")
+		const duplicate = finding(11, "Off-by-one")
+		const result = withoutRepeats([first, duplicate], [fixed])
+		assert.lengthOf(result.fresh, 0)
+		assert.deepEqual(result.reopened, [{ previous: fixed, finding: first }])
+		assert.equal(result.repeated, 1)
+	})
+
+	it("keeps a finding a person closed quiet, and reports it for auto-approval", () => {
 		const closed = tracked({ status: "resolved", resolvedSha: null })
-		const { fresh, restatedResolved } = withoutRepeats([finding(10)], [closed])
+		const { fresh, reopened, repeated, restatedResolved } = withoutRepeats([finding(10)], [closed])
 		assert.lengthOf(fresh, 0)
+		assert.lengthOf(reopened, 0)
+		assert.equal(repeated, 1)
 		assert.lengthOf(restatedResolved, 1)
+	})
+
+	it("does not reopen a dismissed finding", () => {
+		const dismissed = tracked({ status: "dismissed", resolvedSha: "abc1234" })
+		const { fresh, reopened, repeated } = withoutRepeats([finding(10)], [dismissed])
+		assert.lengthOf(fresh, 0)
+		assert.lengthOf(reopened, 0)
+		assert.equal(repeated, 1)
 	})
 
 	it("does not report a restatement of an open finding as resolved", () => {
 		assert.lengthOf(withoutRepeats([finding(12, "Off-by-one")], [tracked()]).restatedResolved, 0)
 	})
 
-	it("never re-posts a privacy scan finding, even after a fix", () => {
+	it("never re-posts or reopens a privacy scan finding, even after a fix", () => {
 		const title = "Credential `user.password` written to a log"
 		const scan = new PrReviewFinding({
 			path: "src/a.ts",
@@ -354,7 +380,10 @@ describe("withoutRepeats", () => {
 			body: "",
 		})
 		const fixed = tracked({ category: "security", title, status: "resolved", resolvedSha: "abc1234" })
-		assert.lengthOf(withoutRepeats([scan], [fixed]).fresh, 0)
+		const result = withoutRepeats([scan], [fixed])
+		assert.lengthOf(result.fresh, 0)
+		assert.lengthOf(result.reopened, 0)
+		assert.lengthOf(result.restatedResolved, 1)
 	})
 })
 

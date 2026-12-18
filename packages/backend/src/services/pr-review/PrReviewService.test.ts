@@ -121,6 +121,8 @@ const layerFor = (
 		readonly busy?: boolean
 		readonly withWorkerEnv?: boolean
 		readonly threads?: ReadonlyArray<PullRequestReviewThread>
+		/** Mutable thread list when a test changes threads between pushes. */
+		readonly liveThreads?: { current: ReadonlyArray<PullRequestReviewThread> }
 		/** Runs while the threads are read, to land a concurrent write mid-sync. */
 		readonly duringThreadRead?: { current: Effect.Effect<void> }
 		/** Runs while the review is published, to land a concurrent write mid-publish. */
@@ -128,6 +130,9 @@ const layerFor = (
 		/** Runs while a provider is resolved, to land a concurrent write before a status notice. */
 		readonly duringResolve?: { current: Effect.Effect<void> }
 		readonly resolvedThreads?: Array<string>
+		readonly unresolvedThreads?: Array<string>
+		/** Present and true: unresolving a review thread fails. */
+		readonly unresolveFails?: boolean
 		/** Present: pushes are debounced through this queue, which records what it was sent. */
 		readonly queued?: Array<{ readonly job: VcsSyncJob; readonly delaySeconds: number | undefined }>
 		readonly embedder?: FindingEmbedderApi
@@ -165,6 +170,7 @@ const layerFor = (
 	const unused = () => Effect.die("not used by the review service")
 	// One comment per marker, the way the provider finds them.
 	const commentsByMarker = new Map<string, string>()
+	let nextCommentId = 0
 	const provider: VcsProviderClient = {
 		fetchRefusedPushes: unused,
 		repositorySizeBytes: unused,
@@ -196,12 +202,18 @@ const layerFor = (
 		fetchPullRequestContext: unused,
 		fetchReviewThreads: () =>
 			Effect.suspend(() => options.duringThreadRead?.current ?? Effect.void).pipe(
-				Effect.as(options.threads ?? []),
+				Effect.andThen(Effect.sync(() => options.liveThreads?.current ?? options.threads ?? [])),
 			),
 		resolveReviewThread: (_installation, _repo, input) =>
 			Effect.sync(() => {
 				options.resolvedThreads?.push(`${input.threadId}:${input.reply}`)
 			}),
+		unresolveReviewThread: (_installation, _repo, input) =>
+			options.unresolveFails === true
+				? Effect.fail(new VcsRepoUnavailableError({ message: "Thread cannot be reopened" }))
+				: Effect.sync(() => {
+						options.unresolvedThreads?.push(`${input.threadId}:${input.commentId}:${input.reply}`)
+					}),
 		hideEarlierComments: (_installation, _repo, input) =>
 			Effect.sync(() => {
 				options.hidden?.push(`${input.number}:${input.keep}`)
@@ -303,8 +315,10 @@ const layerFor = (
 							publication.comments.length > 0
 								? "https://github.com/octo/repo/pull/612#pullrequestreview-1"
 								: null,
-						inlineComments: Arr.flatMap(publication.comments, (comment, i) =>
-							comment.key === undefined ? [] : [{ key: comment.key, commentId: `c-${i}` }],
+						inlineComments: Arr.flatMap(publication.comments, (comment) =>
+							comment.key === undefined
+								? []
+								: [{ key: comment.key, commentId: `c-${nextCommentId++}` }],
 						),
 						// What the provider answers when nothing stands in the way, unless a test says otherwise.
 						...(publication.approval === undefined
@@ -1658,6 +1672,424 @@ describe("PrReviewService.submitReview", () => {
 				["F3"],
 			)
 		}).pipe(Effect.provide(layerFor(testDb, { published, begun, threads, resolvedThreads, hidden })))
+	})
+
+	it.effect(
+		"reopens a review-confirmed fix when it regresses: reuses its handle, replies in its thread and unresolves it",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const published: Array<PullRequestReviewPublication> = []
+			const resolvedThreads: Array<string> = []
+			const unresolvedThreads: Array<string> = []
+			const initialThreads: ReadonlyArray<PullRequestReviewThread> = [
+				{
+					id: "T1",
+					isResolved: false,
+					comments: [
+						{ commentId: "c-0", author: "maple[bot]", body: "F1", thumbsUp: 0, thumbsDown: 0 },
+					],
+				},
+			]
+			const liveThreads = { current: initialThreads }
+			const finding = (path: string, line: number, title: string, body = "b") => ({
+				path,
+				line,
+				category: "correctness" as const,
+				severity: "warn" as const,
+				title,
+				body,
+			})
+			return Effect.gen(function* () {
+				yield* seed(true)
+				const reviews = yield* PrReviewService
+				const database = yield* Database
+				const loadRows = () =>
+					database.execute((db) =>
+						db.run(
+							PG.from(PrReviewFindings)
+								.select("id", "handle", "line", "title", "status", "resolvedSha", "commentId")
+								.orderBy(["handle", "asc"]),
+						),
+					)
+
+				// Push 1: F1 opened and posted inline as c-0.
+				const first = yield* reviews.onPullRequestEvent(orgId, job())
+				yield* reviews.submitReview(
+					orgId,
+					first.reviewId!,
+					new SubmitPrReviewRequest({
+						report: report([finding("a.ts", 10, "off by one", "stops one short")]),
+					}),
+				)
+				const initialRows = yield* loadRows()
+				assert.lengthOf(initialRows, 1)
+				const originalId = at(initialRows, 0).id
+				assert.equal(at(initialRows, 0).handle, "F1")
+				assert.equal(at(initialRows, 0).commentId, "c-0")
+
+				// Push 2: review confirms F1 is fixed -> resolvedSha = HEAD_2, thread T1 resolved.
+				const second = yield* reviews.onPullRequestEvent(
+					orgId,
+					job({ action: "synchronize", headSha: HEAD_2 }),
+				)
+				yield* reviews.submitReview(
+					orgId,
+					second.reviewId!,
+					new SubmitPrReviewRequest({ resolved: ["F1"], report: report([]) }),
+				)
+				assert.deepEqual(resolvedThreads, ["T1:Fixed in `2222222`."])
+				liveThreads.current = [
+					{
+						id: "T1",
+						isResolved: true,
+						comments: [
+							{
+								commentId: "c-0",
+								author: "maple[bot]",
+								body: "F1",
+								thumbsUp: 0,
+								thumbsDown: 0,
+							},
+							{
+								commentId: "c-r1",
+								author: "maple[bot]",
+								body: "Fixed in `2222222`.",
+								thumbsUp: 0,
+								thumbsDown: 0,
+							},
+						],
+					},
+				]
+
+				// Push 3: F1 regresses (at line 12) alongside a genuinely new bug.
+				const third = yield* reviews.onPullRequestEvent(
+					orgId,
+					job({ action: "synchronize", headSha: HEAD_4 }),
+				)
+				yield* reviews.submitReview(
+					orgId,
+					third.reviewId!,
+					new SubmitPrReviewRequest({
+						report: report([
+							finding("a.ts", 12, "Off-by-one", "loop stops one short again"),
+							finding("b.ts", 20, "unchecked null", "missing guard"),
+						]),
+					}),
+				)
+
+				// Original thread T1 is unresolved with a reply; no duplicate inline comment is posted for F1.
+				assert.deepEqual(unresolvedThreads, [
+					"T1:c-0:This problem comes back in `4444444` at `a.ts:12`.\n\nloop stops one short again",
+				])
+				const publication = at(published, 2)
+				assert.deepEqual(
+					Arr.map(publication.comments, (comment) => comment.path),
+					["b.ts"],
+				)
+				assert.include(at(publication.comments, 0).body, "F2 · Warning")
+				// Reopened F1 appears as open in the PR summary comment and check run under its original handle.
+				assert.include(publication.summaryComment.body, "F1 · Off-by-one")
+				assert.include(publication.summaryComment.body, "F2 · unchecked null")
+				assert.equal(publication.title, "Confidence 6/10 · 2 issues to address")
+				assert.deepEqual(
+					Arr.map(publication.annotations, (annotation) => [annotation.path, annotation.startLine]),
+					[
+						["a.ts", 12],
+						["b.ts", 20],
+					],
+				)
+				// Stored report keeps F1 (original handle) and allocates F2 (not F3) for the brand-new finding.
+				const stored = Option.getOrThrow(yield* reviews.getReview(orgId, third.reviewId!))
+				assert.deepEqual(
+					Arr.map(stored.report?.findings ?? [], (f) => f.handle),
+					["F1", "F2"],
+				)
+				// Postgres row for F1 was reopened in place: same id/handle/commentId, cleared resolvedSha, updated line/title.
+				const rows = yield* loadRows()
+				assert.deepEqual(rows, [
+					{
+						id: originalId,
+						handle: "F1",
+						line: 12,
+						title: "Off-by-one",
+						status: "open",
+						resolvedSha: null,
+						commentId: "c-0",
+					},
+					{
+						id: at(rows, 1).id,
+						handle: "F2",
+						line: 20,
+						title: "unchecked null",
+						status: "open",
+						resolvedSha: null,
+						commentId: "c-1",
+					},
+				])
+			}).pipe(
+				Effect.provide(
+					layerFor(testDb, { published, liveThreads, resolvedThreads, unresolvedThreads }),
+				),
+			)
+		},
+	)
+
+	it.effect(
+		"falls back to posting a new inline comment under the reopened handle when the old thread cannot be used",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const published: Array<PullRequestReviewPublication> = []
+			const unresolvedThreads: Array<string> = []
+			const initialThreads: ReadonlyArray<PullRequestReviewThread> = [
+				{
+					id: "T1",
+					isResolved: false,
+					comments: [
+						{ commentId: "c-0", author: "maple[bot]", body: "F1", thumbsUp: 0, thumbsDown: 0 },
+					],
+				},
+			]
+			const liveThreads = { current: initialThreads }
+			const finding = (path: string, line: number, title: string) => ({
+				path,
+				line,
+				category: "correctness" as const,
+				severity: "warn" as const,
+				title,
+				body: "still broken",
+			})
+			return Effect.gen(function* () {
+				yield* seed(true)
+				const reviews = yield* PrReviewService
+				const database = yield* Database
+				const loadF1 = () =>
+					database.execute((db) =>
+						db.run(
+							PG.from(PrReviewFindings)
+								.select("id", "handle", "status", "resolvedSha", "commentId")
+								.where(($) => [$.handle.eq("F1")]),
+						),
+					)
+
+				// Push 1: F1 opened and posted inline as c-0.
+				const first = yield* reviews.onPullRequestEvent(orgId, job())
+				yield* reviews.submitReview(
+					orgId,
+					first.reviewId!,
+					new SubmitPrReviewRequest({ report: report([finding("a.ts", 10, "off by one")]) }),
+				)
+				const originalId = at(yield* loadF1(), 0).id
+
+				// Push 2: F1 fixed by review.
+				const second = yield* reviews.onPullRequestEvent(
+					orgId,
+					job({ action: "synchronize", headSha: HEAD_2 }),
+				)
+				yield* reviews.submitReview(
+					orgId,
+					second.reviewId!,
+					new SubmitPrReviewRequest({ resolved: ["F1"], report: report([]) }),
+				)
+				liveThreads.current = [
+					{
+						id: "T1",
+						isResolved: true,
+						comments: [
+							{
+								commentId: "c-0",
+								author: "maple[bot]",
+								body: "F1",
+								thumbsUp: 0,
+								thumbsDown: 0,
+							},
+						],
+					},
+				]
+
+				// Push 3: F1 regresses, but unresolveReviewThread fails -> falls back to new inline comment with handle F1.
+				const third = yield* reviews.onPullRequestEvent(
+					orgId,
+					job({ action: "synchronize", headSha: HEAD_4 }),
+				)
+				yield* reviews.submitReview(
+					orgId,
+					third.reviewId!,
+					new SubmitPrReviewRequest({ report: report([finding("a.ts", 11, "off by one")]) }),
+				)
+
+				assert.lengthOf(unresolvedThreads, 0)
+				const publication = at(published, 2)
+				assert.lengthOf(publication.comments, 1)
+				assert.equal(at(publication.comments, 0).path, "a.ts")
+				assert.include(at(publication.comments, 0).body, "F1 · Warning")
+				assert.include(publication.summaryComment.body, "F1 · off by one")
+				// Postgres row keeps its id & handle, is reopened, and updates commentId to the newly posted comment.
+				assert.deepEqual(yield* loadF1(), [
+					{
+						id: originalId,
+						handle: "F1",
+						status: "open",
+						resolvedSha: null,
+						commentId: "c-1",
+					},
+				])
+			}).pipe(
+				Effect.provide(
+					layerFor(testDb, {
+						published,
+						liveThreads,
+						unresolvedThreads,
+						unresolveFails: true,
+					}),
+				),
+			)
+		},
+	)
+
+	it.effect(
+		"falls back to posting a new inline comment when the old thread is missing from the pull request",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const published: Array<PullRequestReviewPublication> = []
+			const unresolvedThreads: Array<string> = []
+			const finding = (path: string, line: number, title: string) => ({
+				path,
+				line,
+				category: "correctness" as const,
+				severity: "warn" as const,
+				title,
+				body: "regressed",
+			})
+			return Effect.gen(function* () {
+				yield* seed(true)
+				const reviews = yield* PrReviewService
+				const database = yield* Database
+
+				const first = yield* reviews.onPullRequestEvent(orgId, job())
+				yield* reviews.submitReview(
+					orgId,
+					first.reviewId!,
+					new SubmitPrReviewRequest({ report: report([finding("a.ts", 10, "off by one")]) }),
+				)
+				const second = yield* reviews.onPullRequestEvent(
+					orgId,
+					job({ action: "synchronize", headSha: HEAD_2 }),
+				)
+				yield* reviews.submitReview(
+					orgId,
+					second.reviewId!,
+					new SubmitPrReviewRequest({ resolved: ["F1"], report: report([]) }),
+				)
+				const third = yield* reviews.onPullRequestEvent(
+					orgId,
+					job({ action: "synchronize", headSha: HEAD_4 }),
+				)
+				yield* reviews.submitReview(
+					orgId,
+					third.reviewId!,
+					new SubmitPrReviewRequest({ report: report([finding("a.ts", 10, "off by one")]) }),
+				)
+
+				assert.lengthOf(unresolvedThreads, 0)
+				const publication = at(published, 2)
+				assert.lengthOf(publication.comments, 1)
+				assert.include(at(publication.comments, 0).body, "F1 · Warning")
+				const rows = yield* database.execute((db) =>
+					db.run(PG.from(PrReviewFindings).select("handle", "status", "resolvedSha", "commentId")),
+				)
+				assert.deepEqual(rows, [
+					{ handle: "F1", status: "open", resolvedSha: null, commentId: "c-1" },
+				])
+			}).pipe(Effect.provide(layerFor(testDb, { published, threads: [], unresolvedThreads })))
+		},
+	)
+
+	it.effect("keeps findings resolved by a person or dismissed suppressed instead of reopening them", () => {
+		const testDb = createTestDb(trackedDbs)
+		const published: Array<PullRequestReviewPublication> = []
+		const unresolvedThreads: Array<string> = []
+		const threads: ReadonlyArray<PullRequestReviewThread> = [
+			{
+				id: "T1",
+				isResolved: false,
+				comments: [
+					{ commentId: "c-0", author: "maple[bot]", body: "F1", thumbsUp: 0, thumbsDown: 0 },
+					{
+						commentId: "c-10",
+						author: "octocat",
+						body: "Fixed in 2222222",
+						thumbsUp: 0,
+						thumbsDown: 0,
+					},
+				],
+			},
+			{
+				id: "T2",
+				isResolved: false,
+				comments: [
+					{ commentId: "c-1", author: "maple[bot]", body: "F2", thumbsUp: 0, thumbsDown: 0 },
+					{ commentId: "c-11", author: "octocat", body: "Won't fix", thumbsUp: 0, thumbsDown: 0 },
+				],
+			},
+		]
+		const finding = (path: string, line: number, title: string) => ({
+			path,
+			line,
+			category: "correctness" as const,
+			severity: "warn" as const,
+			title,
+			body: "b",
+		})
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			const database = yield* Database
+
+			const first = yield* reviews.onPullRequestEvent(orgId, job())
+			yield* reviews.submitReview(
+				orgId,
+				first.reviewId!,
+				new SubmitPrReviewRequest({
+					report: report([
+						finding("a.ts", 10, "off by one"),
+						finding("b.ts", 20, "unchecked null"),
+					]),
+				}),
+			)
+
+			// Push 2: syncThreads marks F1 resolved by person (resolvedSha = null) and F2 dismissed.
+			const second = yield* reviews.onPullRequestEvent(
+				orgId,
+				job({ action: "synchronize", headSha: HEAD_2 }),
+			)
+			yield* reviews.submitReview(
+				orgId,
+				second.reviewId!,
+				new SubmitPrReviewRequest({
+					report: report([
+						finding("a.ts", 10, "off by one"),
+						finding("b.ts", 20, "unchecked null"),
+					]),
+				}),
+			)
+
+			assert.lengthOf(unresolvedThreads, 0)
+			const publication = at(published, 1)
+			assert.lengthOf(publication.comments, 0)
+			const stored = Option.getOrThrow(yield* reviews.getReview(orgId, second.reviewId!))
+			assert.lengthOf(stored.report?.findings ?? [], 0)
+			const rows = yield* database.execute((db) =>
+				db.run(
+					PG.from(PrReviewFindings)
+						.select("handle", "status", "resolvedSha")
+						.orderBy(["handle", "asc"]),
+				),
+			)
+			assert.deepEqual(rows, [
+				{ handle: "F1", status: "resolved", resolvedSha: null },
+				{ handle: "F2", status: "dismissed", resolvedSha: null },
+			])
+		}).pipe(Effect.provide(layerFor(testDb, { published, threads, unresolvedThreads })))
 	})
 
 	it.effect(

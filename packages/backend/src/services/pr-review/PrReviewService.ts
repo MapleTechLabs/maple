@@ -101,6 +101,7 @@ export {
 	renderReviewMarkdown,
 	renderCheckSummary,
 	renderSummaryComment,
+	renderReopenReply,
 	clampSummary,
 	buildPublication,
 	providerApprovalRefusal,

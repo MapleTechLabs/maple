@@ -381,15 +381,25 @@ const restates = (
 		(Math.abs(Num.subtract(finding.line, tracked.line)) <= SAME_ISSUE_LINES &&
 			similarTitles(finding.title, tracked.title)))
 
+/** A new finding that restates one a review had confirmed fixed: it reopens under the old handle. */
+export interface ReopenedFinding {
+	readonly previous: TrackedFinding
+	readonly finding: PrReviewFinding
+}
+
 /**
- * New findings minus near-exact restatements of a finding still open, dismissed or closed by a
- * person, a backstop so a push never posts the same comment twice and a settled finding stays quiet.
+ * New findings split into genuinely fresh ones and regressions of findings a review confirmed
+ * fixed (`resolvedSha != null`), minus near-exact restatements of findings still open, dismissed
+ * or closed by a person, a backstop so a push never posts the same comment twice and a settled
+ * finding stays quiet.
  */
 export const withoutRepeats = (
 	findings: ReadonlyArray<PrReviewFinding>,
 	tracked: ReadonlyArray<TrackedFinding>,
 ): {
 	readonly fresh: ReadonlyArray<PrReviewFinding>
+	/** Restatements of review-confirmed fixes (`resolvedSha != null`): reopen under their old handle. */
+	readonly reopened: ReadonlyArray<ReopenedFinding>
 	readonly repeated: number
 	/** Of `repeated`, privacy findings blocked for naming what an earlier dismissal named. */
 	readonly reraisedDismissed: number
@@ -399,39 +409,64 @@ export const withoutRepeats = (
 	 */
 	readonly restatedResolved: ReadonlyArray<PrReviewFinding>
 } => {
-	// A fix a review confirmed may regress, so its restatement is posted; one a person closed, or a
-	// deterministic scan's (which re-reads its own lines every push), stays quiet.
+	// A fix a review confirmed may regress, so its restatement reopens the original finding; one a
+	// person closed, or a deterministic scan's (which re-reads its own lines every push), stays quiet.
 	const blocks = (finding: PrReviewFinding, known: TrackedFinding) =>
 		known.status !== "resolved" || known.resolvedSha == null || isScanFinding(finding)
+	const canReopen = (finding: PrReviewFinding, known: TrackedFinding) =>
+		!isScanFinding(finding) &&
+		known.status === "resolved" &&
+		known.resolvedSha != null &&
+		restates(finding, known)
 	const reraised = (finding: PrReviewFinding) =>
 		Arr.some(tracked, (known) => reraisesDismissedPrivacy(finding, known))
 	// A sourced privacy finding is new evidence against a dismissal, so a restatement does not block it.
 	const sourcedAgainst = (finding: PrReviewFinding, known: TrackedFinding) =>
 		known.status === "dismissed" && finding.checkId === "PII-01" && citesSource(finding)
-	const fresh = Arr.filter(
-		findings,
-		(finding) =>
-			!reraised(finding) &&
-			!Arr.some(
+	const fresh: Array<PrReviewFinding> = []
+	const reopened: Array<ReopenedFinding> = []
+	const restatedResolved: Array<PrReviewFinding> = []
+	const claimedReopened = new Set<string>()
+	let reraisedDismissed = 0
+	for (const finding of findings) {
+		const isReraised = reraised(finding)
+		if (isReraised) reraisedDismissed = Num.increment(reraisedDismissed)
+		const blocked =
+			isReraised ||
+			Arr.some(
 				tracked,
 				(known) =>
 					blocks(finding, known) && restates(finding, known) && !sourcedAgainst(finding, known),
-			),
-	)
-	return {
-		fresh,
-		repeated: Num.subtract(findings.length, fresh.length),
-		reraisedDismissed: Arr.filter(findings, reraised).length,
-		restatedResolved: Arr.filter(
-			findings,
-			(finding) =>
-				!fresh.includes(finding) &&
+			)
+		if (blocked) {
+			if (
 				Arr.some(
 					tracked,
 					(known) =>
 						known.status === "resolved" && blocks(finding, known) && restates(finding, known),
-				),
-		),
+				)
+			) {
+				restatedResolved.push(finding)
+			}
+			continue
+		}
+		const previous = Arr.findFirst(tracked, (known) => canReopen(finding, known))
+		if (Option.isSome(previous)) {
+			// A second finding in the same review restating the same fixed issue drops as a repeat.
+			if (!claimedReopened.has(previous.value.id)) {
+				claimedReopened.add(previous.value.id)
+				reopened.push({ previous: previous.value, finding })
+			}
+		} else {
+			fresh.push(finding)
+		}
+	}
+	return {
+		fresh,
+		reopened,
+		repeated: Num.subtract(findings.length, Num.sum(fresh.length, reopened.length)),
+		reraisedDismissed,
+		restatedResolved,
 	}
 }
 
