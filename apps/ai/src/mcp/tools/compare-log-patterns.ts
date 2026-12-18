@@ -164,7 +164,7 @@ const renderComparison = (output: Output) => {
 			"Deploy",
 			output.deploy === undefined
 				? undefined
-				: `${output.deploy.service} ${Str.slice(0, 7)(output.deploy.commitSha)} in ${output.deploy.environment}, first seen ${output.deploy.firstSeen}`,
+				: `${output.deploy.service} ${output.deploy.serviceVersion ?? Str.slice(0, 7)(output.deploy.commitSha)} in ${output.deploy.environment}, first seen ${output.deploy.firstSeen}`,
 		],
 		["Before", w(output.before)],
 		["After", w(output.after)],
@@ -174,11 +174,18 @@ const renderComparison = (output: Output) => {
 		output.deploy === undefined
 			? []
 			: [
-					doc.next(
-						"compare_commits",
-						{ service: output.deploy.service, environment: output.deploy.environment },
-						"list the commits this deploy shipped",
-					),
+					...(output.deploy.commitSha
+						? [
+								doc.next(
+									"compare_commits",
+									{
+										service: output.deploy.service,
+										environment: output.deploy.environment,
+									},
+									"list the commits this deploy shipped",
+								),
+							]
+						: []),
 					doc.next(
 						"compare_operations",
 						{

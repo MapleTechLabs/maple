@@ -8,7 +8,7 @@ export const ListServicesOutput = Schema.Struct({
 	services: Schema.Array(
 		Schema.Struct({
 			name: Schema.String,
-			throughput: Schema.Number,
+			throughput: Schema.Number.annotate({ description: "Entry span count over the window" }),
 			errorRate: Schema.Number,
 			p95Ms: Schema.Number,
 			/** The main `service.namespace` of each of the service's environments, busiest first. Absent when it sets none. */
@@ -207,13 +207,24 @@ export const ExploreAttributesOutput = Schema.Struct({
 	notes: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
+const PeriodTraffic = {
+	httpRequests: Schema.Number.annotate({ description: "Sampling-weighted HTTP server request count" }),
+	httpRequestsPerSecond: Schema.Number,
+	entrySpansPerSecond: Schema.Number,
+}
+
 const PeriodServiceStats = Schema.Struct({
-	throughput: Schema.Number,
+	...PeriodTraffic,
+	throughput: Schema.Number.annotate({
+		description:
+			"Legacy observed entry span count for the whole window. Use httpRequestsPerSecond for HTTP throughput.",
+	}),
 	errorRate: Schema.Number,
 	p95Ms: Schema.Number,
 })
 /** Summed over the same per-service entry-span rows, scoped to `service` when set. */
 const PeriodOverallStats = Schema.Struct({
+	...PeriodTraffic,
 	totalSpans: Schema.Number,
 	totalErrors: Schema.Number,
 	errorRate: Schema.Number,

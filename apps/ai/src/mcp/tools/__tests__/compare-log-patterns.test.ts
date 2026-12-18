@@ -47,6 +47,7 @@ const version = (commitSha: string, firstSeen: string, environment = "production
 	serviceName: "checkout",
 	environment,
 	commitSha,
+	serviceVersion: "",
 	firstSeen,
 	lastSeen: firstSeen,
 	spanCount: "1000",
@@ -149,6 +150,27 @@ describe("compare_log_patterns", () => {
 			"chat",
 		)
 		expect(markdown(chat)).toContain('compare_commits service="checkout" environment="production"')
+	})
+
+	it("uses a service.version rollout as the deploy boundary", async () => {
+		deployRows = TWO_VERSIONS.map((v, i) => ({
+			...v,
+			commitSha: "",
+			serviceVersion: i === 0 ? "2026.10.01" : "2026.09.28",
+		}))
+		const result = await runToolDirect(
+			rt,
+			"compare_log_patterns",
+			{ since_deploy: true, service: "checkout" },
+			"chat",
+		)
+		expect(decode(result).deploy).toMatchObject({
+			serviceVersion: "2026.10.01",
+			commitSha: "",
+			firstSeen: DEPLOYED_AT,
+		})
+		expect(markdown(result)).toContain("2026.10.01")
+		expect(markdown(result)).not.toContain("compare_commits")
 	})
 
 	it("refuses to call the only version in the lookback a deploy", async () => {

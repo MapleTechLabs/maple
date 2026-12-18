@@ -16,7 +16,7 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 		name: "list_services",
 		title: "List Services",
 		description:
-			"List all active services, busiest first, with their service.namespace, request count and rate, error rate and P95 latency. `namespace` keeps one namespace. Use as an entry point to discover services before drilling down with diagnose_service or get_service_top_operations. Services are what your code reports in traces; Cloudflare zones and Workers, Railway services and PlanetScale databases from connected integrations are in list_infra.",
+			"List all active services, busiest first, with their service.namespace, entry span count and rate, error rate and P95 latency. Use `compare_periods` for HTTP requests/sec. `namespace` keeps one namespace. Use as an entry point to discover services before drilling down with diagnose_service or get_service_top_operations. Services are what your code reports in traces; Cloudflare zones and Workers, Railway services and PlanetScale databases from connected integrations are in list_infra.",
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			environment: P.environment(),
@@ -102,8 +102,8 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 									[
 										"Service",
 										"Namespace",
-										"Requests",
-										"Req/min",
+										"Entry spans",
+										"Spans/min",
 										"Error Rate",
 										"P95 Latency",
 									],

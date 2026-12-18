@@ -3,12 +3,17 @@
 // A release, for these queries, is a commit the moment it starts serving
 // traffic: the service-overview rollups pre-extract `vcs.ref.head.revision` as
 // `CommitSha` and key on it, so every row here is a GROUP BY over the same
-// splice the services list already reads. Nothing scans the raw traces table.
+// splice the services list already reads. The optional service.version
+// fallback reads retained traces because the rollups only store revisions.
 
 import { Number as Num, Schema } from "effect"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
-import { param, fromQuery } from "@maple-dev/effect-orm/clickhouse"
+import { param, from, fromQuery, fromUnion, unionAll } from "@maple-dev/effect-orm/clickhouse"
+import * as Datasources from "@maple/domain/tinybird/datasources"
+import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
+import { tracesBaseWhereConditions } from "./query-helpers"
+import { edgeCondition } from "./rollup-splice"
 import { CHNumber } from "../schema"
 import { DateTimeUtcFromWarehouse } from "../../datetime"
 import { serviceOverviewWindows } from "./services"
@@ -160,10 +165,9 @@ export type ServiceDeploymentsOutput = typeof serviceDeploymentsRowSchema.Type
 export const DEPLOYMENTS_PER_SERVICE_CAP = 20
 
 type DeploymentKey = keyof ServiceDeploymentsOutput
+type VersionKey = Exclude<DeploymentKey, "p99LatencyMs" | "apdexSatisfiedCount" | "apdexToleratingCount">
 
-const deploymentColumns = <A extends { readonly [K in DeploymentKey]: unknown }>(
-	$: A,
-): Pick<A, DeploymentKey> => ({
+const versionColumns = <A extends { readonly [K in VersionKey]: unknown }>($: A): Pick<A, VersionKey> => ({
 	serviceName: $.serviceName,
 	environment: $.environment,
 	commitSha: $.commitSha,
@@ -173,13 +177,19 @@ const deploymentColumns = <A extends { readonly [K in DeploymentKey]: unknown }>
 	errorCount: $.errorCount,
 	p50LatencyMs: $.p50LatencyMs,
 	p95LatencyMs: $.p95LatencyMs,
+})
+
+const deploymentColumns = <A extends { readonly [K in DeploymentKey]: unknown }>(
+	$: A,
+): Pick<A, DeploymentKey> => ({
+	...versionColumns($),
 	p99LatencyMs: $.p99LatencyMs,
 	apdexSatisfiedCount: $.apdexSatisfiedCount,
 	apdexToleratingCount: $.apdexToleratingCount,
 })
 
-export function serviceDeploymentsQuery(opts: ServiceDeploymentsOpts) {
-	const versions = serviceOverviewWindows(
+function commitVersions(opts: ServiceDeploymentsOpts) {
+	return serviceOverviewWindows(
 		{ serviceName: opts.serviceName, environments: opts.environments },
 		{ grain: "minute", includeHourly: !opts.minutePrecision },
 	)
@@ -208,19 +218,88 @@ export function serviceDeploymentsQuery(opts: ServiceDeploymentsOpts) {
 		}))
 		.where(($) => [CH.notInList($.bCommitSha, PLACEHOLDER_COMMIT_SHAS)])
 		.groupBy("serviceName", "environment", "commitSha")
+}
 
-	// Rank inside each (service, environment) so one fast-deploying service
-	// cannot crowd the others out of the global limit.
-	const ranked = fromQuery(versions, "versions").select(($) => ({
+// Rank both sources together before either cap so one service cannot crowd out the others.
+const versionRank = CH.rawExpr(
+	"row_number() OVER (PARTITION BY serviceName, environment ORDER BY lastSeen DESC, firstSeen DESC)",
+	T.uint64,
+)
+
+export function serviceDeploymentsQuery(opts: ServiceDeploymentsOpts) {
+	const ranked = fromQuery(commitVersions(opts), "versions").select(($) => ({
 		...deploymentColumns($),
-		versionRank: CH.rawExpr(
-			"row_number() OVER (PARTITION BY serviceName, environment ORDER BY lastSeen DESC, firstSeen DESC)",
-			T.uint64,
-		),
+		versionRank,
 	}))
 
 	return fromQuery(ranked, "ranked")
 		.select(($) => deploymentColumns($))
+		.where(($) => [$.versionRank.lte(opts.perServiceLimit ?? DEPLOYMENTS_PER_SERVICE_CAP)])
+		.orderBy(["serviceName", "asc"], ["firstSeen", "desc"])
+		.limit(opts.limit ?? RELEASES_LIST_CAP)
+		.format("JSON")
+}
+
+export const serviceVersionsRowSchema = Schema.Struct({
+	serviceName: Schema.String,
+	environment: Schema.String,
+	commitSha: Schema.String,
+	serviceVersion: Schema.String,
+	firstSeen: DateTimeUtcFromWarehouse,
+	lastSeen: DateTimeUtcFromWarehouse,
+	spanCount: CHNumber,
+	errorCount: CHNumber,
+	p50LatencyMs: CHNumber,
+	p95LatencyMs: CHNumber,
+})
+
+/** A revision wins per span. Unversioned spans never form a deployment, and Git-only
+ * consumers keep using serviceDeploymentsQuery without scanning raw attributes. */
+export function serviceVersionsQuery(opts: ServiceDeploymentsOpts) {
+	const commits = fromQuery(commitVersions(opts), "commits").select(($) => ({
+		...versionColumns($),
+		serviceVersion: CH.lit(""),
+	}))
+	const versions = from(Datasources.traces)
+		.select(($) => ({
+			serviceName: $.ServiceName,
+			environment: deploymentEnvExpr($.ResourceAttributes),
+			commitSha: CH.lit(""),
+			firstSeen: CH.min_(CH.toDateTime($.Timestamp)),
+			// Match the revision rollup's minute buckets at both partial-hour edges.
+			lastSeen: CH.max_(
+				opts.minutePrecision
+					? CH.toStartOfMinute($.Timestamp)
+					: CH.if_(
+							edgeCondition("Timestamp"),
+							CH.toStartOfMinute($.Timestamp),
+							CH.toStartOfHour($.Timestamp),
+						),
+			),
+			spanCount: CH.count(),
+			errorCount: CH.countIf($.StatusCode.eq("Error")),
+			p50LatencyMs: CH.rawExpr("quantileTDigest(0.5)(Duration) / 1000000", T.float64),
+			p95LatencyMs: CH.rawExpr("quantileTDigest(0.95)(Duration) / 1000000", T.float64),
+			serviceVersion: $.ResourceAttributes.get("service.version"),
+		}))
+		.where(($) => [
+			...tracesBaseWhereConditions($, {
+				serviceName: opts.serviceName,
+				environments: opts.environments,
+				rootOnly: true,
+			}),
+			CH.inList($.ResourceAttributes.get("vcs.ref.head.revision"), PLACEHOLDER_COMMIT_SHAS),
+			CH.notInList($.ResourceAttributes.get("service.version"), PLACEHOLDER_COMMIT_SHAS),
+		])
+		.groupBy("serviceName", "environment", "serviceVersion")
+
+	const ranked = fromUnion(unionAll(commits, versions), "versions").select(($) => ({
+		...versionColumns($),
+		serviceVersion: $.serviceVersion,
+		versionRank,
+	}))
+	return fromQuery(ranked, "ranked")
+		.select(($) => ({ ...versionColumns($), serviceVersion: $.serviceVersion }))
 		.where(($) => [$.versionRank.lte(opts.perServiceLimit ?? DEPLOYMENTS_PER_SERVICE_CAP)])
 		.orderBy(["serviceName", "asc"], ["firstSeen", "desc"])
 		.limit(opts.limit ?? RELEASES_LIST_CAP)

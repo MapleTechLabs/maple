@@ -60,19 +60,19 @@ Tools that take an alert rule, alert destination, dashboard or error issue ID ac
 
 | Tool                         | Access | What it does                                                                                          |
 | ---------------------------- | ------ | ----------------------------------------------------------------------------------------------------- |
-| `list_services`              | read   | Active services with throughput, error rate and P95 latency                                           |
+| `list_services`              | read   | Active services with entry span counts, error rate and P95 latency                                    |
 | `diagnose_service`           | read   | One service's health, top errors, recent traces and logs, and the platform resources behind it        |
 | `get_service_top_operations` | read   | A service's top operations (endpoints or spans), ranked by a chosen metric                            |
 | `profile_hotspots`           | read   | Where a service spent CPU or memory: top functions, callers, stacks and diffs from profiling          |
 | `service_map`                | read   | Service-to-service dependencies with call counts, error rates and latency per edge                    |
 | `service_dependencies`       | read   | What one service calls (services, databases, hosts, RPC, messaging) and which services call it        |
-| `compare_periods`            | read   | Error rate, throughput and P95 across two periods, overall and per service, with regressions flagged  |
+| `compare_periods`            | read   | HTTP requests/s, entry spans/s, error rate and P95 across two periods, with regressions flagged       |
 | `explore_attributes`         | read   | Attribute keys and their values for filtering; `source=services` lists environments and commit SHAs   |
 | `list_metrics`               | read   | Custom metrics with type, unit, monotonicity and data volume                                          |
 | `get_metric_exemplars`       | read   | The traces behind a metric's highest values (exemplars), to jump from a spike to `inspect_trace`      |
 | `get_metric_distribution`    | read   | A histogram metric's bucket ranges with counts and shares, in its unit, over the window or over time  |
 | `describe_warehouse_tables`  | read   | Tables and columns available to raw SQL, with sorting keys and notes on units and casing              |
-| `service_deployments`        | read   | Versions (commit SHAs) each service ran, with traffic, error rate and P95 per version                 |
+| `service_deployments`        | read   | Versions from `vcs.ref.head.revision` or `service.version`, with traffic, error rate and P95          |
 | `route_usage`                | read   | HTTP endpoints per service with request count, error rate, P95 and first and last seen, up to 90 days |
 | `db_query_volume`            | read   | Database query shapes ranked by call volume per service and database, with errors and latency         |
 

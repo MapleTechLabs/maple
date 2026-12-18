@@ -34,6 +34,7 @@ const version = (commitSha: string, firstSeen: string) => ({
 	serviceName: "checkout",
 	environment: "production",
 	commitSha,
+	serviceVersion: "",
 	firstSeen,
 	lastSeen: firstSeen,
 	spanCount: "1000",

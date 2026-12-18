@@ -16,10 +16,12 @@ import {
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { httpRequestMethodExpr } from "@maple/domain/tinybird/semconv-renames"
 import { orgIdParam } from "../tables"
 import { CHNumber } from "../schema"
 import { DateTimeUtcFromWarehouse } from "../../datetime"
 import {
+	tracesBaseWhereConditions,
 	apdexExprs,
 	serviceOverviewWhereConditions,
 	utcHourCeil,
@@ -439,6 +441,36 @@ export function servicePresenceQuery(opts: { serviceName: string }) {
 
 export const servicePresenceRowSchema = Schema.Struct({
 	spanCount: CHNumber,
+})
+
+/** Entry rollups discard the HTTP method. Count inbound HTTP requests separately in
+ * the same half-open window, including servers that have a remote parent. */
+export function servicePeriodQuery(opts: Pick<ServiceWindowFilters, "serviceName" | "environments">) {
+	return from(Datasources.traces)
+		.select(($) => ({
+			serviceName: $.ServiceName,
+			spanCount: CH.count(),
+			errorCount: CH.countIf($.StatusCode.eq("Error")),
+			estimatedSpanCount: CH.sum($.SampleRate),
+			httpRequests: CH.sumIf(
+				$.SampleRate,
+				$.SpanKind.eq("Server").and(httpRequestMethodExpr($.SpanAttributes).neq("")),
+			),
+			p95LatencyMs: CH.rawExpr("quantileTDigest(0.95)(Duration) / 1000000", T.float64),
+		}))
+		.where(($) => tracesBaseWhereConditions($, { ...opts, rootOnly: true }, "exclusive"))
+		.groupBy("serviceName")
+		.orderBy(["serviceName", "asc"])
+		.format("JSON")
+}
+
+export const servicePeriodRowSchema = Schema.Struct({
+	serviceName: Schema.String,
+	spanCount: CHNumber,
+	errorCount: CHNumber,
+	estimatedSpanCount: CHNumber,
+	httpRequests: CHNumber,
+	p95LatencyMs: CHNumber,
 })
 
 export interface ServiceHealthSnapshotOpts {

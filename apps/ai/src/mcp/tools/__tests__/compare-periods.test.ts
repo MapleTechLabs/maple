@@ -8,31 +8,44 @@ import type { McpToolResult } from "../types"
 // Overall totals used to come from a different table than the per-service rows, so the two
 // tables contradicted each other. Both now sum the same rows, scoped to `service` when given.
 
-const row = (serviceName: string, throughput: number, errorCount: number) => ({
+const row = (
+	period: string,
+	serviceName: string,
+	spans: number,
+	errorCount: number,
+	httpRequests: number,
+) => ({
+	period,
 	serviceName,
-	environment: "production",
-	serviceNamespace: "",
-	throughput: String(throughput),
 	errorCount: String(errorCount),
-	estimatedErrorCount: errorCount,
-	spanCount: String(throughput),
-	p50LatencyMs: 10,
+	spanCount: String(spans),
 	p95LatencyMs: 50,
-	p99LatencyMs: 90,
-	estimatedSpanCount: throughput,
-	firstSeen: "2026-09-24 00:00:00",
-	commits: [],
+	estimatedSpanCount: spans,
+	httpRequests,
 })
 
 let rt: EvalRuntime
+let issuedSql = ""
 
 beforeAll(() => {
 	installFakeWarehouse([
 		{
-			match: (sql) => Str.includes("06:00:00")(sql),
-			rows: [row("maple-api", 1000, 10), row("worker", 100, 0)],
+			match: (sql) => Str.includes("AS httpRequests")(sql),
+			rows: (sql) => {
+				issuedSql = sql
+				if (Str.includes("'frontend'")(sql))
+					return [
+						row("current", "frontend", 22924, 0, 11388),
+						row("previous", "frontend", 68772, 0, 34164),
+					]
+				return [
+					row("current", "maple-api", 1000, 10, 180),
+					row("current", "worker", 100, 0, 0),
+					row("previous", "maple-api", 1000, 5, 900),
+					row("previous", "worker", 19000, 0, 0),
+				]
+			},
 		},
-		{ match: () => true, rows: [row("maple-api", 1000, 5), row("worker", 19000, 0)] },
 	])
 	rt = makeEvalRuntime()
 })
@@ -49,7 +62,16 @@ const call = (params: Record<string, unknown>) =>
 describe("compare_periods", () => {
 	it("sums the overall totals from the per-service rows", async () => {
 		const output = Schema.decodeUnknownSync(ComparePeriodsOutput)((await call(WINDOW)).structuredContent)
-		expect(output.overall.current).toEqual({ totalSpans: 1100, totalErrors: 10, errorRate: 10 / 1100 })
+		expect(output.overall.current).toEqual({
+			totalSpans: 1100,
+			totalErrors: 10,
+			errorRate: 10 / 1100,
+			httpRequests: 180,
+			httpRequestsPerSecond: 0.05,
+			entrySpansPerSecond: 1100 / 3600,
+		})
+		expect(output.services[0]?.flags).toContain("throughput_drop")
+		expect(output.services[1]?.flags).toContain("throughput_drop")
 		expect(output.overall.previous.totalSpans).toBe(20000)
 	})
 
@@ -60,5 +82,39 @@ describe("compare_periods", () => {
 		expect(output.overall.current.totalSpans).toBe(1000)
 		expect(output.overall.previous.totalSpans).toBe(1000)
 		expect(markdown(result)).toContain("entry spans")
+	})
+
+	it("compares HTTP rates across unequal windows and separates entry spans", async () => {
+		const result = await call({
+			...WINDOW,
+			service: "frontend",
+			environment: "production",
+			current_start: "2026-09-24 05:50:00",
+			previous_start: "2026-09-24 05:20:00",
+		})
+		const output = Schema.decodeUnknownSync(ComparePeriodsOutput)(result.structuredContent)
+		expect(output.overall.current.httpRequestsPerSecond).toBe(18.98)
+		expect(output.overall.previous.httpRequestsPerSecond).toBe(18.98)
+		expect(output.services[0]?.current.entrySpansPerSecond).toBeCloseTo(38.207)
+		expect(output.services[0]?.flags).not.toContain("throughput_drop")
+		expect(markdown(result)).toContain("HTTP requests/s")
+		expect(markdown(result)).toContain("18.98")
+		expect(issuedSql).toContain("SpanKind = 'Server'")
+		expect(issuedSql).toContain("['http.request.method']")
+		expect(issuedSql).toContain("['http.method']")
+		expect(issuedSql).toContain("sumIf(traces.SampleRate")
+		expect(issuedSql).toContain("Timestamp < '2026-09-24 05:50:00'")
+		expect(issuedSql).toContain("'production'")
+	})
+
+	it("rejects empty windows before computing a rate", async () => {
+		for (const params of [
+			{ current_start: WINDOW.current_end },
+			{ previous_start: WINDOW.current_start },
+		]) {
+			const result = await call({ ...WINDOW, ...params })
+			expect(result.isError).toBe(true)
+			expect(markdown(result)).toContain("positive duration")
+		}
 	})
 })

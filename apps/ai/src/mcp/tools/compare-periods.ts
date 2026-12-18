@@ -1,6 +1,9 @@
-import type { McpToolRegistrar } from "./types"
-import { queryWarehouse } from "../lib/query-warehouse"
-import { resolveComparisonWindows } from "../lib/deploys"
+import { McpInvalidInputError, type McpToolRegistrar } from "./types"
+import { CH, parseWarehouseDateTime } from "@maple/query-engine"
+import { WarehouseExecutor } from "@maple/query-engine/observability"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
+import { withTenantExecutor } from "../lib/query-warehouse"
+import { resolveComparisonWindows, type Period } from "../lib/deploys"
 import {
 	formatDelta,
 	formatPercent,
@@ -16,66 +19,50 @@ import { ComparePeriodsOutput } from "@maple/domain/mcp-outputs"
 type Output = typeof ComparePeriodsOutput.Type
 type RegressionFlag = NonNullable<Output["services"][number]["flags"]>[number]
 
-interface ServiceOverviewRow {
-	readonly serviceName: string
-	readonly throughput: number | string
-	readonly errorCount: number | string
-	readonly p50LatencyMs: number
-	readonly p95LatencyMs: number
-}
+type Row = typeof CH.servicePeriodRowSchema.Type
 
-interface ServiceAggregate {
-	throughput: number
-	errorCount: number
-	p95: number
-	totalWeight: number
-}
+const durationSeconds = (p: Period) =>
+	Num.divideUnsafe(Num.subtract(parseWarehouseDateTime(p.et), parseWarehouseDateTime(p.st)), 1000)
 
-/** Per-service totals across environments, with P95 weighted by throughput. */
-const aggregateServices = (rows: ReadonlyArray<ServiceOverviewRow>, service: string | undefined) => {
-	const map = new Map<string, ServiceAggregate>()
-	for (const row of rows) {
-		if (service !== undefined && row.serviceName !== service) continue
-		const tp = Number(row.throughput)
-		const existing = map.get(row.serviceName) ?? { throughput: 0, errorCount: 0, p95: 0, totalWeight: 0 }
-		existing.throughput = Num.sum(existing.throughput, tp)
-		existing.errorCount = Num.sum(existing.errorCount, Number(row.errorCount))
-		existing.p95 = Num.sum(existing.p95, Num.multiply(row.p95LatencyMs, tp))
-		existing.totalWeight = Num.sum(existing.totalWeight, tp)
-		map.set(row.serviceName, existing)
-	}
-	return map
-}
-
-const statsOf = (agg: ServiceAggregate | undefined) => ({
-	throughput: agg?.throughput ?? 0,
-	errorRate: agg !== undefined && agg.throughput > 0 ? Num.divideUnsafe(agg.errorCount, agg.throughput) : 0,
-	p95Ms: agg !== undefined && agg.totalWeight > 0 ? Num.divideUnsafe(agg.p95, agg.totalWeight) : 0,
+const traffic = (httpRequests: number, estimatedSpans: number, seconds: number) => ({
+	httpRequests,
+	httpRequestsPerSecond: Num.divideUnsafe(httpRequests, seconds),
+	entrySpansPerSecond: Num.divideUnsafe(estimatedSpans, seconds),
 })
 
-/** Overall totals summed from the same per-service rows, so the two tables always agree. */
-const overallOf = (services: ReadonlyMap<string, ServiceAggregate>) => {
+const statsOf = (row: Row | undefined, seconds: number) => ({
+	...traffic(row?.httpRequests ?? 0, row?.estimatedSpanCount ?? 0, seconds),
+	throughput: row?.spanCount ?? 0,
+	errorRate: row && row.spanCount > 0 ? Num.divideUnsafe(row.errorCount, row.spanCount) : 0,
+	p95Ms: row?.p95LatencyMs ?? 0,
+})
+
+/** Sum counts before dividing so the overall rate covers the same services as the table. */
+const overallOf = (services: ReadonlyMap<string, Row>, seconds: number) => {
 	let totalSpans = 0
 	let totalErrors = 0
-	for (const agg of services.values()) {
-		totalSpans = Num.sum(totalSpans, agg.throughput)
-		totalErrors = Num.sum(totalErrors, agg.errorCount)
+	let httpRequests = 0
+	let estimatedSpans = 0
+	for (const row of services.values()) {
+		totalSpans = Num.sum(totalSpans, row.spanCount)
+		totalErrors = Num.sum(totalErrors, row.errorCount)
+		httpRequests = Num.sum(httpRequests, row.httpRequests)
+		estimatedSpans = Num.sum(estimatedSpans, row.estimatedSpanCount)
 	}
 	return {
+		...traffic(httpRequests, estimatedSpans, seconds),
 		totalSpans,
 		totalErrors,
 		errorRate: totalSpans > 0 ? Num.divideUnsafe(totalErrors, totalSpans) : 0,
 	}
 }
 
-const SPAN_SCOPE = "entry spans (server, consumer and root spans)"
-
 export function registerComparePeriodsTool(server: McpToolRegistrar) {
 	server.define({
 		name: "compare_periods",
 		title: "Compare Periods",
 		description:
-			"Compare error rate, throughput and P95 between two periods, overall and per service, and flag regressions (error_rate_up, latency_up, throughput_drop). Useful after a deploy or an incident report.",
+			"Compare inbound HTTP requests/sec and entry spans/sec between two periods, overall and per service. Compare entry-span error rate and P95, and flag regressions (error_rate_up, latency_up, throughput_drop). Rates are sampling-weighted over each full window of retained traces. A drop uses HTTP requests/sec when observed, otherwise entry spans/sec.",
 		parameters: Schema.Struct({
 			current_start: P.optionalTimestamp(
 				"Start of the current period (default: 1 hour before current_end)",
@@ -105,38 +92,55 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 
 			const service = params.service
 			const environment = params.environment
-			const [currentServices, previousServices] = yield* Effect.all(
-				[
-					queryWarehouse<ServiceOverviewRow>("service_overview", {
-						start_time: curSt,
-						end_time: curEt,
-						...(service !== undefined && { service_name: service }),
-						...(environment !== undefined && { environments: environment }),
-					}),
-					queryWarehouse<ServiceOverviewRow>("service_overview", {
-						start_time: prevSt,
-						end_time: prevEt,
-						...(service !== undefined && { service_name: service }),
-						...(environment !== undefined && { environments: environment }),
-					}),
-				],
-				{ concurrency: "unbounded" },
-			)
+			const currentSeconds = durationSeconds(windows.current)
+			const previousSeconds = durationSeconds(windows.previous)
+			if (currentSeconds <= 0 || previousSeconds <= 0)
+				return yield* new McpInvalidInputError({
+					message: "Both periods must have positive duration.",
+					parameter: currentSeconds <= 0 ? "current_start" : "previous_start",
+				})
 
-			const currentSvcMap = aggregateServices(currentServices.data, service)
-			const previousSvcMap = aggregateServices(previousServices.data, service)
+			const rows = yield* withTenantExecutor(
+				Effect.gen(function* () {
+					const executor = yield* WarehouseExecutor
+					return yield* executor.compiledQuery(
+						CH.compilePeriodCompare(
+							CH.servicePeriodQuery({
+								serviceName: service,
+								environments: environment === undefined ? undefined : [environment],
+							}),
+							{
+								orgId: executor.orgId,
+								currentStart: curSt,
+								currentEnd: curEt,
+								previousStart: prevSt,
+								previousEnd: prevEt,
+							},
+							CH.servicePeriodRowSchema,
+						),
+						{ profile: "aggregation", context: "comparePeriods" },
+					)
+				}),
+			).pipe(Effect.catchTags(warehouseToMcpHandlers("compare_periods")))
+			const currentSvcMap = new Map<string, Row>()
+			const previousSvcMap = new Map<string, Row>()
+			for (const row of rows) {
+				if (service !== undefined && service !== row.serviceName) continue
+				const map = row.period === "current" ? currentSvcMap : previousSvcMap
+				map.set(row.serviceName, row)
+			}
 			const allServiceNames = [...new Set([...currentSvcMap.keys(), ...previousSvcMap.keys()])]
 
 			return {
 				currentPeriod: { start: curSt, end: curEt },
 				previousPeriod: { start: prevSt, end: prevEt },
 				overall: {
-					current: overallOf(currentSvcMap),
-					previous: overallOf(previousSvcMap),
+					current: overallOf(currentSvcMap, currentSeconds),
+					previous: overallOf(previousSvcMap, previousSeconds),
 				},
 				services: Arr.map(allServiceNames, (name) => {
-					const current = statsOf(currentSvcMap.get(name))
-					const previous = statsOf(previousSvcMap.get(name))
+					const current = statsOf(currentSvcMap.get(name), currentSeconds)
+					const previous = statsOf(previousSvcMap.get(name), previousSeconds)
 					const flags: Array<RegressionFlag> = []
 					if (
 						previous.errorRate > 0 &&
@@ -145,10 +149,12 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 						flags.push("error_rate_up")
 					if (previous.p95Ms > 0 && Num.divideUnsafe(current.p95Ms, previous.p95Ms) > 2)
 						flags.push("latency_up")
-					if (
-						previous.throughput > 0 &&
-						Num.divideUnsafe(current.throughput, previous.throughput) < 0.5
-					)
+					// Use the same signal on both sides, even if HTTP traffic vanished entirely.
+					const rate =
+						current.httpRequests > 0 || previous.httpRequests > 0
+							? "httpRequestsPerSecond"
+							: "entrySpansPerSecond"
+					if (previous[rate] > 0 && Num.divideUnsafe(current[rate], previous[rate]) < 0.5)
 						flags.push("throughput_drop")
 					return { name, current, previous, flags }
 				}),
@@ -163,6 +169,18 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 				doc.table(
 					["Metric", "Previous", "Current", "Change"],
 					[
+						[
+							"HTTP requests/s",
+							formatNumber(previous.httpRequestsPerSecond),
+							formatNumber(current.httpRequestsPerSecond),
+							formatDelta(current.httpRequestsPerSecond, previous.httpRequestsPerSecond),
+						],
+						[
+							"Entry spans/s",
+							formatNumber(previous.entrySpansPerSecond),
+							formatNumber(current.entrySpansPerSecond),
+							formatDelta(current.entrySpansPerSecond, previous.entrySpansPerSecond),
+						],
 						[
 							"Entry spans",
 							formatNumber(previous.totalSpans),
@@ -190,8 +208,10 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 					doc.table(
 						[
 							"Service",
-							"Prev Throughput",
-							"Curr Throughput",
+							"Prev HTTP req/s",
+							"Curr HTTP req/s",
+							"Prev entry spans/s",
+							"Curr entry spans/s",
 							"Prev Error Rate",
 							"Curr Error Rate",
 							"Prev P95",
@@ -200,8 +220,10 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 						],
 						Arr.map(output.services, (s) => [
 							s.name,
-							formatNumber(s.previous.throughput),
-							formatNumber(s.current.throughput),
+							formatNumber(s.previous.httpRequestsPerSecond),
+							formatNumber(s.current.httpRequestsPerSecond),
+							formatNumber(s.previous.entrySpansPerSecond),
+							formatNumber(s.current.entrySpansPerSecond),
 							formatPercent(s.previous.errorRate),
 							formatPercent(s.current.errorRate),
 							formatDurationFromMs(s.previous.p95Ms),
@@ -245,7 +267,9 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 					["Previous", `${output.previousPeriod.start} to ${output.previousPeriod.end}`],
 					["Service", output.service ?? "all services"],
 					["Environment", output.environment],
-					["Counts", SPAN_SCOPE],
+					["HTTP", "Server spans with http.request.method or http.method"],
+					["Rates", "Sampling-weighted per second over each full period"],
+					["Errors and P95", "All entry spans (server, consumer and root spans)"],
 				],
 				blocks,
 				next: next.length > 0 ? next : [doc.next("list_services", {}, "see current service health")],

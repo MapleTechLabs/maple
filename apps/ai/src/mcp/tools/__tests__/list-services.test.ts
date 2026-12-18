@@ -33,14 +33,14 @@ describe("list_services render", () => {
 	it("shows the window total and a per-minute rate", () => {
 		const text = renderToolDoc(render!(output))
 		assert.notInclude(text, "(rpm)")
-		// 1,440,000 requests over 360 minutes.
+		// 1,440,000 entry spans over 360 minutes.
 		assert.match(text, /\| ingest \| platform \| 1,440,000 \| 4,000 \|/)
 		assert.match(text, /\| tiny-preview \|  \| 3 \| 0\.01 \|/)
 	})
 
 	it("shows each service's namespaces, and the namespace a list was limited to", () => {
 		const text = renderToolDoc(render!({ ...output, namespace: "shop" }))
-		assert.include(text, "| Service | Namespace | Requests |")
+		assert.include(text, "| Service | Namespace | Entry spans | Spans/min |")
 		assert.match(text, /\| api \| shop, shop-canary \|/)
 		assert.include(text, "Namespace: shop")
 	})

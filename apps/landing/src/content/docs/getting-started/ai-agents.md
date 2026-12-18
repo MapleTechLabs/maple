@@ -99,7 +99,7 @@ Agents can own issues the same way people do, using the lease described in [Erro
 
 ### Investigate a slowdown
 
-`compare_periods` compares error rate, throughput and p95 between two windows and flags regressions per service. `find_slow_traces` and `get_service_top_operations` narrow the slowdown to the endpoint, and `inspect_trace` shows which span grew.
+`compare_periods` compares HTTP requests per second, entry spans per second, error rate and p95 between two windows. It counts HTTP server spans with either `http.request.method` or `http.method`. Entry spans also include consumers and trace roots. `find_slow_traces` and `get_service_top_operations` narrow the slowdown to the endpoint, and `inspect_trace` shows which span grew.
 
 ### Build dashboards and alerts
 

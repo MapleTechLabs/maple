@@ -112,7 +112,7 @@ export function registerCompareOperationsTool(server: McpToolRegistrar) {
 					"Deploy",
 					output.deploy === undefined
 						? undefined
-						: `${Str.slice(0, 7)(output.deploy.commitSha)} in ${output.deploy.environment}, first seen ${output.deploy.firstSeen}`,
+						: `${output.deploy.serviceVersion ?? Str.slice(0, 7)(output.deploy.commitSha)} in ${output.deploy.environment}, first seen ${output.deploy.firstSeen}`,
 				],
 				["Before", w(output.before)],
 				["After", w(output.after)],
