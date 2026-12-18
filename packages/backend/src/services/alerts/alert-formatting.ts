@@ -78,6 +78,11 @@ export const displayGroup = (context: {
 }): string | null =>
 	context.groupLabel ?? (context.signalType === "anomaly" ? null : displayGroupKey(context.groupKey))
 
+/** The group as a card's own field: none when the title already names it. */
+export const groupFieldOf = (
+	context: Parameters<typeof displayGroup>[0] & { readonly groupInTitle?: boolean },
+): string | null => (context.groupInTitle === true ? null : displayGroup(context))
+
 /** Clamp to a provider's field limit, marking the cut with an ellipsis. */
 export const truncate = (value: string, max: number): string =>
 	value.length > max ? `${Str.slice(0, Num.decrement(max))(value)}…` : value
@@ -291,7 +296,7 @@ export const formatAlertHeadline = (
 		if (context.eventType === "renotify") return `${context.ruleName} is still down`
 		if (context.eventType === "resolve" && context.value === 0) return `${context.ruleName} is back up`
 	}
-	return `${context.ruleName} \u2014 ${formatEventTypeLabel(context.eventType)}`
+	return `${context.ruleName}: ${formatEventTypeLabel(context.eventType)}`
 }
 
 /** Whether a provider's short title should be the signal's own headline rather than rule and event. */

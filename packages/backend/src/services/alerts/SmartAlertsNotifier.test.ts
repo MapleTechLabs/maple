@@ -15,6 +15,7 @@ import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDestinations, SmartAlertsShadowDecisions } from "@maple/db/tables"
 import { AlertDestinationId, AlertValidationError, OrgId, UserId } from "@maple/domain/http"
+import type { SmartAlertsEvidence } from "@maple/domain/smart-alerts-shadow"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { Env } from "@maple/backend/platform/Env"
@@ -35,6 +36,7 @@ import {
 	SMART_ALERTS_NOTIFY_LEASE_MS,
 	SMART_ALERTS_NOTIFY_WINDOW_MS,
 	SmartAlertsNotifier,
+	evidenceSentence,
 	sendOutcome,
 	smartAlertsNotification,
 } from "./SmartAlertsNotifier"
@@ -824,7 +826,8 @@ describe("SmartAlertsNotifier", () => {
 		assert.deepStrictEqual(page, smartAlertsNotification(ORG, row, "page", row.minute, base))
 		assert.strictEqual(page.detail, "Severe errors, http 5xx.")
 		assert.strictEqual(page.severity, "critical")
-		assert.strictEqual(page.linkUrl, "https://app.maple.test/alerts/smart")
+		// The link opens the list on the decision's kind; an update opens on pages.
+		assert.strictEqual(page.linkUrl, "https://app.maple.test/alerts/smart?decision=page")
 		assert.strictEqual(page.occurredAtMs, row.minute)
 		const update = smartAlertsNotification(
 			ORG,
@@ -843,6 +846,8 @@ describe("SmartAlertsNotifier", () => {
 		assert.notStrictEqual(warning.ruleId, page.ruleId)
 		assert.strictEqual(warning.severity, "warning")
 		assert.strictEqual(warning.detail, "Smart Alerts raised a warning for this service.")
+		assert.strictEqual(update.linkUrl, "https://app.maple.test/alerts/smart?decision=page")
+		assert.strictEqual(warning.linkUrl, "https://app.maple.test/alerts/smart?decision=warn")
 		// A reason that already ends a sentence is not given a second full stop.
 		assert.strictEqual(
 			smartAlertsNotification(ORG, { ...row, reason: "errors rising." }, "page", row.minute, base)
@@ -897,12 +902,50 @@ describe("SmartAlertsNotifier", () => {
 			templated: null,
 			linkUrl,
 		})
-		assert.include(card?.kind === "alert" ? card.title : "", "Smart Alerts page for checkout-api")
+		assert.strictEqual(
+			card?.kind === "alert" ? card.title : "",
+			"\u{1F6A8} Smart Alerts page for checkout-api: Triggered",
+		)
 		assert.strictEqual(card?.kind === "alert" ? card.summary : "", "**Severe errors, http 5xx.**")
+		// The title names the service, so it is not repeated as a Group field.
 		assert.deepStrictEqual(card?.kind === "alert" ? Arr.map(card.fields, (field) => field.label) : [], [
 			"Severity",
-			"Group",
 		])
+	})
+
+	it("says how far off the service was when the worker sent evidence", () => {
+		const evidence: SmartAlertsEvidence = {
+			metric: "p95 latency",
+			value: 1840,
+			unit: "ms",
+			baseline: 560,
+			windowMinutes: 5,
+			target: "GET /sync",
+		}
+		const row = {
+			minute: NOW_MS - 300000,
+			service: "maple-vcs-sync",
+			reason: "latency",
+			evidenceJson: evidence,
+		}
+		const base = "https://app.maple.test"
+		assert.strictEqual(
+			smartAlertsNotification(ORG, row, "warn", row.minute, base).detail,
+			"P95 latency was 1,840ms on GET /sync over 5m, 3.3x its 560ms baseline.",
+		)
+		assert.strictEqual(
+			evidenceSentence({ metric: "error rate", value: 0.042, unit: "ratio", baseline: 0 }),
+			"Error rate was 4.2%, against a 0% baseline.",
+		)
+		assert.strictEqual(
+			evidenceSentence({ metric: "throughput", value: 1200, unit: "per_minute" }),
+			"Throughput was 1,200 rpm.",
+		)
+		// No evidence: the reason code stays the sentence.
+		assert.strictEqual(
+			smartAlertsNotification(ORG, { ...row, evidenceJson: null }, "warn", row.minute, base).detail,
+			"Latency.",
+		)
 	})
 })
 

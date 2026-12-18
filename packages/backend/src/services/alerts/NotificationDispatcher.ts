@@ -42,6 +42,8 @@ export interface NotificationRequest {
 	readonly ruleId: string
 	readonly ruleName: string
 	readonly groupKey: string | null
+	/** The rule name already names the group, so a card does not repeat it as a field. */
+	readonly groupInTitle?: boolean
 	readonly signalType: AlertSignalType
 	readonly severity: AlertSeverity
 	readonly comparator: AlertComparator
@@ -153,6 +155,7 @@ const make: Effect.Effect<NotificationDispatcherApi, never, Database | AlertDest
 				ruleId: request.ruleId,
 				ruleName: request.ruleName,
 				groupKey: request.groupKey,
+				...(request.groupInTitle === true ? { groupInTitle: true } : undefined),
 				signalType: request.signalType,
 				severity: request.severity,
 				comparator: request.comparator,

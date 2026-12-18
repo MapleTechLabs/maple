@@ -307,6 +307,47 @@ describe("SmartAlertsShadowService", () => {
 		),
 	)
 
+	it.effect("stores what the worker measured with its decision, its text without NUL", () =>
+		provide(
+			Effect.gen(function* () {
+				yield* TestClock.setTime(NOW_MS)
+				const service = yield* SmartAlertsShadowService
+				const events: SmartAlertsShadowReport["events"] = [
+					{
+						minute: NOW - 180,
+						decision: "warn",
+						service: "vcs",
+						reason: "latency",
+						evidence: {
+							metric: "p95\u0000 latency",
+							value: 1840,
+							unit: "ms",
+							target: "GET\u0000 /sync",
+						},
+					},
+					{ minute: NOW - 180, decision: "held", service: "vcs", reason: "low_traffic" },
+				]
+				assert.deepStrictEqual(yield* service.recordReport(ORG, report({ events })), { stored: 2 })
+				const database = yield* Database
+				const stored = yield* database.execute((db) =>
+					db.run(
+						PG.from(SmartAlertsShadowDecisions)
+							.select(($) => ({ decision: $.decision, evidence: $.evidenceJson }))
+							.where(($) => [$.orgId.eq(ORG)])
+							.orderBy(["decision", "asc"]),
+					),
+				)
+				assert.deepStrictEqual(stored, [
+					{ decision: "held", evidence: null },
+					{
+						decision: "warn",
+						evidence: { metric: "p95 latency", value: 1840, unit: "ms", target: "GET /sync" },
+					},
+				])
+			}),
+		),
+	)
+
 	it.effect("keeps one org's state and decisions out of another's", () =>
 		provide(
 			Effect.gen(function* () {

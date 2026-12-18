@@ -16,6 +16,7 @@ import {
 	comparatorBreachPhrase,
 	discordEmbedColor,
 	displayGroup,
+	groupFieldOf,
 	eventTypeEmoji,
 	formatComparator,
 	formatAlertHeadline,
@@ -137,7 +138,9 @@ export const buildDiscordEmbeds = (context: DispatchContext, linkUrl: string, pr
 		fields: [
 			{ name: "Severity", value: context.severity, inline: true },
 			{ name: "Signal", value: formatSignalLabel(context), inline: true },
-			{ name: "Group", value: displayGroup(context) ?? "all", inline: true },
+			...(context.groupInTitle === true
+				? []
+				: [{ name: "Group", value: displayGroup(context) ?? "all", inline: true }]),
 			{ name: "Observed", value: formatObservedSummary(context), inline: true },
 			{ name: "Window", value: formatRuleWindow(context), inline: true },
 			{
@@ -177,9 +180,12 @@ const telegramFooter = (
 }
 
 const telegramDetailLine = (
-	context: Pick<DispatchContext, "severity" | "groupKey" | "groupLabel" | "signalType" | "windowMinutes">,
+	context: Pick<
+		DispatchContext,
+		"severity" | "groupKey" | "groupLabel" | "groupInTitle" | "signalType" | "windowMinutes"
+	>,
 ): string => {
-	const group = displayGroup(context)
+	const group = groupFieldOf(context)
 	const parts = [
 		`<b>Severity</b> ${escapeTelegramHtml(formatSeverityLabel(context.severity))}`,
 		`<b>Window</b> ${escapeTelegramHtml(formatRuleWindow(context))}`,
@@ -195,7 +201,7 @@ const telegramBody = (title: string, lines: ReadonlyArray<string>): string =>
 export const buildTelegramText = (context: DispatchContext, productName = "Maple"): string => {
 	const title = hasSignalHeadline(context.signalType)
 		? `${eventTypeEmoji(context.eventType)} <b>${escapeTelegramHtml(formatAlertHeadline(context))}</b>`
-		: `${eventTypeEmoji(context.eventType)} <b>${escapeTelegramHtml(context.ruleName)}</b> \u{2014} ${escapeTelegramHtml(formatEventTypeLabel(context.eventType))}`
+		: `${eventTypeEmoji(context.eventType)} <b>${escapeTelegramHtml(context.ruleName)}</b>: ${escapeTelegramHtml(formatEventTypeLabel(context.eventType))}`
 	return telegramBody(title, [
 		escapeTelegramHtml(buildSummaryLine(context, (value) => value)),
 		"",

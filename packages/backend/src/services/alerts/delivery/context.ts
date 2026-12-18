@@ -31,6 +31,8 @@ export interface DispatchContext {
 	readonly groupKey: string | null
 	/** Shown in place of the group key when set, e.g. an anomaly's "checkout (production)". */
 	readonly groupLabel?: string | null
+	/** The rule name already names the group, so a card does not repeat it as a field. */
+	readonly groupInTitle?: boolean
 	readonly signalType: AlertSignalType
 	/**
 	 * How this rule's measured quantity is named and unit-formatted. Resolved

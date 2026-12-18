@@ -189,7 +189,7 @@ const linkWorkspace = (testDb: TestDb, id: ChatWorkspaceId, externalWorkspaceId:
 		)
 	})
 
-const blocks: ReadonlyArray<ChatBlock> = [{ kind: "prose", markdown: "**Checkout error rate** — Triggered" }]
+const blocks: ReadonlyArray<ChatBlock> = [{ kind: "prose", markdown: "**Checkout error rate**: Triggered" }]
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))

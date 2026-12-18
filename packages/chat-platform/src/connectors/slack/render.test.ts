@@ -29,7 +29,7 @@ const prose = (markdown: string): ChatBlock => ({ kind: "prose", markdown })
 const alert = (overrides: Partial<ChatAlertBlock> = {}): ChatAlertBlock => ({
 	kind: "alert",
 	color: "#e01e5a",
-	title: "\u{1F6A8} High error rate — Triggered",
+	title: "\u{1F6A8} High error rate: Triggered",
 	summary: "**Error Rate** is **49.7%** — above the 5% threshold, measured over the last 5m.",
 	fields: [
 		{ label: "Severity", value: "\u{1F534} Critical" },
@@ -279,7 +279,7 @@ describe("the rest of the vocabulary", () => {
 		expect(payload.attachments).toHaveLength(1)
 		const attachment = payload.attachments?.[0]
 		expect(attachment?.color).toBe("#e01e5a")
-		expect(attachment?.fallback).toContain("High error rate — Triggered")
+		expect(attachment?.fallback).toContain("High error rate: Triggered")
 		const blocks = attachment?.blocks ?? []
 		const section = Option.getOrUndefined(Arr.findFirst(blocks, (block) => block.type === "section"))
 		// Markdown is converted, and each field reads as its label over its value.

@@ -238,8 +238,15 @@ describe("internal shadow aggregates", () => {
 							decision: "warn",
 							service: "maple-api",
 							reason: "database_latency",
+							evidence: null,
 						},
-						{ minute: end - 120, decision: "held", service: "maple-api", reason: "" },
+						{
+							minute: end - 120,
+							decision: "held",
+							service: "maple-api",
+							reason: "",
+							evidence: null,
+						},
 					],
 				},
 			},
@@ -247,6 +254,28 @@ describe("internal shadow aggregates", () => {
 		// A tick that decided nothing still reports where the worker got to.
 		expect(await (await h.send({ ...report, warmup: 0, events: [] })).json()).toEqual({ stored: 0 })
 		expect(h.reports).toHaveLength(2)
+	})
+	it("stores what the worker measured with a decision, and refuses evidence it cannot read", async () => {
+		const h = harness()
+		const evidence = { metric: "p95 latency", value: 1840, unit: "ms", baseline: 560, windowMinutes: 5 }
+		const withEvidence = {
+			...report,
+			events: [[end - 60, "warn", "maple-vcs-sync", "latency", evidence]],
+		}
+		expect((await h.send(withEvidence)).status).toBe(200)
+		expect(h.reports[0]?.report.events).toEqual([
+			{ minute: end - 60, decision: "warn", service: "maple-vcs-sync", reason: "latency", evidence },
+		])
+		for (const bad of [
+			{ ...evidence, unit: "seconds" },
+			{ ...evidence, value: "1840" },
+			{ ...evidence, extra: true },
+			null,
+		]) {
+			const body = { ...report, events: [[end - 60, "warn", "maple-vcs-sync", "latency", bad]] }
+			expect((await h.send(body)).status).toBe(400)
+		}
+		expect(h.reports).toHaveLength(1)
 	})
 	it("refuses a report without the worker token, for another org, and after opt-out", async () => {
 		const h = harness()
