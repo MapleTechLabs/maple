@@ -11666,7 +11666,7 @@ SELECT
         LIMIT 500
         FORMAT JSON
 
--- builder:releases:serviceVersionsQuery:hourInterior  [2bc08eac]
+-- builder:releases:serviceVersionsQuery:hourInterior  [9ed991b3]
 SELECT
           ranked.serviceName AS serviceName,
           ranked.environment AS environment,
@@ -11803,7 +11803,7 @@ SELECT
           quantileTDigest(0.5)(Duration) / 1000000 AS p50LatencyMs,
           quantileTDigest(0.95)(Duration) / 1000000 AS p95LatencyMs,
           traces.ResourceAttributes['service.version'] AS serviceVersion,
-          toDate(min(Timestamp)) <= today() - toIntervalDay(min(RetentionDays)) + INTERVAL 1 DAY AS retentionLimited
+          toDate(min(Timestamp)) <= today() - toIntervalDay(argMin(RetentionDays, (Timestamp, -toInt32(RetentionDays)))) + INTERVAL 1 DAY AS retentionLimited
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= '2026-01-01 10:30:00'
@@ -11829,7 +11829,7 @@ SELECT
         LIMIT 500
         FORMAT JSON
 
--- builder:releases:serviceVersionsQuery:minutePrecision  [6fb745fb]
+-- builder:releases:serviceVersionsQuery:minutePrecision  [15a5ec3e]
 SELECT
           ranked.serviceName AS serviceName,
           ranked.environment AS environment,
@@ -11943,7 +11943,7 @@ SELECT
           quantileTDigest(0.5)(Duration) / 1000000 AS p50LatencyMs,
           quantileTDigest(0.95)(Duration) / 1000000 AS p95LatencyMs,
           traces.ResourceAttributes['service.version'] AS serviceVersion,
-          toDate(min(Timestamp)) <= today() - toIntervalDay(min(RetentionDays)) + INTERVAL 1 DAY AS retentionLimited
+          toDate(min(Timestamp)) <= today() - toIntervalDay(argMin(RetentionDays, (Timestamp, -toInt32(RetentionDays)))) + INTERVAL 1 DAY AS retentionLimited
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= '2026-01-01 10:30:00'

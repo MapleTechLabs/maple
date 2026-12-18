@@ -13,8 +13,8 @@ describe.skipIf(!chdbRequired() && !chdbAvailable())("MCP telemetry on chDB", ()
 	let live: Awaited<ReturnType<typeof startSeededRuntime>>
 	beforeAll(async () => {
 		const { orgId } = FIXTURES
-		// One release briefly loses its revision, then reports it again. The other
-		// service has two labels on the oldest day its three-day policy retains.
+		// "mixed" briefly loses its revision. "short" first appears on the retention
+		// boundary before a longer policy takes effect. "durable" changes the other way.
 		live = await startSeededRuntime([
 			...fixture.inserts,
 			`INSERT INTO traces (OrgId, Timestamp, ServiceName, SpanKind, RetentionDays, ResourceAttributes) VALUES
@@ -22,7 +22,11 @@ describe.skipIf(!chdbRequired() && !chdbAvailable())("MCP telemetry on chDB", ()
 				('${orgId}', toDateTime('${fixture.start}') + INTERVAL 1 MINUTE, 'mixed', 'Server', 30, map('service.version','1.2.3')),
 				('${orgId}', toDateTime('${fixture.start}') + INTERVAL 3 MINUTE, 'mixed', 'Server', 30, map('vcs.ref.head.revision','abc','service.version','1.2.3')),
 				('${orgId}', toDateTime(today() - 2), 'short', 'Server', 3, map('service.version','1.0')),
-				('${orgId}', toDateTime(today() - 2) + INTERVAL 2 MINUTE, 'short', 'Server', 3, map('service.version','2.0'))`,
+				('${orgId}', toDateTime(today() - 2) + INTERVAL 2 MINUTE, 'short', 'Server', 3, map('service.version','2.0')),
+				('${orgId}', toDateTime(today() - 1), 'short', 'Server', 30, map('service.version','2.0')),
+				('${orgId}', toDateTime(today() - 5), 'durable', 'Server', 30, map('service.version','1.0')),
+				('${orgId}', toDateTime(today() - 4), 'durable', 'Server', 30, map('service.version','2.0')),
+				('${orgId}', toDateTime(today() - 1), 'durable', 'Server', 3, map('service.version','2.0'))`,
 		])
 	}, 120_000)
 	afterAll(async () => live?.dispose())
@@ -60,6 +64,15 @@ describe.skipIf(!chdbRequired() && !chdbAvailable())("MCP telemetry on chDB", ()
 			})
 			if (limit === 2) expect(result.versions[1]).toMatchObject({ commitSha: "abc", live: true })
 		}
+	})
+
+	it("keeps a deploy first seen under long retention when later spans expire sooner", async () => {
+		const result = await runToolDirect(live.rt, "compare_operations", {
+			service: "durable",
+			since_deploy: true,
+		})
+		expect(result.isError, markdown(result)).not.toBe(true)
+		expect(result.structuredContent).toMatchObject({ deploy: { serviceVersion: "2.0" } })
 	})
 
 	it("rejects ambiguous deploys and retention boundaries before reading operations", async () => {

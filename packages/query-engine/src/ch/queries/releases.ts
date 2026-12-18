@@ -308,10 +308,10 @@ export function serviceVersionsQuery(opts: ServiceDeploymentsOpts) {
 			p50LatencyMs: CH.rawExpr("quantileTDigest(0.5)(Duration) / 1000000", T.float64),
 			p95LatencyMs: CH.rawExpr("quantileTDigest(0.95)(Duration) / 1000000", T.float64),
 			serviceVersion: $.ResourceAttributes.get("service.version"),
-			// Traces expire by calendar day and stamped source policy. A first observation
-			// on the oldest surviving day may be the tail of an earlier deployment.
+			// Only the first observation's policy determines whether it falls on the
+			// oldest retained day. For simultaneous spans, prefer the longer history.
 			retentionLimited: CH.rawExpr(
-				"toDate(min(Timestamp)) <= today() - toIntervalDay(min(RetentionDays)) + INTERVAL 1 DAY",
+				"toDate(min(Timestamp)) <= today() - toIntervalDay(argMin(RetentionDays, (Timestamp, -toInt32(RetentionDays)))) + INTERVAL 1 DAY",
 				T.uint8,
 			),
 		}))
