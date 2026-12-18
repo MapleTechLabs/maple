@@ -51,6 +51,9 @@ const PAGE_LOOKBACK_MS = Duration.toMillis(Duration.days(1))
 const ONE_DAY_MS = Duration.toMillis(Duration.days(1))
 const ONE_MINUTE_MS = Duration.toMillis(Duration.minutes(1))
 
+/** The longest service name every card title shows whole, Smart Alerts prefix and event included. */
+const SERVICE_SHOWN_WHOLE_IN_TITLE = 100
+
 /** The decisions that reach someone. The rest are held back or for review. */
 const NOTIFIED = {
 	page: { label: "page", severity: "critical", fallback: "Smart Alerts paged for this service." },
@@ -150,8 +153,9 @@ export const smartAlertsNotification = (
 		ruleId: kind === "warn" ? "smart-alerts-warning" : "smart-alerts-page",
 		ruleName: `Smart Alerts ${label} for ${row.service}`,
 		groupKey: row.service,
-		// The rule name says the service already: a card repeating it as a field adds nothing.
-		groupInTitle: true,
+		// The rule name says the service already, so a card need not repeat it as a field. A long
+		// name can lose its tail in a clamped title (Slack's header is 150), so it keeps the field.
+		groupInTitle: row.service.length <= SERVICE_SHOWN_WHOLE_IN_TITLE,
 		// The signal type whose summary line is the sender's own sentence.
 		signalType: "audit",
 		signalDisplay: { label: "Smart Alerts", unit: "count" },

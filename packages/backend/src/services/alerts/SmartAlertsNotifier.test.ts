@@ -911,6 +911,15 @@ describe("SmartAlertsNotifier", () => {
 		assert.deepStrictEqual(card?.kind === "alert" ? Arr.map(card.fields, (field) => field.label) : [], [
 			"Severity",
 		])
+		// A name long enough to lose its tail in a clamped title keeps the field.
+		const long = smartAlertsNotification(
+			ORG,
+			{ ...row, service: Str.repeat(101)("s") },
+			"page",
+			row.minute,
+			"https://app.maple.test",
+		)
+		assert.isFalse(long.groupInTitle)
 	})
 
 	it("says how far off the service was when the worker sent evidence", () => {

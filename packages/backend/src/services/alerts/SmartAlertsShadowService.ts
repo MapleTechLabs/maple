@@ -144,18 +144,34 @@ const decodeDecision = Schema.decodeUnknownSync(SmartAlertsShadowDecisionKind)
 /** Postgres text cannot hold NUL, and one such name must not fail every retry of its report. */
 const storable = Str.replaceAll("\u0000", "")
 
-/** Neither can jsonb: the evidence's own text goes through the same filter. */
-const storableEvidence = (evidence: SmartAlertsEvidence | null): SmartAlertsEvidence | null =>
-	evidence === null
-		? null
-		: {
-				...evidence,
-				metric: storable(evidence.metric),
-				...Option.match(Option.fromUndefinedOr(evidence.target), {
-					onNone: () => undefined,
-					onSome: (target) => ({ target: storable(target) }),
-				}),
-			}
+/**
+ * Neither can jsonb, nor an escaped lone surrogate, which a text column only ever sees as U+FFFD.
+ * Text left empty drops its field, and an empty metric the evidence, never the decision.
+ */
+const storableJsonText = (text: string): Option.Option<string> =>
+	Option.liftPredicate(
+		Str.replace(
+			/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+			"\uFFFD",
+		)(storable(text)),
+		Str.isNonEmpty,
+	)
+
+const storableEvidence = (evidence: SmartAlertsEvidence | null): SmartAlertsEvidence | null => {
+	if (evidence === null) return null
+	const { target, ...rest } = evidence
+	return Option.match(storableJsonText(evidence.metric), {
+		onNone: () => null,
+		onSome: (metric) => ({
+			...rest,
+			metric,
+			...Option.match(Option.flatMap(Option.fromUndefinedOr(target), storableJsonText), {
+				onNone: () => undefined,
+				onSome: (text) => ({ target: text }),
+			}),
+		}),
+	})
+}
 
 /** The oldest minute still kept. Reads apply it too: an org that stopped reporting is never pruned. */
 const oldestKeptMinute = Effect.map(Clock.currentTimeMillis, (now) =>

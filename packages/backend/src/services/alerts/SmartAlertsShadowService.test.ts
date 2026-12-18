@@ -348,6 +348,56 @@ describe("SmartAlertsShadowService", () => {
 		),
 	)
 
+	it.effect("keeps a decision whose evidence text is only NUL or a lone surrogate", () =>
+		provide(
+			Effect.gen(function* () {
+				yield* TestClock.setTime(NOW_MS)
+				const service = yield* SmartAlertsShadowService
+				const events: SmartAlertsShadowReport["events"] = [
+					{
+						minute: NOW - 180,
+						decision: "warn",
+						service: "a",
+						reason: "latency",
+						evidence: { metric: "p95", value: 1, unit: "ms", target: "\u0000" },
+					},
+					{
+						minute: NOW - 180,
+						decision: "warn",
+						service: "b",
+						reason: "latency",
+						evidence: { metric: "\u0000", value: 1, unit: "ms" },
+					},
+					{
+						minute: NOW - 180,
+						decision: "warn",
+						service: "c\uD800",
+						reason: "latency",
+						evidence: { metric: "p95\uD800", value: 1, unit: "ms", target: "\uDC00x" },
+					},
+				]
+				assert.deepStrictEqual(yield* service.recordReport(ORG, report({ events })), { stored: 3 })
+				const database = yield* Database
+				const stored = yield* database.execute((db) =>
+					db.run(
+						PG.from(SmartAlertsShadowDecisions)
+							.select(($) => ({ service: $.service, evidence: $.evidenceJson }))
+							.where(($) => [$.orgId.eq(ORG)])
+							.orderBy(["service", "asc"]),
+					),
+				)
+				assert.deepStrictEqual(stored, [
+					{ service: "a", evidence: { metric: "p95", value: 1, unit: "ms" } },
+					{ service: "b", evidence: null },
+					{
+						service: "c\uFFFD",
+						evidence: { metric: "p95\uFFFD", value: 1, unit: "ms", target: "\uFFFDx" },
+					},
+				])
+			}),
+		),
+	)
+
 	it.effect("keeps one org's state and decisions out of another's", () =>
 		provide(
 			Effect.gen(function* () {

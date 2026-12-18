@@ -26,7 +26,7 @@ const finite = Schema.Number.check(Schema.isFinite())
 
 /**
  * What the worker measured when it decided, so a notification says how far off the service was
- * instead of only naming the reason. Every field but the metric and its value is optional.
+ * instead of only naming the reason. The metric, its value and its unit are required.
  */
 export const SmartAlertsEvidence = Schema.Struct({
 	/** What was measured, e.g. `p95 latency` or `error rate`. */
