@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Posting an update on an open incident: the next status, resolving with an end time, review and
 // post, as the Foldkit editor's scene tests drove the dialog.
 import { Locator } from "effect/ui/testing"

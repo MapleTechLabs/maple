@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The view's toolbar, title, widget-menu and write-result steps. */
 import { DashboardRefreshIntervalSeconds, type DashboardDocument, type TimeRange } from "@maple/domain/http"
 import { IsoDateTimeString } from "@maple/domain"

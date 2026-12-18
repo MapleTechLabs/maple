@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Issues tab's scene and update tests, on the native page.
 import type { CodeReviewFindingsResponse } from "@maple/domain/http"
 import { Component } from "effect/ui"

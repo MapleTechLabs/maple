@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Exposure and Runtimes scene tests, on the Effect UI page: which tab reads what, the
 // rail, the empty and loading states, the exposure panels and their floors, the runtimes table and
 // its advisories, and Try again.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/sources/new`'s component: props from the route, its reads, and what it derives from them. */
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

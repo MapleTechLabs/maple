@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The sidebar's nav groups, ported from `shell/nav-groups.scene.test.ts`: a group label folds its rows,
 // a folded group keeps the current page's row, one link is the current page, and the collapsed rail
 // shows every row. Saving the folded set is the root's (`SaveCollapsedNavGroups`), tested with it.

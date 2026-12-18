@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/planetscale/$dbName`: one database's branches; a new database is a new instance. */
 import { Command, Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"

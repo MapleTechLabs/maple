@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Every builder edit produces the where-clause text the host applies.
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"

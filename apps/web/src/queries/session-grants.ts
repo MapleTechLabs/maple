@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The viewer's permissions in an org, as a query keyed by org. */
 import * as Policy from "@maple/domain/policy"
 import { Query } from "effect/ui"

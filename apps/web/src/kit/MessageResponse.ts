@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Markdown for agent replies and investigations, laid out with Streamdown's element classes
  * (the Effect UI form of `page/kit/message-response`).

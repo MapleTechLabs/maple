@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The dashboard view's flows, ported from the Foldkit scene tests: loading and sync, writes and
 // the persistence banner, edit mode, the picker, reload, the import notice, variables and keys.
 import type { DashboardDocument } from "@maple/domain/http"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Email addresses tab: add and verify one, set the primary, remove the others. */
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

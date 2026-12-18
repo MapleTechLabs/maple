@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Billing tab's reads: plans, this cycle's usage and spend, who pays, invoices and details. */
 import { OrgId } from "@maple/domain"
 import {

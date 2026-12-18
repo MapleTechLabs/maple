@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Google Cloud in `/sources/new`'s flow (Effect UI), as `gcp/integration/flow-gcp`: a scope by ID and
  * how to apply the setup, what to collect (the create), then the setup in Google Cloud. The steps are

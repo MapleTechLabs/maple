@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The "New maintenance window" / "Edit maintenance window" dialog (Effect UI), as
  * `page/alerts/maintenance-dialog`: name, what it covers, when it runs, and its options. The opener

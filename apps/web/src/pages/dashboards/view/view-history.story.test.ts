@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Version history and preview, ported from the Foldkit history and history-preview scene tests.
 import { Component } from "effect/ui"
 import { HtmlScene } from "effect/ui/html/testing"

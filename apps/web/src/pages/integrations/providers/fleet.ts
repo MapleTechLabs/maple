@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Fleet's card on `/integrations?integration=fleet`, as `page/integrations/fleet`: a URL and token
  * form, then the server's identity and sync state, with Update token and Disconnect.

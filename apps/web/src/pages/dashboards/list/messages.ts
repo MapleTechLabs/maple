@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The dashboards list's messages, and the Commands that only touch the browser. */
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
 import { SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"

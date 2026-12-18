@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Detections scene tests, on the Effect UI page: what is asked of the API, the writes
 // and their toasts, the delete dialog and the edit navigation.
 import {

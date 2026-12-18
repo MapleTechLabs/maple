@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The infra chart cards (`SeriesLegend`, `HostSeriesSummary`, `K8sChart`) and the correlation panel's
 // reads: one per chart, keyed by its request, a failure shown in its card.
 import { Html } from "effect/ui/html"

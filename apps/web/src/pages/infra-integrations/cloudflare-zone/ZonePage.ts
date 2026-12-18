@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/cloudflare/$zoneName`: one zone's traffic, DNS and security; another zone is another instance. */
 import { Component, Subscription } from "effect/ui"
 import * as Chart from "@maple/views/kit/charts/Chart"

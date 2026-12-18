@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { AiCardGate } from "@maple/domain/billing"
 import type { Html } from "effect/ui/html"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"

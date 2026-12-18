@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/dashboards`: the org's dashboards, starred first, with search, tags, scope and sort in the URL. */
 import { SnapshotBanner } from "../kit/SnapshotBanner"
 import { Component, Subscription } from "effect/ui"

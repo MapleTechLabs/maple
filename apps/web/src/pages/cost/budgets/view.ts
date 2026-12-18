@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Budgets page's rows, list body and delete dialog. */
 import { COST_BUDGET_FORECAST_MIN_DAYS } from "@maple/domain/cost-budget"
 import type { CostBudgetStatus, CostSourceSummary } from "@maple/domain/http"

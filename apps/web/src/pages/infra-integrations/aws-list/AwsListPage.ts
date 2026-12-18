@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/aws`: the connected accounts' streamed resources, or the on-ramp while none sends any. */
 import { Component } from "effect/ui"
 import { AWS_INFRA_KINDS } from "@maple/domain/aws-infra"

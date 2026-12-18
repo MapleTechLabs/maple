@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The lens's rail (Effect UI), as `page/infra/kubernetes/lens/rail-view`: the linked services, worst first. */
 import { TextLink } from "@maple/views/kit/TextLink"
 import { VStack } from "@maple/views/kit/Stack"

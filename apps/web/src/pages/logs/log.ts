@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { decodeLogKey } from "@maple/views/lib/log-key"
 import { defineNativePage, type NativePageSpec } from "../../island"
 import { logArgsOf, LogPage, LogPageProps } from "./LogPage"

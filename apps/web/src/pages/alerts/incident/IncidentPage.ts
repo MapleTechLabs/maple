@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/incidents/$incidentId`: one alert incident, its signal, timeline and the actions on it. */
 import { V2AlertIncident } from "@maple/domain/http/v2"
 import { Component, Subscription } from "effect/ui"

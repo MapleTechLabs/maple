@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The AWS resource page's body (Effect UI), as the Foldkit `aws/resource/view`: tiles, charts, traced panel. */
 import type { Html } from "effect/ui/html"
 import { AWS_INFRA_KINDS, type AwsInfraKindId } from "@maple/domain/aws-infra"

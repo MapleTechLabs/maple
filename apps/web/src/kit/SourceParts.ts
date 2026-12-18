@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { V2Source } from "@maple/domain/http/v2"
 import { isPushSourcePlatform } from "@maple/primitives"
 import { formatRelativeTime } from "@maple/ui/lib/time-format"

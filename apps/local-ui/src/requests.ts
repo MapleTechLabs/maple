@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * What a Local page asks of the root (navigation, the remembered range, Back, the shared signal
  * presence, a refresh in place) and what the root tells the open page (the stale-data notice's Try

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What the Overview shows for what its reads answered: the alert strip, the health rail and its
 // caveats, the cards' empty copy, the setup card and the analyst's verdict. Rendered on the server
 // with fixture reads, as the Foldkit page's scene tests drew it.

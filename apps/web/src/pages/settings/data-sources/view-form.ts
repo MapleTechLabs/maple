@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { type DataSourceKind, MARKS_PERSONAL_DATA_BY_KIND } from "@maple/domain/data-sources"
 import { Option } from "effect"
 import { SettingsSection } from "../../../kit/SettingsSection"

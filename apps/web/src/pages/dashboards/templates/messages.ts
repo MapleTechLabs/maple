@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The template gallery's messages, and the Commands that answer with them. */
 import { DashboardTemplateId } from "@maple/domain/http"
 import { Command, Mount, UiSchema } from "effect/ui"

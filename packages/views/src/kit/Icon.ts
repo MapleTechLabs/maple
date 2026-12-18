@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { ICON_DEFAULT_SIZES, ICON_TREES, type IconName } from "./icons.generated"
 import { type IconOptions, IconTree } from "./IconTree"

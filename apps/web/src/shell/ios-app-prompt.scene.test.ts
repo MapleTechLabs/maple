@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The sidebar's iPhone app card, ported from `shell/ios-app-prompt.scene.test.ts`: who sees it, where
 // it sends them, and that closing it asks the parent to save it for that user.
 import { Html } from "effect/ui/html"

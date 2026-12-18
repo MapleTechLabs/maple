@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { type BuildingType, serviceBuildingId } from "@maple/domain/http"
 import type { Topology3D } from "./model/three/types"
 import { Array as Arr, Option } from "effect"

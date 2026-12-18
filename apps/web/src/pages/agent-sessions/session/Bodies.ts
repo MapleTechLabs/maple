@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Captured bodies (messages, payloads): clamped, rendered or raw, with their copy; shared by the popover and transcript. */
 import type * as Markdown from "@/kit/markdown-document"
 import { Mount } from "effect/ui"

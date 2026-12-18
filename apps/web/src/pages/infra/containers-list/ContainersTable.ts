@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The containers table (Effect UI), as `page/infra/containers/list/view-table`. */
 import type { Html } from "effect/ui/html"
 import { Column, columnClass } from "@maple/views/kit/Column"

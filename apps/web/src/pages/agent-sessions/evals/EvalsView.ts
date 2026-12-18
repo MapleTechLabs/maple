@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Evals tab's table: every evaluator in the window, most scores first, each a link to its page. */
 import type { Html } from "effect/ui/html"
 import type { AiEvaluatorSummary } from "@maple/domain/http"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Detections page's messages, and the writes that answer with them. */
 import { AlertRuleId } from "@maple/domain/http"
 import { Command, UiSchema } from "effect/ui"

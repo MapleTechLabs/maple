@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/mcp-authorize`: OAuth consent for an MCP client. The root draws it outside the shell for a
  * signed-in session with an org.

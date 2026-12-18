@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The log filter under Logs on the data step, as `view-gcp-configure-filter`, `-filter-mode` and
  * `-runtimes`: closed on its current choice; open, keep or replace an existing sink's filter, and

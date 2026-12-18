@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What the app tooltip (`./AppTooltip`) draws for a trigger, as `../ui/tooltip-host` draws it. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

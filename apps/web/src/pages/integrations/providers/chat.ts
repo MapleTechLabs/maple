@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A chat connector's card on `/integrations?integration=chat-<connector>`, as
  * `page/integrations/view-chat-card` and `update-chat`: the install, then each linked workspace

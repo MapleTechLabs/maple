@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Clerk-mode `/sign-in`'s messages, and the preview probe and ticket that answer them. */
 import { Command, UiSchema } from "effect/ui"
 import { PreviewSignInRequest } from "@maple/domain/http"

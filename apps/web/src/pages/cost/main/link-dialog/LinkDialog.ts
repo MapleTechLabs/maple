@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The dialog that links a row of the Cost page (a resource, a cloud service or an account) to the
  * telemetry service its cost belongs to. The services traced in the last day are suggested; any

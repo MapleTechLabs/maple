@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The sources list's messages, and the writes that answer with them. */
 import { SourceId } from "@maple/primitives"
 import { Command, UiSchema } from "effect/ui"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The player's Mounts: the engine per seed, the trailing-range feeds and the page's keys. */
 import { Mount } from "effect/ui"
 import { watchPlayerInput } from "./player-input"

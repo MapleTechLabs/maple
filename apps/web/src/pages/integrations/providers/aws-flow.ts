@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * AWS in `/sources/new`'s flow (Effect UI), as `aws/integration/flow-aws`: a read-only role, then
  * regions and services, then the metric stream. The role goes first: the stream is only asked for

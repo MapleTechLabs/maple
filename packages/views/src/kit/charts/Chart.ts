@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Message, Model } from "../../charts/chart"
 
 // One chart's interaction state: plain state from `../../charts/chart`. The page that draws a

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/cli-login`: approve a terminal's device code. The root draws it outside the shell for a
  * signed-in session with an org.

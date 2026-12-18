@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Every app request and chrome report, run through its real Layer, lands in the outbox as the
 // report the island turns into a root message; every root event reaches the page as its message.
 import { Component, UiSchema } from "effect/ui"

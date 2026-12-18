@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The alert flow editor's component: props, Model, reads, and the editor state built from them. */
 import type { AlertFlowId } from "@maple/domain/http"
 import type { V2AlertFlowRun } from "@maple/domain/http/v2"

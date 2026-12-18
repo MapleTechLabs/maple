@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Local services page's Model, messages and reads (`LocalServicesPage.ts` draws it): the
  * service catalog in the window, filtered by environment and namespace (in SQL) and name (here).

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Cost page's Sources panel: each connection that supplies cost, and how far its sync is. */
 import type { CostSourceStatus, CostSourceSummary } from "@maple/domain/http"
 import { formatNumber, pluralize } from "@maple/ui/lib/format"

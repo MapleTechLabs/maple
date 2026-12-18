@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The anomaly page's messages, and the writes that answer with them. */
 import { AnomalyIncidentId, ErrorIssueId } from "@maple/domain/http"
 import { V2InvestigationCreateParams } from "@maple/domain/http/v2"

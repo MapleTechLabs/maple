@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/infra/vercel/$projectId`: one tab at a time (`tab`), each reading only what it shows, beside the
  * rail every tab shares. Another project is another instance.

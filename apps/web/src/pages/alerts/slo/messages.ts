@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The SLO page's messages, and the writes and clock read that answer with them. */
 import { SloId } from "@maple/domain"
 import { V2Slo } from "@maple/domain/http/v2"

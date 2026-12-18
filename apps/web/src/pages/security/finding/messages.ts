@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The finding page's model, messages and its one write (Effect UI), as `page/security/finding/model`. */
 import {
 	type SecurityAuditFinding,

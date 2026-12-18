@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { deploymentLinks } from "../deployment-links"
 import { defineNativePage } from "../../island"
 import { deploymentsPageSpec } from "../../pages/deployments"

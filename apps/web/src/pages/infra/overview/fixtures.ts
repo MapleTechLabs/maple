@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The infra overview on fixture data, for its tests and lab entries: no API, no writes. */
 import { Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../../app-requests"

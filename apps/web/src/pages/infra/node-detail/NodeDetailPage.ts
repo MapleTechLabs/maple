@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/kubernetes/nodes/$nodeName`: one node's capacity, metric strips and pods (Effect UI). */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The investigation page's derived values: tabs, windows, the signals service, trace tips. */
 import type { V2Investigation } from "@maple/domain/http/v2"
 import { formatDuration } from "@maple/ui/lib/format"

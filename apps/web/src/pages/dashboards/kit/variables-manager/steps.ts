@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The manager's pure steps, as the Foldkit `variables-manager/update`: drafts, the open form, moves. */
 import { toQueryBuilderMetricType } from "@maple/query-model"
 import * as Field from "@maple/views/kit/Field"

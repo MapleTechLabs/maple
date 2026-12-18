@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** GitHub's card in a Story or HtmlScene on fixture reads, for its behaviour and grants tests. */
 import { HtmlScene } from "effect/ui/html/testing"
 import { Story } from "effect/ui/testing"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The uptime monitor page's messages, and the writes and clock read that answer with them. */
 import { UptimeMonitorId } from "@maple/domain"
 import { V2UptimeMonitor, V2UptimeMonitorConfig, V2UptimeMonitorTestResult } from "@maple/domain/http/v2"

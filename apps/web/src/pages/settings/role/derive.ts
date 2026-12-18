@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What the role editor derives from its Model, props and reads: the drafts, the rules on ticking. */
 import * as Policy from "@maple/domain/policy"
 import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"

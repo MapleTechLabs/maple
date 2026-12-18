@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import type { PersonCardPerson } from "./person-avatar.helpers"
 import { encodeTooltipRows, type TriggerOptions } from "./tooltip-host.helpers"

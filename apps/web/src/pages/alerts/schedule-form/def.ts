@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The schedule form's component: props, Model, reads, and the form and rights read from them. */
 import type { OnCallScheduleId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

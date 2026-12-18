@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Saved query answers across reloads: the few non-telemetry reads that opt in with `persist: true`
  * (presence, sources, integration statuses, the SLO lists) restore from `localStorage` on boot,

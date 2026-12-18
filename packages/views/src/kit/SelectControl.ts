@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `SelectControl` (Effect UI): a form select in one call, the kit's `Select` with its view, for
  * forms and toolbars that pick one value from a plain list. A label points at it with

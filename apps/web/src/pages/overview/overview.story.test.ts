@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The engineers' Overview's logic, as the Foldkit page's scene tests drove it: which reads start
 // and with what, what Try again and Reload ask again, the URL it writes, and the setup card.
 import { Component } from "effect/ui"

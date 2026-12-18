@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The budget editor's messages, and the save that answers with them. */
 import { CostDimension } from "@maple/domain/cost"
 import { CostBudgetBasis, CostBudgetPeriod } from "@maple/domain/cost-budget"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Settings tab's review opportunity, weekly pull request counts and product events.
 import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"

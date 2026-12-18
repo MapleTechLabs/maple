@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Typography } from "@maple/views/kit/Typography"
 import * as Num from "effect/Number"
 import type { ActorDocument } from "@maple/domain/http"

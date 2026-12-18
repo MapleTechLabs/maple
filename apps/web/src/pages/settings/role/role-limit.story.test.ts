@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit role editor's namespace-limit scene tests, on the native page: same steps, same checks.
 // Messages go through a Story; what the page then draws is checked in an HtmlScene over its Model.
 import * as Policy from "@maple/domain/policy"

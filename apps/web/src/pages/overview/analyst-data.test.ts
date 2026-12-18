@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { DateTime, Number as Num, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { buildErrorsLabFixture } from "../../lab/errors-fixture"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { AppRoute } from "../../route"
 import { OverviewBanners } from "../anomaly-alerts-lab"
 import { labShellPage } from "../native-lab"

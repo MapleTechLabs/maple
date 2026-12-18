@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Infra list cells and footers (Effect UI), as `page/infra/kit/avg-peak` and `offset-pager`: the
  * `avg → peak` cell and the offset pager under a server-paged table.

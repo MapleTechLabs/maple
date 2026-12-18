@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Google Cloud card's `/sources/new` update, as `update-gcp-configure`'s new-connection half:
  * the scope typed, what it collects, the create, and Go live's setup timed from the create.

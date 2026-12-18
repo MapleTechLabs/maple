@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Local metric detail page, as the Foldkit `page/metric-detail/metric-detail.scene.test.ts`
 // drove it: the entry, then its series and breakdown at one bucket width, nothing more for a
 // missing metric, Back to the list without detail params, and last seen on the root's clock.

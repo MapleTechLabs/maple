@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** An uptime monitor's checks over a window, read from their spans, and the page's refreshes. */
 import { UptimeMonitorId } from "@maple/domain"
 import { formatWarehouseDateTime } from "@maple/query-client"

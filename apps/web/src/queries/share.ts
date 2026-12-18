@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The share page's token: the redacted board it resolves to, or the reason it can't be shown. */
 import * as Policy from "@maple/domain/policy"
 import { DashboardSectionSchema } from "@maple/widgets/dashboard"

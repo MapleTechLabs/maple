@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/integrations?integration=<id>` on fixture data for the shell lab: one item per provider in a
  * state its card's parity test draws, the header reading the same status as the card.

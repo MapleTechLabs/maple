@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The errors list's DOM listeners: the row checkbox's Shift-click, and the list keys. */
 import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
 import { Mount } from "effect/ui"

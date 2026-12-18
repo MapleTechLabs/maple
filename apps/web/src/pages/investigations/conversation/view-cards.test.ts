@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
 import { effectUiHtml } from "@maple/views/testing/render"

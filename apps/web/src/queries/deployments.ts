@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Deployments page's reads: the newest deploys, and one deploy with its graph and diff. */
 import { Query } from "effect/ui"
 import { isoTimestamp, V2Deployment, V2DeploymentDetail } from "@maple/domain/http/v2"

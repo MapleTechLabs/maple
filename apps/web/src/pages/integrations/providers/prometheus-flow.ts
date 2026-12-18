@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Prometheus and WarpStream in `/sources/new`'s flow (Effect UI), as `page/integrations/flow-prometheus`:
  * save an endpoint and probe it, name it, then watch the first scheduled scrape. WarpStream clusters

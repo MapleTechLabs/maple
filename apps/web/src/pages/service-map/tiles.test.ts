@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The tile landscape through the page, as the Foldkit `tiles` scene tests drove it: the board laid
 // out for the live map, picks, a joining service, the namespace pin, and a name plate's click.
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"

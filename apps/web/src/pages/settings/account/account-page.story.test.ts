@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // /account's one gate: Clerk mode. The page holds no permission check (every tab is the signed-in
 // user's own state), so its access test is the self-hosted redirect.
 import { Component } from "effect/ui"

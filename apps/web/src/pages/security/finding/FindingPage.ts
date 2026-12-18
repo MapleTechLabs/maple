@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/security/code/findings/$targetId/$fingerprint` (Effect UI): the record on the left, triage and facts on the right. */
 import type { SecurityAuditFinding, SecurityAuditTarget } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

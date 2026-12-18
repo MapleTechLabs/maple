@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/select-plan`: the trial pitch, or for a returning subscriber whose plan lapsed, the reactivation
  * framing, over the pricing cards. The root draws it outside the shell (its splash until the customer

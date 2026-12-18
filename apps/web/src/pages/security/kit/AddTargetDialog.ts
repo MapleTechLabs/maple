@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Add audit target dialog (Effect UI), as `page/security/kit/add-target-view`. Mounted afresh on
  * each open, so it starts from the org's default models; it creates the target, then its first run.

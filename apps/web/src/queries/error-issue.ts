@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The error issue page's reads: its window, the issue over it, the rail's affected users, the
  * timeline, escalations, pull requests, verifications, linked investigations and anomalies, the

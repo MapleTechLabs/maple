@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { PageDocsLink } from "../../../kit/SignalEmptyState"
 import { cn } from "@maple/ui/lib/utils"
 import { CardLink } from "@maple/views/kit/CardButton"

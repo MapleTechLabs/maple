@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The integration infra pages' shared pieces (Effect UI), as `page/infra/kit/hero-chip`'s
  * `heroFieldChip`, `page/infra-integrations/kit/window-sparkline`, `kit/empty-states` and

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { EMPTY_VALUE, formatValueByUnit } from "@maple/ui/lib/format"
 import { validateCssColor } from "@maple/ui/lib/sanitizers"
 import * as Chart from "@maple/views/charts/chart"

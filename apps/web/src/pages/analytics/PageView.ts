@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The web analytics page's frame: header actions, tabs, filter chips, the visible tab and the
 // expand dialog.
 import type { View } from "effect/ui"

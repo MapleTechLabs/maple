@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The `/replays` page view: header, toolbar, rail, the identity banners and the sessions list. */
 import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"

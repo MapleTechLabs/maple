@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/kubernetes/nodes`: the node fleet. One instance per org; search changes arrive as props. */
 import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

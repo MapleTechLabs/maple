@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The users pages' reads: the directory (users, groups, facets), one user (overview, traces, logs,
  * calendar, group card), the resolved window and the signal presence. Each warehouse read goes

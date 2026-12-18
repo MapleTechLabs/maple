@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** One status page's card on the list (Effect UI): header, status strip and components, as `list/view`. */
 import type { StatusPageComponentStatus, StatusPageVisibility } from "@maple/domain"
 import type { V2StatusPageIncident } from "@maple/domain/http/v2"

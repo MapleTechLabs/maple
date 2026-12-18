@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"

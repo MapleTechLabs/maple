@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The destination dialog's component: props, Model and reads. */
 import { Html } from "effect/ui/html"
 import { AsyncResult } from "effect/reactivity"

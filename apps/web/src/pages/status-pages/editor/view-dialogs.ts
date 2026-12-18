@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The editor's side sheet and its confirm dialogs, each controlled by the Model. */
 import type { V2StatusPage } from "@maple/domain/http/v2"
 import { Button } from "@maple/views/kit/Button"

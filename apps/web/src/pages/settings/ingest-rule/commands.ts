@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The ingest rule editor's writes and retries. */
 import { Command } from "effect/ui"
 import { IngestRuleId } from "@maple/domain"

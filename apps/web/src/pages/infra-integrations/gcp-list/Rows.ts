@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** A Google Cloud row's shared parts (Effect UI), as the Foldkit `gcp/list/view-rows`. */
 import type { View } from "effect/ui"
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"

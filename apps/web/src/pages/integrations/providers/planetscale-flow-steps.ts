@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * PlanetScale's Connect step (Effect UI), as `view-flow-planetscale`: authorize, the branch metrics
  * choice with its service token form, and what the grant found. Choose data and Go live are

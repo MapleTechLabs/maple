@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Small status page marks (Effect UI) shared by the list and the editor. */
 import type { V2StatusPageIncident } from "@maple/domain/http/v2"
 import type { View } from "effect/ui"

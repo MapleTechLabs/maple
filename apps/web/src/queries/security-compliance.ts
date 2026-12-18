@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Compliance readiness: the summary across frameworks and one framework's controls, keyed by org. */
 import { ComplianceFrameworkId } from "@maple/domain/compliance"
 import { ComplianceControlsResponse, ComplianceSummaryResponse } from "@maple/domain/http"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/containers`: the container fleet. One instance per org; search changes arrive as props. */
 import { Component, Subscription } from "effect/ui"
 import {

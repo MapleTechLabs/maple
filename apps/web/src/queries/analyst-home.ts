@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The analyst Overview's reads: the clock, the uptime checks and SLOs the alerts tabs read, and the
  * window's top open errors. Reload invalidates `AnalystHomeTag`; the live alert rows and presence

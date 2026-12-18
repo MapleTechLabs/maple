@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** "Alert when": the thresholds, and how the rule is checked. */
 import type { AlertQueryTiming, AlertSeverity } from "@maple/domain/http"
 import { alertIntervalsFitting } from "@maple/query-client/datetime"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Compliance scene tests, on the Effect UI page.
 import { SecurityAuditTargetId } from "@maple/domain/security-audit"
 import {

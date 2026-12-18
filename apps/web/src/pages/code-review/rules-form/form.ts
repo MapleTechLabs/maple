@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The rules form's state as a slice of its page's Model: the edits over the config it reads, what
  * was last sent, and the text fields' focus. The page performs the save (`update` returns the

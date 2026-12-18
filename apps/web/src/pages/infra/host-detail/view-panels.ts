@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The host detail's rail and metrics panel (Effect UI), as `page/infra/hosts/detail/view-panels`. */
 import type { Html } from "effect/ui/html"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"

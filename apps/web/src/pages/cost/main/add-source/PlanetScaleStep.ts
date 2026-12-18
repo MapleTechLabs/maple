@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The add-source dialog's PlanetScale step: the organization the org has connected, added with one
  * click. Nothing is typed: the connection already holds the authorization.

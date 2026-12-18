@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The investigations list's first-run hero, its empty states and the triage budget notice. */
 import { TextLink } from "@maple/views/kit/TextLink"
 import type { AiCardGate } from "@maple/domain/billing"

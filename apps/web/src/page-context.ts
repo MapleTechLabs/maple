@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * What a page gets from the root (the page context, the media flags, the open rail) and what it
  * asks of it (`PageRequest`: navigation, toasts, pins, the shell's reads).

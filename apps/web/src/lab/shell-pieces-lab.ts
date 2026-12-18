@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The native shell's pieces in each of their states, for the labs that showed the Foldkit shell's:
  * `/lab/trial-banners`, `/lab/onboarding-checklist` and `/lab/shell`'s on-call pill.

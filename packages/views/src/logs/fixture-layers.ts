@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The log queries on fixture data, for parity tests, scene tests and lab entries in both apps.
  * Each read answers with what `answers` gives it, `"never"` (still loading) or `"fail"`.

@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
 import { Typography } from "@maple/views/kit/Typography"

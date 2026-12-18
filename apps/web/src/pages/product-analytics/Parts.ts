@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What the three tabs share: their state, control bar, empty panel and the step inputs' suggestions. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

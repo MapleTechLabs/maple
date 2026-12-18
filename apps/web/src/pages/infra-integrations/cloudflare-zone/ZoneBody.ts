@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The zone page's parts from its props, Model and reads: header, controls, rail and the active tab. */
 import type { Html } from "effect/ui/html"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"

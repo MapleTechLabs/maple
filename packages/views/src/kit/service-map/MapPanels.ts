@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Message, type Model } from "../../service-map/xyflow/canvas"
 import type { MiniMapNode } from "../../service-map/map/panels"
 import { Number as Num, Array as Arr } from "effect"

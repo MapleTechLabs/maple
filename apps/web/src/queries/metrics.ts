@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The metrics explorer's reads: the resolved window, the catalog and table list, the type counts and
  * the grid's sparklines. Each warehouse read goes through the app's query cache, so a hovered link warms it.

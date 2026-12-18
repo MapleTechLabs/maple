@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Command } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { writeClipboard } from "@maple/ui/lib/clipboard"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Detections page on fixture data, for its tests and lab entries: no API, no writes. */
 import { AuditTrailPersistenceError, type AuditDetectionListResponse } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

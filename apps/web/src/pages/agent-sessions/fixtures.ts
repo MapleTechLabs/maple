@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The agent sessions pages on fixture data, for their tests and lab entries: no API, no writes. */
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option, Schema, Stream } from "effect"

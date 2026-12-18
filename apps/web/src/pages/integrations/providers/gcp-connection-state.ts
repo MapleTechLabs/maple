@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * What a Google Cloud connection needs said about it, as `view-gcp-connection`: its issues worst
  * first, each capability's state in a few words, and its feature switches. A failure reads in the

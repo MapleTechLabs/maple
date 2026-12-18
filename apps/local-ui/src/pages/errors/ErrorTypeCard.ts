@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One error type's card on the Local errors page: the header toggles a panel of its most recently
  * errored traces, read while the card is open. The card owns its open state and that read.

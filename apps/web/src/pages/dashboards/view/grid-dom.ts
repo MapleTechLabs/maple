@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The grid's DOM side: presses and keys on its grips and resize corners (one Mount per grid), and a
  * gesture's window listeners with the per-frame pointer step. As the Foldkit view's, with neutral events.

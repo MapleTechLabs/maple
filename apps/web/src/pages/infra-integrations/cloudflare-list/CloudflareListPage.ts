@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/cloudflare`: zones, Workers and queues, or why there are none yet. */
 import { Component, Subscription } from "effect/ui"
 import { ErrorState } from "@maple/views/kit/ErrorState"

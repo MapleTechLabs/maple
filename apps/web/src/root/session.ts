@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * What the native root derives from its session (pure): the page context, the shell's Clerk inputs,
  * the onboarding inputs and screen key, the plan and region gates, and the redirects that run before

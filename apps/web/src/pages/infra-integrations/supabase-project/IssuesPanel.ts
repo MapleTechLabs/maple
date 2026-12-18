@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** "Errors and warnings": the project's recurring WARN+ log messages. */
 import type { Html } from "effect/ui/html"
 import type { SupabaseLogIssue, SupabaseLogIssuesResponse } from "@maple/domain/http"

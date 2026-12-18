@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // `/service-map` drawn: Reload keeps the laid-out map on screen and reuses its nodes and edges
 // while the new answer is read.
 import { toLoadFailure } from "@maple/views/data/load-failure"

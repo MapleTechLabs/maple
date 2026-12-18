@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The share dialog: who can open the board, its link and expiry, and what viewers cannot see. */
 import type { DashboardDocument } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"

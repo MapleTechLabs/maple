@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Overview tab (Effect UI), as the Foldkit source page's `view-overview`. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

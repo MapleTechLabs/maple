@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Warehouse reads for native pages. A `@maple/web-data/warehouse/*` query function already compiles
  * its request and joins the app's one execute-batch window (`WarehouseExecutor`, in `Resources`), so

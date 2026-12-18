@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The investigation page's view: loading, missing, stalled, or the investigation and its tabs. */
 import type { AiCardGate } from "@maple/domain/billing"
 import type { V2Investigation } from "@maple/domain/http/v2"

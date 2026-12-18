@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The golden signals: the four charts the dashboard's service page opens with (latency,
  * throughput, Apdex, error rate), from the service's entry spans.

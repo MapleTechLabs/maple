@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The metrics explorer on fixture data, for its tests and lab entries: no API, no writes. */
 import { setupPromptFixture } from "../../kit/setup-prompt-fixtures"
 import type { SavedView } from "../../kit/saved-views/model"

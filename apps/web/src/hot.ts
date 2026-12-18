@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Dev only: keeps native pages' state across Vite reloads. An edit with no HMR boundary is a full
  * reload; just before it, Effect UI's hot hook writes each mounted root's Model and

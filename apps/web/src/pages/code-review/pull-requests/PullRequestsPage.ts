@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/pull-requests`: every reviewed pull request in a window, sortable and searchable. */
 import { type CodeReviewListResponse, VcsRepositoryId } from "@maple/domain/http"
 import { Component, Subscription } from "effect/ui"

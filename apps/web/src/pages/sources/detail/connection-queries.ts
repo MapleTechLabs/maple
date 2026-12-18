@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The integration status reads a source's Connection declares: the header reads every one (its
  * Connect follows the integration's overview); the card only Cloudflare's, for its disconnect key.

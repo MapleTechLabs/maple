@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import "../../service-map/xyflow/react-flow.css"
 import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"

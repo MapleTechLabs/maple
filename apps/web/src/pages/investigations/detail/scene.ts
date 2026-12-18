@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The investigation page's test steps: entered, synced, its writes' toasts and navigations. */
 import type { V2Investigation } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"

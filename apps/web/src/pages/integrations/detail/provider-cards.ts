@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Each integration provider's card, by module id (every chat connector shares `chat`), and the
  * layers their writes need. Adding a provider is its module plus one line here.

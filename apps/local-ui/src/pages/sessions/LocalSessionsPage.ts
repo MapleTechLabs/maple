@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/sessions` in Maple Local: browser sessions as cards over a filter rail, with Local's range,
  * Refresh and setup guide. Its Model, messages and reads are in `def.ts`.

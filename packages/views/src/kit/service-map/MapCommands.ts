@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Command } from "effect/ui"
 import { Array as Arr, Duration, Effect, Option, Record as Rec, Schema } from "effect"
 import { DEFAULT_LAYOUT_CONFIG } from "../../service-map/graph/service-map-utils"

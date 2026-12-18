@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The rule's diagnosis: why it is (or is not) alerting, as steps with evidence and fixes. */
 import type {
 	AlertCheckDocument,

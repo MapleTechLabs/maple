@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/agent-sessions/tools/$tool`: one tool's calls, failures and sessions, and an error group in full. */
 import { Command, Component, Subscription } from "effect/ui"
 import { Html, HtmlSubscription } from "effect/ui/html"

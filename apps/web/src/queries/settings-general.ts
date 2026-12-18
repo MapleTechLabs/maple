@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The General tab's reads: the active Clerk organization and its admins. */
 import { MapleRegion, organizationHomeRegion } from "@maple/domain/organization-regions"
 import { Query } from "effect/ui"

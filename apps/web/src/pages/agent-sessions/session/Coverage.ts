@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Overview's Captured line: which signals the session's instrumentation recorded. */
 import type { Html } from "effect/ui/html"
 import type { SessionCoverage, SessionCoverageSignal } from "@maple/agent-sessions"

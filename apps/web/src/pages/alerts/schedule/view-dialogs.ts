@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The calendar feed section, and the page's three dialogs: add override, delete it, and the feed's question. */
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { View } from "effect/ui"

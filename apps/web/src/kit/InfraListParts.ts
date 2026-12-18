@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * An infra list page's parts (Effect UI), as `page/infra/kit/fleet-band`, `page-parts` and
  * `page/kit/view-tabs`: the fleet band with its scope cells, the search toolbar, the setup empty

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** An anomaly rule's incident: the detector's evidence in place of the rule's chart. */
 import type { AnomalyIncidentId } from "@maple/domain/http"
 import type { V2AnomalyIncident, V2AnomalyIncidentTimeseries } from "@maple/domain/http/v2"

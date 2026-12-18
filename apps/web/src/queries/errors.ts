@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The errors hub's reads: the day window, the totals, the sidebar's facets, the issue pages, the
  * rows' volume and trend, and the investigations joined onto them.

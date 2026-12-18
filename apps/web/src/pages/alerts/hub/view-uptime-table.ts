@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Uptime section's table: each monitor's row, its menu, and the namespace groups. */
 import { type H, RECENT_SLOTS, ROW_GRID, toolbar, uptimeEmptyState, WIDE_ONLY } from "./view-uptime"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Prometheus and WarpStream's flow steps (Effect UI), as `page/integrations/view-flow-prometheus`:
  * the endpoint form and its probe, naming the target, and Go live's checks.

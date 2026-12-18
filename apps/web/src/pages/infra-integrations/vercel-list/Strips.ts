@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `VercelOverviewStrips` (Effect UI): requests, 5xx rate, cache hits and function p95 on one time
  * axis, with the team's production deploys marked on every strip.

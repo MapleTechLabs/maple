@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Maple's view of a setup as it happens, as `view-gcp-configure-status`: a row per capability set up
  * or removed, ticked as the script reports or, without it, as data arrives; and the finished setup.

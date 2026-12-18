@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Vercel project page's dependencies, Speed Insights and Web Analytics sections (Effect UI), as
  * `page/infra-integrations/vercel/sections`.

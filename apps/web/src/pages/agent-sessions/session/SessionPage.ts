@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/agent-sessions/$sessionId`: one session's Overview, Traces, Flow and Transcript views. */
 import { Command, Component, Subscription } from "effect/ui"
 import { Html, HtmlSubscription } from "effect/ui/html"

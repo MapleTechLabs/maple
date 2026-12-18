@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The self-hosted sign-in form's messages, and the login that answers with them. */
 import { Command, UiSchema } from "effect/ui"
 import { Effect, Redacted, Schema } from "effect"

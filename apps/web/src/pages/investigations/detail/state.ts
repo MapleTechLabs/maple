@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The investigation page's Model and the values its update and view read off it. */
 import { makeChatSessionId } from "@maple/domain/chat-session"
 import { InvestigationId } from "@maple/domain/http"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The 3D viewport through the page's update, as the Foldkit `scene3d` scene tests drove it: its
 // view state, picking, and Customize's world load and saves.
 import { ApplyWorldOpsResponse, WorldConflictError, type WorldEntityRecord } from "@maple/domain/http"

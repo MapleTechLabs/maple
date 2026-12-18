@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Evidence tab, its trace chips, the audit trail under the finding and the follow-up button. */
 import type { V2Investigation } from "@maple/domain/http/v2"
 import type { View } from "effect/ui"

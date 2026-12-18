@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** On-call reads: a schedule, its overrides, the org's members and the browser's zone. */
 import { OnCallScheduleId } from "@maple/domain/http"
 import { V2OnCallOverride, V2OnCallSchedule, V2OnCallShifts } from "@maple/domain/http/v2"

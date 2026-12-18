@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab: the page's fields behind a save bar, Publish now, the break-glass token, delete. */
 import { StatusPageAutoIncidents } from "@maple/domain"
 import type {

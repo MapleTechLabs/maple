@@ -1,6 +1,4 @@
 // Signal presence: which telemetry signals the org has sent.
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Query } from "effect/ui"
 import { Number as Num, Clock, DateTime, Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
 import { LoadFailure, settled, toLoadFailure } from "@maple/views/data/load-failure"

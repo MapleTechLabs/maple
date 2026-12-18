@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The alert incident, rule and hub pages' reads: an incident's deliveries, activity, escalation and
  * investigation, a rule's preview and recorded checks, the org's silences, SLOs and monitors, and

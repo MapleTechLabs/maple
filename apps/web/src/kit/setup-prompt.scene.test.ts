@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The empty state's setup prompt: the key it reads, what shows without one, and the compact copy
 // (the agent prompt is its own component, as on the Connect panel).
 import type { V2OnboardingAgentRun } from "@maple/domain/http/v2"

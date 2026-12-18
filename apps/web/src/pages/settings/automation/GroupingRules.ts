@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Settings > Automation's "Error grouping rules": one card per rule, its kind and patterns, then
  * Save. A refused save puts each problem under the rule it names.

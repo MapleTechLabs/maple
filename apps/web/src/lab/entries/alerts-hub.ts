@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HUB_STATES } from "../../pages/alerts/hub/states"
 import { hubNativeLab } from "../hub-native-lab"
 

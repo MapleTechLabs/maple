@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** A compact toolbar select that shows its label before the value (Effect UI), shared by the list toolbars. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

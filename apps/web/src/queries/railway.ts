@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Railway pages' warehouse reads: the services in a window and one service's buckets. The
  * integration status is `RailwayStatus` (`./integrations`), shared with the hub.

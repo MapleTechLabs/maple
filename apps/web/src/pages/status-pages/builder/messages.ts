@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The new page builder's messages, and the Commands that answer with them. */
 import { Command, UiSchema } from "effect/ui"
 import {

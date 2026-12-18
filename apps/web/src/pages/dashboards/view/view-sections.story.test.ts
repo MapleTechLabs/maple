@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Dashboard groups, ported from the Foldkit sections scene test: moves across groups, the viewer's
 // collapse and tab in the URL, renames, the group's own picker, and what each structural edit writes.
 import { DashboardDocument, ROOT_CONTAINER_KEY } from "@maple/domain/http"

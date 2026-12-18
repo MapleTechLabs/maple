@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The command dialog that links the anomaly to an error issue: a search over the service's issues. */
 import type { AnomalyIncidentDocument, ErrorIssueDocument } from "@maple/domain/http"
 import { ErrorIssueId } from "@maple/domain/http"

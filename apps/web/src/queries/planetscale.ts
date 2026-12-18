@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The PlanetScale pages' warehouse reads: each database's stats in a window. The status and the
  * inventory are `PlanetscaleStatus` and `PlanetscaleDatabases` (`./integrations`), shared with the hub.

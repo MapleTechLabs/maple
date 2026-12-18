@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `VercelConfigure`, as `view-vercel-configure`: the one place the connection is configured
  * (connect, its settings, a new token), as steps in one dialog, and "Forward less from Vercel?"

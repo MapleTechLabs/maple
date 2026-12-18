@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The template gallery's update: the URL owns the selection; the preview arms after a short wait. */
 import * as Policy from "@maple/domain/policy"
 import { Number as Num, String as Str } from "effect"

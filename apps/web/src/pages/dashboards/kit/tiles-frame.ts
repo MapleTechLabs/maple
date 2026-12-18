@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { FrameOptions } from "./tile-shell"
 import type { TileContext, TileWidget } from "./tiles"
 import { interpolateDisplayText } from "@maple/query-client"

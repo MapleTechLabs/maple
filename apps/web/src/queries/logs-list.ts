@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/logs`' own reads: its resolved window and the advanced filter's `resource.*` keys. */
 import { Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"

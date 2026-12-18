@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The alert flow editor's Model: the draft and what the viewer did; fetched lists live in its queries. */
 import { AlertFlowGraph, AlertFlowMode, AlertFlowNode, AlertFlowPosition } from "@maple/domain/alert-flows"
 import { V2AlertFlow, V2AlertFlowBacktest, V2AlertFlowValidation } from "@maple/domain/http/v2"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What the error issue page shows, as the Foldkit page's view tests held it: the stats' trend
 // lines, what an analyst is and is not offered, the stack trace's toggles, and the helpers the
 // occurrences table, the rail and the attach dialog read.

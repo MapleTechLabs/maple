@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/sessions/<id>` in Maple Local: one browser session's hero, stats, client, correlated traces
  * and event transcript. Its Model, messages and reads are in `def.ts`.

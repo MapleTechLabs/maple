@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** "After it fires": resolving, reminders, and alerting on no data. */
 import { ruleFormIsGrouped } from "@maple/web-data/alerts/form-utils"
 import { Label } from "@maple/views/kit/Label"

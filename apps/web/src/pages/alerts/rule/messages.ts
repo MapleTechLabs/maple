@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The rule page's messages, and the writes and one-off reads that answer with them. */
 import { AlertCheckDocument, AlertRuleId, IsoDateTimeString } from "@maple/domain/http"
 import { V2AlertSilence, V2InvestigationCreateParams } from "@maple/domain/http/v2"

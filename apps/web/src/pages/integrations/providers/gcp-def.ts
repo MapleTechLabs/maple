@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Google Cloud card's component definition (props, model, messages, queries) and the step
  * helpers its update shares: the wizard patched, opened, moved to Method, and a save sent.

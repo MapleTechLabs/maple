@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The side sheet: one incident or maintenance with its actions and updates, or Add monitors. */
 import type { StatusPageIncidentImpact } from "@maple/domain"
 import type { V2StatusPageIncident } from "@maple/domain/http/v2"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One tile of the open board: it reads its own planned request (and a stat's sparkline series),
  * and keeps its chart's interaction state, its table sort and its error details. The page plans

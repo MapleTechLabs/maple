@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Billing tab's writes, its checkout-return wait and the reads it asks for again. */
 import { Command } from "effect/ui"
 import { OrgId } from "@maple/domain"

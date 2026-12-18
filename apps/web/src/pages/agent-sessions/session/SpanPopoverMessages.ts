@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The span popover's Messages tab; its open and raw state lives in `openRows` under the popover's prefix. */
 import type { Html } from "effect/ui/html"
 import type { AiSessionSpan } from "@maple/domain/http"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The alert flow editor's messages, and the Commands that answer with them: writes, checks, layout, focus. */
 import { parseEdge } from "@maple/alerting-core/flows"
 import {

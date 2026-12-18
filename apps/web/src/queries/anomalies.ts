@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** One anomaly incident, its signal series and the error issues it can link to, as queries. */
 import { AnomalyIncidentId, ErrorIssueId } from "@maple/domain/http"
 import { V2AnomalyIncident, V2AnomalyIncidentTimeseries, V2ErrorIssue } from "@maple/domain/http/v2"

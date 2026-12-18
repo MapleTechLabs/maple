@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Vercel project page's Story and HtmlScene set-up, shared by its story tests. */
 import { Component } from "effect/ui"
 import { HtmlScene } from "effect/ui/html/testing"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Inbox's sections below the open incidents: what fired, the blind spots and each rule's headroom. */
 import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"

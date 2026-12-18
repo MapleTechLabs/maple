@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/service-map`'s messages, and the Commands that answer with them. */
 import { DeploymentsTag } from "../../queries/deployments"
 import { Command, Component, UiSchema } from "effect/ui"

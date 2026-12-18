@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Where a billing cycle's AI credits went: totals, each surface and model, and code review by
  * repository and pull request, for the AI credits page.

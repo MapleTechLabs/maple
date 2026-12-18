@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Reads of a query outside a watch: a hovered link's preload and a read another read or a Command
  * makes. Each goes through the app's one Effect UI query cache (the root runtime's), so the page that

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** One row of the Local traces list, and the list's toolbar with its span-scope banner. */
 import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatDuration, formatNumber } from "@maple/ui/lib/format"

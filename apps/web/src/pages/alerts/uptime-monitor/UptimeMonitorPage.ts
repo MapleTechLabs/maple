@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/uptime/$monitorId`: one monitor's figures, charts, checks and setup. */
 import { Component } from "effect/ui"
 import { ErrorState } from "@maple/views/kit/ErrorState"

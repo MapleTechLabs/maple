@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Local services page, as the Foldkit `page/services/services.scene.test.ts` drove it: one
 // catalog read unfiltered, a second for the facets under a filter, a facet click in the hash,
 // and presence on an empty catalog.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The steps' behaviour, ported from the Foldkit scene tests (`quick-start-region`, `-trail`, `-team`).
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"

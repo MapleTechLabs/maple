@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The AWS card's disconnect and its stacks, modules, a setup a status read verifies, and what each
 // connection's card shows, as the Foldkit card's scene tests had them.
 import { Component } from "effect/ui"

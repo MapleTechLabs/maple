@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The provider's lookups per source, the metric list's services and the board's variable names, for the
 // query panels' where editors.
 import * as AsyncData from "@maple/views/data/async-data"

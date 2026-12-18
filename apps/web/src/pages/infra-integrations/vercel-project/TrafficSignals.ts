@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The traffic tab's top (Effect UI), as the Foldkit project page's `view-traffic`: the
  * deploy-regression callout, which requests the strips count, and the linked strips.

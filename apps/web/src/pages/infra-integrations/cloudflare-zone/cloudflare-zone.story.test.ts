@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What `/infra/cloudflare/$zoneName` asks for and derives, ported from the Foldkit scene tests, and
 // the facets, which only draw inside the filter popover (no baseline holds them).
 import { Component } from "effect/ui"

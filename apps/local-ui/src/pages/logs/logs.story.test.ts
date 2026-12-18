@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Local `/logs`' own behaviour, ported from the Foldkit page's scene tests: the window around the
 // clock, the hash each action writes, Refresh, presence and the sheet. The explorer pieces' own
 // behaviour (rail search box, stream rows and keys, patterns toggle) is tested in

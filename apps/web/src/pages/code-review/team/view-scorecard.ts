@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Team tab's scorecard (Effect UI): everyone next to the team median, or ranked. */
 import type { CodeReviewTeamMember } from "@maple/domain/http"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"

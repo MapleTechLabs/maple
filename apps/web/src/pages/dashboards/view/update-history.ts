@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Version history steps: the panel reads the list per opening; a preview reads its snapshot. */
 import * as Num from "effect/Number"
 import { ShowToast } from "../../../app-requests"

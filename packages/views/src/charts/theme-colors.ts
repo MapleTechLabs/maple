@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { tokenFallback } from "@maple/ui/lib/colors"
 import { Effect, Queue, Schema, Stream, Array as Arr, Record as Rec, String as Str } from "effect"
 import { UiSchema } from "effect/ui"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** "Branches": each branch's value of one measure, the top eight and the rest folded into "Other". */
 import type { Html } from "effect/ui/html"
 import { countLabel, EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"

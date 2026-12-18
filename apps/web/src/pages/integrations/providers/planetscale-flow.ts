@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * PlanetScale in `/sources/new`'s flow (Effect UI), as `planetscale/integration/flow-planetscale`:
  * authorize (and optionally a metrics token), pick the organization and branches, then Go live.

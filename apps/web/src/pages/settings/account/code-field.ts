@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Six digits for an email or TOTP code, as `page/settings/account/code-field`. */
 import type { Html } from "effect/ui/html"
 import { Label } from "@maple/views/kit/Label"

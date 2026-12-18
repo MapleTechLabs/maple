@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { encodeLogKey } from "@maple/views/lib/log-key"
 import { FIXTURE_ERROR_LOG, fixtureLog } from "@maple/views/logs/fixtures"
 import { Component } from "effect/ui"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Deployments page's pieces: the deploy list, a deploy's header, its changes and its wiring. */
 import { DividedList } from "@maple/views/kit/Rule"
 import { parseWarehouseDateTime } from "@maple/query-client"

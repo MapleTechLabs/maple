@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/traces/$traceId`: one trace (`TraceView`). One instance per trace; `spanId`, `view` and `t`
  * arrive as props, and a span or tab picked on the page is written back to the URL in place.

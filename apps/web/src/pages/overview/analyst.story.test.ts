@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The analyst's Overview: its reads, Try again, Reload and a return to the parked page; what it
 // shows for paused checks and an empty error list; and the page choosing it by audience.
 import { Component } from "effect/ui"

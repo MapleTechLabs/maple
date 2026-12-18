@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `VercelAiGatewayPanel` (Effect UI), as `page/infra-integrations/vercel/view-parts`: summary,
  * spend and request charts, then usage by model and by project; its empty and loading states.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { RowWarning } from "../../../kit/ChainConnector"
 import { GatedLinkButton, GatedMenuEntries } from "../../../kit/GatedControl"
 import { ListEmpty } from "../../../kit/ListEmpty"

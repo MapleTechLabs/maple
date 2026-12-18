@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Vercel's card state, messages and writes, as `page/infra-integrations/vercel/integration`: the
  * configure dialog (connect, Configure, a new token) as steps, its "Forward less" confirmation, and

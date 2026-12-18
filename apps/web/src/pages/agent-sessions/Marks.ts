@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The agent session pages' small marks (Effect UI): a model's label, the "+N" chip, a failure pill. */
 import { HStack } from "@maple/views/kit/Stack"
 import type { Html } from "effect/ui/html"

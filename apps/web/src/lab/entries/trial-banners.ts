@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { labMount, nativeLab } from "../native-lab"
 import { TrialBannersLab } from "../shell-pieces-lab"
 

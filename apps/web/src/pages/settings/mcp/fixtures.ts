@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The /mcp page on fixture data, for its tests and lab entry: no API, no writes. */
 import type { McpToolCatalogEntry } from "@maple/domain/http"
 import type { V2McpConnection } from "@maple/domain/http/v2"

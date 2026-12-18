@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Every `roles:manage` check the Foldkit role editor made, on the native page: editing, saving,
 // the namespace limit and duplicating a built-in role.
 import * as Policy from "@maple/domain/policy"

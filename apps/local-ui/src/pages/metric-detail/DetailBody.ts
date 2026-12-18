@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Local metric detail page's header row and body: the chart section and the per-service breakdown. */
 import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatNumber, formatValueByUnit } from "@maple/ui/lib/format"

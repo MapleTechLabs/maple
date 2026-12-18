@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The "Add destination" / "Edit destination" dialog (Effect UI), as `page/alerts/destination`:
  * pick a provider (or a linked chat workspace, or link one in a popup), fill its connection, and

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Renders an Effect UI view or component to normalised HTML for tests. Test-only.
  */

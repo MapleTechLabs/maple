@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import { AlertIncidentId, AlertRuleId } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes, V2AlertIncident } from "@maple/domain/http/v2"

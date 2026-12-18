@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Group steps: view state rides the URL with replace; every structural change is one write. */
 import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import {

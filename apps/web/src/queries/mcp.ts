@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The MCP hub's reads: the resolved window, the server list, a server's overview, one tool, a
  * server's sessions and one session; a hovered link warms the one it opens.

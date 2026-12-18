@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The AI tab's reads: the org's OpenRouter key standing and its auto-triage settings. */
 import { Query } from "effect/ui"
 import { AiTriageSettingsDocument, OpenRouterKeyDocument } from "@maple/domain/http"

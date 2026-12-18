@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The session page's reads, drain and URL steps, as the Foldkit `session.scene` test checked them.
 import { Story } from "effect/ui/testing"
 import { AiSessionSpanCursor } from "@maple/domain/http"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The alert flow editor's steps and requests (Story), as the Foldkit editor's update tests held them.
 import { parseEdge } from "@maple/alerting-core/flows"
 import type { AlertFlowNode } from "@maple/domain/alert-flows"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The rule editor's steps as plain functions over its Model and the reads that answered: the
  * update runs them, and the tests and lab fold them to seed a state.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Vercel's card view, as `view-vercel`: not connected, or the connection itself (what Maple
  * receives, from which projects, with which token), and the disconnect confirmation. Traffic numbers

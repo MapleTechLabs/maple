@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The two channels between a page and the root. The `Outbox` carries what the page reports (its
  * requests, its `PageRequest`s and its chrome); the `Inbox` carries what the root tells the page

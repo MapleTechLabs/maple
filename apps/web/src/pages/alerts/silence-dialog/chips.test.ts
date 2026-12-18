@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { describe, expect, it } from "vitest"
 import { nextChips, SILENCE_ENTRY } from "./SilenceDialog"
 

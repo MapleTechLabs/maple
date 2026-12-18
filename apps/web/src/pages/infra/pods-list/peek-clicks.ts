@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A plain click on a pod row peeks instead of following its link; a modified or middle click still
  * navigates. The listener prevents the click and reports the row's `data-peek-key` (`podKey`).

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** "Embed chart": the chart's public link, an iframe snippet, and the link's URL options. */
 import type { DashboardDocument } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"

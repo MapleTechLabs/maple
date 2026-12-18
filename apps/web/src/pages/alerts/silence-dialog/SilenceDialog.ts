@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The "Silence notifications" side panel (Effect UI), as `page/alerts/silence-dialog`: what it
  * covers, for how long and why. The opener keys it per opening, holds `open`, and hears `Closed`,

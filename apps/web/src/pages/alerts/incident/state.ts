@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The incident page's state read off its props, Model and live rows, shared by its update and view. */
 import type { AlertIncidentDocument } from "@maple/domain/http"
 import type { V2AlertIncidentEvent } from "@maple/domain/http/v2"

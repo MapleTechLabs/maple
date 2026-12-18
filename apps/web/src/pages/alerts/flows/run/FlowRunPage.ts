@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/flows/runs/:runId`: one run's steps, in order, and the context its branches read. */
 import type { V2AlertFlow, V2AlertFlowRun } from "@maple/domain/http/v2"
 import { Component, UiSchema } from "effect/ui"

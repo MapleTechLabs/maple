@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The loaded error issue page: its header, the tab's body, the rail and the dialogs. */
 import type { ErrorIssueDetailResponse } from "@maple/domain/http"
 import { Mount } from "effect/ui"

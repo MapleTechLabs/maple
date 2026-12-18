@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 // The app tooltip (Effect UI): one host serves every `tooltipTrigger` on the page, as the Foldkit
 // host's scene tests (`../ui/tooltip-host.scene.test.ts`) check it.
 import { HtmlScene } from "effect/ui/html/testing"

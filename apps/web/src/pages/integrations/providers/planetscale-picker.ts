@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * PlanetScale's Edit data dialog, as `view-planetscale-picker`: the organizations the grant covers,
  * one to pick, and the include and exclude globs with how many inventory branches they keep.

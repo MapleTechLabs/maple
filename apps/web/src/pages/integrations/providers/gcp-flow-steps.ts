@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Google Cloud's Connect and Choose data steps (Effect UI), as `view-flow-gcp`: the scope by ID and
  * how to apply the setup, then what to collect and the create. Go live is `gcp-flow-view`.

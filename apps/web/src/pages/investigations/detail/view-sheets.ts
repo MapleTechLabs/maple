@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The proposed action's sheet: from the canvas (`?action=`) or from a thread's report card (local
  * state). The whole action, the diagnosis behind it and its evidence.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The code audit's marks and states (Effect UI), as the rest of `page/security/kit/parts`. */
 import type { SecurityAuditRunStatus } from "@maple/domain/security-audit"
 import type { View } from "effect/ui"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Post incident and Post update: write it, then review how it reads and what it changes on the
  * page before it goes out. Edit details opens on its own, or over Post update.

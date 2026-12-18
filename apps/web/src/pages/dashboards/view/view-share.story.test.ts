@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Share and embed links, ported from the Foldkit share scene test.
 import { Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"

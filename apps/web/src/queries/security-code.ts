@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The code security audit's reads, keyed by org: targets, runs, findings, one run, the settings. */
 import {
 	SECURITY_AUDIT_EVENTS_DEFAULT_LIMIT,

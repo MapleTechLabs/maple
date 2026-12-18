@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * What an AWS connection collects, as `view-aws`'s feature list and `view-aws-choose`: the metric
  * stream with its Edit data panel (regions and services), then each module the org is offered.

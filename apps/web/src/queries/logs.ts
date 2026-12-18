@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** One log by its key, for `/logs/$logId`, through the app's query cache. */
 import { Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"

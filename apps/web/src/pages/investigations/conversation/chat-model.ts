@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The chat's state and messages: one investigation thread (history, the live tail, the composer,
  * approvals, markdown parses). The page holds the Model and folds the messages with `chatUpdate`,

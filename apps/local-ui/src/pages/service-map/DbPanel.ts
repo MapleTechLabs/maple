@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The side panel for a selected database node on Local's service map, on the panel kit. */
 import type { Html } from "effect/ui/html"
 import { formatRate } from "@maple/ui/lib/format"

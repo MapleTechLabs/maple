@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The rule page's view: loading, unavailable, not found, or the rule's tabs with the silence dialog. */
 import * as Policy from "@maple/domain/policy"
 import type { Html } from "effect/ui/html"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/create`: a new rule, a template, a chart's prefill, or `?ruleId=` to edit one. */
 import { Component } from "effect/ui"
 import { appRequestsLayer } from "../../../app-requests"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/ci`: props, Model, messages, reads, and the Commands that answer. */
 import { CodeReviewCiQuery, CodeReviewCiRunsQuery } from "@maple/domain/http"
 import { Command, UiSchema } from "effect/ui"

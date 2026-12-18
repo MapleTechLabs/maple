@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The connect flow's sticky footer (Effect UI), as `page/sources/new/view-footer`: Back on the left,
  * the step's hint and its actions on the right. The page and the drawer's sheet panel pad it into place.

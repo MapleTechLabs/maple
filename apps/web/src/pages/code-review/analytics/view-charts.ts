@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Analytics tab's chart cards (Effect UI): pull requests reviewed, and issues caught by severity. */
 import type { CodeReviewAnalytics } from "@maple/domain/http"
 import type * as Chart from "@maple/views/charts/chart"

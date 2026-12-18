@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { resourceKind, resourceName, type ResourceKind } from "../../kit/deployment-resources"
 import { ResourceKindLabel } from "../../kit/ResourceKindLabel"
 import { severityLevel } from "../infra/kit/format"

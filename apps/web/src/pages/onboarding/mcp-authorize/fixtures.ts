@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The MCP consent screen over fake requests, for the lab: nothing is approved and the lab stays put. */
 import { Component } from "effect/ui"
 import { Effect } from "effect"

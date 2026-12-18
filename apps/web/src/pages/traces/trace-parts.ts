@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The trace page's pieces: header, anatomy strip, error callout, product events and the states. */
 import type { Html } from "effect/ui/html"
 import { parseWarehouseDateTime } from "@maple/query-client/datetime"

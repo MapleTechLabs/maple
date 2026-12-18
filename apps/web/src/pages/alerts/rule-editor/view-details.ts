@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** "Name": the name with a one-click suggestion, tags, and notes behind a button. */
 import { cn } from "@maple/ui/lib/utils"
 import { BareInput } from "@maple/views/kit/BareInput"

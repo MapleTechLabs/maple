@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One tile of a shared board: it measures itself for the page's batched fetch and keeps its chart's
  * interaction state and its table sort. The answer comes down from the page, which sends tiles in

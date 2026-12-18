@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/status-pages`: every status page of the org, one card each; the builder's on-ramp when there is none. */
 import { StatusPageId } from "@maple/domain"
 import * as Policy from "@maple/domain/policy"

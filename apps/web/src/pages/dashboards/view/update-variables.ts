@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Variable steps. A picked or typed value rides `var-<name>` in the URL (replace), so a view is
  * shareable; the tiles re-plan from the new props. A query variable's options land in the Model.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The infra detail pages' header and rail pieces (Effect UI), as `page/infra/kit/hero-chip`,
  * `page-parts`' `pageHeroParts` and `resource-attributes`.

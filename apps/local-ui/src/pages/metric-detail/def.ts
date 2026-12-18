@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Local metric detail page's Model, messages and reads (`LocalMetricDetailPage.ts` draws it):
  * one metric's entry, then its series by service and its per-service breakdown.

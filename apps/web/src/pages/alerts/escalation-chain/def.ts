@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The escalation chain editor's component: props, Model, reads, and what is derived from them. */
 import type { EscalationChainId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

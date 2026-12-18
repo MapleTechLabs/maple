@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // GitHub's card: audit categories, refresh, tracked branch changes and the backfill poll, repository
 // deletes, the 3 s status poll and the 10 s window after a branch change.
 import { Component } from "effect/ui"

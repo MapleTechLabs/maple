@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Shared steps for the editor's story and scene tests: entering the page on fixture reads (as the
  * Foldkit scene tests' `loaded` did), reading what it issued, and drawing a Model.

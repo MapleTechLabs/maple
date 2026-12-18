@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage, type NativePageSpec } from "../../../island"
 import type { InfraSurfaceLiteral } from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"

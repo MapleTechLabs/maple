@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { V2DataSource, V2DataSourceTestResult } from "@maple/domain/http/v2"
 import { Number as Num, Array as Arr, Option } from "effect"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"

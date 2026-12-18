@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** GitHub's Choose data and Go live steps in `/sources/new` (Effect UI), as `view-flow-github`. */
 import type { GithubIntegrationStatus, GithubRepoSummary } from "@maple/domain/http"
 import { countLabel, EMPTY_VALUE } from "@maple/ui/lib/format"

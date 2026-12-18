@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * PlanetScale's card view, as `view-planetscale`: the connection header with Reconnect, Edit data and
  * Disconnect, metrics health once live (Go live's checklist until then), webhook health, the feature

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Local metrics page, as the Foldkit `page/metrics/metrics.scene.test.ts` drove it: the
 // catalog and the summary in the minute's window, one sparkline batch for the listed metrics, a
 // search that re-keys the catalog, and presence on an empty grid (a service filter included).

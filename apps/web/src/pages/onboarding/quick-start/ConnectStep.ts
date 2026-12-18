@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The connect step (providers, the SDK guide with the agent hand-off, the test trace) and its preview
  * of what has reached Maple so far. As `page/onboarding/quick-start-view`'s `connectStep`.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/sources/$sourceId`'s messages, its usage read and the writes its header makes. */
 import { Command, Query, UiSchema } from "effect/ui"
 import { V2SourceUsage } from "@maple/domain/http/v2"

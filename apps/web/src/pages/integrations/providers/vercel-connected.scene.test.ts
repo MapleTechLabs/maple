@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The connected Vercel card: what it shows, the issue fixes, disconnect, the settle re-reads, the
 // header's Sync now, and who may use any of it.
 import { Component } from "effect/ui"

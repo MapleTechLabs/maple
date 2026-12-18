@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The onboarding and auth screens as the native root mounts them, one per screen key
  * (`docs/effect-ui-migration.md`, "Onboarding screens"): each gets the props the table there names,

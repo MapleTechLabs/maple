@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { shortId } from "@maple/ui/lib/ids"
 import type { V2SourceMap } from "@maple/domain/http/v2"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"

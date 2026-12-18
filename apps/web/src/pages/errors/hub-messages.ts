@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The errors hub's messages, and the Commands that answer with them. */
 import { ErrorIssueId, WorkflowState } from "@maple/domain/http"
 import { writeClipboard } from "@maple/ui/lib/clipboard"

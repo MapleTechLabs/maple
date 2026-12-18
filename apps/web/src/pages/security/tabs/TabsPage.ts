@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/security/code` and its tabs (Overview, Findings, Runs) as one Effect UI page per org: a tab
  * change keeps the instance, so the targets, runs and findings one tab read serve the next.

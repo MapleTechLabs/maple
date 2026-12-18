@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `ThresholdScale` (Effect UI), as `page/kit/threshold-scale`: a good / needs-work / poor track split
  * at two thresholds, with a marker at the reading (a Web Vital's p75 against web.dev's thresholds).

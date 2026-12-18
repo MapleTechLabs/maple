@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Select, SelectEvents } from "@maple/views/kit/Select"
 import { SloPublicId } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"

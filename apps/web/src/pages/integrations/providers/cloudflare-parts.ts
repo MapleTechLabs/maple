@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The connected Cloudflare card's smaller parts, as `view-cloudflare-connected` and `../ingest`:
  * the accounts strip, the stat rail, the account-wide banner and the ingest-phase banner.

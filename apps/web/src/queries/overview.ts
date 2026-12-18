@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Overview's reads: the entry clock and stored facets hint, the facets (through the shell's
  * shared probe key), the open anomaly counts (the services list's cache key), the health snapshot,

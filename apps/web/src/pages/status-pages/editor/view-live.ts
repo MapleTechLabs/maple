@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Where the page is read (the header's line, the block on the live screen and in Who can view),
  * and the screen right after Publish: the page is live, where it lives, and what to do next.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The error issue page's init, update, subscriptions and view; tests make it again over a seeded Model. */
 import { ErrorIssuePullRequestId, IssueSeverity } from "@maple/domain/http"
 import { type Component, Subscription } from "effect/ui"

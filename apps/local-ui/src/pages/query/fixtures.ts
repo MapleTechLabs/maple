@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Local query console on fixture data, for its tests: no server, no root. */
 import type { NativePageProps } from "../../context"
 import { testContext } from "../../testing/context"

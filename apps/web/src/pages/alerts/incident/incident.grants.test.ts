@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Acknowledging and resolving need `incidents:respond`, starting an investigation
 // `investigations:run`, silencing `alerts:manage`, and the audit log link `audit_log:read`.
 import { AlertRulePreviewResponse } from "@maple/domain/http"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Cloudflare infra pages' reads: the warehouse usage the ingest phase reads, and the zones,
  * their request series, the Workers and the platform resources. The connection is `CloudflareStatus`

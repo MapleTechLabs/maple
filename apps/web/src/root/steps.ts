@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The native root's update steps (pure): a step is the next Model and the Commands to run. The
  * shell and the toast stack fold their own updates and hand back their work as Effects; the rest

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The connect drawer's frame (Effect UI), as `page/onboarding/quick-start-drawer-view`: a wide right
  * sheet holding the picked platform's `/sources/new` flow (`host: "drawer"`), which draws the sheet's

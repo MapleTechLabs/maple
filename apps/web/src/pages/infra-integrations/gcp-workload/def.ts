@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Google Cloud workload page's props, Model, messages and reads. */
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

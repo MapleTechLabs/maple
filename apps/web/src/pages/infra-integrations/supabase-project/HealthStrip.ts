@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The health strip: six tiles, each value over a line spark of the window and a caption. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

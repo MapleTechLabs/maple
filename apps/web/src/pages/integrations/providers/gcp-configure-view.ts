@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * An existing connection's Edit data and Reconnect in one dialog, as `view-gcp-configure`: the data
  * step, the Method step, then the Set up step for the method; the save confirmation beside it.

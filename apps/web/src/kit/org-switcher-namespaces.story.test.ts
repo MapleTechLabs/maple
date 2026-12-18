@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The sidebar switcher's namespace submenu, ported from the Foldkit shell's clerk switcher handling: a pick
 // pins the namespace (or all of them), and each opening empties the search and asks for the namespaces.
 import { Story } from "effect/ui/testing"

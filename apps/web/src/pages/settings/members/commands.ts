@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Members tab's writes: invitations and removals through clerk-js, role changes through Maple's API. */
 import { Command } from "effect/ui"
 import { UserId } from "@maple/primitives"

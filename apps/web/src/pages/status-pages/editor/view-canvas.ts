@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Live page tab: the page as visitors get it, full width; a click on a component or incident
  * opens it where it is edited. Also the snapshot every smaller preview of a setting renders from.

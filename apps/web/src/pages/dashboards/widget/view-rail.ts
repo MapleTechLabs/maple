@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The "Panel options" rail: the shared fields, then the panel type's own. */
 import type { View } from "effect/ui"
 import { PANEL_TYPES, WIDGET_UNITS } from "@maple/domain/http"

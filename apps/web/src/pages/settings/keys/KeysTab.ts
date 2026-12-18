@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Keys tab: API and MCP keys in one filterable list, the API reference and the roll and revoke flows. */
 import { ApiKeyPublicId } from "@maple/domain/http/v2"
 import { Command } from "effect/ui"

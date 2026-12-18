@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The escalation chain editor's messages, and the writes and focus moves that answer with them. */
 import { EscalationChainId } from "@maple/domain/http"
 import { V2EscalationChainCreateParams } from "@maple/domain/http/v2"

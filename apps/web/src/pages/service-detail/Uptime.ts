@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as AsyncData from "@maple/views/data/async-data"
 import { monitorHref, newMonitorHref, uptimeTabHref } from "../../kit/uptime/commands"
 import { displayStatus, formatShare, targetLine, uptimeShare } from "../../kit/uptime/derive"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/logs`' URL: its search, the href a filter change goes to, and the row links. */
 import { type AttributeFilterEntry, toExactAttributeFilters } from "@maple/views/lib/where-clause-filters"
 import type { LogRecord, LogRowLinks } from "@maple/views/kit/logs/log-row-view"

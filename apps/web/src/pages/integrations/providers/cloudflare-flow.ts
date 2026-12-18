@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Cloudflare in `/sources/new`'s flow (Effect UI), as `cloudflare/integration/flow-cloudflare` and
  * `view-flow-cloudflare`: approve on Cloudflare's consent screen, switch on what to collect, then

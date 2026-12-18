@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The custom domain under Basic settings, as the Foldkit editor's scene tests drove it. Each DNS
 // value's copy button is a child component; the `basic-domain-pending` parity baseline holds them.
 import { Component } from "effect/ui"

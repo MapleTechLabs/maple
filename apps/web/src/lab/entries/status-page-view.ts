@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Effect, Option } from "effect"
 import { defineNativePage } from "../../island"
 import { statusPageViewSpec } from "../../pages/status-pages/viewer"

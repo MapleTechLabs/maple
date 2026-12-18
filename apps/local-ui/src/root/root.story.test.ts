@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Local's root, ported from the Foldkit root's update tests (`update-page.test.ts`,
 // `shell/mobile.test.ts`): the probe and the signed-out redirect, refresh in place, the shared
 // presence read, the pages' navigation requests and the mobile sheet.

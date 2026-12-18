@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Dependencies scene tests, on the Effect UI page (part 2): the matrix, the
 // repositories and advisories tabs, the status filter and the scope switcher.
 import { DependencyFindingId } from "@maple/domain/dependency-scan"
