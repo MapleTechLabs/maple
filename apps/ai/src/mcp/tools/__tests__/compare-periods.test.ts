@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { DateTime, Schema, Array as Arr, String as Str } from "effect"
 import { formatWarehouseDateTime } from "@maple/query-engine"
+import { SourceId } from "@maple/domain/http"
+import { RetentionService } from "@maple/backend/services/retention/RetentionService"
+import { insertTestSource } from "@maple/backend/testing/test-pglite"
 import { DEFAULT_RETENTION_DAYS } from "@maple/domain/retention"
 import { ComparePeriodsOutput } from "@maple/domain/mcp-outputs"
 import { installFakeWarehouse, restoreWarehouse } from "../../__evals__/fake-warehouse"
@@ -156,6 +159,22 @@ describe("compare_periods", () => {
 			expect(markdown(result)).toContain("trace retention")
 			expect(issuedSql).toBe("")
 		}
+	})
+
+	it("keeps the organization limit when one source retains traces for longer", async () => {
+		const { orgId, userId } = rt.tenant
+		const sourceId = Schema.decodeSync(SourceId)(
+			await insertTestSource(rt.testDb, { orgId, platform: "node" }),
+		)
+		const policy = await rt.runtime.runPromise(
+			RetentionService.use((retention) =>
+				retention.setSource(orgId, userId, sourceId, { traces: 365 }),
+			),
+		)
+		expect(policy.readHorizonDays.traces).toBe(365)
+		const result = await call({ around_time: minutesAgo(100 * 24 * 60) })
+		expect(result.isError).toBe(true)
+		expect(markdown(result)).toContain(`${policy.days.traces}-day trace retention`)
 	})
 
 	it("rejects empty windows before computing a rate", async () => {

@@ -9,10 +9,11 @@
 import { Number as Num, Schema } from "effect"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
-import { param, from, fromQuery, fromUnion, unionAll } from "@maple-dev/effect-orm/clickhouse"
+import { param, from, fromQuery, fromUnion, inSubquery, unionAll } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
-import { tracesBaseWhereConditions } from "./query-helpers"
+import { orgIdParam } from "../tables"
+import { tracesBaseWhereConditions, utcHourFloor } from "./query-helpers"
 import { edgeCondition } from "./rollup-splice"
 import { CHNumber } from "../schema"
 import { DateTimeUtcFromWarehouse } from "../../datetime"
@@ -260,6 +261,22 @@ export function serviceVersionsQuery(opts: ServiceDeploymentsOpts) {
 		...versionColumns($),
 		serviceVersion: CH.lit(""),
 	}))
+	// The hourly rollup includes unversioned entry spans. Use it to prune by the traces
+	// sort key (OrgId, ServiceName, ...), even for a fleet mixing revisions and versions.
+	// Include both partial hours here. The exact window and revision check stay below.
+	const missingRevisions = from(Datasources.serviceOverviewHourly)
+		.select(($) => ({ service: $.ServiceName }))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Hour.gte(utcHourFloor("startTime")),
+			$.Hour.lte(utcHourFloor("endTime")),
+			CH.when(opts.serviceName, (name: string) => $.ServiceName.eq(name)),
+			opts.environments !== undefined && opts.environments.length > 0
+				? CH.inList($.DeploymentEnv, opts.environments)
+				: undefined,
+			CH.inList($.CommitSha, PLACEHOLDER_COMMIT_SHAS),
+		])
+		.groupBy("service")
 	const versions = from(Datasources.traces)
 		.select(($) => ({
 			serviceName: $.ServiceName,
@@ -288,6 +305,11 @@ export function serviceVersionsQuery(opts: ServiceDeploymentsOpts) {
 				environments: opts.environments,
 				rootOnly: true,
 			}),
+			// A source can retain raw traces longer than the hourly rollup's 365-day TTL.
+			utcHourFloor("startTime")
+				.lt(CH.rawExpr("toDateTime(today() - INTERVAL 364 DAY)", T.dateTime))
+				.or(inSubquery($.ServiceName, missingRevisions)),
+			CH.has(CH.mapKeys($.ResourceAttributes), CH.lit("service.version")),
 			CH.inList($.ResourceAttributes.get("vcs.ref.head.revision"), PLACEHOLDER_COMMIT_SHAS),
 			CH.notInList($.ResourceAttributes.get("service.version"), PLACEHOLDER_COMMIT_SHAS),
 		])

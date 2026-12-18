@@ -1,8 +1,10 @@
-import { McpInvalidInputError, type McpToolRegistrar } from "./types"
+import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
 import { CH, parseWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
-import { readHorizonDays } from "../lib/read-horizon"
+import { MIN_RETENTION_DAYS } from "@maple/domain/retention"
+import { RetentionService } from "@maple/backend/services/retention/RetentionService"
+import { CurrentMcpTenant } from "../tenant"
 import { withTenantExecutor } from "../lib/query-warehouse"
 import { resolveComparisonWindows, type Period } from "../lib/deploys"
 import {
@@ -64,6 +66,44 @@ const overallOf = (services: ReadonlyMap<string, Row>, seconds: number) => {
 	}
 }
 
+// A single long-lived source can extend the read horizon without retaining the
+// rest of the organization's traffic. Compare against the organization policy.
+const checkTraceRetention = Effect.fnUntraced(function* (
+	windows: { readonly current: Period; readonly previous: Period },
+	aroundTime: boolean,
+) {
+	const now = yield* Clock.currentTimeMillis
+	const cutoff = (days: number) => Num.subtract(now, Num.multiply(days, 86_400_000))
+	const periods = ["current", "previous"] as const
+	const startsBefore = (days: number) => (name: (typeof periods)[number]) =>
+		parseWarehouseDateTime(windows[name].st) < cutoff(days)
+	// Every policy covers recent comparisons. Avoid a policy lookup on the common path.
+	if (!Arr.some(periods, startsBefore(MIN_RETENTION_DAYS))) return
+	const tenant = yield* CurrentMcpTenant
+	const retention = yield* RetentionService
+	const horizon = yield* retention.readHorizon(tenant.orgId)
+	let days = horizon.days.traces
+	if (Arr.contains(horizon.configured, "traces")) {
+		const policy = yield* retention.get(tenant.orgId).pipe(
+			Effect.mapError(
+				() =>
+					new McpQueryError({
+						pipeName: "compare_periods",
+						message: "Could not verify the organization's trace retention. Retry the comparison.",
+					}),
+			),
+		)
+		days = policy.days.traces
+	}
+	const expired = Arr.filter(periods, startsBefore(days))
+	if (expired.length === 0) return
+	const affected = expired.length === 2 ? "Both periods start" : `The ${expired[0]} period starts`
+	return yield* new McpInvalidInputError({
+		message: `${affected} before this organization’s ${days}-day trace retention window. Choose two periods entirely within that window. For older entry span totals, use list_services for each period.`,
+		parameter: aroundTime ? "around_time" : `${expired[0]}_start`,
+	})
+})
+
 export function registerComparePeriodsTool(server: McpToolRegistrar) {
 	server.define({
 		name: "compare_periods",
@@ -107,22 +147,7 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 					parameter: currentSeconds <= 0 ? "current_start" : "previous_start",
 				})
 
-			// A partial window would divide surviving traffic by the full duration and bias the comparison.
-			const horizonDays = yield* readHorizonDays("traces")
-			const now = yield* Clock.currentTimeMillis
-			const cutoff = Num.subtract(now, Num.multiply(horizonDays, 86_400_000))
-			const expired = Arr.filter(
-				["current", "previous"] as const,
-				(name) => parseWarehouseDateTime(windows[name].st) < cutoff,
-			)
-			if (expired.length > 0) {
-				const affected =
-					expired.length === 2 ? "Both periods start" : `The ${expired[0]} period starts`
-				return yield* new McpInvalidInputError({
-					message: `${affected} before this organization’s ${horizonDays}-day trace retention window. Choose two periods entirely within that window. For older entry span totals, use list_services for each period.`,
-					parameter: params.around_time !== undefined ? "around_time" : `${expired[0]}_start`,
-				})
-			}
+			yield* checkTraceRetention(windows, params.around_time !== undefined)
 
 			const rows = yield* withTenantExecutor(
 				Effect.gen(function* () {
@@ -292,7 +317,10 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 					["Service", output.service ?? "all services"],
 					["Environment", output.environment],
 					["HTTP", "Server spans with http.request.method or http.method"],
-					["Traffic rates", "Sampling-weighted per second over each full period"],
+					[
+						"Traffic rates",
+						"Sampling-weighted per second over each full period. Sources with shorter retention may have partial coverage.",
+					],
 					["Errors and P95", "All entry spans (server, consumer and root spans)"],
 				],
 				blocks,

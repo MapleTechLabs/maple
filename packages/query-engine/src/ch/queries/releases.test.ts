@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
-import { releasesListQuery } from "./releases"
+import { releasesListQuery, serviceVersionsQuery } from "./releases"
 import { OrgId } from "@maple/domain"
 
 const baseParams = {
@@ -31,5 +31,22 @@ describe("releasesListQuery", () => {
 		const { sql } = compileUnsafe(releasesListQuery({ serviceName: "api", limit: 50 }), baseParams)
 		expect(sql).toContain("ServiceName = 'api'")
 		expect(sql).toContain("LIMIT 50")
+	})
+})
+
+describe("serviceVersionsQuery", () => {
+	it("limits the raw version lookup to services with missing revisions across both partial hours", () => {
+		const { sql } = compileUnsafe(
+			serviceVersionsQuery({ minutePrecision: true, environments: ["prod"] }),
+			{ ...baseParams, startTime: "2026-01-02 10:17:00", endTime: "2026-01-02 12:05:00" },
+		)
+		expect(sql).toContain("traces.ServiceName IN (SELECT")
+		expect(sql).toContain("service_overview_hourly.OrgId = 'org_1'")
+		expect(sql).toContain("service_overview_hourly.DeploymentEnv IN ('prod')")
+		expect(sql).toContain("service_overview_hourly.CommitSha IN ('', 'unknown', 'N/A')")
+		expect(sql).toContain("Hour >= toStartOfHour(toDateTime('2026-01-02 10:17:00'))")
+		expect(sql).toContain("Hour <= toStartOfHour(toDateTime('2026-01-02 12:05:00'))")
+		expect(sql).toContain("has(mapKeys(traces.ResourceAttributes), 'service.version')")
+		expect(sql).toContain("traces.ResourceAttributes['vcs.ref.head.revision'] IN ('', 'unknown', 'N/A')")
 	})
 })

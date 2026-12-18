@@ -414,7 +414,7 @@ describe("service_deployments", () => {
 		expect(text).toContain("+4.00 pp")
 		expect(text).toContain('`compare_periods around_time="2026-10-01T09:00:00.000Z"')
 		expect(sqlSeen.at(-1)).toContain("service_overview_minutely")
-		expect(sqlSeen.at(-1)).not.toContain("service_overview_hourly")
+		expect(sqlSeen.at(-1)).not.toContain("service_overview_hourly.Hour AS bBucket")
 	})
 
 	it("reports service.version when the service provides no revision", async () => {
@@ -438,7 +438,7 @@ describe("service_deployments", () => {
 		const result = await call("service_deployments", { start_time: "2026-09-10 12:00:00", end_time: END })
 		const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
 		expect(output.lastSeenPrecision).toBe("hour")
-		expect(sqlSeen.at(-1)).toContain("service_overview_hourly")
+		expect(sqlSeen.at(-1)).toContain("service_overview_hourly.Hour AS bBucket")
 	})
 
 	it("reads the hourly tier for a short window older than the minutely retention", async () => {
@@ -448,7 +448,7 @@ describe("service_deployments", () => {
 		})
 		const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
 		expect(output.lastSeenPrecision).toBe("hour")
-		expect(sqlSeen.at(-1)).toContain("service_overview_hourly")
+		expect(sqlSeen.at(-1)).toContain("service_overview_hourly.Hour AS bBucket")
 	})
 
 	it("caps versions per service and environment instead of only globally", async () => {

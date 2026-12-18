@@ -11666,7 +11666,7 @@ SELECT
         LIMIT 500
         FORMAT JSON
 
--- builder:releases:serviceVersionsQuery:hourInterior  [c2fdb88a]
+-- builder:releases:serviceVersionsQuery:hourInterior  [46123857]
 SELECT
           ranked.serviceName AS serviceName,
           ranked.environment AS environment,
@@ -11804,6 +11804,16 @@ SELECT
           AND traces.Timestamp <= '2026-01-03 14:15:00'
           AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) IN ('production')
+          AND (toStartOfHour(toDateTime('2026-01-01 10:30:00')) < toDateTime(today() - INTERVAL 364 DAY) OR traces.ServiceName IN (SELECT
+          service_overview_hourly.ServiceName AS service
+        FROM service_overview_hourly
+        WHERE service_overview_hourly.OrgId = 'org_sql_catalog'
+          AND service_overview_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_overview_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND service_overview_hourly.DeploymentEnv IN ('production')
+          AND service_overview_hourly.CommitSha IN ('', 'unknown', 'N/A')
+        GROUP BY service))
+          AND has(mapKeys(traces.ResourceAttributes), 'service.version')
           AND traces.ResourceAttributes['vcs.ref.head.revision'] IN ('', 'unknown', 'N/A')
           AND traces.ResourceAttributes['service.version'] NOT IN ('', 'unknown', 'N/A')
         GROUP BY serviceName, environment, serviceVersion
@@ -11813,7 +11823,7 @@ SELECT
         LIMIT 500
         FORMAT JSON
 
--- builder:releases:serviceVersionsQuery:minutePrecision  [7adc1a55]
+-- builder:releases:serviceVersionsQuery:minutePrecision  [3ac56a63]
 SELECT
           ranked.serviceName AS serviceName,
           ranked.environment AS environment,
@@ -11928,6 +11938,16 @@ SELECT
           AND traces.Timestamp <= '2026-01-03 14:15:00'
           AND traces.ServiceName = 'api'
           AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND (toStartOfHour(toDateTime('2026-01-01 10:30:00')) < toDateTime(today() - INTERVAL 364 DAY) OR traces.ServiceName IN (SELECT
+          service_overview_hourly.ServiceName AS service
+        FROM service_overview_hourly
+        WHERE service_overview_hourly.OrgId = 'org_sql_catalog'
+          AND service_overview_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_overview_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND service_overview_hourly.ServiceName = 'api'
+          AND service_overview_hourly.CommitSha IN ('', 'unknown', 'N/A')
+        GROUP BY service))
+          AND has(mapKeys(traces.ResourceAttributes), 'service.version')
           AND traces.ResourceAttributes['vcs.ref.head.revision'] IN ('', 'unknown', 'N/A')
           AND traces.ResourceAttributes['service.version'] NOT IN ('', 'unknown', 'N/A')
         GROUP BY serviceName, environment, serviceVersion
