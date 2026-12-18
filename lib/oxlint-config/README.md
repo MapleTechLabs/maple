@@ -49,7 +49,8 @@ oxlint -c .oxlintrc.json --quiet src
 ```
 
 Plugin paths and overrides inside the presets resolve relative to the preset, so they work from
-`node_modules`. Without a copy step you can also vendor the folder; nothing in it imports Maple.
+`node_modules`. To vendor the folder directly from a git checkout, run `bun run build` in
+`lib/oxlint-config` first to emit the compiled `plugins/anti-slop.mjs`; nothing in it imports Maple.
 
 ## Rules we differ from upstream on
 

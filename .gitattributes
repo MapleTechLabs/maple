@@ -1,2 +1,3 @@
 **/__parity__/** linguist-generated=true
 apps/ios/Packages/MapleAPI/Sources/MapleAPI/openapi.json linguist-generated=true
+packages/local-server/src/schema/history/*.sql text eol=lf
