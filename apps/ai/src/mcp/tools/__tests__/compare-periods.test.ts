@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { DateTime, Schema, Array as Arr, String as Str } from "effect"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { formatWarehouseDateTime } from "@maple/query-engine"
-import { SourceId } from "@maple/domain/http"
+import { RetentionPersistenceError, SourceId } from "@maple/domain/http"
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
 import { insertTestSource } from "@maple/backend/testing/test-pglite"
 import { DEFAULT_RETENTION_DAYS } from "@maple/domain/retention"
@@ -183,6 +183,25 @@ describe("compare_periods", () => {
 			expect(markdown(result)).toContain(message)
 			expect(markdown(result)).toContain("trace retention")
 			expect(issuedSql).toBe("")
+		}
+	})
+
+	it("fails closed on an unverified policy only when the comparison needs it", async () => {
+		const retention = await rt.runtime.runPromise(Effect.service(RetentionService))
+		const read = vi
+			.spyOn(retention, "get")
+			.mockReturnValue(Effect.fail(new RetentionPersistenceError({ message: "private detail" })))
+		try {
+			expect((await call(WINDOW)).isError).not.toBe(true)
+			expect(read).not.toHaveBeenCalled()
+			issuedSql = ""
+			const result = await call({ around_time: minutesAgo(10 * 24 * 60) })
+			expect(result.isError).toBe(true)
+			expect(markdown(result)).toContain("Could not verify")
+			expect(markdown(result)).not.toContain("private detail")
+			expect(issuedSql).toBe("")
+		} finally {
+			read.mockRestore()
 		}
 	})
 

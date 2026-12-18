@@ -246,6 +246,8 @@ export const serviceVersionsRowSchema = Schema.Struct({
 	environment: Schema.String,
 	commitSha: Schema.String,
 	serviceVersion: Schema.String,
+	live: CHNumber,
+	comparisonIssue: Schema.Literals(["", "mixed_identifiers", "trace_retention"]),
 	firstSeen: DateTimeUtcFromWarehouse,
 	lastSeen: DateTimeUtcFromWarehouse,
 	spanCount: CHNumber,
@@ -260,6 +262,7 @@ export function serviceVersionsQuery(opts: ServiceDeploymentsOpts) {
 	const commits = fromQuery(commitVersions(opts), "commits").select(($) => ({
 		...versionColumns($),
 		serviceVersion: CH.lit(""),
+		retentionLimited: CH.lit(0),
 	}))
 	// Probe the hourly rollup for entry spans without revisions. With a fixed service
 	// (including since_deploy), only those hours need raw attributes. Across a fleet,
@@ -305,6 +308,12 @@ export function serviceVersionsQuery(opts: ServiceDeploymentsOpts) {
 			p50LatencyMs: CH.rawExpr("quantileTDigest(0.5)(Duration) / 1000000", T.float64),
 			p95LatencyMs: CH.rawExpr("quantileTDigest(0.95)(Duration) / 1000000", T.float64),
 			serviceVersion: $.ResourceAttributes.get("service.version"),
+			// Traces expire by calendar day and stamped source policy. A first observation
+			// on the oldest surviving day may be the tail of an earlier deployment.
+			retentionLimited: CH.rawExpr(
+				"toDate(min(Timestamp)) <= today() - toIntervalDay(min(RetentionDays)) + INTERVAL 1 DAY",
+				T.uint8,
+			),
 		}))
 		.where(($) => [
 			...tracesBaseWhereConditions($, {
@@ -322,13 +331,27 @@ export function serviceVersionsQuery(opts: ServiceDeploymentsOpts) {
 		])
 		.groupBy("serviceName", "environment", "serviceVersion")
 
+	// Resolve these over the full history, before either limit. The revision
+	// rollup has no version labels, so a change of identifier alone cannot
+	// distinguish a new release from a replica reporting fewer attributes.
+	const partition = "OVER (PARTITION BY serviceName, environment)"
 	const ranked = fromUnion(unionAll(commits, versions), "versions").select(($) => ({
 		...versionColumns($),
 		serviceVersion: $.serviceVersion,
+		live: CH.rawExpr(`lastSeen = max(lastSeen) ${partition}`, T.uint8),
+		comparisonIssue: CH.rawExpr(
+			`multiIf(uniqExact(commitSha = '') ${partition} > 1, 'mixed_identifiers', retentionLimited, 'trace_retention', '')`,
+			T.string,
+		),
 		versionRank,
 	}))
 	return fromQuery(ranked, "ranked")
-		.select(($) => ({ ...versionColumns($), serviceVersion: $.serviceVersion }))
+		.select(($) => ({
+			...versionColumns($),
+			serviceVersion: $.serviceVersion,
+			live: $.live,
+			comparisonIssue: $.comparisonIssue,
+		}))
 		.where(($) => [$.versionRank.lte(opts.perServiceLimit ?? DEPLOYMENTS_PER_SERVICE_CAP)])
 		.orderBy(["serviceName", "asc"], ["firstSeen", "desc"])
 		.limit(opts.limit ?? RELEASES_LIST_CAP)

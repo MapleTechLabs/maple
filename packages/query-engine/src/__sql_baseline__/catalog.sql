@@ -11666,7 +11666,7 @@ SELECT
         LIMIT 500
         FORMAT JSON
 
--- builder:releases:serviceVersionsQuery:hourInterior  [46123857]
+-- builder:releases:serviceVersionsQuery:hourInterior  [2bc08eac]
 SELECT
           ranked.serviceName AS serviceName,
           ranked.environment AS environment,
@@ -11677,7 +11677,9 @@ SELECT
           ranked.errorCount AS errorCount,
           ranked.p50LatencyMs AS p50LatencyMs,
           ranked.p95LatencyMs AS p95LatencyMs,
-          ranked.serviceVersion AS serviceVersion
+          ranked.serviceVersion AS serviceVersion,
+          ranked.live AS live,
+          ranked.comparisonIssue AS comparisonIssue
         FROM (SELECT
           versions.serviceName AS serviceName,
           versions.environment AS environment,
@@ -11689,6 +11691,8 @@ SELECT
           versions.p50LatencyMs AS p50LatencyMs,
           versions.p95LatencyMs AS p95LatencyMs,
           versions.serviceVersion AS serviceVersion,
+          lastSeen = max(lastSeen) OVER (PARTITION BY serviceName, environment) AS live,
+          multiIf(uniqExact(commitSha = '') OVER (PARTITION BY serviceName, environment) > 1, 'mixed_identifiers', retentionLimited, 'trace_retention', '') AS comparisonIssue,
           row_number() OVER (PARTITION BY serviceName, environment ORDER BY lastSeen DESC, firstSeen DESC) AS versionRank
         FROM (
 SELECT
@@ -11701,7 +11705,8 @@ SELECT
           commits.errorCount AS errorCount,
           commits.p50LatencyMs AS p50LatencyMs,
           commits.p95LatencyMs AS p95LatencyMs,
-          '' AS serviceVersion
+          '' AS serviceVersion,
+          0 AS retentionLimited
         FROM (SELECT
           service_windows.bServiceName AS serviceName,
           service_windows.bEnvironment AS environment,
@@ -11797,7 +11802,8 @@ SELECT
           countIf(traces.StatusCode = 'Error') AS errorCount,
           quantileTDigest(0.5)(Duration) / 1000000 AS p50LatencyMs,
           quantileTDigest(0.95)(Duration) / 1000000 AS p95LatencyMs,
-          traces.ResourceAttributes['service.version'] AS serviceVersion
+          traces.ResourceAttributes['service.version'] AS serviceVersion,
+          toDate(min(Timestamp)) <= today() - toIntervalDay(min(RetentionDays)) + INTERVAL 1 DAY AS retentionLimited
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= '2026-01-01 10:30:00'
@@ -11823,7 +11829,7 @@ SELECT
         LIMIT 500
         FORMAT JSON
 
--- builder:releases:serviceVersionsQuery:minutePrecision  [0e051ed2]
+-- builder:releases:serviceVersionsQuery:minutePrecision  [6fb745fb]
 SELECT
           ranked.serviceName AS serviceName,
           ranked.environment AS environment,
@@ -11834,7 +11840,9 @@ SELECT
           ranked.errorCount AS errorCount,
           ranked.p50LatencyMs AS p50LatencyMs,
           ranked.p95LatencyMs AS p95LatencyMs,
-          ranked.serviceVersion AS serviceVersion
+          ranked.serviceVersion AS serviceVersion,
+          ranked.live AS live,
+          ranked.comparisonIssue AS comparisonIssue
         FROM (SELECT
           versions.serviceName AS serviceName,
           versions.environment AS environment,
@@ -11846,6 +11854,8 @@ SELECT
           versions.p50LatencyMs AS p50LatencyMs,
           versions.p95LatencyMs AS p95LatencyMs,
           versions.serviceVersion AS serviceVersion,
+          lastSeen = max(lastSeen) OVER (PARTITION BY serviceName, environment) AS live,
+          multiIf(uniqExact(commitSha = '') OVER (PARTITION BY serviceName, environment) > 1, 'mixed_identifiers', retentionLimited, 'trace_retention', '') AS comparisonIssue,
           row_number() OVER (PARTITION BY serviceName, environment ORDER BY lastSeen DESC, firstSeen DESC) AS versionRank
         FROM (
 SELECT
@@ -11858,7 +11868,8 @@ SELECT
           commits.errorCount AS errorCount,
           commits.p50LatencyMs AS p50LatencyMs,
           commits.p95LatencyMs AS p95LatencyMs,
-          '' AS serviceVersion
+          '' AS serviceVersion,
+          0 AS retentionLimited
         FROM (SELECT
           service_windows.bServiceName AS serviceName,
           service_windows.bEnvironment AS environment,
@@ -11931,7 +11942,8 @@ SELECT
           countIf(traces.StatusCode = 'Error') AS errorCount,
           quantileTDigest(0.5)(Duration) / 1000000 AS p50LatencyMs,
           quantileTDigest(0.95)(Duration) / 1000000 AS p95LatencyMs,
-          traces.ResourceAttributes['service.version'] AS serviceVersion
+          traces.ResourceAttributes['service.version'] AS serviceVersion,
+          toDate(min(Timestamp)) <= today() - toIntervalDay(min(RetentionDays)) + INTERVAL 1 DAY AS retentionLimited
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= '2026-01-01 10:30:00'

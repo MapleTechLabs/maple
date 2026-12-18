@@ -89,20 +89,18 @@ const checkTraceRetention = Effect.fnUntraced(function* (
 	if (!Arr.some(periods, startsBefore(MIN_RETENTION_DAYS))) return
 	const tenant = yield* CurrentMcpTenant
 	const retention = yield* RetentionService
-	const horizon = yield* retention.readHorizon(tenant.orgId)
-	let days = horizon.days.traces
-	if (Arr.contains(horizon.configured, "traces")) {
-		const policy = yield* retention.get(tenant.orgId).pipe(
-			Effect.mapError(
-				() =>
-					new McpQueryError({
-						pipeName: "compare_periods",
-						message: "Could not verify the organization's trace retention. Retry the comparison.",
-					}),
-			),
-		)
-		days = policy.days.traces
-	}
+	// readHorizon can return defaults when policy loading fails. A comparison
+	// needs the verified organization policy before treating missing traffic as zero.
+	const policy = yield* retention.get(tenant.orgId).pipe(
+		Effect.mapError(
+			() =>
+				new McpQueryError({
+					pipeName: "compare_periods",
+					message: "Could not verify the organization's trace retention. Retry the comparison.",
+				}),
+		),
+	)
+	const days = policy.days.traces
 	const expired = Arr.filter(periods, startsBefore(days))
 	if (expired.length === 0) return
 	const affected = expired.length === 2 ? "Both periods start" : `The ${expired[0]} period starts`

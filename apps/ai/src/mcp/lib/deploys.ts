@@ -42,7 +42,7 @@ export const serviceDeploysNewestFirst = (
 			const params = { orgId: executor.orgId, startTime, endTime }
 			// A service.version string need not identify a Git commit.
 			const read = { profile: "aggregation", context } as const
-			const rows =
+			const rows: ReadonlyArray<Omit<typeof CH.serviceVersionsRowSchema.Type, "live">> =
 				source === "commits"
 					? yield* executor
 							.compiledQuery(
@@ -51,7 +51,15 @@ export const serviceDeploysNewestFirst = (
 								}),
 								read,
 							)
-							.pipe(Effect.map(Arr.map((row) => ({ ...row, serviceVersion: "" }))))
+							.pipe(
+								Effect.map(
+									Arr.map((row) => ({
+										...row,
+										serviceVersion: "",
+										comparisonIssue: "" as const,
+									})),
+								),
+							)
 					: yield* executor.compiledQuery(
 							CH.compile(CH.serviceVersionsQuery(opts), params, {
 								rowSchema: CH.serviceVersionsRowSchema,
@@ -118,6 +126,16 @@ export const deployWindows = Effect.fn("McpTool.deployWindows")(function* (
 		return yield* new McpInvalidInputError({
 			message: `${service} shows no deploy in the last 14 days${env === undefined ? "" : ` in ${env}`}: it needs two versions (vcs.ref.head.revision or service.version) with the newer one first seen inside that window. service_deployments lists the versions it reports; otherwise pass around_time with the deploy time.`,
 			parameter: "service",
+		})
+	}
+	if (newest.comparisonIssue !== "") {
+		const reason =
+			newest.comparisonIssue === "mixed_identifiers"
+				? "Revision and version-only observations may describe the same release."
+				: "The first observed version falls at the trace retention boundary."
+		return yield* new McpInvalidInputError({
+			message: `${reason} Pass around_time with the known deploy time for ${service}.`,
+			parameter: "since_deploy",
 		})
 	}
 	if (Num.subtract(now, boundaryMs) < MIN_AFTER_MS) {

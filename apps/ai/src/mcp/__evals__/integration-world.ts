@@ -486,6 +486,8 @@ export const integrationFixtureRules = (): FixtureRule[] => [
 							environment: "production",
 							commitSha: v.commit,
 							serviceVersion: "",
+							live: 1,
+							comparisonIssue: "",
 							firstSeen: wire(
 								Num.subtract(
 									DateTime.nowUnsafe().epochMilliseconds,

@@ -42,7 +42,9 @@ const comparisons = (versions: ReadonlyArray<Version>) => {
 	}
 	return Arr.flatMap([...groups.values()], (group) => {
 		const [current, previous] = [...group].sort((a, b) => Str.localeCompare(a.firstSeen)(b.firstSeen))
-		return current !== undefined && previous !== undefined ? [{ current, previous }] : []
+		return current !== undefined && previous !== undefined && current.comparisonIssue === undefined
+			? [{ current, previous }]
+			: []
 	})
 }
 
@@ -180,7 +182,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 		name: TOOL,
 		title: "Service Deployments",
 		description:
-			"Which versions each service ran in the window, using `vcs.ref.head.revision` or, when missing, `service.version` from retained entry spans. Shows first and last seen, traffic, error rate and p50/p95 per version, and which are still live. Verifies a rollout and compares a new version against the previous one in one call. Keeps the 20 most recently serving versions per service and environment. Where authorized, also returns up to five recent recorded deployments, including failures, unfinished resources and binding changes. A failed stack can still ship individual services.",
+			"Which versions each service ran in the window, using `vcs.ref.head.revision` or, when missing, `service.version` from retained entry spans. Shows first and last seen, traffic, error rate and p50/p95 per version, and which are still live. Compares versions when their identifiers and retained history establish a rollout. Mixed identifiers may describe one release. Keeps the 20 most recently serving versions per service and environment. Where authorized, also returns up to five recent recorded deployments, including failures, unfinished resources and binding changes. A failed stack can still ship individual services.",
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(),
@@ -238,13 +240,9 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 				parseWarehouseDateTime(et),
 			)
 			const perGroup = new Map<string, number>()
-			const newest = new Map<string, number>()
 			for (const row of rows) {
 				const key = groupKey({ service: row.serviceName, environment: row.environment })
 				perGroup.set(key, Num.increment(perGroup.get(key) ?? 0))
-				const seen = newest.get(key)
-				const lastSeenMs = DateTime.toEpochMillis(row.lastSeen)
-				if (seen === undefined || lastSeenMs > seen) newest.set(key, lastSeenMs)
 			}
 			const versions = Arr.map(rows, (row) => ({
 				service: row.serviceName,
@@ -258,9 +256,8 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 				errorRate: row.spanCount > 0 ? Num.divideUnsafe(row.errorCount, row.spanCount) : 0,
 				p50Ms: row.p50LatencyMs,
 				p95Ms: row.p95LatencyMs,
-				live:
-					newest.get(groupKey({ service: row.serviceName, environment: row.environment })) ===
-					DateTime.toEpochMillis(row.lastSeen),
+				live: row.live === 1,
+				...(row.comparisonIssue ? { comparisonIssue: row.comparisonIssue } : undefined),
 			}))
 
 			return {
@@ -336,6 +333,18 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 					),
 				)
 			}
+			if (Arr.some(versions, (v) => v.comparisonIssue === "mixed_identifiers"))
+				attempts.push(
+					doc.text(
+						"A revision and a version-only label for the same service and environment may describe one release. Use around_time with a known deploy time.",
+					),
+				)
+			if (Arr.some(versions, (v) => v.comparisonIssue === "trace_retention"))
+				attempts.push(
+					doc.text(
+						"First seen at the trace retention boundary may reflect expired data. Use around_time with a known deploy time.",
+					),
+				)
 			const pairs = comparisons(versions)
 			const first = pairs[0]
 			return {

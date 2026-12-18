@@ -48,6 +48,8 @@ const version = (commitSha: string, firstSeen: string, environment = "production
 	environment,
 	commitSha,
 	serviceVersion: "",
+	live: 1,
+	comparisonIssue: "",
 	firstSeen,
 	lastSeen: firstSeen,
 	spanCount: "1000",
@@ -171,6 +173,24 @@ describe("compare_log_patterns", () => {
 		})
 		expect(markdown(result)).toContain("2026.10.01")
 		expect(markdown(result)).not.toContain("compare_commits")
+	})
+
+	it("does not infer a deploy from a change of identifiers or a retention boundary", async () => {
+		for (const issue of ["mixed_identifiers", "trace_retention"]) {
+			deployRows = TWO_VERSIONS.map((v, i) => ({
+				...v,
+				commitSha: issue === "mixed_identifiers" && i === 1 ? v.commitSha : "",
+				serviceVersion: i === 0 ? "1.2.3" : issue === "mixed_identifiers" ? "" : "1.2.2",
+				comparisonIssue: issue,
+			}))
+			const result = await call({ since_deploy: true, service: "checkout" })
+			expect(result.isError).toBe(true)
+			expect(markdown(result)).toContain(
+				issue === "mixed_identifiers" ? "same release" : "trace retention",
+			)
+			expect(markdown(result)).toContain("around_time")
+			expect(logSql).toEqual([])
+		}
 	})
 
 	it("refuses to call the only version in the lookback a deploy", async () => {
