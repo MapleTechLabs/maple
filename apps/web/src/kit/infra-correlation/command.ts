@@ -27,6 +27,7 @@ export const SeriesRequest = Schema.Union([
 	}),
 	Schema.TaggedStruct("node", {
 		nodeName: Schema.String,
+		clusterName: Schema.optional(Schema.String),
 		metric: Schema.Literals([
 			"cpu_usage",
 			"cpu_utilization",
@@ -72,8 +73,8 @@ const load = (request: SeriesRequest) => {
 			}
 		}
 		case "node": {
-			const { nodeName, metric, startTime, endTime, bucketSeconds } = request
-			const data = { nodeName, metric, startTime, endTime, bucketSeconds }
+			const { nodeName, clusterName, metric, startTime, endTime, bucketSeconds } = request
+			const data = { nodeName, clusterName, metric, startTime, endTime, bucketSeconds }
 			return {
 				operation: "nodeInfraTimeseries",
 				data,

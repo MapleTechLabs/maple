@@ -96,6 +96,38 @@ describe("nodes list", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("renders distinct cluster-scoped links for same-named nodes across clusters", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* drawn([
+						node("worker-1", 0.8, { clusterName: "prod" }),
+						node("worker-1", 0.3, { clusterName: "staging" }),
+						node("worker-1", 0.1, { clusterName: "" }),
+						node("solo-1", 0.2, { clusterName: "" }),
+					])
+					s.expect(HtmlLocator.role("link", { name: /worker-1.*cluster prod/ })).toHaveAttribute(
+						"href",
+						"/infra/kubernetes/nodes/worker-1?cluster=prod",
+					)
+					s.expect(HtmlLocator.role("link", { name: /worker-1.*cluster staging/ })).toHaveAttribute(
+						"href",
+						"/infra/kubernetes/nodes/worker-1?cluster=staging",
+					)
+					s.expect(
+						Locator.and(
+							Locator.tag("a"),
+							Locator.attr("href", "/infra/kubernetes/nodes/worker-1?cluster="),
+						),
+					).toHaveCount(1)
+					s.expect(HtmlLocator.role("link", { name: /solo-1/ })).toHaveAttribute(
+						"href",
+						"/infra/kubernetes/nodes/solo-1",
+					)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("a facet tick writes the node to the URL; Clear filters keeps only the window", () =>
 		expect(
 			run(

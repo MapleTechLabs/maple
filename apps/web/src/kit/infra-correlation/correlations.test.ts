@@ -1,5 +1,7 @@
 import { assert, describe, expect, it } from "vitest"
 import { getActiveInfraCorrelations } from "./correlations"
+import { requestsOf } from "./update"
+import { correlationHref } from "./view"
 import { Array as Arr } from "effect"
 
 describe("getActiveInfraCorrelations", () => {
@@ -40,13 +42,34 @@ describe("getActiveInfraCorrelations", () => {
 		expect(pod).toMatchObject({ namespace: undefined })
 	})
 
-	it("detects a node", () => {
-		const groups = getActiveInfraCorrelations({ "k8s.node.name": "ip-10-0-1-5" })
-		expect(groups).toHaveLength(1)
-		expect(groups[0]).toMatchObject({
+	it("detects a node with optional cluster and threads cluster into href and series requests", () => {
+		const [unscoped] = getActiveInfraCorrelations({ "k8s.node.name": "ip-10-0-1-5" })
+		assert.isDefined(unscoped)
+		expect(unscoped).toMatchObject({
 			kind: "node",
 			identifier: "ip-10-0-1-5",
+			cluster: undefined,
 		})
+		expect(correlationHref(unscoped)).toBe("/infra/kubernetes/nodes/ip-10-0-1-5")
+
+		const [scoped] = getActiveInfraCorrelations({
+			"k8s.node.name": "ip-10-0-1-5",
+			"k8s.cluster.name": "prod-eu",
+		})
+		assert.isDefined(scoped)
+		expect(scoped).toMatchObject({
+			kind: "node",
+			identifier: "ip-10-0-1-5",
+			cluster: "prod-eu",
+		})
+		expect(correlationHref(scoped)).toBe("/infra/kubernetes/nodes/ip-10-0-1-5?cluster=prod-eu")
+		const requests = requestsOf([scoped], {
+			startTime: "2026-10-01 00:00:00",
+			endTime: "2026-10-01 01:00:00",
+		})
+		expect(
+			Arr.every(requests, (r) => r.request._tag === "node" && r.request.clusterName === "prod-eu"),
+		).toBe(true)
 	})
 
 	it("detects a host", () => {

@@ -1,5 +1,5 @@
 /** One infrastructure entity in depth: what the web app's host/pod/node/workload/container pages show. */
-import { Number as Num, Array as Arr, Effect, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { CH } from "@maple/query-engine"
 import type { InfraMetric } from "@maple/domain/infra-rollup"
 import { formatPercent } from "./format"
@@ -31,6 +31,7 @@ export interface InspectTarget {
 	readonly kind: Exclude<InfraEntityKind, ProviderEntityKind>
 	readonly name: string
 	readonly namespace?: string | undefined
+	readonly cluster?: string | undefined
 	readonly host?: string | undefined
 	readonly workloadKind?: WorkloadKind | undefined
 }
@@ -316,16 +317,20 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 			}
 			case "node": {
 				const node = target.name
+				const nodeScope = {
+					nodeName: node,
+					...Option.match(Option.fromUndefinedOr(target.cluster), {
+						onNone: () => undefined,
+						onSome: (clusterName) => ({ clusterName }),
+					}),
+				}
 				const [summary, cores, memoryWorkingSet] = yield* Effect.all(
 					[
-						first(
-							CH.compile(CH.nodeDetailSummaryQuery({ nodeName: node }), params),
-							"nodeDetailSummary",
-						),
+						first(CH.compile(CH.nodeDetailSummaryQuery(nodeScope), params), "nodeDetailSummary"),
 						series(
 							CH.compile(
 								CH.nodeGaugeTimeseriesQuery({
-									nodeName: node,
+									...nodeScope,
 									metricName: "k8s.node.cpu.usage",
 								}),
 								seriesParams,
@@ -335,7 +340,7 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 						series(
 							CH.compile(
 								CH.nodeGaugeTimeseriesQuery({
-									nodeName: node,
+									...nodeScope,
 									metricName: "k8s.node.memory.working_set",
 								}),
 								seriesParams,
@@ -346,16 +351,37 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 					{ concurrency: 3 },
 				)
 				if (summary === undefined) return NOT_FOUND
+				const cluster = Option.orElse(Option.fromUndefinedOr(target.cluster), () =>
+					summary.clusterName ? Option.some(summary.clusterName) : Option.none(),
+				)
 				const [pods, peers] = yield* Effect.all(
 					[
-						children("pods", { node }),
-						listInfraKind("nodes", { window, filters: {}, sort: "cpu", limit: CHILD_LIMIT }),
+						children("pods", {
+							node,
+							...Option.match(cluster, {
+								onNone: () => undefined,
+								onSome: (value) => ({ cluster: value }),
+							}),
+						}),
+						listInfraKind("nodes", {
+							window,
+							filters: Option.match(cluster, {
+								onNone: () => ({}),
+								onSome: (value) => ({ cluster: value }),
+							}),
+							sort: "cpu",
+							limit: CHILD_LIMIT,
+						}),
 					],
 					{ concurrency: 2 },
 				)
 				const podCores = Arr.reduce(pods.rows, 0, (sum, pod) => Num.sum(sum, pod.cpuCores ?? 0))
 				const allPods = pods.summary === undefined || pods.rows.length >= pods.summary.total
-				const others = Arr.filter(peers.rows, (peer) => peer.name !== summary.nodeName)
+				const others = Arr.filter(
+					peers.rows,
+					(peer) =>
+						!(peer.name === summary.nodeName && (peer.cluster ?? "") === summary.clusterName),
+				)
 				const hasCapacity = summary.cpuAllocatable > 0 || summary.memoryAllocatable > 0
 				const hasKubeletUsage = summary.cpuUsage > 0 || summary.memoryUsage > 0 || summary.uptime > 0
 				return {
@@ -363,6 +389,7 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 					entity: {
 						name: summary.nodeName,
 						lastSeen: iso(summary.lastSeen),
+						...(summary.clusterName ? { cluster: summary.clusterName } : undefined),
 						...(hasKubeletUsage ? { cpuCores: summary.cpuUsage } : undefined),
 						...(hasKubeletUsage && summary.cpuAllocatable > 0
 							? { cpu: summary.cpuUtilization }

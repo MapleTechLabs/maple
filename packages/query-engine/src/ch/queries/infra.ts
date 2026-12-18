@@ -1383,6 +1383,7 @@ export function podDetailSummaryQuery(opts: PodDetailSummaryOpts) {
 				podName: resource.get("k8s.pod.name"),
 				namespace: CH.any_(resource.get("k8s.namespace.name")),
 				nodeName: CH.any_(resource.get("k8s.node.name")),
+				clusterName: CH.any_(resource.get("k8s.cluster.name")),
 				deploymentName: CH.any_(resource.get("k8s.deployment.name")),
 				statefulsetName: CH.any_(resource.get("k8s.statefulset.name")),
 				daemonsetName: CH.any_(resource.get("k8s.daemonset.name")),
@@ -1636,7 +1637,8 @@ export function listNodesQuery(opts: ListNodesOpts = {}) {
 			return {
 				nodeName: point.resource.get("k8s.node.name"),
 				nodeUid: nonEmptyAttr(point, "k8s.node.uid"),
-				clusterName: nonEmptyAttr(point, "k8s.cluster.name"),
+				// Same-named nodes in different clusters are distinct rows (`""` when untagged).
+				clusterName: point.resource.get("k8s.cluster.name"),
 				environment: CH.anyIf(
 					deploymentEnvExpr(point.resource),
 					deploymentEnvExpr(point.resource).neq(""),
@@ -1646,9 +1648,9 @@ export function listNodesQuery(opts: ListNodesOpts = {}) {
 				...nodeCapacityColumns(point),
 			}
 		})
-		.groupBy("nodeName")
+		.groupBy("nodeName", "clusterName")
 		.having(($) => [hasKubeletUsage(points.point($))])
-		.orderBy(["lastSeen", "desc"])
+		.orderBy(["lastSeen", "desc"], ["clusterName", "asc"], ["nodeName", "asc"])
 		.limit(opts.limit ?? 200)
 		.offset(opts.offset ?? 0)
 		.format("JSON")
@@ -1656,17 +1658,21 @@ export function listNodesQuery(opts: ListNodesOpts = {}) {
 
 export interface NodeDetailSummaryOpts {
 	nodeName: string
+	/** Optional narrowing — node names collide across clusters (`""` matches untagged telemetry). */
+	clusterName?: string | undefined
 }
 
 export function nodeDetailSummaryQuery(opts: NodeDetailSummaryOpts) {
 	const points = nodePoints(NODE_METRIC_NAMES, (resource) => [
 		resource.get("k8s.node.name").eq(opts.nodeName),
+		CH.when(opts.clusterName, (v: string) => resource.get("k8s.cluster.name").eq(v)),
 	])
 	return points.query
 		.select(($) => {
 			const point = points.point($)
 			return {
 				nodeName: point.resource.get("k8s.node.name"),
+				clusterName: point.resource.get("k8s.cluster.name"),
 				nodeUid: nonEmptyAttr(point, "k8s.node.uid"),
 				kubeletVersion: nonEmptyAttr(point, "k8s.kubelet.version"),
 				containerRuntime: CH.anyIf(
@@ -1679,12 +1685,15 @@ export function nodeDetailSummaryQuery(opts: NodeDetailSummaryOpts) {
 				...nodeCapacityColumns(point),
 			}
 		})
-		.groupBy("nodeName")
+		.groupBy("nodeName", "clusterName")
+		.orderBy(["lastSeen", "desc"])
 		.format("JSON")
 }
 
 export interface NodeGaugeTimeseriesOpts {
 	nodeName: string
+	/** Optional narrowing — node names collide across clusters (`""` matches untagged telemetry). */
+	clusterName?: string | undefined
 	metricName: InfraMetric
 	/** Plot `metricName / capacityMetricName` per bucket (a 0-1 fraction) instead of the raw gauge. */
 	capacityMetricName?: InfraMetric
@@ -1694,7 +1703,10 @@ export function nodeGaugeTimeseriesQuery(opts: NodeGaugeTimeseriesOpts) {
 	const capacityMetricName = opts.capacityMetricName
 	const points = nodePoints(
 		capacityMetricName ? [opts.metricName, capacityMetricName] : [opts.metricName],
-		(resource) => [resource.get("k8s.node.name").eq(opts.nodeName)],
+		(resource) => [
+			resource.get("k8s.node.name").eq(opts.nodeName),
+			CH.when(opts.clusterName, (v: string) => resource.get("k8s.cluster.name").eq(v)),
+		],
 	)
 	const grouped = points.query
 		.select(($) => {
@@ -2123,7 +2135,13 @@ const makeNodeFacet = (opts: ListNodesOpts, attrKey: string, facetType: string, 
 	from(Datasources.metricsGauge)
 		.select(($) => ({
 			name: facetAttrExpr($.ResourceAttributes, attrKey),
-			count: CH.uniq($.ResourceAttributes.get("k8s.node.name")),
+			count: CH.uniq(
+				CH.compileFnCall<unknown>(
+					"tuple",
+					$.ResourceAttributes.get("k8s.cluster.name"),
+					$.ResourceAttributes.get("k8s.node.name"),
+				),
+			),
 			facetType: CH.lit(facetType),
 		}))
 		.where(($) => [

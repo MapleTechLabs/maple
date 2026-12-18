@@ -250,7 +250,9 @@ export const PodDetailPageNoDeps = PodDetailDef.make({
 								hrefOf(
 									AppRoute.InfraKubernetesNode({
 										nodeName: summary.nodeName,
-										search: timeSearch,
+										search: summary.clusterName
+											? { ...timeSearch, cluster: summary.clusterName }
+											: timeSearch,
 									}),
 								),
 							)

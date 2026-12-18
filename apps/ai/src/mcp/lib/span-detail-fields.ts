@@ -158,7 +158,14 @@ export const spanInfraTargets = (resource: Attributes): ReadonlyArray<InfraTarge
 			}),
 		})),
 		Option.map(container, (name) => ({ kind: "container", name })),
-		Option.map(named(resource, "k8s.node.name"), (name) => ({ kind: "node", name })),
+		Option.map(named(resource, "k8s.node.name"), (name) => ({
+			kind: "node",
+			name,
+			...Option.match(named(resource, "k8s.cluster.name"), {
+				onNone: () => undefined,
+				onSome: (cluster) => ({ cluster }),
+			}),
+		})),
 		Option.map(
 			Option.filter(host, (name) => !Option.contains(pod, name)),
 			(name) => ({ kind: "host", name }),
@@ -185,6 +192,7 @@ export const infraNextCalls = (output: Output): ReadonlyArray<NextCall> => {
 				kind: target.kind,
 				name: target.name,
 				namespace: target.namespace,
+				cluster: target.cluster,
 				...window,
 			},
 			`CPU and memory of the ${target.kind} this span ran on, around the span`,

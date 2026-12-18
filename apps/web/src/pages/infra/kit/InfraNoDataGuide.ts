@@ -28,7 +28,7 @@ export type InfraResourceTarget =
 			containerId?: string | undefined
 			hostName?: string | undefined
 	  }>
-	| Readonly<{ kind: "node"; nodeName: string }>
+	| Readonly<{ kind: "node"; nodeName: string; cluster?: string | undefined }>
 	| Readonly<{ kind: "pod"; podName: string; namespace?: string | undefined }>
 	| Readonly<{
 			kind: "workload"
@@ -211,7 +211,10 @@ const guideConfigFor = (target: InfraResourceTarget): ResourceGuideConfig => {
 				logsLink: {
 					title: "Check node logs",
 					description: "See if logs are arriving for this node in this window",
-					attrs: [["k8s.node.name", target.nodeName]],
+					attrs: [
+						["k8s.node.name", target.nodeName],
+						["k8s.cluster.name", target.cluster],
+					],
 				},
 				expectedMetrics: [
 					"k8s.node.cpu.utilization",
@@ -240,6 +243,7 @@ const guideConfigFor = (target: InfraResourceTarget): ResourceGuideConfig => {
 						body: [
 							"Charts filter by ",
 							{ code: `resource.k8s.node.name = "${target.nodeName}"` },
+							...(target.cluster ? [" in cluster ", { code: target.cluster }] : []),
 							". Autoscaled or recycled nodes stop reporting once terminated.",
 						],
 					},

@@ -409,6 +409,11 @@ describe("inspect_span", () => {
 				],
 			],
 			[
+				"a node with its cluster",
+				{ "k8s.node.name": "worker-1", "k8s.cluster.name": "eu-west-1" },
+				[{ kind: "node", name: "worker-1", cluster: "eu-west-1" }],
+			],
+			[
 				"a container without its host, then the host",
 				{ "container.name": "api", "host.name": "vm-7" },
 				[
@@ -435,6 +440,15 @@ describe("inspect_span", () => {
 				'inspect_infra kind="container" name="api" start_time="2026-10-27 07:33:56" end_time="2026-10-27 08:03:56"',
 			)
 			expect(text).toContain('inspect_infra kind="host" name="vm-7"')
+		})
+
+		it("suggests inspect_infra with cluster for a cluster-tagged node span", () => {
+			const { text } = inspect(
+				found({
+					resourceAttributes: { "k8s.node.name": "worker-1", "k8s.cluster.name": "eu-west-1" },
+				}),
+			)
+			expect(text).toContain('inspect_infra kind="node" name="worker-1" cluster="eu-west-1"')
 		})
 
 		it("suggests nothing when the resource names no entity, or a value that is no entity name", () => {

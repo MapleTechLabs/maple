@@ -123,6 +123,10 @@ describe("kubernetes pod", () => {
 					s.expect(Locator.text("OOMKilled", { exact: true })).toHaveCount(1)
 					s.expect(HtmlLocator.role("link", { name: "Pod logs" })).toHaveCount(1)
 					s.expect(HtmlLocator.role("link", { name: "Pod traces" })).toHaveCount(1)
+					s.expect(HtmlLocator.role("link", { name: `node ${SUMMARY.nodeName}` })).toHaveAttribute(
+						"href",
+						`/infra/kubernetes/nodes/${SUMMARY.nodeName}?cluster=prod&timePreset=1h`,
+					)
 				}),
 			),
 		).resolves.toBeUndefined())

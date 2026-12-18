@@ -14,7 +14,7 @@ export interface Qualifier {
 	readonly value: string
 	/** What it is, for the reason of a call that cannot apply it. */
 	readonly noun: string
-	/** Whether inspect_infra's entity carries it, so that tool's calls apply it. A node's cluster is not. */
+	/** Whether inspect_infra's entity carries it, so that tool's calls apply it. */
 	readonly inspected: boolean
 }
 
@@ -63,7 +63,7 @@ export const resourceFilterOf = (target: PivotTarget): Option.Option<ResourceFil
 			return traced(
 				"k8s.node.name",
 				target.name,
-				qualifier("k8s.cluster.name", "cluster", target.cluster, false),
+				qualifier("k8s.cluster.name", "cluster", target.cluster),
 			)
 		case "container":
 			// The name repeats across hosts; the id, when the collector reports it, does not.

@@ -156,13 +156,42 @@ describe("inspect_infra", () => {
 	})
 
 	it("compares a node with its peers and reports real allocatable capacity", async () => {
-		const result = await call("inspect_infra", { kind: "nodes", name: INFRA_WORLD.hotNode })
+		const result = await call("inspect_infra", {
+			kind: "nodes",
+			name: INFRA_WORLD.hotNode,
+			cluster: INFRA_WORLD.cluster,
+		})
 		const output = decode(InspectInfraOutput, result)
 		expect(output.kind).toBe("node")
+		expect(output.entity?.cluster).toBe(INFRA_WORLD.cluster)
 		expect(output.details?.["other nodes (CPU cores, avg)"]).toContain("ip-10-0-3-21")
 		expect(output.details?.["CPU allocatable"]).toContain("3.92 cores")
 		expect(output.details?.["memory allocatable"]).toContain("14.6 GiB")
 		expect(output.details?.["capacity"]).toBeUndefined()
+		const text = markdown(result)
+		expect(text).toContain(`Cluster: ${INFRA_WORLD.cluster}`)
+		expect(text).toContain(
+			String.raw`search_logs attribute_filters="[{\"key\":\"k8s.node.name\",\"value\":\"${INFRA_WORLD.hotNode}\",\"scope\":\"resource\"},{\"key\":\"k8s.cluster.name\",\"value\":\"${INFRA_WORLD.cluster}\",\"scope\":\"resource\"}]"`,
+		)
+	})
+
+	it("returns not found when inspect_infra filters a node to another cluster", async () => {
+		const output = decode(
+			InspectInfraOutput,
+			await call("inspect_infra", {
+				kind: "node",
+				name: INFRA_WORLD.hotNode,
+				cluster: "other-cluster",
+			}),
+		)
+		expect(output.found).toBe(false)
+	})
+
+	it("carries the cluster on list_infra node drill-down calls", async () => {
+		const text = markdown(await call("list_infra", { kind: "nodes", sort: "cpu" }))
+		expect(text).toContain(
+			`inspect_infra kind="node" name="${INFRA_WORLD.hotNode}" cluster="${INFRA_WORLD.cluster}"`,
+		)
 	})
 
 	it("calls out a drop after a memory peak with the actual termination reason", async () => {
@@ -242,13 +271,13 @@ describe("inspect_infra", () => {
 		// A list has no narrowed call after this one, so it points at the tool that has them.
 		expect(flagged).toContain("inspect_infra on it gives calls narrowed by k8s.namespace.name")
 		expect(flagged).not.toContain("the calls below add")
-		// inspect_infra reads a node by name alone, so a node row does not promise its calls narrow.
+		// inspect_infra carries a node's cluster, so a node row points at inspect_infra for narrowed calls.
 		const node = Option.map(
 			resourceFilterOf({ kind: "node", name: INFRA_WORLD.hotNode, cluster: INFRA_WORLD.cluster }),
 			(filter) => tracesCall(filter, WINDOW, "traces").why,
 		)
 		expect(Option.getOrNull(node)).toBe(
-			"traces (matches this name in every cluster; query_data attribute_filters on k8s.cluster.name narrows it)",
+			"traces (matches this name in every cluster; inspect_infra on it gives calls narrowed by k8s.cluster.name)",
 		)
 		expect(markdown(await call("list_infra", { limit: 4 }))).not.toContain("search_traces")
 		// A container row has a name that repeats across hosts and no id: no traces call from the list.

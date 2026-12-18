@@ -177,7 +177,9 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 			project: P.optionalText(
 				"AWS account id or Google Cloud project, when the same name exists in several",
 			),
-			cluster: P.optionalText("ECS or GKE cluster, when the same name exists in several"),
+			cluster: P.optionalText(
+				"Kubernetes, ECS or GKE cluster, when the same node or resource name exists in several",
+			),
 			backend: P.optionalText("Google Cloud load balancing: the backend behind the URL map"),
 			section: P.optionalOneOf(
 				ZONE_SECTIONS,
@@ -230,6 +232,7 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 								kind,
 								name: params.name,
 								namespace: params.namespace,
+								cluster: params.cluster,
 								host: params.host,
 								workloadKind: params.workload_kind,
 							},
@@ -288,7 +291,7 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 			const identity: Array<readonly [string, string | undefined]> = [
 				["Type", entity.resourceType],
 				["Status", entity.attention],
-				["Cluster", cloud ? entity.cluster : undefined],
+				["Cluster", entity.cluster],
 				["Namespace", entity.namespace],
 				["Backend", entity.backend],
 				["Region", entity.region],

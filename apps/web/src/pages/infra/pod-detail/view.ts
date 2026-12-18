@@ -135,7 +135,12 @@ export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
 	}
 	const workload = podWorkloadOf(value)
 	const nodeHref = value.nodeName
-		? hrefOf(AppRoute.InfraKubernetesNode({ nodeName: value.nodeName, search: timeSearch }))
+		? hrefOf(
+				AppRoute.InfraKubernetesNode({
+					nodeName: value.nodeName,
+					search: value.clusterName ? { ...timeSearch, cluster: value.clusterName } : timeSearch,
+				}),
+			)
 		: undefined
 	const workloadHref =
 		workload !== null
