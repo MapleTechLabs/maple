@@ -48,7 +48,7 @@ export function registerCompareLogPatternsTool(server: McpToolRegistrar) {
 			"What changed in the logs between two windows: log templates that are new, gone, or whose share of the logs at least doubled or halved. Use after a deploy (`since_deploy` with `service`), around an incident (`around_time`), or between any two periods. Each side samples the logs nearest the boundary (the previous period's newest, the current period's oldest) and both are clustered together, so a template means the same on both sides; error-level logs cluster apart from the rest. Changes are judged on share of logs, so a traffic rise alone flags nothing.",
 		parameters: Schema.Struct({
 			since_deploy: P.optionalFlag(
-				"Compare the hour after `service`'s newest deploy (up to now) with the same length before it. The deploy is the newest version's first span; after a rollback to an older version, pass around_time instead. Overrides the period bounds",
+				"Compare the hour after `service`'s newest deploy (up to now) with the same length before it. Use around_time for rollbacks, mixed revision and version-only histories, or first observations at the trace retention boundary. Omit other period bounds",
 			),
 			around_time: P.optionalTimestamp(
 				"Compare the 30 minutes before this time with the 30 minutes after it; overrides the four period bounds",
@@ -164,7 +164,7 @@ const renderComparison = (output: Output) => {
 			"Deploy",
 			output.deploy === undefined
 				? undefined
-				: `${output.deploy.service} ${Str.slice(0, 7)(output.deploy.commitSha)} in ${output.deploy.environment}, first seen ${output.deploy.firstSeen}`,
+				: `${output.deploy.service} ${output.deploy.serviceVersion ?? Str.slice(0, 7)(output.deploy.commitSha)} in ${output.deploy.environment}, first seen ${output.deploy.firstSeen}`,
 		],
 		["Before", w(output.before)],
 		["After", w(output.after)],
@@ -174,11 +174,18 @@ const renderComparison = (output: Output) => {
 		output.deploy === undefined
 			? []
 			: [
-					doc.next(
-						"compare_commits",
-						{ service: output.deploy.service, environment: output.deploy.environment },
-						"list the commits this deploy shipped",
-					),
+					...(output.deploy.commitSha
+						? [
+								doc.next(
+									"compare_commits",
+									{
+										service: output.deploy.service,
+										environment: output.deploy.environment,
+									},
+									"list the commits this deploy shipped",
+								),
+							]
+						: []),
 					doc.next(
 						"compare_operations",
 						{

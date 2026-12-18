@@ -23,7 +23,9 @@ export const OutputPagination = Schema.Struct({
 export const BoundaryDeploy = Schema.Struct({
 	service: Schema.String,
 	environment: Schema.String,
+	/** The reported revision, or an empty string for service.version-only deployments. */
 	commitSha: Schema.String,
+	serviceVersion: Schema.optionalKey(Schema.String),
 	firstSeen: Schema.String,
 })
 

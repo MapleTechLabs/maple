@@ -11666,6 +11666,309 @@ SELECT
         LIMIT 500
         FORMAT JSON
 
+-- builder:releases:serviceVersionsQuery:hourInterior  [9ed991b3]
+SELECT
+          ranked.serviceName AS serviceName,
+          ranked.environment AS environment,
+          ranked.commitSha AS commitSha,
+          ranked.firstSeen AS firstSeen,
+          ranked.lastSeen AS lastSeen,
+          ranked.spanCount AS spanCount,
+          ranked.errorCount AS errorCount,
+          ranked.p50LatencyMs AS p50LatencyMs,
+          ranked.p95LatencyMs AS p95LatencyMs,
+          ranked.serviceVersion AS serviceVersion,
+          ranked.live AS live,
+          ranked.comparisonIssue AS comparisonIssue
+        FROM (SELECT
+          versions.serviceName AS serviceName,
+          versions.environment AS environment,
+          versions.commitSha AS commitSha,
+          versions.firstSeen AS firstSeen,
+          versions.lastSeen AS lastSeen,
+          versions.spanCount AS spanCount,
+          versions.errorCount AS errorCount,
+          versions.p50LatencyMs AS p50LatencyMs,
+          versions.p95LatencyMs AS p95LatencyMs,
+          versions.serviceVersion AS serviceVersion,
+          lastSeen = max(lastSeen) OVER (PARTITION BY serviceName, environment) AS live,
+          multiIf(uniqExact(commitSha = '') OVER (PARTITION BY serviceName, environment) > 1, 'mixed_identifiers', retentionLimited, 'trace_retention', '') AS comparisonIssue,
+          row_number() OVER (PARTITION BY serviceName, environment ORDER BY lastSeen DESC, firstSeen DESC) AS versionRank
+        FROM (
+SELECT
+          commits.serviceName AS serviceName,
+          commits.environment AS environment,
+          commits.commitSha AS commitSha,
+          commits.firstSeen AS firstSeen,
+          commits.lastSeen AS lastSeen,
+          commits.spanCount AS spanCount,
+          commits.errorCount AS errorCount,
+          commits.p50LatencyMs AS p50LatencyMs,
+          commits.p95LatencyMs AS p95LatencyMs,
+          '' AS serviceVersion,
+          0 AS retentionLimited
+        FROM (SELECT
+          service_windows.bServiceName AS serviceName,
+          service_windows.bEnvironment AS environment,
+          service_windows.bCommitSha AS commitSha,
+          min(service_windows.bFirstSeen) AS firstSeen,
+          max(service_windows.bBucket) AS lastSeen,
+          sum(service_windows.bSpanCount) AS spanCount,
+          sum(service_windows.bErrorCount) AS errorCount,
+          arrayElement(quantilesTDigestMerge(0.5, 0.95, 0.99)(bDurationQuantiles), 1) / 1000000 AS p50LatencyMs,
+          arrayElement(quantilesTDigestMerge(0.5, 0.95, 0.99)(bDurationQuantiles), 2) / 1000000 AS p95LatencyMs,
+          arrayElement(quantilesTDigestMerge(0.5, 0.95, 0.99)(bDurationQuantiles), 3) / 1000000 AS p99LatencyMs,
+          sum(service_windows.bApdexSatisfiedCount) AS apdexSatisfiedCount,
+          sum(service_windows.bApdexToleratingCount) AS apdexToleratingCount
+        FROM (
+SELECT
+          toStartOfMinute(service_overview_spans.Timestamp) AS bBucket,
+          service_overview_spans.ServiceName AS bServiceName,
+          service_overview_spans.ServiceNamespace AS bServiceNamespace,
+          service_overview_spans.DeploymentEnv AS bEnvironment,
+          service_overview_spans.CommitSha AS bCommitSha,
+          count() AS bSpanCount,
+          sum(service_overview_spans.SampleRate) AS bEstimatedSpanCount,
+          countIf(service_overview_spans.StatusCode = 'Error') AS bErrorCount,
+          sumIf(service_overview_spans.SampleRate, service_overview_spans.StatusCode = 'Error') AS bEstimatedErrorCount,
+          sum(toFloat64(Duration)) AS bDurationSum,
+          quantilesTDigestState(0.5, 0.95, 0.99)(Duration) AS bDurationQuantiles,
+          min(service_overview_spans.Timestamp) AS bFirstSeen,
+          countIf((service_overview_spans.StatusCode != 'Error' AND service_overview_spans.Duration < 500000000)) AS bApdexSatisfiedCount,
+          countIf(((service_overview_spans.StatusCode != 'Error' AND service_overview_spans.Duration >= 500000000) AND service_overview_spans.Duration < 2000000000)) AS bApdexToleratingCount
+        FROM service_overview_spans
+        WHERE service_overview_spans.OrgId = 'org_sql_catalog'
+          AND service_overview_spans.Timestamp >= '2026-01-01 10:30:00'
+          AND service_overview_spans.Timestamp <= '2026-01-03 14:15:00'
+          AND service_overview_spans.DeploymentEnv IN ('production')
+          AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 MINUTE) OR Timestamp >= toStartOfMinute(toDateTime('2026-01-03 14:15:00')))
+        GROUP BY bBucket, bServiceName, bServiceNamespace, bEnvironment, bCommitSha
+UNION ALL
+SELECT
+          service_overview_minutely.Minute AS bBucket,
+          service_overview_minutely.ServiceName AS bServiceName,
+          service_overview_minutely.ServiceNamespace AS bServiceNamespace,
+          service_overview_minutely.DeploymentEnv AS bEnvironment,
+          service_overview_minutely.CommitSha AS bCommitSha,
+          sum(service_overview_minutely.SpanCount) AS bSpanCount,
+          sum(service_overview_minutely.EstimatedSpanCount) AS bEstimatedSpanCount,
+          sum(service_overview_minutely.ErrorCount) AS bErrorCount,
+          sum(service_overview_minutely.EstimatedErrorCount) AS bEstimatedErrorCount,
+          sum(service_overview_minutely.DurationSum) AS bDurationSum,
+          quantilesTDigestMergeState(0.5, 0.95, 0.99)(DurationQuantiles) AS bDurationQuantiles,
+          min(service_overview_minutely.FirstSeen) AS bFirstSeen,
+          sum(service_overview_minutely.ApdexSatisfiedCount) AS bApdexSatisfiedCount,
+          sum(service_overview_minutely.ApdexToleratingCount) AS bApdexToleratingCount
+        FROM service_overview_minutely
+        WHERE service_overview_minutely.OrgId = 'org_sql_catalog'
+          AND service_overview_minutely.DeploymentEnv IN ('production')
+          AND service_overview_minutely.Minute >= if(toDateTime('2026-01-01 10:30:00') = toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 MINUTE)
+          AND service_overview_minutely.Minute < toStartOfMinute(toDateTime('2026-01-03 14:15:00'))
+          AND (Minute < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Minute >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+        GROUP BY bBucket, bServiceName, bServiceNamespace, bEnvironment, bCommitSha
+UNION ALL
+SELECT
+          service_overview_hourly.Hour AS bBucket,
+          service_overview_hourly.ServiceName AS bServiceName,
+          service_overview_hourly.ServiceNamespace AS bServiceNamespace,
+          service_overview_hourly.DeploymentEnv AS bEnvironment,
+          service_overview_hourly.CommitSha AS bCommitSha,
+          sum(service_overview_hourly.SpanCount) AS bSpanCount,
+          sum(service_overview_hourly.EstimatedSpanCount) AS bEstimatedSpanCount,
+          sum(service_overview_hourly.ErrorCount) AS bErrorCount,
+          sum(service_overview_hourly.EstimatedErrorCount) AS bEstimatedErrorCount,
+          sum(service_overview_hourly.DurationSum) AS bDurationSum,
+          quantilesTDigestMergeState(0.5, 0.95, 0.99)(DurationQuantiles) AS bDurationQuantiles,
+          min(service_overview_hourly.FirstSeen) AS bFirstSeen,
+          sum(service_overview_hourly.ApdexSatisfiedCount) AS bApdexSatisfiedCount,
+          sum(service_overview_hourly.ApdexToleratingCount) AS bApdexToleratingCount
+        FROM service_overview_hourly
+        WHERE service_overview_hourly.OrgId = 'org_sql_catalog'
+          AND service_overview_hourly.DeploymentEnv IN ('production')
+          AND service_overview_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
+          AND service_overview_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+        GROUP BY bBucket, bServiceName, bServiceNamespace, bEnvironment, bCommitSha
+) AS service_windows
+        WHERE service_windows.bCommitSha NOT IN ('', 'unknown', 'N/A')
+        GROUP BY serviceName, environment, commitSha) AS commits
+UNION ALL
+SELECT
+          traces.ServiceName AS serviceName,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS environment,
+          '' AS commitSha,
+          min(toDateTime(traces.Timestamp)) AS firstSeen,
+          max(if((Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00'))), toStartOfMinute(traces.Timestamp), toStartOfHour(traces.Timestamp))) AS lastSeen,
+          count() AS spanCount,
+          countIf(traces.StatusCode = 'Error') AS errorCount,
+          quantileTDigest(0.5)(Duration) / 1000000 AS p50LatencyMs,
+          quantileTDigest(0.95)(Duration) / 1000000 AS p95LatencyMs,
+          traces.ResourceAttributes['service.version'] AS serviceVersion,
+          toDate(min(Timestamp)) <= today() - toIntervalDay(argMin(RetentionDays, (Timestamp, -toInt32(RetentionDays)))) + INTERVAL 1 DAY AS retentionLimited
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) IN ('production')
+          AND (toStartOfHour(toDateTime('2026-01-01 10:30:00')) < toDateTime(today() - INTERVAL 364 DAY) OR traces.ServiceName IN (SELECT
+          service_overview_hourly.ServiceName AS service
+        FROM service_overview_hourly
+        WHERE service_overview_hourly.OrgId = 'org_sql_catalog'
+          AND service_overview_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_overview_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND service_overview_hourly.DeploymentEnv IN ('production')
+          AND service_overview_hourly.CommitSha IN ('', 'unknown', 'N/A')
+        GROUP BY service))
+          AND has(mapKeys(traces.ResourceAttributes), 'service.version')
+          AND traces.ResourceAttributes['vcs.ref.head.revision'] IN ('', 'unknown', 'N/A')
+          AND traces.ResourceAttributes['service.version'] NOT IN ('', 'unknown', 'N/A')
+        GROUP BY serviceName, environment, serviceVersion
+) AS versions) AS ranked
+        WHERE ranked.versionRank <= 20
+        ORDER BY serviceName ASC, firstSeen DESC
+        LIMIT 500
+        FORMAT JSON
+
+-- builder:releases:serviceVersionsQuery:minutePrecision  [15a5ec3e]
+SELECT
+          ranked.serviceName AS serviceName,
+          ranked.environment AS environment,
+          ranked.commitSha AS commitSha,
+          ranked.firstSeen AS firstSeen,
+          ranked.lastSeen AS lastSeen,
+          ranked.spanCount AS spanCount,
+          ranked.errorCount AS errorCount,
+          ranked.p50LatencyMs AS p50LatencyMs,
+          ranked.p95LatencyMs AS p95LatencyMs,
+          ranked.serviceVersion AS serviceVersion,
+          ranked.live AS live,
+          ranked.comparisonIssue AS comparisonIssue
+        FROM (SELECT
+          versions.serviceName AS serviceName,
+          versions.environment AS environment,
+          versions.commitSha AS commitSha,
+          versions.firstSeen AS firstSeen,
+          versions.lastSeen AS lastSeen,
+          versions.spanCount AS spanCount,
+          versions.errorCount AS errorCount,
+          versions.p50LatencyMs AS p50LatencyMs,
+          versions.p95LatencyMs AS p95LatencyMs,
+          versions.serviceVersion AS serviceVersion,
+          lastSeen = max(lastSeen) OVER (PARTITION BY serviceName, environment) AS live,
+          multiIf(uniqExact(commitSha = '') OVER (PARTITION BY serviceName, environment) > 1, 'mixed_identifiers', retentionLimited, 'trace_retention', '') AS comparisonIssue,
+          row_number() OVER (PARTITION BY serviceName, environment ORDER BY lastSeen DESC, firstSeen DESC) AS versionRank
+        FROM (
+SELECT
+          commits.serviceName AS serviceName,
+          commits.environment AS environment,
+          commits.commitSha AS commitSha,
+          commits.firstSeen AS firstSeen,
+          commits.lastSeen AS lastSeen,
+          commits.spanCount AS spanCount,
+          commits.errorCount AS errorCount,
+          commits.p50LatencyMs AS p50LatencyMs,
+          commits.p95LatencyMs AS p95LatencyMs,
+          '' AS serviceVersion,
+          0 AS retentionLimited
+        FROM (SELECT
+          service_windows.bServiceName AS serviceName,
+          service_windows.bEnvironment AS environment,
+          service_windows.bCommitSha AS commitSha,
+          min(service_windows.bFirstSeen) AS firstSeen,
+          max(service_windows.bBucket) AS lastSeen,
+          sum(service_windows.bSpanCount) AS spanCount,
+          sum(service_windows.bErrorCount) AS errorCount,
+          arrayElement(quantilesTDigestMerge(0.5, 0.95, 0.99)(bDurationQuantiles), 1) / 1000000 AS p50LatencyMs,
+          arrayElement(quantilesTDigestMerge(0.5, 0.95, 0.99)(bDurationQuantiles), 2) / 1000000 AS p95LatencyMs,
+          arrayElement(quantilesTDigestMerge(0.5, 0.95, 0.99)(bDurationQuantiles), 3) / 1000000 AS p99LatencyMs,
+          sum(service_windows.bApdexSatisfiedCount) AS apdexSatisfiedCount,
+          sum(service_windows.bApdexToleratingCount) AS apdexToleratingCount
+        FROM (
+SELECT
+          toStartOfMinute(service_overview_spans.Timestamp) AS bBucket,
+          service_overview_spans.ServiceName AS bServiceName,
+          service_overview_spans.ServiceNamespace AS bServiceNamespace,
+          service_overview_spans.DeploymentEnv AS bEnvironment,
+          service_overview_spans.CommitSha AS bCommitSha,
+          count() AS bSpanCount,
+          sum(service_overview_spans.SampleRate) AS bEstimatedSpanCount,
+          countIf(service_overview_spans.StatusCode = 'Error') AS bErrorCount,
+          sumIf(service_overview_spans.SampleRate, service_overview_spans.StatusCode = 'Error') AS bEstimatedErrorCount,
+          sum(toFloat64(Duration)) AS bDurationSum,
+          quantilesTDigestState(0.5, 0.95, 0.99)(Duration) AS bDurationQuantiles,
+          min(service_overview_spans.Timestamp) AS bFirstSeen,
+          countIf((service_overview_spans.StatusCode != 'Error' AND service_overview_spans.Duration < 500000000)) AS bApdexSatisfiedCount,
+          countIf(((service_overview_spans.StatusCode != 'Error' AND service_overview_spans.Duration >= 500000000) AND service_overview_spans.Duration < 2000000000)) AS bApdexToleratingCount
+        FROM service_overview_spans
+        WHERE service_overview_spans.OrgId = 'org_sql_catalog'
+          AND service_overview_spans.Timestamp >= '2026-01-01 10:30:00'
+          AND service_overview_spans.Timestamp <= '2026-01-03 14:15:00'
+          AND service_overview_spans.ServiceName = 'api'
+          AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 MINUTE) OR Timestamp >= toStartOfMinute(toDateTime('2026-01-03 14:15:00')))
+        GROUP BY bBucket, bServiceName, bServiceNamespace, bEnvironment, bCommitSha
+UNION ALL
+SELECT
+          service_overview_minutely.Minute AS bBucket,
+          service_overview_minutely.ServiceName AS bServiceName,
+          service_overview_minutely.ServiceNamespace AS bServiceNamespace,
+          service_overview_minutely.DeploymentEnv AS bEnvironment,
+          service_overview_minutely.CommitSha AS bCommitSha,
+          sum(service_overview_minutely.SpanCount) AS bSpanCount,
+          sum(service_overview_minutely.EstimatedSpanCount) AS bEstimatedSpanCount,
+          sum(service_overview_minutely.ErrorCount) AS bErrorCount,
+          sum(service_overview_minutely.EstimatedErrorCount) AS bEstimatedErrorCount,
+          sum(service_overview_minutely.DurationSum) AS bDurationSum,
+          quantilesTDigestMergeState(0.5, 0.95, 0.99)(DurationQuantiles) AS bDurationQuantiles,
+          min(service_overview_minutely.FirstSeen) AS bFirstSeen,
+          sum(service_overview_minutely.ApdexSatisfiedCount) AS bApdexSatisfiedCount,
+          sum(service_overview_minutely.ApdexToleratingCount) AS bApdexToleratingCount
+        FROM service_overview_minutely
+        WHERE service_overview_minutely.OrgId = 'org_sql_catalog'
+          AND service_overview_minutely.ServiceName = 'api'
+          AND service_overview_minutely.Minute >= if(toDateTime('2026-01-01 10:30:00') = toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 MINUTE)
+          AND service_overview_minutely.Minute < toStartOfMinute(toDateTime('2026-01-03 14:15:00'))
+        GROUP BY bBucket, bServiceName, bServiceNamespace, bEnvironment, bCommitSha
+) AS service_windows
+        WHERE service_windows.bCommitSha NOT IN ('', 'unknown', 'N/A')
+        GROUP BY serviceName, environment, commitSha) AS commits
+UNION ALL
+SELECT
+          traces.ServiceName AS serviceName,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS environment,
+          '' AS commitSha,
+          min(toDateTime(traces.Timestamp)) AS firstSeen,
+          max(toStartOfMinute(traces.Timestamp)) AS lastSeen,
+          count() AS spanCount,
+          countIf(traces.StatusCode = 'Error') AS errorCount,
+          quantileTDigest(0.5)(Duration) / 1000000 AS p50LatencyMs,
+          quantileTDigest(0.95)(Duration) / 1000000 AS p95LatencyMs,
+          traces.ResourceAttributes['service.version'] AS serviceVersion,
+          toDate(min(Timestamp)) <= today() - toIntervalDay(argMin(RetentionDays, (Timestamp, -toInt32(RetentionDays)))) + INTERVAL 1 DAY AS retentionLimited
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND traces.ServiceName = 'api'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND (toStartOfHour(toDateTime('2026-01-01 10:30:00')) < toDateTime(today() - INTERVAL 364 DAY) OR toStartOfHour(toStartOfFiveMinutes(traces.Timestamp)) IN (SELECT
+          service_overview_hourly.Hour AS hour
+        FROM service_overview_hourly
+        WHERE service_overview_hourly.OrgId = 'org_sql_catalog'
+          AND service_overview_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_overview_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND service_overview_hourly.ServiceName = 'api'
+          AND service_overview_hourly.CommitSha IN ('', 'unknown', 'N/A')
+        GROUP BY hour))
+          AND has(mapKeys(traces.ResourceAttributes), 'service.version')
+          AND traces.ResourceAttributes['vcs.ref.head.revision'] IN ('', 'unknown', 'N/A')
+          AND traces.ResourceAttributes['service.version'] NOT IN ('', 'unknown', 'N/A')
+        GROUP BY serviceName, environment, serviceVersion
+) AS versions) AS ranked
+        WHERE ranked.versionRank <= 20
+        ORDER BY serviceName ASC, firstSeen DESC
+        LIMIT 500
+        FORMAT JSON
+
 -- builder:search-console:searchConsoleLandingPagesQuery:default  [48bef313]
 SELECT
           latest.page AS page,
@@ -14975,6 +15278,46 @@ SELECT
         ORDER BY requestCount DESC, serviceName ASC
         LIMIT 500
         FORMAT JSON
+
+-- builder:services:servicePeriodQuery:comparePeriods  [f1a8c11e]
+SELECT 'current' AS period, * FROM (
+SELECT
+          traces.ServiceName AS serviceName,
+          count() AS spanCount,
+          countIf(traces.StatusCode = 'Error') AS errorCount,
+          sum(traces.SampleRate) AS estimatedSpanCount,
+          sumIf(traces.SampleRate, (traces.SpanKind = 'Server' AND if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']) != '')) AS httpRequests,
+          quantileTDigest(0.95)(Duration) / 1000000 AS p95LatencyMs
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp < '2026-01-03 14:15:00'
+          AND traces.ServiceName = 'api'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) IN ('production')
+        GROUP BY serviceName
+        ORDER BY serviceName ASC
+)
+UNION ALL
+SELECT 'previous' AS period, * FROM (
+SELECT
+          traces.ServiceName AS serviceName,
+          count() AS spanCount,
+          countIf(traces.StatusCode = 'Error') AS errorCount,
+          sum(traces.SampleRate) AS estimatedSpanCount,
+          sumIf(traces.SampleRate, (traces.SpanKind = 'Server' AND if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']) != '')) AS httpRequests,
+          quantileTDigest(0.95)(Duration) / 1000000 AS p95LatencyMs
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2025-12-30 06:45:00'
+          AND traces.Timestamp < '2026-01-01 10:30:00'
+          AND traces.ServiceName = 'api'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) IN ('production')
+        GROUP BY serviceName
+        ORDER BY serviceName ASC
+)
+FORMAT JSON
 
 -- builder:services:servicePresenceQuery:default  [3abd8978]
 SELECT

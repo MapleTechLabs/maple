@@ -68,7 +68,7 @@
 	"apps/ai/src/mcp/tools/compare-commits.ts": 7,
 	"apps/ai/src/mcp/tools/compare-log-patterns.ts": 4,
 	"apps/ai/src/mcp/tools/compare-operations.ts": 4,
-	"apps/ai/src/mcp/tools/compare-periods.ts": 6,
+	"apps/ai/src/mcp/tools/compare-periods.ts": 3,
 	"apps/ai/src/mcp/tools/create-alert-rule.ts": [17, 18],
 	"apps/ai/src/mcp/tools/create-dashboard.test.ts": 1,
 	"apps/ai/src/mcp/tools/create-dashboard.ts": 5,

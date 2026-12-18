@@ -8,8 +8,11 @@ import { OutputTimeRange } from "./shared"
 export const DeploymentVersionRow = Schema.Struct({
 	service: Schema.String,
 	environment: Schema.String,
-	/** `vcs.ref.head.revision` as the SDK reported it. */
+	/** The reported revision, or an empty string for service.version-only deployments. */
 	commitSha: Schema.String,
+	serviceVersion: Schema.optionalKey(Schema.String),
+	/** The observation is useful for listing, but cannot establish a rollout boundary. */
+	comparisonIssue: Schema.optionalKey(Schema.Literals(["mixed_identifiers", "trace_retention"])),
 	firstSeen: Schema.String,
 	/** Start of the last bucket this version served traffic in. */
 	lastSeen: Schema.String,

@@ -18,7 +18,7 @@ const newestFirst = Order.flip(
 )
 
 /**
- * A service's deployed versions (distinct commit SHAs per environment), newest first by the
+ * A service's deployed versions per environment, newest first by the
  * time each version's first span arrived. The source for every "since the deploy" tool.
  */
 export const serviceDeploysNewestFirst = (
@@ -28,23 +28,44 @@ export const serviceDeploysNewestFirst = (
 	environment: string | undefined,
 	startTime: string,
 	endTime: string,
+	source: "commits" | "versions",
 ) =>
 	withTenantExecutor(
 		Effect.gen(function* () {
 			const executor = yield* WarehouseExecutor
-			const rows = yield* executor.compiledQuery(
-				CH.compile(
-					CH.serviceDeploymentsQuery({
-						serviceName: service,
-						...(environment === undefined ? undefined : { environments: [environment] }),
-						minutePrecision: false,
-						limit: 100,
-					}),
-					{ orgId: executor.orgId, startTime, endTime },
-					{ rowSchema: CH.serviceDeploymentsRowSchema },
-				),
-				{ profile: "aggregation", context },
-			)
+			const opts = {
+				serviceName: service,
+				...(environment === undefined ? undefined : { environments: [environment] }),
+				minutePrecision: false,
+				limit: 100,
+			}
+			const params = { orgId: executor.orgId, startTime, endTime }
+			// A service.version string need not identify a Git commit.
+			const read = { profile: "aggregation", context } as const
+			const rows: ReadonlyArray<Omit<typeof CH.serviceVersionsRowSchema.Type, "live">> =
+				source === "commits"
+					? yield* executor
+							.compiledQuery(
+								CH.compile(CH.serviceDeploymentsQuery(opts), params, {
+									rowSchema: CH.serviceDeploymentsRowSchema,
+								}),
+								read,
+							)
+							.pipe(
+								Effect.map(
+									Arr.map((row) => ({
+										...row,
+										serviceVersion: "",
+										comparisonIssue: "" as const,
+									})),
+								),
+							)
+					: yield* executor.compiledQuery(
+							CH.compile(CH.serviceVersionsQuery(opts), params, {
+								rowSchema: CH.serviceVersionsRowSchema,
+							}),
+							read,
+						)
 			return Arr.sort(rows, newestFirst)
 		}),
 	).pipe(Effect.catchTags(warehouseToMcpHandlers(tool)))
@@ -61,6 +82,7 @@ export interface DeployWindows {
 		readonly service: string
 		readonly environment: string
 		readonly commitSha: string
+		readonly serviceVersion?: string
 		readonly firstSeen: WarehouseDateTime
 	}
 }
@@ -84,15 +106,22 @@ export const deployWindows = Effect.fn("McpTool.deployWindows")(function* (
 		environment,
 		warehouseDateTime(lookbackStart),
 		warehouseDateTime(now),
+		"versions",
 	)
-	// Without an environment, the newest one that has a previous version to compare against.
-	const hasPrevious = (env: string) => Arr.filter(deploys, (row) => row.environment === env).length >= 2
+	// Only the latest row in each environment can anchor a deploy. Prefer the
+	// newest usable pair, keeping the specific error if every pair is ambiguous.
+	const histories = Arr.groupBy(deploys, (row) => row.environment)
+	const candidates = Arr.filter(deploys, (row) => {
+		const history = histories[row.environment]
+		return history?.[0] === row && history.length >= 2
+	})
 	const env =
 		environment ??
-		Arr.findFirst(deploys, (row) => hasPrevious(row.environment)).pipe(
+		Arr.findFirst(candidates, (row) => row.comparisonIssue === "").pipe(
 			Option.map((row) => row.environment),
 			Option.getOrUndefined,
-		)
+		) ??
+		candidates[0]?.environment
 	const [newest, previous] = Arr.filter(deploys, (row) => row.environment === env)
 	const boundaryMs = newest === undefined ? 0 : DateTime.toEpochMillis(newest.firstSeen)
 	if (
@@ -101,13 +130,23 @@ export const deployWindows = Effect.fn("McpTool.deployWindows")(function* (
 		Num.subtract(boundaryMs, lookbackStart) < LOOKBACK_EDGE_MS
 	) {
 		return yield* new McpInvalidInputError({
-			message: `${service} shows no deploy in the last 14 days${env === undefined ? "" : ` in ${env}`}: it needs two versions (vcs.ref.head.revision) with the newer one first seen inside that window. service_deployments lists the versions it reports; otherwise pass around_time with the deploy time.`,
+			message: `${service} shows no deploy in the last 14 days${env === undefined ? "" : ` in ${env}`}: it needs two versions (vcs.ref.head.revision or service.version) with the newer one first seen inside that window. service_deployments lists the versions it reports; otherwise pass around_time with the deploy time.`,
 			parameter: "service",
+		})
+	}
+	if (newest.comparisonIssue !== "") {
+		const reason =
+			newest.comparisonIssue === "mixed_identifiers"
+				? "Revision and version-only observations may describe the same release."
+				: "The first observed version falls at the trace retention boundary."
+		return yield* new McpInvalidInputError({
+			message: `${reason} Pass around_time with the known deploy time for ${service}.`,
+			parameter: "since_deploy",
 		})
 	}
 	if (Num.subtract(now, boundaryMs) < MIN_AFTER_MS) {
 		return yield* new McpNotReadyError({
-			message: `${service}'s newest deploy (${Str.slice(0, 7)(newest.commitSha)}) is under a minute old; its after window has nothing to compare yet.`,
+			message: `${service}'s newest deploy (${newest.serviceVersion || Str.slice(0, 7)(newest.commitSha)}) is under a minute old; its after window has nothing to compare yet.`,
 			retryAfterSeconds: Math.ceil(
 				Num.divideUnsafe(Num.subtract(MIN_AFTER_MS, Num.subtract(now, boundaryMs)), 1000),
 			),
@@ -125,6 +164,7 @@ export const deployWindows = Effect.fn("McpTool.deployWindows")(function* (
 			service: newest.serviceName,
 			environment: newest.environment,
 			commitSha: newest.commitSha,
+			...(newest.serviceVersion ? { serviceVersion: newest.serviceVersion } : undefined),
 			firstSeen: boundary,
 		},
 	} satisfies DeployWindows

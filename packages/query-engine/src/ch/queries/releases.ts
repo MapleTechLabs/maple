@@ -3,12 +3,18 @@
 // A release, for these queries, is a commit the moment it starts serving
 // traffic: the service-overview rollups pre-extract `vcs.ref.head.revision` as
 // `CommitSha` and key on it, so every row here is a GROUP BY over the same
-// splice the services list already reads. Nothing scans the raw traces table.
+// splice the services list already reads. The optional service.version
+// fallback reads retained traces because the rollups only store revisions.
 
 import { Number as Num, Schema } from "effect"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
-import { param, fromQuery } from "@maple-dev/effect-orm/clickhouse"
+import { param, from, fromQuery, fromUnion, inSubquery, unionAll } from "@maple-dev/effect-orm/clickhouse"
+import * as Datasources from "@maple/domain/tinybird/datasources"
+import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
+import { orgIdParam } from "../tables"
+import { tracesBaseWhereConditions, utcHourFloor } from "./query-helpers"
+import { edgeCondition } from "./rollup-splice"
 import { CHNumber } from "../schema"
 import { DateTimeUtcFromWarehouse } from "../../datetime"
 import { serviceOverviewWindows } from "./services"
@@ -160,10 +166,9 @@ export type ServiceDeploymentsOutput = typeof serviceDeploymentsRowSchema.Type
 export const DEPLOYMENTS_PER_SERVICE_CAP = 20
 
 type DeploymentKey = keyof ServiceDeploymentsOutput
+type VersionKey = Exclude<DeploymentKey, "p99LatencyMs" | "apdexSatisfiedCount" | "apdexToleratingCount">
 
-const deploymentColumns = <A extends { readonly [K in DeploymentKey]: unknown }>(
-	$: A,
-): Pick<A, DeploymentKey> => ({
+const versionColumns = <A extends { readonly [K in VersionKey]: unknown }>($: A): Pick<A, VersionKey> => ({
 	serviceName: $.serviceName,
 	environment: $.environment,
 	commitSha: $.commitSha,
@@ -173,13 +178,19 @@ const deploymentColumns = <A extends { readonly [K in DeploymentKey]: unknown }>
 	errorCount: $.errorCount,
 	p50LatencyMs: $.p50LatencyMs,
 	p95LatencyMs: $.p95LatencyMs,
+})
+
+const deploymentColumns = <A extends { readonly [K in DeploymentKey]: unknown }>(
+	$: A,
+): Pick<A, DeploymentKey> => ({
+	...versionColumns($),
 	p99LatencyMs: $.p99LatencyMs,
 	apdexSatisfiedCount: $.apdexSatisfiedCount,
 	apdexToleratingCount: $.apdexToleratingCount,
 })
 
-export function serviceDeploymentsQuery(opts: ServiceDeploymentsOpts) {
-	const versions = serviceOverviewWindows(
+function commitVersions(opts: ServiceDeploymentsOpts) {
+	return serviceOverviewWindows(
 		{ serviceName: opts.serviceName, environments: opts.environments },
 		{ grain: "minute", includeHourly: !opts.minutePrecision },
 	)
@@ -208,19 +219,139 @@ export function serviceDeploymentsQuery(opts: ServiceDeploymentsOpts) {
 		}))
 		.where(($) => [CH.notInList($.bCommitSha, PLACEHOLDER_COMMIT_SHAS)])
 		.groupBy("serviceName", "environment", "commitSha")
+}
 
-	// Rank inside each (service, environment) so one fast-deploying service
-	// cannot crowd the others out of the global limit.
-	const ranked = fromQuery(versions, "versions").select(($) => ({
+// Rank both sources together before either cap so one service cannot crowd out the others.
+const versionRank = CH.rawExpr(
+	"row_number() OVER (PARTITION BY serviceName, environment ORDER BY lastSeen DESC, firstSeen DESC)",
+	T.uint64,
+)
+
+export function serviceDeploymentsQuery(opts: ServiceDeploymentsOpts) {
+	const ranked = fromQuery(commitVersions(opts), "versions").select(($) => ({
 		...deploymentColumns($),
-		versionRank: CH.rawExpr(
-			"row_number() OVER (PARTITION BY serviceName, environment ORDER BY lastSeen DESC, firstSeen DESC)",
-			T.uint64,
-		),
+		versionRank,
 	}))
 
 	return fromQuery(ranked, "ranked")
 		.select(($) => deploymentColumns($))
+		.where(($) => [$.versionRank.lte(opts.perServiceLimit ?? DEPLOYMENTS_PER_SERVICE_CAP)])
+		.orderBy(["serviceName", "asc"], ["firstSeen", "desc"])
+		.limit(opts.limit ?? RELEASES_LIST_CAP)
+		.format("JSON")
+}
+
+export const serviceVersionsRowSchema = Schema.Struct({
+	serviceName: Schema.String,
+	environment: Schema.String,
+	commitSha: Schema.String,
+	serviceVersion: Schema.String,
+	live: CHNumber,
+	comparisonIssue: Schema.Literals(["", "mixed_identifiers", "trace_retention"]),
+	firstSeen: DateTimeUtcFromWarehouse,
+	lastSeen: DateTimeUtcFromWarehouse,
+	spanCount: CHNumber,
+	errorCount: CHNumber,
+	p50LatencyMs: CHNumber,
+	p95LatencyMs: CHNumber,
+})
+
+/** A revision wins per span. Unversioned spans never form a deployment, and Git-only
+ * consumers keep using serviceDeploymentsQuery without scanning raw attributes. */
+export function serviceVersionsQuery(opts: ServiceDeploymentsOpts) {
+	const commits = fromQuery(commitVersions(opts), "commits").select(($) => ({
+		...versionColumns($),
+		serviceVersion: CH.lit(""),
+		retentionLimited: CH.lit(0),
+	}))
+	// Probe the hourly rollup for entry spans without revisions. With a fixed service
+	// (including since_deploy), only those hours need raw attributes. Across a fleet,
+	// prune by service to keep the set small. Both paths include partial hours.
+	const missingRevisions = from(Datasources.serviceOverviewHourly).where(($) => [
+		$.OrgId.eq(orgIdParam),
+		$.Hour.gte(utcHourFloor("startTime")),
+		$.Hour.lte(utcHourFloor("endTime")),
+		CH.when(opts.serviceName, (name: string) => $.ServiceName.eq(name)),
+		opts.environments !== undefined && opts.environments.length > 0
+			? CH.inList($.DeploymentEnv, opts.environments)
+			: undefined,
+		CH.inList($.CommitSha, PLACEHOLDER_COMMIT_SHAS),
+	])
+	const needsVersionLookup = ($: T.ColumnAccessor<typeof Datasources.traces.columns>) => {
+		if (!opts.serviceName) {
+			const services = missingRevisions.select(($) => ({ service: $.ServiceName })).groupBy("service")
+			return inSubquery($.ServiceName, services)
+		}
+		// Floor the sort-key bucket (rather than Timestamp) so the primary index can skip hours.
+		const bucket = CH.compileTypedFnCall(Datasources.TRACE_BUCKET_FN, T.dateTime.schema, $.Timestamp)
+		const hours = missingRevisions.select(($) => ({ hour: $.Hour })).groupBy("hour")
+		return inSubquery(CH.toStartOfHour(bucket), hours)
+	}
+	const versions = from(Datasources.traces)
+		.select(($) => ({
+			serviceName: $.ServiceName,
+			environment: deploymentEnvExpr($.ResourceAttributes),
+			commitSha: CH.lit(""),
+			firstSeen: CH.min_(CH.toDateTime($.Timestamp)),
+			// Match the revision rollup's minute buckets at both partial-hour edges.
+			lastSeen: CH.max_(
+				opts.minutePrecision
+					? CH.toStartOfMinute($.Timestamp)
+					: CH.if_(
+							edgeCondition("Timestamp"),
+							CH.toStartOfMinute($.Timestamp),
+							CH.toStartOfHour($.Timestamp),
+						),
+			),
+			spanCount: CH.count(),
+			errorCount: CH.countIf($.StatusCode.eq("Error")),
+			p50LatencyMs: CH.rawExpr("quantileTDigest(0.5)(Duration) / 1000000", T.float64),
+			p95LatencyMs: CH.rawExpr("quantileTDigest(0.95)(Duration) / 1000000", T.float64),
+			serviceVersion: $.ResourceAttributes.get("service.version"),
+			// Only the first observation's policy determines whether it falls on the
+			// oldest retained day. For simultaneous spans, prefer the longer history.
+			retentionLimited: CH.rawExpr(
+				"toDate(min(Timestamp)) <= today() - toIntervalDay(argMin(RetentionDays, (Timestamp, -toInt32(RetentionDays)))) + INTERVAL 1 DAY",
+				T.uint8,
+			),
+		}))
+		.where(($) => [
+			...tracesBaseWhereConditions($, {
+				serviceName: opts.serviceName,
+				environments: opts.environments,
+				rootOnly: true,
+			}),
+			// A source can retain raw traces longer than the hourly rollup's 365-day TTL.
+			utcHourFloor("startTime")
+				.lt(CH.rawExpr("toDateTime(today() - INTERVAL 364 DAY)", T.dateTime))
+				.or(needsVersionLookup($)),
+			CH.has(CH.mapKeys($.ResourceAttributes), CH.lit("service.version")),
+			CH.inList($.ResourceAttributes.get("vcs.ref.head.revision"), PLACEHOLDER_COMMIT_SHAS),
+			CH.notInList($.ResourceAttributes.get("service.version"), PLACEHOLDER_COMMIT_SHAS),
+		])
+		.groupBy("serviceName", "environment", "serviceVersion")
+
+	// Resolve these over the full history, before either limit. The revision
+	// rollup has no version labels, so a change of identifier alone cannot
+	// distinguish a new release from a replica reporting fewer attributes.
+	const partition = "OVER (PARTITION BY serviceName, environment)"
+	const ranked = fromUnion(unionAll(commits, versions), "versions").select(($) => ({
+		...versionColumns($),
+		serviceVersion: $.serviceVersion,
+		live: CH.rawExpr(`lastSeen = max(lastSeen) ${partition}`, T.uint8),
+		comparisonIssue: CH.rawExpr(
+			`multiIf(uniqExact(commitSha = '') ${partition} > 1, 'mixed_identifiers', retentionLimited, 'trace_retention', '')`,
+			T.string,
+		),
+		versionRank,
+	}))
+	return fromQuery(ranked, "ranked")
+		.select(($) => ({
+			...versionColumns($),
+			serviceVersion: $.serviceVersion,
+			live: $.live,
+			comparisonIssue: $.comparisonIssue,
+		}))
 		.where(($) => [$.versionRank.lte(opts.perServiceLimit ?? DEPLOYMENTS_PER_SERVICE_CAP)])
 		.orderBy(["serviceName", "asc"], ["firstSeen", "desc"])
 		.limit(opts.limit ?? RELEASES_LIST_CAP)

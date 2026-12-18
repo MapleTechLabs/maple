@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Schema } from "effect"
 import { telemetryWorkload, timeTelemetryRead } from "@maple/backend/testing/telemetry-workload"
-import { QueryDataOutput, SearchLogsOutput } from "@maple/domain/mcp-outputs"
+import { QueryDataOutput, SearchLogsOutput, ServiceDeploymentsOutput } from "@maple/domain/mcp-outputs"
 import { markdown, runToolDirect } from "../../mcp/__evals__/eval-runtime"
 import { FIXTURES } from "../../mcp/__evals__/utils"
 import type { McpToolResult } from "../../mcp/tools/types"
@@ -12,7 +12,22 @@ describe.skipIf(!chdbRequired() && !chdbAvailable())("MCP telemetry on chDB", ()
 	const fixture = telemetryWorkload(FIXTURES.orgId)
 	let live: Awaited<ReturnType<typeof startSeededRuntime>>
 	beforeAll(async () => {
-		live = await startSeededRuntime(fixture.inserts)
+		const { orgId } = FIXTURES
+		// "mixed" briefly loses its revision. "short" first appears on the retention
+		// boundary before a longer policy takes effect. "durable" changes the other way.
+		live = await startSeededRuntime([
+			...fixture.inserts,
+			`INSERT INTO traces (OrgId, Timestamp, ServiceName, SpanKind, RetentionDays, ResourceAttributes) VALUES
+				('${orgId}', '${fixture.start}', 'mixed', 'Server', 30, map('vcs.ref.head.revision','abc','service.version','1.2.3')),
+				('${orgId}', toDateTime('${fixture.start}') + INTERVAL 1 MINUTE, 'mixed', 'Server', 30, map('service.version','1.2.3')),
+				('${orgId}', toDateTime('${fixture.start}') + INTERVAL 3 MINUTE, 'mixed', 'Server', 30, map('vcs.ref.head.revision','abc','service.version','1.2.3')),
+				('${orgId}', toDateTime(today() - 2), 'short', 'Server', 3, map('service.version','1.0')),
+				('${orgId}', toDateTime(today() - 2) + INTERVAL 2 MINUTE, 'short', 'Server', 3, map('service.version','2.0')),
+				('${orgId}', toDateTime(today() - 1), 'short', 'Server', 30, map('service.version','2.0')),
+				('${orgId}', toDateTime(today() - 5), 'durable', 'Server', 30, map('service.version','1.0')),
+				('${orgId}', toDateTime(today() - 4), 'durable', 'Server', 30, map('service.version','2.0')),
+				('${orgId}', toDateTime(today() - 1), 'durable', 'Server', 3, map('service.version','2.0'))`,
+		])
 	}, 120_000)
 	afterAll(async () => live?.dispose())
 
@@ -35,6 +50,44 @@ describe.skipIf(!chdbRequired() && !chdbAvailable())("MCP telemetry on chDB", ()
 
 	const query = async (args: Record<string, unknown>) =>
 		Schema.decodeUnknownSync(QueryDataOutput)(await call("query_data", args)).result
+
+	it("keeps live status across limits without inferring a rollout from a missing revision", async () => {
+		for (const limit of [1, 2]) {
+			const result = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(
+				await call("service_deployments", { service: "mixed", limit }),
+			)
+			expect(result.versions).toHaveLength(limit)
+			expect(result.versions[0]).toMatchObject({
+				serviceVersion: "1.2.3",
+				live: false,
+				comparisonIssue: "mixed_identifiers",
+			})
+			if (limit === 2) expect(result.versions[1]).toMatchObject({ commitSha: "abc", live: true })
+		}
+	})
+
+	it("keeps a deploy first seen under long retention when later spans expire sooner", async () => {
+		const result = await runToolDirect(live.rt, "compare_operations", {
+			service: "durable",
+			since_deploy: true,
+		})
+		expect(result.isError, markdown(result)).not.toBe(true)
+		expect(result.structuredContent).toMatchObject({ deploy: { serviceVersion: "2.0" } })
+	})
+
+	it("rejects ambiguous deploys and retention boundaries before reading operations", async () => {
+		for (const [service, reason] of [
+			["mixed", "same release"],
+			["short", "trace retention"],
+		] as const) {
+			const before = live.readCount()
+			const result = await runToolDirect(live.rt, "compare_operations", { service, since_deploy: true })
+			expect(result.isError).toBe(true)
+			expect(markdown(result)).toContain(reason)
+			expect(markdown(result)).toContain("around_time")
+			expect(live.readCount() - before).toBe(1)
+		}
+	})
 
 	it("pages through a body search in descending time order", async () => {
 		const page = async (offset = 0) =>

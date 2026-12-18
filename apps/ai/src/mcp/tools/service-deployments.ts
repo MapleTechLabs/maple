@@ -28,6 +28,8 @@ type Version = (typeof ServiceDeploymentsOutput.Type)["versions"][number]
 
 const shortSha = (sha: string) => (/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(sha) ? Str.slice(0, 12)(sha) : sha)
 
+const versionLabel = (v: Version) => v.serviceVersion ?? shortSha(v.commitSha)
+
 const groupKey = (v: { readonly service: string; readonly environment: string }) =>
 	`${v.service}\u0000${v.environment}`
 
@@ -40,7 +42,9 @@ const comparisons = (versions: ReadonlyArray<Version>) => {
 	}
 	return Arr.flatMap([...groups.values()], (group) => {
 		const [current, previous] = [...group].sort((a, b) => Str.localeCompare(a.firstSeen)(b.firstSeen))
-		return current !== undefined && previous !== undefined ? [{ current, previous }] : []
+		return current !== undefined && previous !== undefined && current.comparisonIssue === undefined
+			? [{ current, previous }]
+			: []
 	})
 }
 
@@ -178,7 +182,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 		name: TOOL,
 		title: "Service Deployments",
 		description:
-			"Which versions (commit SHAs from the `vcs.ref.head.revision` resource attribute) each service ran in the window: first and last seen, traffic, error rate and p50/p95 per version, and which are still live. Verifies a rollout and compares a new version against the previous one in one call. Read from rollups, so 30-day windows are cheap. Keeps the 20 most recently serving versions per service and environment. Where authorized, also returns up to five recent recorded deployments, including failures, unfinished resources and binding changes. A failed stack can still ship individual services.",
+			"Which versions each service ran in the window, using `vcs.ref.head.revision` or, when missing, `service.version` from retained entry spans. Shows first and last seen, traffic, error rate and p50/p95 per version, and which are still live. Compares versions when their identifiers and retained history establish a rollout. Mixed identifiers may describe one release. Keeps the 20 most recently serving versions per service and environment. Where authorized, also returns up to five recent recorded deployments, including failures, unfinished resources and binding changes. A failed stack can still ship individual services.",
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(),
@@ -209,7 +213,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 				Effect.gen(function* () {
 					const executor = yield* WarehouseExecutor
 					const compiled = CH.compile(
-						CH.serviceDeploymentsQuery({
+						CH.serviceVersionsQuery({
 							...(params.service === undefined ? undefined : { serviceName: params.service }),
 							...(params.environment === undefined
 								? undefined
@@ -218,7 +222,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 							limit: params.limit,
 						}),
 						{ orgId: executor.orgId, startTime: st, endTime: et },
-						{ rowSchema: CH.serviceDeploymentsRowSchema },
+						{ rowSchema: CH.serviceVersionsRowSchema },
 					)
 					return yield* executor.compiledQuery(compiled, {
 						profile: "aggregation",
@@ -236,18 +240,15 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 				parseWarehouseDateTime(et),
 			)
 			const perGroup = new Map<string, number>()
-			const newest = new Map<string, number>()
 			for (const row of rows) {
 				const key = groupKey({ service: row.serviceName, environment: row.environment })
 				perGroup.set(key, Num.increment(perGroup.get(key) ?? 0))
-				const seen = newest.get(key)
-				const lastSeenMs = DateTime.toEpochMillis(row.lastSeen)
-				if (seen === undefined || lastSeenMs > seen) newest.set(key, lastSeenMs)
 			}
 			const versions = Arr.map(rows, (row) => ({
 				service: row.serviceName,
 				environment: row.environment,
 				commitSha: row.commitSha,
+				...(row.serviceVersion ? { serviceVersion: row.serviceVersion } : undefined),
 				firstSeen: DateTime.formatIso(row.firstSeen),
 				lastSeen: DateTime.formatIso(row.lastSeen),
 				spanCount: row.spanCount,
@@ -255,9 +256,8 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 				errorRate: row.spanCount > 0 ? Num.divideUnsafe(row.errorCount, row.spanCount) : 0,
 				p50Ms: row.p50LatencyMs,
 				p95Ms: row.p95LatencyMs,
-				live:
-					newest.get(groupKey({ service: row.serviceName, environment: row.environment })) ===
-					DateTime.toEpochMillis(row.lastSeen),
+				live: row.live === 1,
+				...(row.comparisonIssue ? { comparisonIssue: row.comparisonIssue } : undefined),
 			}))
 
 			return {
@@ -333,6 +333,18 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 					),
 				)
 			}
+			if (Arr.some(versions, (v) => v.comparisonIssue === "mixed_identifiers"))
+				attempts.push(
+					doc.text(
+						"A revision and a version-only label for the same service and environment may describe one release. Use around_time with a known deploy time.",
+					),
+				)
+			if (Arr.some(versions, (v) => v.comparisonIssue === "trace_retention"))
+				attempts.push(
+					doc.text(
+						"First seen at the trace retention boundary may reflect expired data. Use around_time with a known deploy time.",
+					),
+				)
 			const pairs = comparisons(versions)
 			const first = pairs[0]
 			return {
@@ -348,7 +360,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 							empty: {
 								message: "No versioned traffic in this window.",
 								hints: [
-									"Versions come from the `vcs.ref.head.revision` resource attribute; a service that does not set it is not listed.",
+									"Check the `vcs.ref.head.revision` or `service.version` resource attribute. The latter requires retained traces.",
 									"Widen start_time/end_time, or check the service name with list_services.",
 								],
 							},
@@ -377,8 +389,8 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 												Arr.map(pairs, ({ current, previous }) => [
 													current.service,
 													current.environment,
-													shortSha(current.commitSha),
-													shortSha(previous.commitSha),
+													versionLabel(current),
+													versionLabel(previous),
 													formatPercent(current.errorRate),
 													formatPointsDelta(current.errorRate, previous.errorRate),
 													formatDurationFromMs(current.p95Ms),
@@ -391,7 +403,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 									[
 										"Service",
 										"Env",
-										"Commit",
+										"Version",
 										"First seen",
 										"Last seen",
 										"Spans",
@@ -402,7 +414,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 									Arr.map(versions, (v) => [
 										v.service,
 										v.environment,
-										shortSha(v.commitSha),
+										versionLabel(v),
 										v.firstSeen,
 										v.lastSeen,
 										formatNumber(v.spanCount),
@@ -424,7 +436,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 								doc.next(
 									"compare_periods",
 									{ around_time: first.current.firstSeen, service: first.current.service },
-									`before/after the ${shortSha(first.current.commitSha)} rollout`,
+									`before/after the ${versionLabel(first.current)} rollout`,
 								),
 								doc.next(
 									"find_errors",

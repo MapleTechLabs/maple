@@ -346,6 +346,7 @@ export const rawSpanNameCandidates = (name: string): ReadonlyArray<string> => [
 export function tracesBaseWhereConditions(
 	$: ColumnAccessor<TracesBaseWhereColumns>,
 	opts: TracesBaseWhereOpts,
+	endBound: "inclusive" | "exclusive" = "inclusive",
 ): Array<CH.Condition | undefined> {
 	const mm = opts.matchModes
 	const services = inclusionValues(opts.serviceName, opts.serviceNames)
@@ -353,7 +354,9 @@ export function tracesBaseWhereConditions(
 	const conditions: Array<CH.Condition | undefined> = [
 		$.OrgId.eq(orgIdParam),
 		$.Timestamp.gte(param.dateTime("startTime")),
-		$.Timestamp.lte(param.dateTime("endTime")),
+		endBound === "exclusive"
+			? $.Timestamp.lt(param.dateTime("endTime"))
+			: $.Timestamp.lte(param.dateTime("endTime")),
 		CH.when(services, (v: readonly string[]) =>
 			matchOrIn($.ServiceName, v, mm?.serviceName === "contains"),
 		),

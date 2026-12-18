@@ -47,6 +47,9 @@ const version = (commitSha: string, firstSeen: string, environment = "production
 	serviceName: "checkout",
 	environment,
 	commitSha,
+	serviceVersion: "",
+	live: 1,
+	comparisonIssue: "",
 	firstSeen,
 	lastSeen: firstSeen,
 	spanCount: "1000",
@@ -151,6 +154,45 @@ describe("compare_log_patterns", () => {
 		expect(markdown(chat)).toContain('compare_commits service="checkout" environment="production"')
 	})
 
+	it("uses a service.version rollout as the deploy boundary", async () => {
+		deployRows = TWO_VERSIONS.map((v, i) => ({
+			...v,
+			commitSha: "",
+			serviceVersion: i === 0 ? "2026.10.01" : "2026.09.28",
+		}))
+		const result = await runToolDirect(
+			rt,
+			"compare_log_patterns",
+			{ since_deploy: true, service: "checkout" },
+			"chat",
+		)
+		expect(decode(result).deploy).toMatchObject({
+			serviceVersion: "2026.10.01",
+			commitSha: "",
+			firstSeen: DEPLOYED_AT,
+		})
+		expect(markdown(result)).toContain("2026.10.01")
+		expect(markdown(result)).not.toContain("compare_commits")
+	})
+
+	it("does not infer a deploy from a change of identifiers or a retention boundary", async () => {
+		for (const issue of ["mixed_identifiers", "trace_retention"]) {
+			deployRows = TWO_VERSIONS.map((v, i) => ({
+				...v,
+				commitSha: issue === "mixed_identifiers" && i === 1 ? v.commitSha : "",
+				serviceVersion: i === 0 ? "1.2.3" : issue === "mixed_identifiers" ? "" : "1.2.2",
+				comparisonIssue: issue,
+			}))
+			const result = await call({ since_deploy: true, service: "checkout" })
+			expect(result.isError).toBe(true)
+			expect(markdown(result)).toContain(
+				issue === "mixed_identifiers" ? "same release" : "trace retention",
+			)
+			expect(markdown(result)).toContain("around_time")
+			expect(logSql).toEqual([])
+		}
+	})
+
 	it("refuses to call the only version in the lookback a deploy", async () => {
 		deployRows = [TWO_VERSIONS[0]]
 		const result = await call({ since_deploy: true, service: "checkout" })
@@ -169,6 +211,30 @@ describe("compare_log_patterns", () => {
 		const output = decode(await call({ since_deploy: true, service: "checkout" }))
 		expect(output.deploy?.environment).toBe("production")
 		expect(output.deploy?.commitSha).toBe(NEW_SHA)
+	})
+
+	it("skips an ambiguous environment only when the caller did not select it", async () => {
+		const staging = [
+			{
+				...version("", formatWarehouseDateTime(DEPLOY_MS + 60_000), "staging"),
+				serviceVersion: "1.2.3",
+				comparisonIssue: "mixed_identifiers",
+			},
+			{
+				...version("c".repeat(40), formatWarehouseDateTime(DEPLOY_MS - 60_000), "staging"),
+				comparisonIssue: "mixed_identifiers",
+			},
+		]
+		deployRows = [...staging, ...TWO_VERSIONS]
+		const explicit = await call({ since_deploy: true, service: "checkout", environment: "staging" })
+		expect(explicit.isError).toBe(true)
+		expect(markdown(explicit)).toContain("same release")
+		expect(logSql).toEqual([])
+
+		const automatic = await call({ since_deploy: true, service: "checkout" })
+		expect(automatic.isError, markdown(automatic)).not.toBe(true)
+		expect(decode(automatic).deploy).toMatchObject({ environment: "production", commitSha: NEW_SHA })
+		expect(Arr.every(logSql, (sql) => Str.includes("'production'")(sql))).toBe(true)
 	})
 
 	it("asks to come back when the deploy is seconds old", async () => {

@@ -30,7 +30,15 @@ const latestTwoVersions = (
 	endTime: string,
 ) =>
 	Effect.map(
-		serviceDeploysNewestFirst(TOOL, "compareCommitsVersions", service, environment, startTime, endTime),
+		serviceDeploysNewestFirst(
+			TOOL,
+			"compareCommitsVersions",
+			service,
+			environment,
+			startTime,
+			endTime,
+			"commits",
+		),
 		(newestFirst) => {
 			const env = environment ?? newestFirst[0]?.environment
 			const [head, base] = Arr.filter(newestFirst, (row) => row.environment === env)

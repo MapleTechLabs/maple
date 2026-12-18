@@ -35,7 +35,7 @@ export function registerCompareOperationsTool(server: McpToolRegistrar) {
 		parameters: Schema.Struct({
 			service: P.text("The service (exact `service.name`)"),
 			since_deploy: P.optionalFlag(
-				"Compare the hour after the service's newest deploy (up to now) with the same length before it. The deploy is the newest version's first span; after a rollback to an older version, pass around_time instead. Overrides the period bounds",
+				"Compare the hour after the service's newest deploy (up to now) with the same length before it. Use around_time for rollbacks, mixed revision and version-only histories, or first observations at the trace retention boundary. Omit other period bounds",
 			),
 			around_time: P.optionalTimestamp(
 				"Compare the 30 minutes before this time with the 30 minutes after it; overrides the four period bounds",
@@ -112,7 +112,7 @@ export function registerCompareOperationsTool(server: McpToolRegistrar) {
 					"Deploy",
 					output.deploy === undefined
 						? undefined
-						: `${Str.slice(0, 7)(output.deploy.commitSha)} in ${output.deploy.environment}, first seen ${output.deploy.firstSeen}`,
+						: `${output.deploy.serviceVersion ?? Str.slice(0, 7)(output.deploy.commitSha)} in ${output.deploy.environment}, first seen ${output.deploy.firstSeen}`,
 				],
 				["Before", w(output.before)],
 				["After", w(output.after)],
