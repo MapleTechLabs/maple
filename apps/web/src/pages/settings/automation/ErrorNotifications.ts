@@ -270,7 +270,7 @@ const destinationOptions = (
 ) =>
 	Arr.map(destinations, (destination) => ({
 		value: destination.id,
-		ariaLabel: destination.id,
+		ariaLabel: `${destination.name} (${providerOf(destination.type).label})`,
 		icon: ProviderLogo(h, {
 			type: destination.type,
 			size: 24,
@@ -313,7 +313,11 @@ const EnvironmentRouteCard = (
 				),
 				IconButton(
 					h,
-					{ label: `Remove environment route ${route.id}`, size: "icon-sm", isDisabled: isLocked },
+					{
+						label: `Remove environment route ${route.environmentsText || route.id}`,
+						size: "icon-sm",
+						isDisabled: isLocked,
+					},
 					[Icon(h, "TrashIcon")],
 				).on("click", Msg.ClickedRemoveRoute({ id: route.id })),
 			),
