@@ -1336,6 +1336,33 @@ export function errorFingerprintLineageQuery(opts: { readonly fingerprintHashes:
 }
 
 /**
+ * Distinct deployment environments (and their observed service versions) for
+ * fingerprints in a half-open tick window. Queried only for fingerprints that
+ * may open a notified incident, so quiet ticks pay nothing and
+ * `error_fingerprints_minutely` needs no schema change.
+ *
+ * `error_events` sorts by `(OrgId, FingerprintHash, Timestamp)`, so the hash
+ * list seeks directly.
+ */
+export function errorTickEnvironmentsQuery(opts: { readonly fingerprintHashes: readonly string[] }) {
+	return from(Datasources.errorEvents)
+		.select(($) => ({
+			fingerprintHash: CH.toString_($.FingerprintHash),
+			deploymentEnv: $.DeploymentEnv,
+			serviceVersions: CH.groupUniqArray($.ServiceVersion),
+			count: CH.count(),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Timestamp.gte(utcSecondsParam("startTime")),
+			$.Timestamp.lt(utcSecondsParam("endTime")),
+			fingerprintHashIn($.FingerprintHash, opts.fingerprintHashes),
+		])
+		.groupBy("fingerprintHash", "deploymentEnv")
+		.format("JSON")
+}
+
+/**
  * The first minute in a half-open window that holds any error for the org, or
  * no row. Lets the tick move a cursor that fell behind while the org was not
  * being scanned straight to where there is something to process.

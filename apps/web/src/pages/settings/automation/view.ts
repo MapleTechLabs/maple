@@ -48,6 +48,7 @@ import {
 	isSameDraft,
 	type PolicyDraft,
 } from "./AutomationTab"
+import { ErrorNotifications } from "./ErrorNotifications"
 import { GroupingRules } from "./GroupingRules"
 
 type H = Html.H<Msg>
@@ -486,8 +487,21 @@ const RecentDeliveries = (h: H, ctx: AutomationCtx) => {
 	)
 }
 
-export const automationTabView = (h: H, ctx: AutomationCtx, rules: typeof GroupingRules) =>
+export const automationTabView = (
+	h: H,
+	ctx: AutomationCtx,
+	notifications: typeof ErrorNotifications,
+	rules: typeof GroupingRules,
+) =>
 	SettingsSections<Msg, unknown>(h, [
+		notifications(h, {
+			key: "automation-error-notifications",
+			props: {
+				orgId: ctx.props.orgId,
+				grants: ctx.props.grants,
+				isKnownMember: ctx.props.isKnownMember,
+			},
+		}),
 		PolicySection(h, ctx),
 		Simulator(h, ctx),
 		RecentDeliveries(h, ctx),

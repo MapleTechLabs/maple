@@ -4,6 +4,7 @@ import * as Policy from "@maple/domain/policy"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { AutomationTab } from "./AutomationTab"
+import { ErrorNotifications } from "./ErrorNotifications"
 import * as fx from "./fixture-automation"
 import { GroupingRules } from "./GroupingRules"
 
@@ -92,4 +93,34 @@ describe("/settings Automation grants", () => {
 			),
 		).resolves.toBeUndefined()
 	})
+
+	it.each(GRANTS)(
+		"%s edits error tracking notifications only with `error_policy:manage`",
+		async (_name, grants) => {
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const s = yield* HtmlScene.make(ErrorNotifications, {
+							orgId: "org_parity",
+							grants,
+							isKnownMember: true,
+						})
+						s.loaded("policy", fx.errorNotificationPolicy())
+						s.loaded("destinations", fx.escalationDestinations())
+						const addRoute = HtmlLocator.role("button", { name: "Add environment route" })
+						if (Policy.can(grants, "error_policy:manage")) {
+							s.expect(addRoute).toExist()
+							s.expect(Locator.text(DENIAL)).toBeAbsent()
+						} else {
+							s.expect(addRoute).toBeDisabled()
+							s.expect(
+								HtmlLocator.role("button", { name: "Save notification policy" }),
+							).toBeDisabled()
+							s.expect(Locator.text(DENIAL)).toExist()
+						}
+					}),
+				),
+			).resolves.toBeUndefined()
+		},
+	)
 })

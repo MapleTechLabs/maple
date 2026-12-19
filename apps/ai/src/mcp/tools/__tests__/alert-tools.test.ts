@@ -463,11 +463,13 @@ const layer = (seen: Seen) =>
 				updatedBy: "system",
 			}),
 			parseNotificationDestinationIds: () => [],
+			parseNotificationEnvironmentRoutes: () => [],
 			getNotificationPolicy: () =>
 				Effect.succeed(
 					Schema.decodeSync(ErrorNotificationPolicyDocument)({
 						enabled: true,
 						destinationIds: [DEST_ID],
+						environmentRoutes: [],
 						notifyOnFirstSeen: true,
 						notifyOnRegression: true,
 						notifyOnResolve: false,

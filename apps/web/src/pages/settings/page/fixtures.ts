@@ -135,6 +135,7 @@ import type { V2RetentionPolicy, V2SetupAudit } from "@maple/domain/http/v2"
 import type {
 	AlertDestinationDocument,
 	GroupingConfigDocument,
+	ErrorNotificationPolicyDocument,
 	IssueEscalationAttemptsResponse,
 	IssueEscalationPolicyDocument,
 } from "@maple/domain/http"
@@ -145,6 +146,11 @@ import {
 	SaveEscalationPolicy,
 	seededAutomationTab,
 } from "../automation/AutomationTab"
+import {
+	type ErrorNotificationsModel,
+	RefreshErrorNotificationPolicy,
+	SaveErrorNotificationPolicy,
+} from "../automation/ErrorNotifications"
 import { type GroupingRulesModel, RefreshGroupingRules, SaveGroupingRules } from "../automation/GroupingRules"
 import {
 	CreateDataSource,
@@ -161,6 +167,7 @@ import { ListDataSources, ReadDataSourceCatalog } from "../../../queries/setting
 import type { V2DataSource, V2DataSourceCatalog } from "@maple/domain/http/v2"
 import {
 	ListRecentEscalations,
+	ReadErrorNotificationPolicy,
 	ReadEscalationDestinations,
 	ReadEscalationPolicy,
 	ReadGroupingRules,
@@ -286,6 +293,7 @@ export type SettingsAnswers = Readonly<{
 	/** The setup audit; never answers unless given. */
 	setupAudit?: Answer<V2SetupAudit> | undefined
 	/** The Automation tab's reads; each never answers unless given (the destinations stay syncing). */
+	errorNotificationPolicy?: Answer<ErrorNotificationPolicyDocument> | undefined
 	escalationPolicy?: Answer<IssueEscalationPolicyDocument> | undefined
 	escalationAttempts?: Answer<IssueEscalationAttemptsResponse> | undefined
 	escalationDestinations?: ReadonlyArray<AlertDestinationDocument> | undefined
@@ -451,6 +459,9 @@ const fixtureData = (answers: SettingsAnswers) =>
 		RetryRetention.toLayer(() => Effect.void),
 		ReadSetupAudit.toLayer(() => answers.setupAudit ?? Effect.never),
 		RerunSetupAudit.toLayer(() => Effect.void),
+		ReadErrorNotificationPolicy.toLayer(() => answers.errorNotificationPolicy ?? Effect.never),
+		SaveErrorNotificationPolicy.toLayer(() => Effect.never),
+		RefreshErrorNotificationPolicy.toLayer(() => Effect.void),
 		ReadEscalationPolicy.toLayer(() => answers.escalationPolicy ?? Effect.never),
 		ListRecentEscalations.toLayer(() => answers.escalationAttempts ?? Effect.never),
 		ReadEscalationDestinations.toLayer(() =>
@@ -542,6 +553,7 @@ export type SettingsSeeds = Readonly<{
 	retention?: Partial<RetentionTabModel> | undefined
 	setupHealth?: Partial<SetupHealthTabModel> | undefined
 	automation?: Partial<AutomationTabModel> | undefined
+	errorNotifications?: Partial<ErrorNotificationsModel> | undefined
 	groupingRules?: Partial<GroupingRulesModel> | undefined
 	dataSources?: Partial<DataSourcesTabModel> | undefined
 	ingestion?: Partial<IngestionTabModel> | undefined
@@ -564,7 +576,11 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 			ai: seededAiTab(seeds.ai ?? {}),
 			retention: seededRetentionTab(seeds.retention ?? {}),
 			setupHealth: seededSetupHealthTab(seeds.setupHealth ?? {}),
-			automation: seededAutomationTab(seeds.automation ?? {}, seeds.groupingRules ?? {}),
+			automation: seededAutomationTab(
+				seeds.automation ?? {},
+				seeds.groupingRules ?? {},
+				seeds.errorNotifications ?? {},
+			),
 			dataSources: seededDataSourcesTab(seeds.dataSources ?? {}),
 			ingestion: seededIngestionTab(seeds.ingestion ?? {}),
 			dataPlatform: seededDataPlatformTab(seeds.dataPlatform ?? {}),
