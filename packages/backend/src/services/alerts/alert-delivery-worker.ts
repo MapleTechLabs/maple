@@ -2057,20 +2057,42 @@ export const makeAlertDeliveryWorker = (options: {
 			),
 			Effect.repeat({ while: (more) => more }),
 		)
-		const [nextPending] = yield* dbExecute((db) =>
-			db.run(
-				PG.from(AlertDeliveryEvents)
-					.select("scheduledAt")
-					.where(($) => [
-						$.orgId.eq(orgId),
-						$.destinationId.eq(destinationId),
-						$.status.in_("pending", "retrying"),
-					])
-					.orderBy(["scheduledAt", "asc"])
-					.limit(1),
+		const [nextQueuedRows, nextLeasedRows] = yield* Effect.all([
+			dbExecute((db) =>
+				db.run(
+					PG.from(AlertDeliveryEvents)
+						.select("scheduledAt")
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.destinationId.eq(destinationId),
+							$.status.eq("queued"),
+						])
+						.orderBy(["scheduledAt", "asc"])
+						.limit(1),
+				),
 			),
-		)
-		return { nextAtMs: nextPending?.scheduledAt ?? null }
+			dbExecute((db) =>
+				db.run(
+					PG.from(AlertDeliveryEvents)
+						.select("claimExpiresAt")
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.destinationId.eq(destinationId),
+							$.status.eq("processing"),
+							$.claimExpiresAt.isNotNull(),
+						])
+						.orderBy(["claimExpiresAt", "asc"])
+						.limit(1),
+				),
+			),
+		])
+		const nextQueuedAt = nextQueuedRows[0]?.scheduledAt ?? null
+		const nextLeaseAt = nextLeasedRows[0]?.claimExpiresAt ?? null
+		const nextAtMs =
+			nextQueuedAt !== null && nextLeaseAt !== null
+				? Num.ReducerMin.combine(nextQueuedAt, nextLeaseAt)
+				: (nextQueuedAt ?? nextLeaseAt)
+		return { nextAtMs }
 	})
 
 	/** Finds distinct `(orgId, destinationId)` pairs with claimable delivery rows right now. */

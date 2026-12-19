@@ -804,7 +804,16 @@ export const listAlertingSeedTriggers = (db: MapleDb, nowMs: number) =>
 				db.run(
 					PG.from(AlertDeliveryEvents)
 						.select("orgId", "destinationId", "scheduledAt")
-						.where(($) => [$.status.in_("pending", "retrying")])
+						.where(($) => [
+							PG.or(
+								$.status.eq("queued"),
+								PG.and(
+									$.status.eq("processing"),
+									$.claimExpiresAt.isNotNull(),
+									$.claimExpiresAt.lte(nowMs),
+								),
+							),
+						])
 						.limit(200),
 				),
 				db.run(
