@@ -32,6 +32,11 @@ describe("error-notification-routing", () => {
 		expect(resolveNotificationDestinations("staging", [DEST_FALLBACK], ROUTES)).toEqual([DEST_FALLBACK])
 		expect(resolveNotificationDestinations(null, [DEST_FALLBACK], ROUTES)).toEqual([DEST_FALLBACK])
 		expect(resolveNotificationDestinations("   ", [DEST_FALLBACK], ROUTES)).toEqual([DEST_FALLBACK])
+		// A matched route with no destinations selected falls back to default destinations.
+		const emptyRoute = [
+			new ErrorNotificationEnvironmentRoute({ environments: ["prod"], destinationIds: [] }),
+		]
+		expect(resolveNotificationDestinations("prod", [DEST_FALLBACK], emptyRoute)).toEqual([DEST_FALLBACK])
 	})
 
 	it("keeps exact default destinations when no environment routes are configured", () => {
@@ -190,6 +195,9 @@ describe("error-notification-routing", () => {
 		expect(formatErrorNotificationGroupKey({ serviceName: "checkout-api", deploymentEnv: "prod" })).toBe(
 			"checkout-api (prod)",
 		)
+		expect(formatErrorNotificationGroupKey({ serviceName: "checkout-api", deploymentEnv: "Prod" })).toBe(
+			"checkout-api (prod)",
+		)
 		expect(formatErrorNotificationGroupKey({ serviceName: "checkout-api", deploymentEnv: null })).toBe(
 			"checkout-api",
 		)
@@ -219,5 +227,33 @@ describe("error-notification-routing", () => {
 			[{ deploymentEnv: "QA", count: 3, serviceVersions: ["v2"] }],
 		)
 		expect(merged).toEqual([{ deploymentEnv: "qa", count: 5, serviceVersions: ["v1", "v2"] }])
+	})
+
+	it("reports accumulated total count for promoted multi-env candidates", () => {
+		const planned = planOpenErrorNotifications({
+			orgId: "org_1",
+			incidentId: "inc_1",
+			totalCount: 10,
+			observations: [
+				{ deploymentEnv: "qa", count: 1, serviceVersions: [] },
+				{ deploymentEnv: "prod", count: 1, serviceVersions: [] },
+			],
+			defaultDestinationIds: [DEST_FALLBACK],
+			environmentRoutes: ROUTES,
+		})
+		expect(planned).toEqual([
+			{
+				deploymentEnv: "prod",
+				deliveryKey: "err:org_1:inc_1:open:env:prod",
+				destinationIds: [DEST_SHARED],
+				count: 10,
+			},
+			{
+				deploymentEnv: "qa",
+				deliveryKey: "err:org_1:inc_1:open:env:qa",
+				destinationIds: [DEST_QA],
+				count: 10,
+			},
+		])
 	})
 })

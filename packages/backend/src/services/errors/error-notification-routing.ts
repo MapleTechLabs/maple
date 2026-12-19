@@ -104,7 +104,8 @@ export const filterRegressingEnvironments = (
  * Resolve which destinations should receive a notification for `deploymentEnv`.
  * - No environment routes configured: always use `defaultDestinationIds`.
  * - Missing or unmatched environment: fall back to `defaultDestinationIds`.
- * - Matched environment (case-insensitive): union destinations across matching routes.
+ * - Matched environment (case-insensitive): union destinations across matching routes,
+ *   falling back to `defaultDestinationIds` if matched routes specify no destinations.
  */
 export const resolveNotificationDestinations = (
 	deploymentEnv: string | null,
@@ -118,7 +119,8 @@ export const resolveNotificationDestinations = (
 		Arr.some(route.environments, (env) => normalizeEnvKey(env) === key),
 	)
 	if (matched.length === 0) return Arr.dedupe(defaultDestinationIds)
-	return Arr.dedupe(Arr.flatMap(matched, (route) => route.destinationIds))
+	const routed = Arr.dedupe(Arr.flatMap(matched, (route) => route.destinationIds))
+	return routed.length > 0 ? routed : Arr.dedupe(defaultDestinationIds)
 }
 
 export const hasAnyPolicyDestinations = (
@@ -149,6 +151,11 @@ export const planOpenErrorNotifications = (input: {
 }): ReadonlyArray<PlannedErrorNotification> => {
 	const merged = mergeEnvironmentObservations(input.observations, [])
 	const [single] = merged
+	const observedSum = Num.sumAll(Arr.map(merged, (obs) => obs.count))
+	// A candidate promoted after earlier below-threshold windows has an accumulated total
+	// larger than this window's per-environment observations; report the accumulated total
+	// so multi-env alerts do not display a count below the promotion threshold.
+	const useTotalCount = observedSum < input.totalCount
 	const targets: ReadonlyArray<{ readonly deploymentEnv: string | null; readonly count: number }> =
 		single === undefined
 			? [{ deploymentEnv: null, count: input.totalCount }]
@@ -161,7 +168,7 @@ export const planOpenErrorNotifications = (input: {
 					]
 				: Arr.map(merged, (obs) => ({
 						deploymentEnv: obs.deploymentEnv === "" ? null : obs.deploymentEnv,
-						count: obs.count,
+						count: useTotalCount ? input.totalCount : obs.count,
 					}))
 
 	return Arr.filter(
@@ -234,16 +241,16 @@ export const formatErrorNotificationTitle = (input: {
 	readonly deploymentEnv?: string | null | undefined
 }): string => {
 	const base = `${input.exceptionType} in ${input.serviceName}`
-	const trimmed = input.deploymentEnv == null ? "" : Str.trim(input.deploymentEnv)
-	return trimmed === "" ? base : `[${Str.toUpperCase(trimmed)}] ${base}`
+	const key = input.deploymentEnv == null ? "" : normalizeEnvKey(input.deploymentEnv)
+	return key === "" ? base : `[${Str.toUpperCase(key)}] ${base}`
 }
 
 export const formatErrorNotificationGroupKey = (input: {
 	readonly serviceName: string
 	readonly deploymentEnv?: string | null | undefined
 }): string => {
-	const trimmed = input.deploymentEnv == null ? "" : Str.trim(input.deploymentEnv)
-	return trimmed === "" ? input.serviceName : `${input.serviceName} (${trimmed})`
+	const key = input.deploymentEnv == null ? "" : normalizeEnvKey(input.deploymentEnv)
+	return key === "" ? input.serviceName : `${input.serviceName} (${key})`
 }
 
 export const formatErrorNotificationDedupeKey = (input: {
@@ -252,6 +259,6 @@ export const formatErrorNotificationDedupeKey = (input: {
 	readonly deploymentEnv?: string | null | undefined
 }): string => {
 	const base = `error:${input.orgId}:${input.issueId}`
-	const trimmed = input.deploymentEnv == null ? "" : Str.trim(input.deploymentEnv)
-	return trimmed === "" ? base : `${base}:${Str.toLowerCase(trimmed)}`
+	const key = input.deploymentEnv == null ? "" : normalizeEnvKey(input.deploymentEnv)
+	return key === "" ? base : `${base}:${key}`
 }

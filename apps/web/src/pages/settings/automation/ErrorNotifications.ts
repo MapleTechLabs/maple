@@ -332,7 +332,7 @@ const EnvironmentRouteCard = (
 			}),
 			route.destinationIds.length === 0 &&
 				Typography(h, { size: "xs", tone: "muted" }).children(
-					"No destinations selected — notifications for matching environments will be muted.",
+					"No destinations selected — notifications for matching environments will fall back to default destinations.",
 				),
 		)
 }

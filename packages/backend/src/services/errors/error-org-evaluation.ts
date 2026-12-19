@@ -63,11 +63,7 @@ import { actorRowToDocument, ErrorActorsService } from "./ErrorActorsService"
 import { ErrorIssueWorkflowService } from "./ErrorIssueWorkflowService"
 import { IssueFixVerificationService } from "./IssueFixVerificationService"
 import { ErrorPolicyService } from "./ErrorPolicyService"
-import {
-	type ErrorEnvironmentObservation,
-	hasAnyPolicyDestinations,
-	mergeEnvironmentObservations,
-} from "./error-notification-routing"
+import { type ErrorEnvironmentObservation, mergeEnvironmentObservations } from "./error-notification-routing"
 import { describeCause, makeErrorDatabaseExecute, makePersistenceError } from "./error-persistence"
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { SYSTEM_USER_ID, TICK_MINUTE_MS, TICK_MAX_WINDOW_MS } from "./error-tick-window"
@@ -624,16 +620,12 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 
 		const policyDestinations = parsePolicyDestinations(policy.destinationIdsJson)
 		const policyEnvironmentRoutes = parsePolicyEnvironmentRoutes(policy.environmentRoutesJson)
-		const needsEnvironments =
-			rows.length > 0 &&
-			policy.enabled &&
-			(policy.notifyOnFirstSeen || policy.notifyOnRegression || policy.notifyOnResolve) &&
-			hasAnyPolicyDestinations(policyDestinations, policyEnvironmentRoutes)
 
-		// Query ClickHouse for triggering deployment environments only for fingerprints that do
-		// not already have an open incident: steady-state ticks pay zero ClickHouse overhead.
+		// Query ClickHouse for triggering deployment environments for any fingerprint that does
+		// not already have an open incident, independently of open-time notification flags so
+		// later resolve notifications still have the incident's recorded environments.
 		const environmentsByHash = new Map<string, ReadonlyArray<ErrorEnvironmentObservation>>()
-		if (needsEnvironments) {
+		if (rows.length > 0) {
 			const allHashes = Arr.dedupe(Arr.map(rows, (row) => row.fingerprintHash))
 			const openHashes = yield* dbExecute((db) =>
 				Effect.forEach(Arr.chunksOf(allHashes, 500), (chunk) =>
