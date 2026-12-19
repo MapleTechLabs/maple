@@ -50,6 +50,7 @@ export interface AlertFlowRunnerApi {
 	readonly advanceById: (
 		orgId: AlertFlowRunRow["orgId"],
 		runId: AlertFlowRunRow["id"],
+		options?: { readonly force?: boolean },
 	) => Effect.Effect<{ readonly nextWakeAt: number | null }, AlertPersistenceError>
 }
 
@@ -215,7 +216,11 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 			}).pipe(Effect.withSpan("AlertFlowRunner.runTick"))
 
 			const advanceById: AlertFlowRunnerApi["advanceById"] = Effect.fn("AlertFlowRunner.advanceById")(
-				function* (orgId: AlertFlowRunRow["orgId"], runId: AlertFlowRunRow["id"]) {
+				function* (
+					orgId: AlertFlowRunRow["orgId"],
+					runId: AlertFlowRunRow["id"],
+					advanceOptions?: { readonly force?: boolean },
+				) {
 					const tickStart = yield* runtime.now
 					const [due] = yield* dbExecute((db) =>
 						db.run(
@@ -228,7 +233,11 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					if (due === undefined || (due.status !== "running" && due.status !== "incident_open")) {
 						return { nextWakeAt: null }
 					}
-					if (due.nextWakeAt !== null && due.nextWakeAt > Num.sum(tickStart, FLOW_WAKE_SLACK_MS)) {
+					if (
+						advanceOptions?.force !== true &&
+						due.nextWakeAt !== null &&
+						due.nextWakeAt > Num.sum(tickStart, FLOW_WAKE_SLACK_MS)
+					) {
 						return { nextWakeAt: due.nextWakeAt }
 					}
 					const { run: claimed, nowMs } = yield* claim({ id: due.id, attempt: due.attempt })

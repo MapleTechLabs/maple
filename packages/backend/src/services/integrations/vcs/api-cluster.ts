@@ -27,6 +27,7 @@ import { ClusterSchema, DeliverAt, Entity } from "effect/cluster"
 import { Rpc } from "effect/rpc"
 
 const MAX_DEFERRED_REVIEW_RETRIES = 5
+const MAX_BACKFILL_ERROR_RETRIES = 10
 
 const slotFor = (dueAtMs: number, windowMs: number): string =>
 	String(Math.floor(Num.divideUnsafe(dueAtMs, Num.ReducerMax.combine(1_000, windowMs))))
@@ -219,6 +220,7 @@ export class VcsBackfillRunPayload extends Schema.Class<VcsBackfillRunPayload>("
 	dueAt: Schema.Int,
 	slot: Schema.String,
 	jobHash: Schema.String,
+	errorAttempts: Schema.Int,
 	jobJson: Schema.String,
 }) {
 	[PrimaryKey.symbol]() {
@@ -236,8 +238,13 @@ export const VcsBackfillEntity = Entity.make("VcsBackfill", [
 export const vcsBackfillEntityId = (orgId: string, externalInstallationId: string, externalRepoId: string) =>
 	`${orgId}:${externalInstallationId}:${externalRepoId}`
 
+export interface VcsClusterJobResult {
+	readonly retryAfterMs: number | null
+	readonly retryReason?: "rate_limit" | "error"
+}
+
 export const makeVcsBackfillEntityLayer = (
-	runBackfillJob: (jobJson: string) => Effect.Effect<{ readonly retryAfterMs: number | null }>,
+	runBackfillJob: (jobJson: string) => Effect.Effect<VcsClusterJobResult>,
 ) =>
 	VcsBackfillEntity.toLayer(
 		Effect.gen(function* () {
@@ -245,8 +252,24 @@ export const makeVcsBackfillEntityLayer = (
 			return VcsBackfillEntity.of({
 				RunJob: ({ payload }) =>
 					runBackfillJob(payload.jobJson).pipe(
-						Effect.flatMap(({ retryAfterMs }) => {
+						Effect.flatMap(({ retryAfterMs, retryReason }) => {
 							if (retryAfterMs === null) return Effect.void
+							const isError = retryReason === "error"
+							const nextErrorAttempts = isError
+								? Num.increment(payload.errorAttempts)
+								: payload.errorAttempts
+							if (isError && nextErrorAttempts > MAX_BACKFILL_ERROR_RETRIES) {
+								return Effect.logError(
+									"[ApiCluster] Dropping VCS backfill job after max error retries",
+								).pipe(
+									Effect.annotateLogs({
+										orgId: payload.orgId,
+										externalRepoId: payload.externalRepoId,
+										jobHash: payload.jobHash,
+										errorAttempts: nextErrorAttempts,
+									}),
+								)
+							}
 							return Clock.currentTimeMillis.pipe(
 								Effect.flatMap((now) => {
 									const dueAt = Num.sum(
@@ -280,6 +303,7 @@ export const makeVcsBackfillEntityLayer = (
 												dueAt,
 												slot: slotFor(dueAt, 10_000),
 												jobHash: payload.jobHash,
+												errorAttempts: nextErrorAttempts,
 												jobJson: payload.jobJson,
 											}),
 											{ discard: true },
@@ -297,8 +321,8 @@ export const makeVcsBackfillEntityLayer = (
 export const API_CLUSTER_ENTITIES = [PrReviewDebounceEntity, VcsBackfillEntity] as const
 
 export const makeApiClusterLayers = (handlers: {
-	readonly runDeferredReview: (jobJson: string) => Effect.Effect<{ readonly retryAfterMs: number | null }>
-	readonly runBackfillJob: (jobJson: string) => Effect.Effect<{ readonly retryAfterMs: number | null }>
+	readonly runDeferredReview: (jobJson: string) => Effect.Effect<VcsClusterJobResult>
+	readonly runBackfillJob: (jobJson: string) => Effect.Effect<VcsClusterJobResult>
 }) =>
 	Layer.mergeAll(
 		makePrReviewDebounceEntityLayer(handlers.runDeferredReview),
@@ -389,6 +413,7 @@ export const dispatchApiClusterTrigger = (trigger: ApiClusterTrigger) =>
 							dueAt,
 							slot: slotFor(dueAt, 10_000),
 							jobHash,
+							errorAttempts: 0,
 							jobJson: trigger.jobJson,
 						}),
 						{ discard: true },

@@ -428,6 +428,18 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 								),
 					),
 				)
+				if (outcome === "failed") {
+					// Release the claim so the scheduled retry can re-claim without waiting out CLAIM_LEASE_MS.
+					yield* dbExecute((db) =>
+						db.run(
+							PG.update(IssueEscalations)
+								.set({ claimedAt: null })
+								.where(($) => [$.orgId.eq(orgId), $.id.eq(row.id), $.status.eq("queued")]),
+						),
+					).pipe(Effect.ignore)
+					const after = yield* Clock.currentTimeMillis
+					return { nextAtMs: Num.sum(after, 60_000) }
+				}
 				if (outcome === "retried") {
 					const after = yield* Clock.currentTimeMillis
 					return { nextAtMs: Num.sum(after, 60_000) }

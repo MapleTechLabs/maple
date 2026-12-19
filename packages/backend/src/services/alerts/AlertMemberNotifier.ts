@@ -755,16 +755,37 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 					),
 					Effect.repeat({ while: (more) => more }),
 				)
-				const [nextPending] = yield* dbExecute((db) =>
-					db.run(
-						PG.from(AlertMemberNotifications)
-							.select("scheduledAt")
-							.where(($) => [$.orgId.eq(orgId), $.status.eq("queued")])
-							.orderBy(["scheduledAt", "asc"])
-							.limit(1),
+				const [nextQueuedRows, nextSendingRows] = yield* Effect.all([
+					dbExecute((db) =>
+						db.run(
+							PG.from(AlertMemberNotifications)
+								.select("scheduledAt")
+								.where(($) => [$.orgId.eq(orgId), $.status.eq("queued")])
+								.orderBy(["scheduledAt", "asc"])
+								.limit(1),
+						),
 					),
-				)
-				return { nextAtMs: nextPending?.scheduledAt ?? null }
+					dbExecute((db) =>
+						db.run(
+							PG.from(AlertMemberNotifications)
+								.select("claimExpiresAt")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.status.eq("sending"),
+									$.claimExpiresAt.isNotNull(),
+								])
+								.orderBy(["claimExpiresAt", "asc"])
+								.limit(1),
+						),
+					),
+				])
+				const nextQueuedAt = nextQueuedRows[0]?.scheduledAt ?? null
+				const nextLeaseAt = nextSendingRows[0]?.claimExpiresAt ?? null
+				const nextAtMs =
+					nextQueuedAt !== null && nextLeaseAt !== null
+						? Num.ReducerMin.combine(nextQueuedAt, nextLeaseAt)
+						: (nextQueuedAt ?? nextLeaseAt)
+				return { nextAtMs }
 			})
 
 			const listDueOrgs: AlertMemberNotifierApi["listDueOrgs"] = Effect.gen(function* () {

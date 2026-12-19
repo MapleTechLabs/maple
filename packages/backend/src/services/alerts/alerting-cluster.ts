@@ -264,7 +264,11 @@ export const AlertFlowRunEntity = Entity.make("AlertFlowRun", [
 export const alertFlowRunEntityId = (orgId: string, runId: string) => `${orgId}:${runId}`
 
 export const makeAlertFlowRunEntityLayer = (
-	advanceById: (orgId: string, runId: string) => Effect.Effect<{ readonly nextWakeAt: number | null }>,
+	advanceById: (
+		orgId: string,
+		runId: string,
+		options?: { readonly force?: boolean },
+	) => Effect.Effect<{ readonly nextWakeAt: number | null }>,
 ) =>
 	AlertFlowRunEntity.toLayer(
 		Effect.gen(function* () {
@@ -291,13 +295,13 @@ export const makeAlertFlowRunEntityLayer = (
 				})
 			return AlertFlowRunEntity.of({
 				Wake: ({ payload }) =>
-					advanceById(payload.orgId, payload.runId).pipe(
+					advanceById(payload.orgId, payload.runId, { force: false }).pipe(
 						Effect.flatMap(({ nextWakeAt }) =>
 							scheduleNext(payload.orgId, payload.runId, nextWakeAt),
 						),
 					),
 				WakeNow: ({ payload }) =>
-					advanceById(payload.orgId, payload.runId).pipe(
+					advanceById(payload.orgId, payload.runId, { force: true }).pipe(
 						Effect.flatMap(({ nextWakeAt }) =>
 							scheduleNext(payload.orgId, payload.runId, nextWakeAt),
 						),
@@ -584,6 +588,7 @@ export const makeAlertingClusterLayers = (handlers: {
 	readonly alertFlowRun: (
 		orgId: string,
 		runId: string,
+		options?: { readonly force?: boolean },
 	) => Effect.Effect<{ readonly nextWakeAt: number | null }>
 	readonly alertDelivery: (
 		orgId: string,
@@ -819,7 +824,16 @@ export const listAlertingSeedTriggers = (db: MapleDb, nowMs: number) =>
 				db.run(
 					PG.from(AlertMemberNotifications)
 						.select("orgId", "scheduledAt")
-						.where(($) => [$.status.eq("queued")])
+						.where(($) => [
+							PG.or(
+								$.status.eq("queued"),
+								PG.and(
+									$.status.eq("sending"),
+									$.claimExpiresAt.isNotNull(),
+									$.claimExpiresAt.lte(nowMs),
+								),
+							),
+						])
 						.limit(200),
 				),
 				db.run(

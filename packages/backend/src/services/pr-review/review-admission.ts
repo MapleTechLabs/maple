@@ -430,6 +430,25 @@ export const makeReviewAdmission = (options: {
 					.pipe(Effect.mapError(toPersistence))
 				if (Option.isSome(closedRepo)) {
 					const nowMs = yield* Clock.currentTimeMillis
+					// Durably cancel any queued (debounced, not yet started) reviews for this PR so a
+					// delayed FlushPush still skips even if the debounce Durable Object moved or evicted.
+					yield* dbExecute((db) =>
+						db.run(
+							PG.update(PrReviews)
+								.set({
+									status: "skipped",
+									skipReason: "superseded",
+									finishedAt: nowMs,
+									updatedAt: nowMs,
+								})
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.repositoryId.eq(closedRepo.value.id),
+									$.number.eq(job.number),
+									$.status.eq("queued"),
+								]),
+						),
+					)
 					const apiCluster = yield* Effect.serviceOption(ApiClusterWake)
 					if (Option.isSome(apiCluster)) {
 						yield* apiCluster.value

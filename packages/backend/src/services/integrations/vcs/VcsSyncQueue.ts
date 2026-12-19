@@ -210,10 +210,24 @@ export class VcsSyncQueue extends Context.Service<VcsSyncQueue, VcsSyncQueueApi>
 					([destination, group]) => {
 						if (group.length === 0) return Effect.void
 						if (destination === VCS_BACKFILL_QUEUE && Option.isSome(apiCluster)) {
-							return Effect.forEach(group, (job) => dispatchBackfillToCluster(job), {
-								concurrency: 4,
-								discard: true,
-							})
+							return Effect.forEach(
+								group,
+								(job) =>
+									dispatchBackfillToCluster(job).pipe(
+										Effect.map((routed) => ({ job, routed })),
+									),
+								{ concurrency: 4 },
+							).pipe(
+								Effect.flatMap((results) => {
+									const failed = Arr.map(
+										Arr.filter(results, ({ routed }) => !routed),
+										({ job }) => job,
+									)
+									return Arr.isReadonlyArrayEmpty(failed)
+										? Effect.void
+										: sendBatchTo(VCS_BACKFILL_QUEUE, failed)
+								}),
+							)
 						}
 						return sendBatchTo(destination, group)
 					},

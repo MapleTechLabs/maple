@@ -269,7 +269,13 @@ export class SmartAlertsShadowService extends Context.Service<
 			if (inserted.length > 0) {
 				const alertingWake = yield* Effect.serviceOption(AlertingClusterWake)
 				if (Option.isSome(alertingWake)) {
-					yield* alertingWake.value.trigger({ _tag: "SmartAlertsNotify", orgId })
+					yield* alertingWake.value.trigger({ _tag: "SmartAlertsNotify", orgId }).pipe(
+						Effect.ignore({
+							log: "Warn",
+							message:
+								"Failed to wake SmartAlertsDeliveryEntity after storing shadow decisions",
+						}),
+					)
 				}
 			}
 			return { stored: inserted.length }

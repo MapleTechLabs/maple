@@ -391,7 +391,11 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 					PollersClusterTrigger,
 				)
 				if ((yield* cronGateFor(env)).enabled) {
-					yield* cluster.provide(dispatchPollersClusterTrigger(trigger))
+					yield* cluster.provide(dispatchPollersClusterTrigger(trigger)).pipe(
+						Effect.withSpan("pollers.cluster.trigger", {
+							attributes: { "maple.cluster.trigger_tag": trigger._tag },
+						}),
+					)
 				}
 				return HttpServerResponse.empty({ status: 202 })
 			}

@@ -63,9 +63,9 @@ describe("alerting-cluster entities", () => {
 						seen.push(`domain:${orgId}:${pageId}:${hostname}:${revalidate}`)
 						return { nextAtMs: null }
 					}),
-				alertFlowRun: (orgId, runId) =>
+				alertFlowRun: (orgId, runId, options) =>
 					Effect.sync(() => {
-						seen.push(`flow:${orgId}:${runId}`)
+						seen.push(`flow:${orgId}:${runId}:force=${String(options?.force === true)}`)
 						return { nextWakeAt: null }
 					}),
 				alertDelivery: (orgId, destinationId) =>
@@ -127,7 +127,7 @@ describe("alerting-cluster entities", () => {
 				yield* TestClock.adjust("1 second")
 				assert.sameMembers(seen, [
 					"domain:org_1:page_1:status.example.com:true",
-					"flow:org_1:run_1",
+					"flow:org_1:run_1:force=true",
 					"delivery:org_1:dest_1",
 					"member:org_1",
 					"escalation:org_1:esc_1",

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect, Layer } from "effect"
+import { Array as Arr, Effect, Layer, Number as Num } from "effect"
 import { TestRunner } from "effect/cluster"
 import { TestClock } from "effect/testing"
 import { dispatchApiClusterTrigger, makeApiClusterLayers } from "./api-cluster"
@@ -131,4 +131,34 @@ describe("api-cluster entities", () => {
 			}).pipe(Effect.provide(layer))
 		},
 	)
+
+	it.effect("caps permanently failing VCS backfill jobs after max error retries", () => {
+		let attempts = 0
+		const layer = makeApiClusterLayers({
+			runDeferredReview: () => Effect.succeed({ retryAfterMs: null }),
+			runBackfillJob: () =>
+				Effect.sync(() => {
+					attempts = Num.increment(attempts)
+					return { retryAfterMs: 60_000, retryReason: "error" as const }
+				}),
+		}).pipe(Layer.provideMerge(TestRunner.layer))
+
+		return Effect.gen(function* () {
+			yield* dispatchApiClusterTrigger({
+				_tag: "VcsBackfill",
+				orgId: "org_1",
+				externalInstallationId: "inst_1",
+				externalRepoId: "repo_err",
+				branch: "main",
+				dueAt: 0,
+				jobJson: JSON.stringify({ kind: "sync-commits", broken: true }),
+			})
+			yield* TestClock.adjust("1 second")
+			for (let i = 0; i < 15; i = Num.increment(i)) {
+				yield* TestClock.adjust("65 seconds")
+			}
+			// 1 initial attempt + 10 retries = 11 total, then stops.
+			assert.strictEqual(attempts, 11)
+		}).pipe(Effect.provide(layer))
+	})
 })

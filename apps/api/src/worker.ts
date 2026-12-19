@@ -132,7 +132,13 @@ export default class MapleApi extends Cloudflare.Worker<MapleApi>()(
 		const executeVcsClusterJob = (jobJson: string, spanName: string) =>
 			Effect.gen(function* () {
 				const raw = decodeJson(jobJson)
-				if (Option.isNone(raw)) return { retryAfterMs: null }
+				if (Option.isNone(raw)) {
+					yield* Effect.annotateCurrentSpan({ "maple.cluster.decode_failed": true })
+					yield* Effect.logWarning(
+						`[ApiCluster] Dropping undecodable job payload in ${spanName}`,
+					).pipe(Effect.annotateLogs({ spanName, payloadBytes: jobJson.length }))
+					return { retryAfterMs: null as number | null }
+				}
 				const { VcsSyncLive } = yield* vcsSyncModule
 				const layer = VcsSyncLive.pipe(
 					Layer.provide(vcsSyncCaches),
@@ -148,6 +154,7 @@ export default class MapleApi extends Cloudflare.Worker<MapleApi>()(
 						"@maple/http/errors/VcsRateLimitedError": (error) =>
 							Effect.succeed({
 								retryAfterMs: Num.multiply(error.retryAfterSeconds, 1000),
+								retryReason: "rate_limit" as const,
 							}),
 					}),
 					Effect.catchCause((cause) =>
@@ -155,7 +162,7 @@ export default class MapleApi extends Cloudflare.Worker<MapleApi>()(
 							? Effect.interrupt
 							: Effect.logWarning(`[ApiCluster] ${spanName} failed`).pipe(
 									Effect.annotateLogs({ cause: summarizeCause(cause) }),
-									Effect.as({ retryAfterMs: 60_000 }),
+									Effect.as({ retryAfterMs: 60_000, retryReason: "error" as const }),
 								),
 					),
 				)

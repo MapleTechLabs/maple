@@ -221,7 +221,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 						return yield* runCustomDomainWake(deps, input)
 					}),
 				),
-			alertFlowRun: (orgId, runId) =>
+			alertFlowRun: (orgId, runId, options) =>
 				withEntityBoundary(
 					"alerting.cluster.alert_flow_run",
 					{ orgId, "maple.alert_flow.run_id": runId },
@@ -230,7 +230,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 					Effect.gen(function* () {
 						const { runAlertFlowWake } = yield* scheduled
 						const deps = yield* clusterDeps
-						return yield* runAlertFlowWake(deps, orgId, runId)
+						return yield* runAlertFlowWake(deps, orgId, runId, options)
 					}),
 				),
 			alertDelivery: (orgId, destinationId) =>
@@ -403,7 +403,11 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 					AlertingClusterTrigger,
 				)
 				if ((yield* cronGateFor(env)).enabled) {
-					yield* cluster.provide(dispatchAlertingClusterTrigger(trigger))
+					yield* cluster.provide(dispatchAlertingClusterTrigger(trigger)).pipe(
+						Effect.withSpan("alerting.cluster.trigger", {
+							attributes: { "maple.cluster.trigger_tag": trigger._tag },
+						}),
+					)
 				}
 				return HttpServerResponse.empty({ status: 202 })
 			}

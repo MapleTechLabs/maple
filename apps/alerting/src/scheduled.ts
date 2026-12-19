@@ -504,13 +504,20 @@ export const layerAlertFlowWake = (deps: AlertingClusterEnvDeps) => {
 	)
 }
 
-export const runAlertFlowWake = (deps: AlertingClusterEnvDeps, orgIdRaw: string, runIdRaw: string) => {
+export const runAlertFlowWake = (
+	deps: AlertingClusterEnvDeps,
+	orgIdRaw: string,
+	runIdRaw: string,
+	options?: { readonly force?: boolean },
+) => {
 	const orgId = decodeOrgId(orgIdRaw)
 	const runId = decodeFlowRunId(runIdRaw)
 	if (Option.isNone(orgId) || Option.isNone(runId)) return Effect.succeed({ nextWakeAt: null })
 	const layer = layerAlertFlowWake(deps)
 	return withPgConnectionScope(
-		withManagedReadCircuit(AlertFlowRunner.use((runner) => runner.advanceById(orgId.value, runId.value))),
+		withManagedReadCircuit(
+			AlertFlowRunner.use((runner) => runner.advanceById(orgId.value, runId.value, options)),
+		),
 	).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
 		Effect.provide(layer),

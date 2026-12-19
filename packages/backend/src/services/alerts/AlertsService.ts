@@ -19,7 +19,18 @@ import {
 	type UserId,
 	type WarehouseQueryPathError,
 } from "@maple/domain/http"
-import { Number as Num, Context, Effect, Fiber, Layer, Metric, Option, Ref } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Number as Num,
+	Context,
+	Effect,
+	Fiber,
+	Layer,
+	Metric,
+	Option,
+	Ref,
+} from "effect"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
@@ -193,17 +204,43 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 											Effect.forEach(
 												due,
 												(item) =>
-													wake.trigger({
-														_tag: "AlertDeliveryDestination",
-														orgId: item.orgId,
-														destinationId: item.destinationId,
-													}),
-												{ concurrency: 4, discard: true },
+													wake
+														.trigger({
+															_tag: "AlertDeliveryDestination",
+															orgId: item.orgId,
+															destinationId: item.destinationId,
+														})
+														.pipe(
+															Effect.as(true),
+															Effect.catchCause((cause) =>
+																Cause.hasInterruptsOnly(cause)
+																	? Effect.interrupt
+																	: Effect.logWarning(
+																			"Failed to wake AlertDeliveryDestinationEntity",
+																		).pipe(
+																			Effect.annotateLogs({
+																				orgId: item.orgId,
+																				destinationId:
+																					item.destinationId,
+																				cause: String(cause),
+																			}),
+																			Effect.as(false),
+																		),
+															),
+														),
+												{ concurrency: 4 },
 											).pipe(
-												Effect.as({
-													processedCount: due.length,
-													failureCount: 0,
-												}),
+												Effect.tap((outcomes) =>
+													Effect.annotateCurrentSpan(
+														"maple.delivery.wakes_dispatched",
+														Arr.filter(outcomes, (ok) => ok).length,
+													),
+												),
+												Effect.map((outcomes) => ({
+													// Entities drain notifications asynchronously; only wake dispatch failures count here.
+													processedCount: 0,
+													failureCount: Arr.filter(outcomes, (ok) => !ok).length,
+												})),
 											),
 										),
 									),
