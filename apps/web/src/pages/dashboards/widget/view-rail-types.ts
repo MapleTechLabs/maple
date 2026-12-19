@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The panel types' own rail settings (stat, gauge, table, pie, heatmap, funnel, paths, hbar, histogram). */
 import type { View } from "effect/ui"
 import {

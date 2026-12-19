@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The repository scan pages' Model, messages and writes (Effect UI), as `page/security/repo-scan/model`. */
 import { RepoScanFindingView, VcsRepositoryId } from "@maple/domain/http"
 import { RepoScanFindingId, RepoScanFindingTriageStatus, RepoScanId } from "@maple/domain/repo-scan"

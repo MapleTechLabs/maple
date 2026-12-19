@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Keys tab's read: the org's API keys, live from the `api_keys` shape. */
 import { V2ApiKey } from "@maple/domain/http/v2"
 import { rowsToV2ApiKeys } from "@maple/web-data/collections/api-keys"

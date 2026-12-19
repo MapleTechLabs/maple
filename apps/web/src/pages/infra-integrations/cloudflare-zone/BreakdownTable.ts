@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The breakdown's toolbar and ranked table (Effect UI), as the Foldkit `cloudflare/zone/view-breakdown`. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

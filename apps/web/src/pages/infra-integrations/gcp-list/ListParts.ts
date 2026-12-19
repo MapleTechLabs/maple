@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The header, then the projects strip and the current view's band, search and table (Effect UI). */
 import type { View } from "effect/ui"
 import { pluralize } from "@maple/ui/lib/format"

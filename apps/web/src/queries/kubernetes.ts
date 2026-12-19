@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Kubernetes pages' reads (nodes, pods, workloads, services). Each carries `InfraTag`, so Try
  * again and Reload (`RefreshInfra`) refetch them with the other infra reads.

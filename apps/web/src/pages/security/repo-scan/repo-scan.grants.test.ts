@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Scan now and triage need `security:manage`: a member sees both locked and the page sends
 // neither even when asked; a role holding `security:manage` may do both.
 import { RepoScanPersistenceError } from "@maple/domain/http"

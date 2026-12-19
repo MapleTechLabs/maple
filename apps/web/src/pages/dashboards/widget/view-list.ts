@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The list widget's panel: source, root spans, filter, limit and columns, in place of the query panels. */
 import type { View } from "effect/ui"
 import { buildTimeseriesQuerySpec, createQueryDraft } from "@maple/query-client/query-builder"

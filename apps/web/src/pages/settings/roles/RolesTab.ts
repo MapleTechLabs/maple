@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Roles tab: every role, built-in first, with the create (and duplicate) and delete dialogs. */
 import * as Policy from "@maple/domain/policy"
 import { Html } from "effect/ui/html"

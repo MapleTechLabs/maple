@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/mcp`: the same MCP tab as `/settings/mcp`, standalone, beside the settings nav. */
 import * as Policy from "@maple/domain/policy"
 import { Command, Component, UiSchema } from "effect/ui"

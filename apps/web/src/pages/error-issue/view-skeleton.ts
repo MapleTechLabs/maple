@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { AppRoute, hrefOf } from "../../route"
 import { tabOf } from "./issue-data"
 import type { IssueMessage } from "./messages"

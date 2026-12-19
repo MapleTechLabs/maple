@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The CI tab's headline strip and its two charts (Effect UI). */
 import type { CodeReviewCiAnalytics, CodeReviewCiTotals } from "@maple/domain/http"
 import type { View } from "effect/ui"

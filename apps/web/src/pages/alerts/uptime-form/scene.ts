@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The uptime form in an HtmlScene on fixture reads, for its scene tests. */
 import { UptimeMonitorPublicId } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"

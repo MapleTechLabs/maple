@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Railway service page's body (Effect UI), as `railway/service/view`: stats, then the charts. */
 import type { Html } from "effect/ui/html"
 import { formatBytes, formatPercent } from "@maple/ui/lib/format"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/containers/$containerName`: one container's stats and metric strips (Effect UI). */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

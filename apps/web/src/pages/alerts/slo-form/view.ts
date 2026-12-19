@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The SLO form's sections, drawn from the form and the org's services and destinations. */
 import { SLO_BURN_TIERS, SLO_MIN_TIER_EVENTS, windowLabel } from "@maple/domain/slo"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"

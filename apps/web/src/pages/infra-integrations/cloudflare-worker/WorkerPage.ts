@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/cloudflare/workers/$scriptName`: one Worker; another script is another instance. */
 import { Component, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

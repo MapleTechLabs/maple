@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Settings tab: a menu of sections beside the open one. Basic settings and Appearance edit one
  * form with one save bar; each setting shows how it reads on the page.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The MCP tab's data as the API returns it, for its baselines, tests and lab entry. */
 import { McpToolCatalogEntry } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes, V2ApiKeyWithSecret, V2McpConnection } from "@maple/domain/http/v2"

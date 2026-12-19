@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 import { UiSchema } from "effect/ui"
 import { formatRate } from "@maple/ui/lib/format"
 import { BrowserHost, Html } from "effect/ui/html"

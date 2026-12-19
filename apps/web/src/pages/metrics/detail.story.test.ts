@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // A metric's page logic: what it reads for the URL and the catalog, and what each step asks for,
 // as the Foldkit `detail.scene`, `exemplars.scene` and `add-to-dashboard.scene` tests drove it.
 import { Component } from "effect/ui"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The CLI login screen over fake requests, for the lab: any full code is found, decisions succeed. */
 import { Component } from "effect/ui"
 import { Effect } from "effect"

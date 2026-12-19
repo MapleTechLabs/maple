@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The detail view's shared behaviour: the OAuth return on entry, the header's Connect and the popup
 // it opens, and the shared disconnect, on the page in an HtmlScene.
 import { Component } from "effect/ui"

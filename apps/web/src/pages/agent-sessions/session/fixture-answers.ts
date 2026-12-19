@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The session page on fixture data: its reads answered from a state's answers, app requests dropped. */
 import { SpanDetailQuery, SpanLogsQuery } from "@maple/views/kit/traces/SpanQueries"
 import { Effect, Layer, Stream } from "effect"

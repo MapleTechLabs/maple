@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The top bar's behaviour: the toggle asks the parent, the trail links earlier pages and marks the
 // current one, and a title-only trail is for screen readers.
 import { Html } from "effect/ui/html"

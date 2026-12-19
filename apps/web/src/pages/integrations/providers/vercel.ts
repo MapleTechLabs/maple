@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Vercel's card on `/integrations?integration=vercel`, as `page/infra-integrations/vercel/integration`:
  * a team token, the drains it creates and the configure dialog (connect, Configure, a new token).

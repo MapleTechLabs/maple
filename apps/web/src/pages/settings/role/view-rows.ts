@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The role editor's permission rows and groups, each marked against the compared role. */
 import * as Policy from "@maple/domain/policy"
 import type { Html } from "effect/ui/html"

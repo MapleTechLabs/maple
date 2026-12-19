@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Shared Effect UI scene-test helpers (`run`, role locators, text locator). */
 import { HtmlLocator } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"

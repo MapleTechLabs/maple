@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Basic settings: who can view, the page password, the address, one bar for both, the token and
 // deleting the page, as the Foldkit editor's scene tests drove them.
 import { HtmlLocator } from "effect/ui/html/testing"

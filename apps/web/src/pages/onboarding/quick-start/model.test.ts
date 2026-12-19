@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as AsyncData from "@maple/views/data/async-data"
 import { describe, expect, test } from "vitest"
 import { hasConnectArrived, initialConnect } from "./model"

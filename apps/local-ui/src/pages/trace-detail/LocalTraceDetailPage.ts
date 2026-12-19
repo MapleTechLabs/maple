@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/traces/<id>` in Maple Local: the trace's anatomy, its Waterfall / Timeline / Flow tabs and the
  * span panel. Its Model, messages and reads are in `def.ts`; the loaded body in `TraceDetailBody.ts`.

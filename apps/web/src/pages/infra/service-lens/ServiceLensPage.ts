@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/infra/kubernetes/services[/$serviceName]`: the service lens (Effect UI). One instance spans both
  * routes, so picking a service keeps the rail; the pick arrives as props.

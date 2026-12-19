@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Devices page's states and notices (Effect UI): on-ramp, waiting, refused, sync trouble, sources, totals. */
 import type { DeviceSource } from "@maple/domain/http"
 import type { View } from "effect/ui"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Ingestion tab's props, model and messages, and the reads its views share. */
 import { UiSchema } from "effect/ui"
 import {

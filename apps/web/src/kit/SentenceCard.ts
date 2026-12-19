@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Sentence cards (Effect UI), as `page/kit/sentence-card`: a form that reads top to bottom as one
  * sentence, each card a clause joined by a status rail ("When ... Alert when ... Notify ... Name").

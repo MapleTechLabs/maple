@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The services list's never-sent state as rendered HTML: which of its two lists carries the setup prompt.
 import { componentHtml } from "@maple/views/testing/render"
 import { Effect } from "effect"

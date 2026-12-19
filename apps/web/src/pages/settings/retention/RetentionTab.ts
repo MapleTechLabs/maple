@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Retention tab: how long the organization keeps each signal, and the sources that keep their own. */
 import { Command, Query, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

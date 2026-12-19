@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The native root's `update` (pure): the Foldkit root's `update.ts` for the session, the route, the
  * shell and toasts, with native pages' reports in place of `PageOutMessage`s.

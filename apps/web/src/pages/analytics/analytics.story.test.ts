@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What the page does as people use it, ported from the Foldkit page's scene tests: which reads it
 // makes, where its navigation goes, what a retry asks again for, and what each answer draws.
 import { Component, type Mount } from "effect/ui"

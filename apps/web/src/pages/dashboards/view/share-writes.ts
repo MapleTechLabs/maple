@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The view's share link writes, and the page origin the links are built on. */
 import { DashboardId, DashboardVersionId } from "@maple/domain/http"
 import { errorMessageOf } from "../model/kit/store"

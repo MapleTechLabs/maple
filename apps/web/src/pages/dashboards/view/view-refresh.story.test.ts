@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The board's refresh and narrowing, ported from the Foldkit refresh and narrow scene tests. A tile
 // reads its plan's request at the plan's generation, so a "fetch" is a change of either.
 import { DashboardDocument } from "@maple/domain/http"

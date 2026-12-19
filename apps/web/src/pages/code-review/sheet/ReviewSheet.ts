@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One review opened from a Code Review list, driven by the route's `review` (Effect UI), as
  * `page/code-review/kit/review-sheet*`. The tab places it after its content and maps its events to

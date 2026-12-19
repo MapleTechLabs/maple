@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Dependencies page's messages. */
 import { DependencyFindingId, DependencyFindingTriageStatus } from "@maple/domain/dependency-scan"
 import { DependencyFindingView, VcsRepositoryId } from "@maple/domain/http"

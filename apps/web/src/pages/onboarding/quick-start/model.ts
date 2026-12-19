@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/quick-start`'s props and Model, and the progress rules its update follows. */
 import { Number as Num, Array as Arr, Schema } from "effect"
 import {

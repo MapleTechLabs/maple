@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Dependencies page's reads as the views see them: what to draw, the grants, the clock. */
 import * as Policy from "@maple/domain/policy"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The destination dialog's props, Model, messages, events and the writes it sends. */
 import { AlertDestinationId, AlertDestinationType } from "@maple/domain/http"
 import {

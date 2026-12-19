@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Local session page, as the Foldkit `page/session-detail/session-detail.scene.test.ts` drove
 // it: the reads on entry, traces only for a session that lists some, Back, the root's clock,
 // copying the id and Refresh.

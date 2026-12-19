@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Small pieces the source page's header, overview and settings share. */
 import type { Html } from "effect/ui/html"
 import type { V2Source } from "@maple/domain/http/v2"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * An infra page's time scope (Effect UI), as `page/kit/time-frame`: the header's picker, reset and
  * Reload, the window query's args, and Reload's spinner. Every infra page shares it; the page owns

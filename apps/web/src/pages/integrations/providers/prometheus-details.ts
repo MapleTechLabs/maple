@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The selected target's panel, as `page/integrations/view-prometheus-details`: header and actions,
  * the error diagnosis, scheduled scrape, target facts and check history.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The widget editor's messages, and the Commands that answer with them. */
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { formatWarehouseDateTime } from "@maple/query-client/datetime"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Compliance page's pieces (Effect UI): the frameworks, the readiness rail and the controls table. */
 import type { ComplianceFrameworkId, ControlStatus } from "@maple/domain/compliance"
 import type {

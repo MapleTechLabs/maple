@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The editor's writes: each answers with the editor's message and has the page's reads fetched again. */
 import { Command } from "effect/ui"
 import {

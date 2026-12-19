@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/infra/vercel`: health first, then traffic against deploys, the projects, AI Gateway and real
  * users; the connect prompt while not connected.

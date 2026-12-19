@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { DigestSubscriptionId, DigestSubscriptionResponse } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as Draft from "../shared/draft"

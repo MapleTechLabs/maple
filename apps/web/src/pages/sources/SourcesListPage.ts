@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/sources`: every source the org sends from, grouped by what needs doing. */
 import type { V2SourceUsageSummary } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"

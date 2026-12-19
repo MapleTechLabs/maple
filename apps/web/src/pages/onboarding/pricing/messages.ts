@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Onboarding's pricing cards: a planless org's catalog, a plan's trial or subscribe button (attach,
  * then Autumn's checkout link to Stripe), and the wait on the Autumn sync after a Stripe return.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** All findings' due-date policy and Linear issue dialogs (Effect UI), as `page/security/findings/view`. */
 import {
 	type AlertDestinationDocument,

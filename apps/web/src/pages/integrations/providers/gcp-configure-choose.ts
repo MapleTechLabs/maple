@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The wizard's frame and its data step, as `view-gcp-configure-parts`, `-collect` and `-choose`:
  * the header with the step trail, what to collect with what saving each change does, and the

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The lens body (Effect UI), as `page/infra/kubernetes/service/view`: the verdict, the strips, the pods. */
 import type { Html } from "effect/ui/html"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"

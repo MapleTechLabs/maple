@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 import { Subscription, UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
 import { Number as Num, Array as Arr, Effect, Fiber, Layer, Schema, Stream } from "effect"

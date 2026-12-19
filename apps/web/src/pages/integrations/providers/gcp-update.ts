@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Google Cloud card's update, as `update-gcp` and `update-gcp-configure`: the band's filter,
  * the connection menus, removal and cleanup reminders, and every step of the configure wizard.

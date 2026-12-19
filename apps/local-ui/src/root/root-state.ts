@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The root's pure steps: history tracking and what the open page reads from the root. */
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import {

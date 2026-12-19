@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Alert flow reads: the org's flows, one flow, its runs, one run, and the status pages a step can open. */
 import { AlertFlowId, AlertFlowRunId } from "@maple/domain/http"
 import { V2AlertFlow, V2AlertFlowRun } from "@maple/domain/http/v2"

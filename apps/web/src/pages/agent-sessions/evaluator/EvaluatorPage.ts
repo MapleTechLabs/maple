@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/agent-sessions/evals/$name`: one evaluator's verdicts, where they come from and its latest scores. */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

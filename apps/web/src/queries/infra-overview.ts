@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The infra overview's reads: the presence probe over its window (the sidebar's cache entry when the
  * windows match) and one summary read per source. Each carries `InfraTag`, so Reload refetches them.

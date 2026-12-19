@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The status page editor's Model: what the user did and what is in flight. The page, its
  * components, incidents, monitors, custom domain and config are queries, never copied here.

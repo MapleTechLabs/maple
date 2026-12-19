@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 import { UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
 import { Effect, Fiber, Layer, Schema } from "effect"

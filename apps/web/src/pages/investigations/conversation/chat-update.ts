@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The chat's update as a pure step: the next Model, the Commands to run (answering with
  * `ChatMessage`s, or silent), and a toast for the host. The page folds it like a chart's update.

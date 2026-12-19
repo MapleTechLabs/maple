@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Runs in the `app-swap` project, where `@/app` is `acme-app.ts`, as another app's build swaps it:
 // the root, shell and palette follow that app.
 import { OrgId } from "@maple/domain"

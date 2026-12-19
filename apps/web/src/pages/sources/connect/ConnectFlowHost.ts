@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/sources/new?integration=`'s current step (Effect UI): the integrations page's connect flow (the
  * popup, its callback and relays, the shared disconnect) around the provider's flow, mounted from

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The org's instrumentation recommendations and attribute mappings, as queries keyed by org. */
 import { V2AttributeMapping, V2Recommendation } from "@maple/domain/http/v2"
 import { Query } from "effect/ui"

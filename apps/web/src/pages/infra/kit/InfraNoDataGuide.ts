@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Actionable troubleshooting & collector setup guide rendered inside `StackedMetricsPanel`
  * when an infra resource has no metrics in the selected window (Effect UI).

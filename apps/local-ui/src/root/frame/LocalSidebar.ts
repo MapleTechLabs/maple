@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Local's sidebar: the lockup, the grouped nav, the ingest pill and the Connect popover. */
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"

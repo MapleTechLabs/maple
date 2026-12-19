@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * GitHub in `/sources/new`'s flow (Effect UI), as `integrations/flow-github` and `view-flow-github`:
  * install the app, choose what Maple does with it, then Go live. Repositories are picked on GitHub.

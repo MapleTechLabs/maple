@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The status page editor's messages. */
 import { UiSchema } from "effect/ui"
 import {

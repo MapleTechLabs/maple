@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Local `/sessions`' own behaviour, ported from the Foldkit page's scene tests: the window around
 // the clock, presence on an empty list, the hash each filter writes, search debounce and Refresh.
 import { Component } from "effect/ui"

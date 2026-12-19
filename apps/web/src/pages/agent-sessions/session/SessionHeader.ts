@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The session page's title block (Effect UI): the framework's mark, the agent, and the started,
  *  service and id meta, the id copying itself. */
 import type { Html } from "effect/ui/html"

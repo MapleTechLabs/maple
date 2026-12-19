@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The workspace card of `/cli-login` and `/mcp-authorize`: the session's org id self-hosted, or in
  * Clerk mode the active org with its switcher (`OrgSwitcher`, whose two Commands the screen provides).

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/traces` in Maple Local: traces in the window as a paged table over a facet rail. Its Model,
  * messages and reads are in `def.ts`; the rows and toolbar in `TraceListParts.ts`, the rail in

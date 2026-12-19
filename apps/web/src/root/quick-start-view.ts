@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/quick-start` in the native root: `QuickStartPage` with its services provided here (it has slots,
  * so it takes none of its own), its app requests reported under the onboarding key.

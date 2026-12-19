@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * What the app tooltip (`./AppTooltip`) hears from the document: pointer, press and focus on any
  * `data-tooltip` trigger, and while one is engaged, Escape, its text changing or its removal and

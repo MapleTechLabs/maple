@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The logs stream area under a Reload: the host's window moves on, the list keeps its answer while
 // the new one is read, and the shown rows are not built again until it lands.
 import { Component } from "effect/ui"

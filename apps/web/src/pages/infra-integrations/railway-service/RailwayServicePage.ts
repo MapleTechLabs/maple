@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/railway/$serviceId`: one service's usage; a new service id is a new instance. */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

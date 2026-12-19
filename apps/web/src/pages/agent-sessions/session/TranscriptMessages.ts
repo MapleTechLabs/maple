@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The transcript's turn chapters and its user, system and thinking blocks. */
 import type { Html } from "effect/ui/html"
 import { formatCost, type SessionTurn, tokenFlowLabel, type TranscriptRow } from "@maple/agent-sessions"

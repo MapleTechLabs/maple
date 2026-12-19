@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Local sessions list's Model, messages and reads (`LocalSessionsPage.ts` draws it): browser
  * sessions in the window, filtered by service, browser, device, errors and URL search, 50 a page.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Beside the charts: each window's burn and each tier's verdict, alerting, and the SLO's incidents. */
 import type { AlertSeverity } from "@maple/domain/http"
 import type { V2SloStatus } from "@maple/domain/http/v2"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** One layer of the schedule form: its name, people, hand-off, start and weekly windows. */
 import { OnCallLocalTime } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"

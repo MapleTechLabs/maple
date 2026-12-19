@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Vercel project page's active tab (Effect UI), as the Foldkit page's `tabBody`. */
 import * as Num from "effect/Number"
 import type { View } from "effect/ui"

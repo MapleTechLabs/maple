@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Google Cloud's card for a member without `integrations:manage`: switches locked with the reason,
 // no run or reconnect button, no Edit data or Disconnect in the menu, and messages sent anyway
 // write nothing. The Foldkit card drew every control for everyone (intended: a real fix).

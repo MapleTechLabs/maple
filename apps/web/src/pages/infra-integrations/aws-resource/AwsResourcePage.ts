@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/aws/$kind/$name`: one resource's tiles and charts; another resource is a new instance. */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

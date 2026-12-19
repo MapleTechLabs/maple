@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // GitHub's card for a member without `integrations:manage`: every switch is locked and says why, and
 // a toggle sent anyway writes nothing.
 import { HtmlLocator } from "effect/ui/html/testing"

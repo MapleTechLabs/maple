@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as DateTime from "effect/DateTime"
 import { AppRoute } from "../../route"
 import { labShellPage } from "../native-lab"

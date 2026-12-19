@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Multi-account Cloudflare (Effect UI), as the Foldkit `view-accounts`: the account picker, one
  * strip cell per account, and the scoped account's health line. They render only with two or more

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/services/$serviceName`: one instance per service; tab, environment and window changes arrive as props. */
 import { serviceRuntimeTitle } from "./Footprint"
 import { ListDeployments, ReadDeployment } from "../../queries/deployments"

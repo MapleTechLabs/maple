@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The onboarding header's account actions, ported from `page/onboarding/account-cluster.scene.test.ts`:
 // one org reads as its name, several keep the switcher, and Log out reaches the shell.
 import { Html } from "effect/ui/html"

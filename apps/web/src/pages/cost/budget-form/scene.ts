@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The budget editor in an HtmlScene on fixture reads, for its scene and grants tests. */
 import type { CostBudget } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"

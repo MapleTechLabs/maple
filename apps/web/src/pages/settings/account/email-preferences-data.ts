@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Email preferences tab's reads, writes and the draft rules, as `page/settings/account/email-preferences`. */
 import { DigestSubscriptionResponse, UpsertDigestSubscriptionRequest } from "@maple/domain/http"
 import { Command, Query } from "effect/ui"

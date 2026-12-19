@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // A component opened under Settings > Monitors: its edits, save, discard, removal, and Add monitors,
 // as the Foldkit editor's scene tests drove them.
 import * as Policy from "@maple/domain/policy"

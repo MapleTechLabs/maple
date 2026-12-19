@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The tile's states as a reader meets them: the list cap's narrowing, PromQL hints, a chart whose code
 // failed to load, and rates read per second.
 import { UiSchema } from "effect/ui"

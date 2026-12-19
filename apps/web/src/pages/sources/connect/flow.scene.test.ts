@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The connect flows that write from their own steps, as Stories on each card with `flow` props: what
 // they send, what they hold and what they tell the page. Ported from `page/sources/new/*-flow.scene.test.ts`.
 import { Component } from "effect/ui"

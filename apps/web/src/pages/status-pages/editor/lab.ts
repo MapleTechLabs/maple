@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The editor as a shell lab mounts it: one state of `EDITOR_STATES`, over its fixture reads. */
 import { Array as Arr, Option } from "effect"
 import { defineNativePage } from "../../../island"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The status page editor's init and update. */
 import { STATUS_PAGE_PRESET_DEFAULTS } from "@maple/domain/status-page"
 import { Option } from "effect"

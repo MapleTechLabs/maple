@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Onboarding's pricing cards as a child component: `/select-plan` mounts it, and quick start's plan
  * step will. It asks the app to re-read the customer, toast and drop the checkout marker itself.

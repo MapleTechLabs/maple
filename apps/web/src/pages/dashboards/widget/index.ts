@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage, type NativePageSpec, nativeTopbar } from "../../../island"
 import { WidgetEditorProps } from "./def"
 import { WidgetTopbar, WidgetTopbarProps } from "./Topbar"

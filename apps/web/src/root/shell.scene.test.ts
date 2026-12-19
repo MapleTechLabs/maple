@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The shell as the native root runs it, ported from `shell/shell.scene.test.ts`: the root's own
 // `update` folds every shell message and the native `ShellView` draws the result. Each step's work
 // is recorded by name; its answer is sent back as the message it would bring.

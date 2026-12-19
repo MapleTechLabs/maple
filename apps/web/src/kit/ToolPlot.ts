@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import type { Message as ChartMessage, Model as ChartModel } from "@maple/views/charts/chart"
 import { ChartSpec } from "@maple/views/charts/chart-spec"

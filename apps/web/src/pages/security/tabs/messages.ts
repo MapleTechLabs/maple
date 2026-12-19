@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The code audit tabs' model, messages and writes (Effect UI), as `page/security/tabs/model`. */
 import type * as Policy from "@maple/domain/policy"
 import { SecurityAuditRun, SecurityAuditSettings, SecurityAuditTarget } from "@maple/domain/http"

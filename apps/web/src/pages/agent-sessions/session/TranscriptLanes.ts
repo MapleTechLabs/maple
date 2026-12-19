@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The transcript's agent lanes, parallel markers, capture notes and the load divider. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

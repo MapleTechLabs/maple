@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** All findings' reads: the list a page at a time, the members who can own one, the due-date policy and Linear. */
 import {
 	SecurityFindingLinearResponse,

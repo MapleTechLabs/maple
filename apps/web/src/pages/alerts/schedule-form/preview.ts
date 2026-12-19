@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The editor's live coverage preview: the draft drawn as it is edited, no save needed. */
 import type { OnCallShift } from "@maple/alerting-core/oncall"
 import { OnCallOverride, OnCallTimeZone } from "@maple/domain/http"

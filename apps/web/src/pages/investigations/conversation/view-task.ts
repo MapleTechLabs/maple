@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Dialog } from "@maple/views/kit/Dialog"
 import { DialogPanel, DialogPortal } from "@maple/views/kit/DialogView"
 import { SheetDetailHeader } from "../../../kit/SheetDetailHeader"

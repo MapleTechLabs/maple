@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { DateTime, Number as Num, Array as Arr, Effect } from "effect"
 import { defineNativePage } from "../../island"

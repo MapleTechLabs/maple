@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What the error issue page's views read: its Model, the URL, the viewer, the clock and the reads. */
 import type { AiCardGate } from "@maple/domain/billing"
 import type {

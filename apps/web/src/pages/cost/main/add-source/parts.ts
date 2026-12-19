@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What every add-source step draws: its trail, a connection's read, the provider mark, its events. */
 import { UiSchema, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"

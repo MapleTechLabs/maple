@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // In the alertFlows rollout the rule page names the live flow that routes the rule in place of its
 // destinations, and says so when the flows could not be read.
 import type { V2AlertFlow } from "@maple/domain/http/v2"

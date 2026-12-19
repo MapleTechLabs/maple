@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The editor and the viewer's role: Raw SQL needs `query:sql`, Apply needs `dashboards:edit` (and
 // `query:sql` once the Raw SQL is edited).
 import * as Policy from "@maple/domain/policy"

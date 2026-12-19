@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Google Cloud's card, as `gcp.scene.test` and `gcp-configure.scene.test`: removal and cleanup,
 // the connection menu and switches, and the configure wizard's saves and steps.
 import { Component } from "effect/ui"

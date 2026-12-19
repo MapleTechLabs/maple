@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit repository scan scene tests on the Effect UI page: what each state shows, the
 // filters, Scan now and its polling, and triage in the finding's sheet.
 import {

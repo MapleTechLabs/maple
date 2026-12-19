@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HStack } from "@maple/views/kit/Stack"
 import { stripChatContext } from "@maple/domain/chat-preamble"
 import { cn } from "@maple/ui/lib/utils"

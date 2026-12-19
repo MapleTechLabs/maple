@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Google Cloud card's usage band, as `view-gcp-band` and `view-gcp-workloads`: log, workload and
  * resource tiles over 24 hours, the workloads by health and the resource inventory by type. It shows

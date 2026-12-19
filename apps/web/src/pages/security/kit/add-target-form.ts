@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Add target form's state, rules and writes (Effect UI), as `page/security/kit/add-target`:
  * repository, branch, profile, scope and models, then the first run.

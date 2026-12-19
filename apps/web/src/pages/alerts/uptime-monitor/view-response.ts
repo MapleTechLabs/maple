@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The response time chart with its availability strip, and the HTTP phase breakdown. */
 import { VStack } from "@maple/views/kit/Stack"
 import { refreshingClass } from "@maple/ui/lib/refreshing"

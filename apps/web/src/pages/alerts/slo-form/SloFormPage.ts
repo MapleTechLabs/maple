@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/slos/new`: creates an SLO, or edits the one `?sloId=` names. */
 import type { SloId } from "@maple/domain"
 import { AlertDestinationId } from "@maple/domain/http"

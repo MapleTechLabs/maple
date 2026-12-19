@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as Num from "effect/Number"
 import { resolveWindow } from "../../data/time-range"
 import { CATALOG_LIMIT, TABLE_PAGE_SIZE } from "./browse-derive"

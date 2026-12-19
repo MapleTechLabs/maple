@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/integrations`: what the org has connected and the catalog of what it can add; with
  * `?integration=<id>`, that integration's header and card, its OAuth connect and disconnect.

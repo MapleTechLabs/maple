@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The organization's roles (the Roles and Members tabs) and who holds one, through the internal API. */
 import { RoleKey, RoleListResponse, RoleMembersResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

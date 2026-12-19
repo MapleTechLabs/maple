@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The ingest rule editor's reads: the rule, attribute keys and services for its pickers, recent
  * logs or spans its preview runs the draft over, the saved rule's impact and the draft's 24 hour count.

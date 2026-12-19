@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What every agent sessions page draws around its body: the time controls, the tabs, the quiet states. */
 import { Command } from "effect/ui"
 import type { Html } from "effect/ui/html"

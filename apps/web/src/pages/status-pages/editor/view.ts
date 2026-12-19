@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/status-pages/$pageId`: the header and tabs, then the live page, its incidents, its maintenance,
  * its settings, or the screen right after it went live.

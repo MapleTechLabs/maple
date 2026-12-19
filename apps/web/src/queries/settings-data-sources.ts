@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Data sources tab's reads: every source, and one source's catalog. */
 import { Query } from "effect/ui"
 import { ExternalDataSourceId } from "@maple/domain/data-sources"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/quick-start` over fake requests, for the lab: progress is not saved, a region save and a checkout
  * never leave, an invitation is not sent. The drawer's `/sources/new` flow reads fixture sources and

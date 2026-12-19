@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The frame of each Security source's page (Effect UI), as `page/security/kit/layout`. */
 import type { AiCardGate } from "@maple/domain/billing"
 import type { View } from "effect/ui"

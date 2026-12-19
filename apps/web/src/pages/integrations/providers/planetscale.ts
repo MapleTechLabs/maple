@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * PlanetScale's card on `/integrations?integration=planetscale`, as `page/infra-integrations/planetscale/integration`:
  * the bound organization, Edit data (organization and branch globs), webhook health, the feature

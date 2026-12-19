@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The budget editor's sections, drawn from the form, the options and the synced destinations. */
 import { COST_BUDGET_FORECAST_MIN_DAYS, CostBudgetPeriod } from "@maple/domain/cost-budget"
 import type { AlertSeverity } from "@maple/domain/http"

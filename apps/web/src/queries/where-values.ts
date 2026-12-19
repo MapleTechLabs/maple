@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The values of the attribute key a where editor's caret is in, for its suggestions. */
 import { Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"

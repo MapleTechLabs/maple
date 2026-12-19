@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Cloud scene tests, on the Effect UI page: the setup states, the service notices, the
 // list and its filters in the URL, how findings arrive, Try again and one finding's detail.
 import { CLOUD_FINDING_SOURCE_SPECS } from "@maple/domain/cloud-security"

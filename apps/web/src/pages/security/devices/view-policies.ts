@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Devices page's failing policies (Effect UI): a row per policy that opens on its failing devices. */
 import type { DevicePolicyFinding } from "@maple/domain/http"
 import type { View } from "effect/ui"

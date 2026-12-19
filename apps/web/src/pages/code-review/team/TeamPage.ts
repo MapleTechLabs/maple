@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/team`: how the team ships, by person, with a year of activity. */
 import { type CodeReviewTeam, type GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"
 import { Component } from "effect/ui"

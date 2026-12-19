@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** One list column's row (field, header, unit, alignment, remove); the grip drags or moves by arrow key. */
 import { Mount } from "effect/ui"
 import { WIDGET_UNITS } from "@maple/domain/http"

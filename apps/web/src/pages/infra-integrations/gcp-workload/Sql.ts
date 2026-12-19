@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** A Cloud SQL instance's top queries and the app-wait callout (Effect UI), as the Foldkit `gcp/workload/view-sql`. */
 import {
 	gcpPoolFull,

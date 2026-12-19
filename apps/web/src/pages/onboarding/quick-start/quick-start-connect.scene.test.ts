@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The connect step's test trace and the live screen, ported from the Foldkit scene tests
 // (`quick-start-test-trace`, `quick-start-live`).
 import { HtmlLocator } from "effect/ui/html/testing"

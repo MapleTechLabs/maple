@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Local traces list, as the Foldkit `page/traces/traces.scene.test.ts` drove it: the list and
 // facets in the minute's window, rows and the Has error filter, presence on an empty list, and
 // Load more. The Foldkit cache and superseded-answer tests have no counterpart: queries key reads.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Every `ingest_rules:manage` check the Foldkit ingest rule editor made, on the native page: who
 // sees the form, who may save it, and the read-only state before the session answers.
 import * as Policy from "@maple/domain/policy"

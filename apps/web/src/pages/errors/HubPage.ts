@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/errors`: the issues list. One instance per org; search changes arrive as props. */
 import { type ErrorIssueId, IssueKind, WORKFLOW_STATE_ORDER, type WorkflowState } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

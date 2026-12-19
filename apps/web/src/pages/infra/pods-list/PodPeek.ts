@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A pod's page in a sheet over the pods list (Effect UI), as `page/infra/kubernetes/peek/view`:
  * the four limit ratios, five charts, and steps through the page on screen.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Settings > Appearance: the brand (logos, tab icon), the theme and the links back to the customer's site. */
 import {
 	DEFAULT_STATUS_PAGE_THEME,

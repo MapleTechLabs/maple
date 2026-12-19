@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/replays/$sessionId`: one instance per session. The recording loader and the player stay on the
  * page's own Model (`update.ts`); its reads are Commands that answer into it.

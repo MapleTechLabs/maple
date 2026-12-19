@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The connect flow's review picker: busiest repositories ticked, one save, a member locked out.
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"

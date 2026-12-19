@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // `/sources/new` (Effect UI): the picker, a push source's form, create and first-data poll, and an
 // integration's steps around the flow host's reports. Ported from `page/sources/new/new.scene.test.ts`.
 import { Component } from "effect/ui"

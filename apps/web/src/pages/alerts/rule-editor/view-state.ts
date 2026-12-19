@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What the rule editor's views read: the Model, the draft, and the reads, gathered once per render. */
 import type { AlertDestinationDocument, AlertQueryTiming } from "@maple/domain/http"
 import type { V2ChatConnector, V2EscalationChain } from "@maple/domain/http/v2"

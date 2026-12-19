@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The incident page's view: loading, not found, unavailable, or the incident with its dialogs. */
 import * as Policy from "@maple/domain/policy"
 import type { View } from "effect/ui"

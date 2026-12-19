@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Editing an incident's details, deleting one, and an update in flight, as the Foldkit editor's
 // scene tests drove them. The re-reads after a write are each write's `invalidates`.
 import { toLoadFailure } from "@maple/views/data/load-failure"

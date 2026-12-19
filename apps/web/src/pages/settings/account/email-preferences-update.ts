@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Email preferences tab's update, and the component made from it. */
 import * as Draft from "../shared/draft"
 import {

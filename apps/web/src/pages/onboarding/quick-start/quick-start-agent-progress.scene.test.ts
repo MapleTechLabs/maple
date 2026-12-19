@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The agent's run on the connect step and how it is polled, ported from the Foldkit scene test
 // `quick-start-agent-progress` (its update-level polling tests become scenes on the component).
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"

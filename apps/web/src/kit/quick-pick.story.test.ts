@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Story } from "effect/ui/testing"
 import { onScreenOr } from "@maple/views/kit/overlay/position"
 import { Array as Arr, Effect, type Scope } from "effect"

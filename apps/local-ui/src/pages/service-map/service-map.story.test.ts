@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Local service map's own behaviour, ported from the Foldkit page's scene tests: the map read
 // in the minute's window, the graph built once the rows and the stored state are in, presence on
 // an empty map, and the declutter prefs saved when they change (a focus change saves nothing).

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The inspector's form for each node kind. Every control edits the node in place. */
 import {
 	type AlertFlowCondition,

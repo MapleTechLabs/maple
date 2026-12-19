@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The escalation chain editor in an HtmlScene on fixture reads, for its scene tests. */
 import type { V2EscalationChain, V2OnCallSchedule } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"

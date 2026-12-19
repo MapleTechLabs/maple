@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The infra pages' reads: the resolved window (the Foldkit `time-frame`), the lists and details, and
  * the install modal's ingest key. Try again and Reload invalidate `InfraTag`.

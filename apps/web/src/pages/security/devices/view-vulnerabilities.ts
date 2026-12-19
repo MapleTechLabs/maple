@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Devices page's vulnerable software (Effect UI): a row per CVE with the software it is in. */
 import type { DeviceVulnerabilityFinding } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"

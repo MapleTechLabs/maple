@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Supabase's card view, as `view-supabase`: connect, then the organization's projects and switches. */
 import { TextLink } from "@maple/views/kit/TextLink"
 import type { Html } from "effect/ui/html"

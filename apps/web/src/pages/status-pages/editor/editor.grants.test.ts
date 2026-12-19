@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // With a session (Clerk), the editor follows four permissions: `status_pages:edit` (the page, its
 // components and settings), `status_page_incidents:post` (incidents and maintenance),
 // `status_pages:access` (who can view) and `status_pages:break_glass` (the token).

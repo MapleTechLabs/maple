@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** A `linear` destination's fields (Effect UI), as `page/alerts/destination/linear-fields-view`. */
 import * as Policy from "@maple/domain/policy"
 import type { Html } from "effect/ui/html"

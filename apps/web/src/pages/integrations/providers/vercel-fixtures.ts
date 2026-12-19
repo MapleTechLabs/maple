@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Vercel's card on fixture data, for its parity and behaviour tests and the lab. */
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

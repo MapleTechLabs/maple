@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // GitHub's card, as `page/integrations/github.scene.test`: discovery notices, the picker, the
 // switches (optimistic, one save at a time, back on failure), refresh, branch changes and deletes.
 import { Component } from "effect/ui"

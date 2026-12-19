@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A replay's three entry reads: the session row, the chunk manifest and the transcript. The page
  * reads them by its request key (which names the org), so a hovered link's preload and the page

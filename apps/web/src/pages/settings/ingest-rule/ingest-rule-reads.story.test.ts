@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit editor's scene tests on the native page: a saved rule's impact, the 24 hour count
 // and a draft opened from a suggestion. The Foldkit page matched late answers by sequence numbers;
 // here each window and draft is its own read, so a late answer for another one cannot land.

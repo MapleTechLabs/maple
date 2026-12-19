@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Devices scene tests, on the Effect UI page: the on-ramp, the sync notices, the policy
 // rows that open in place, the score columns, the refusal and Try again.
 import {

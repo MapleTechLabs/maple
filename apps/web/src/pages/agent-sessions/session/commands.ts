@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The session page's clipboard and download Commands: payload copies, code blocks and the span panel's copies. */
 import { Command } from "effect/ui"
 import { writeClipboard } from "@maple/ui/lib/clipboard"

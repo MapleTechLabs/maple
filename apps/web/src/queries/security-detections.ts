@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The org's audit log detections, as a query keyed by org. */
 import { AuditDetectionListResponse } from "@maple/domain/http"
 import { Query } from "effect/ui"

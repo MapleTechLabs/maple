@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The run's title block, stop banner, phase strip and totals (Effect UI), as `page/security/run/view-header`. */
 import type { AiCardGate } from "@maple/domain/billing"
 import type { SecurityAuditRunDetail, SecurityAuditTarget } from "@maple/domain/http"

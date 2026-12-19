@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Supabase's card Model and messages. */
 import { FlowSpec } from "../../sources/connect/flow"
 import { UiSchema } from "effect/ui"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The role editor in an HtmlScene on fixture reads, for its story and grants tests. */
 import type { RoleListResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

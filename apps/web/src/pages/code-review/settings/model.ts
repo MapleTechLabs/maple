@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab's derived values and its save queue, as the Foldkit tab's update had them. */
 import {
 	type GithubIntegrationStatus,

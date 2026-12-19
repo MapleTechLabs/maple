@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/share/$token`: a public dashboard or chart, outside the shell. The token resolves through a
  * query; the page measures its tiles and sends what changed in batches of four, one in flight.

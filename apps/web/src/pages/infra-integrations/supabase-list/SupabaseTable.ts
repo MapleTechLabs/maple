@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Supabase projects table (Effect UI), as `supabase/list/view-table`. */
 import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatPercent, formatRate } from "@maple/ui/lib/format"

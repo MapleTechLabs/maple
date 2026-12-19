@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { V2CatalogEntry, V2DataSource, V2DataSourceCatalog } from "@maple/domain/http/v2"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"

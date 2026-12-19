@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Local metrics page's grid of metric preview cards, virtualized by row. */
 import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"

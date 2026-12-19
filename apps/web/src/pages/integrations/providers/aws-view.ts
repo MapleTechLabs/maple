@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * AWS's card, as `view-aws` and `view-aws-setup`: one card per connection (its steps, ingest,
  * features and actions, and its setup when open), the stacks a disconnect left behind, Add another

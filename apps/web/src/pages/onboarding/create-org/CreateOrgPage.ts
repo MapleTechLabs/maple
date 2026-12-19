@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/org-required`: a signed-in user with no organization names their first one (the name guessed from
  * their email), picks its region, or joins an organization that already invited them. The root draws

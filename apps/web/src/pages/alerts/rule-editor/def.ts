@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The rule editor's component: props, Model and reads, and what the steps read off them. */
 import type { AlertQueryTiming } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

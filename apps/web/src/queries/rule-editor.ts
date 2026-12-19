@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The alert rule editor's reads: the chains a tier can start, the where editor's lookups, metrics. */
 import { DashboardDocument } from "@maple/domain/http"
 import { V2EscalationChain } from "@maple/domain/http/v2"

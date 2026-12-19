@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `VercelProjectRail` (Effect UI): the project's facts, its slowest functions, the hosts it calls and
  * its recent build times, on every tab.

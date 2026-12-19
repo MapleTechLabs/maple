@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The session's sticky bar: the view tabs, and for every view but the Overview the filter and Display. */
 import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Schema } from "effect"
 import { type FixtureLogin, signInFixturePage } from "../../pages/sign-in/fixtures"
 import { labMount, nativeLab } from "../native-lab"

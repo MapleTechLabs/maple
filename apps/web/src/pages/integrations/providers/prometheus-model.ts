@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Prometheus and WarpStream's card state, messages, reads and writes, as `page/integrations/prometheus`
  * and its update: the selected target's checks (a query re-read every 10 s), probes, the enable

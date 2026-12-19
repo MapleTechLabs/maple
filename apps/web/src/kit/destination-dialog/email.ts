@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** An `email` destination's member picker (Effect UI), as `page/alerts/destination/email-fields-view`. */
 import type { Html } from "effect/ui/html"
 import { initialsFrom } from "@maple/ui/lib/initials"

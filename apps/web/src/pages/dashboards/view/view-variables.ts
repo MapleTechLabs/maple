@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The toolbar's variables: a chip per custom or query variable, a box per textbox, and Manage. */
 import type { DashboardDocument } from "@maple/domain/http"
 import type { VariableValues } from "@maple/query-client"

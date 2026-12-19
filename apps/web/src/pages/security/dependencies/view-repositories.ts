@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { TextLink } from "@maple/views/kit/TextLink"
 import type { DependencyLockfileStatus, DependencyScanLockfile } from "@maple/domain/dependency-scan"
 import type {

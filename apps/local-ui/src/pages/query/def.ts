@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Local query console's Model, messages and reads (`LocalQueryPage.ts` draws it): read-only
  * SQL over the local chDB tables, the SQL kept in the hash, a sidebar of tables and examples.

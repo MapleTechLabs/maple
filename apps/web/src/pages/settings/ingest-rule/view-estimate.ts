@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { V2IngestRulePreviewSignal } from "@maple/domain/http/v2"
 import { formatNumber, formatStorageBytes } from "@maple/ui/lib/format"
 import { Number as Num, Array as Arr } from "effect"

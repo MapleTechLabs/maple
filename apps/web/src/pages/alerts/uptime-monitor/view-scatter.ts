@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Every check in the window as a bar: its height its duration, its stack its phases. */
 import { bucketTimeScale } from "@maple/views/charts/plot/plot-scales"
 import { formatBucketLabel, formatNumber } from "@maple/ui/lib/format"

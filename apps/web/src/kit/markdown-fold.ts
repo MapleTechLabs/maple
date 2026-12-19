@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A parsed markdown document folded into Effect UI nodes, one view per node, with a default view
  * for each node a caller does not replace.

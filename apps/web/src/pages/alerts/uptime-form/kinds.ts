@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The sections each monitor kind adds, then the service and who hears about it. */
 import { KeyValue, KeyValueList } from "@maple/views/kit/KeyValue"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"

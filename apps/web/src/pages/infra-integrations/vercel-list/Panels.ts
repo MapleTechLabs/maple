@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `VercelAiGatewayPanel` and `VercelRealUsersPanel` (Effect UI): the overview's two side-by-side panels. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

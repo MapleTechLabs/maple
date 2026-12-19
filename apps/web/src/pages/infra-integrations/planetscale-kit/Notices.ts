@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The PlanetScale pages' notices (Effect UI), as `planetscale/notices`: metrics stopped, access
  * revoked, a stale or failing inventory, the never-collected setup card, and the connect on-ramp.

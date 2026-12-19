@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Budgets page's update: retry, edit, the switch and delete. */
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr } from "effect"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A pure step of the editor: the next Model and the Commands it runs. Steps chain like the Foldkit
  * editor's update helpers did; a handler applies the last one to `$`.

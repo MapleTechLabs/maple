@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/metrics`: the metric explorer. One instance per org; search changes arrive as props. */
 import { Component, Subscription } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"

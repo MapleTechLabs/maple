@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/org-required`'s header and form: the name, the region, and the orgs the user could open instead. */
 import type { Html } from "effect/ui/html"
 import { MapleRegion } from "@maple/domain/organization-regions"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The connect drawer, ported from the Foldkit scene test `quick-start-drawer`: what opens it, which
 // flow it mounts, what a second Set up does, what its close and the flow's events do (a made source,
 // Done, a late result, a dismissed integration). The flow's own side (its form, token, Done button,

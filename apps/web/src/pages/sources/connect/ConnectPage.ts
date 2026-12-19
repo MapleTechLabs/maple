@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/sources/new` (Effect UI): pick a source, then name it and copy its token on one page, or walk a
  * data integration's steps. One instance per route: `?platform=` or `?integration=` mounts it anew.

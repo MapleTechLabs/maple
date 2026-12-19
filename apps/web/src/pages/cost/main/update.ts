@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Cost page's update: the URL's search, Reload and Try again, the dialogs and the writes. */
 import * as Chart from "@maple/views/charts/chart"
 import { failureMessage } from "@maple/views/data/load-failure"

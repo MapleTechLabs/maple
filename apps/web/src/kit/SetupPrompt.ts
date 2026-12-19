@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The coding-agent prompt for an empty state (Effect UI): Copy setup prompt, where it goes, and the
  * agent's progress once a run exists. It reads the org's public key itself: a page passes it to

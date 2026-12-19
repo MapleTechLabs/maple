@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/flows`: every alert flow in one table, or the templates to start one from. */
 import type { V2AlertFlow } from "@maple/domain/http/v2"
 import { Component, UiSchema } from "effect/ui"

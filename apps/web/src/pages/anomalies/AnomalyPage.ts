@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/anomalies/$incidentId`: one anomaly incident, its evidence, its linked issue and its triage. */
 import type { AnomalyIncidentDocument } from "@maple/domain/http"
 import { AnomalyIncidentId } from "@maple/domain/http"

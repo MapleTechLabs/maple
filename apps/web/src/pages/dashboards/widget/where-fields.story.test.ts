@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The editor's where fields: what each hands its field (vocabulary, lookups) and where an expression
 // the field asks for lands. The completion itself (Enter, Tab, blur) is the kit field's, tested there.
 import { Scene } from "effect/ui/testing"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The footer's on-call pill, ported from `shell/oncall.scene.test.ts` ("on-call pill"): what it says
 // for the schedules' answer. The two frame-level cases there (the nav row keeps `aria-current`, the
 // rail's shared tooltip) port with the frame; the read schedule stays in `shell/oncall`'s own tests.

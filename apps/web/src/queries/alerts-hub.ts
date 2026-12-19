@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The alerts hub's reads beside the live rows: deliveries, each section's list (SLOs with their
  * status, escalation chains, silences, maintenance windows) and each service's namespace.

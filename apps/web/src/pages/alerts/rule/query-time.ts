@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // A raw SQL rule's query time per check against its limit, so a slow query shows before it times out.
 import type { AlertCheckDocument, AlertRuleDocument } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"

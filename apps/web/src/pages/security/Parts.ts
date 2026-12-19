@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Marks and states the Security Center's pages share (Effect UI), as `page/security/kit/parts`. */
 import type { AdvisorySeverity } from "@maple/domain/runtime-advisories"
 import type { SecurityAuditSeverity } from "@maple/domain/security-audit"

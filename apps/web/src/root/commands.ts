@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The native root's work: each is an Effect answering with a root message (the shell's and the
  * toast stack's work too, mapped into root messages), run by the one `RunRootWork` Command, so

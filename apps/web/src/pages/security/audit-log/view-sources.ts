@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The audit log's sources (Effect UI): every platform that can feed it, whether it does, and the way
 // to turn on the ones that do not. Answers "what is in here, and what else could be".
 import { AuditTrailProvider } from "@maple/domain/audit-trail"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** All findings' screens and list body (Effect UI), as `page/security/findings/view`. */
 import type {
 	SecurityFindingEntry,

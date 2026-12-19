@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** A threshold rule's configuration panel: its scope, tiers, cadence, query and destinations. */
 import type { AlertRuleDocument } from "@maple/domain/http"
 import { breachSideFor } from "@maple/alerting-core/tiers"

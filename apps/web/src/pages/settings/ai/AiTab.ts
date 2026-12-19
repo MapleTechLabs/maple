@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The AI tab: the model provider (Maple managed or the org's OpenRouter key) and auto-triage. */
 import { Command, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"

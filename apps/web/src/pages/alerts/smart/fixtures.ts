@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Smart Alerts page on fixture data, for its tests and lab entry: no API. */
 import type { AlertDestinationDocument } from "@maple/domain/http"
 import type {

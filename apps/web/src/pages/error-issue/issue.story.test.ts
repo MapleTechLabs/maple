@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The error issue page's behaviour, as the Foldkit page's scene tests held it: its reads, its
 // window and tabs, the chart's zoom, and the rail's writes with their toasts and re-reads.
 import { Component } from "effect/ui"

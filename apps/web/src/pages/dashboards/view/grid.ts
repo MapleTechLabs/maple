@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One container's grid (the root canvas, or a group tab): the tier for the one measured width
  * every grid shares, the stored layout projected onto it, and the pixel geometry a gesture resolves

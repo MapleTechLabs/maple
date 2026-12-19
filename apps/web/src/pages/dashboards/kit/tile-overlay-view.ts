@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The layers a timeseries tile draws over its plot: the deploy markers the service charts draw
 // (`MarkerLayer`) and the exemplar dots the metric page draws (`ExemplarOverlay`).
 import type { MetricExemplarRow } from "@maple/domain/http"

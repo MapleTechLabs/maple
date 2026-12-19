@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { WorkflowState } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"
 import { WORKFLOW_LABEL, workflowRingMarks } from "./issue-workflow"

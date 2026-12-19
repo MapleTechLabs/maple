@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The connected Cloudflare card's zone board and Workers card, as
  * `page/infra-integrations/cloudflare/integration/view-cloudflare-board`.

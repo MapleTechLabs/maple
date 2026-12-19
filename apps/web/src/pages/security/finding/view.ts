@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The finding page's pieces (Effect UI), as `page/security/finding/view`: the title, triage and facts. */
 import type { SecurityAuditFinding, SecurityAuditTarget } from "@maple/domain/http"
 import type { SecurityAuditRunId } from "@maple/domain/security-audit"

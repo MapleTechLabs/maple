@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Google Cloud's card state and messages, as `page/infra-integrations/gcp/integration/gcp.ts`: the
  * usage band's filter, the removal dialogs, the cleanup list and the configure wizard (Edit data,

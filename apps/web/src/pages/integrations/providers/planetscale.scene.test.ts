@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // PlanetScale's card in a Story and an HtmlScene: Edit data, webhook and metrics health, the feature
 // switches, the first-metrics watch, connects and grants. Ports `planetscale.scene.test.ts`.
 import { Component } from "effect/ui"

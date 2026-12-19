@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The editor's preview tile: it reads its planned request (and a stat's trend) and keeps its charts'
  * interaction state and its table sort, so the editor holds neither.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { BadgeLink } from "@maple/views/kit/Display"
 import {
 	ERROR_INCIDENT_AUTO_RESOLVE_MINUTES,

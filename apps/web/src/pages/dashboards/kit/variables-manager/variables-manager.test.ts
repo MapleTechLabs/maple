@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { DashboardVariableSchema } from "@maple/domain/http"
 import { componentHtml } from "@maple/views/testing/render"
 import { Layer } from "effect"

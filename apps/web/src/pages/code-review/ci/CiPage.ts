@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/ci`: CI runs over a window, by repository, workflow, branch and result. */
 import { CiRunResult, type CodeReviewCiAnalytics, VcsRepositoryId } from "@maple/domain/http"
 import { Component } from "effect/ui"

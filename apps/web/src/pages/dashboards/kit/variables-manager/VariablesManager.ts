@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The dashboard's variables dialog: list, reorder, add, edit and delete the board's variables as
  * drafts, saved as one write. The owner holds `open` and remounts it (a new key) per opening.

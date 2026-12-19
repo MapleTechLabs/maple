@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What the org's device management tools report, merged across sources, as a query keyed by org. */
 import { DevicesResponse } from "@maple/domain/http"
 import { Query } from "effect/ui"

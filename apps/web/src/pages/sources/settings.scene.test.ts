@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // A source's Settings tab: the form and its rules, the one save bar over both saves, and retention.
 import { Component } from "effect/ui"
 import { HtmlScene } from "effect/ui/html/testing"

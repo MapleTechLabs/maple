@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { DataSourceKind } from "@maple/domain/data-sources"
 import { clerkInstanceOf } from "./draft"
 import type { DraftField, DsCtx, DataSourcesTabMessage as Msg } from "./model"

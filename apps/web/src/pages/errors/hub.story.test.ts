@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { ErrorIssueTransitionError } from "@maple/domain/http"
 import type { V2ErrorIssue } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"

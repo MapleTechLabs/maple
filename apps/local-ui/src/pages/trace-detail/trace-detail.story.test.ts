@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Local trace detail page's own behaviour, ported from the Foldkit page's scene tests: the
 // trace read, Escape and the tabs in the hash, a Logs-tab row opening the log sheet (and a log
 // that can no longer be read refreshing the panel), and the sheet closing once the hash moves on.

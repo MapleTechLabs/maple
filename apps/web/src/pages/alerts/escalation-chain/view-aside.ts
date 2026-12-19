@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Beside the chain: its name, notes and one-line preview, the rules that use it and its Delete. */
 import type { AlertDestinationId } from "@maple/domain/http"
 import { pluralize } from "@maple/ui/lib/format"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Overview's impact strip and signals card, as the Foldkit page's `view-sections` drew them. */
 import type { V2Investigation } from "@maple/domain/http/v2"
 import type { View } from "effect/ui"

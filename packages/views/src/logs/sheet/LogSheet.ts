@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The log detail sheet (Effect UI), as `../log-sheet`: a right-hand sheet for one log (hero, meta
  * strip, error banner, tabs), or with `isPage` every panel laid out for the log's own page. The

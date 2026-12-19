@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A metric's page reads beside its catalog rows: the scoped attribute and resource keys, the scopes,
  * the chart's series, the breakdown bars, the exemplars (all, or one heatmap cell's), a histogram's

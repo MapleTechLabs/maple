@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { AdvisorySeverity } from "@maple/domain/package-advisories"
 import { countLabel } from "@maple/ui/lib/format"
 import { Combobox } from "@maple/views/kit/Combobox"

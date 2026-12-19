@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Local trace detail page's Model, messages and reads (`LocalTraceDetailPage.ts` draws it):
  * one trace's spans, its Waterfall / Timeline / Flow tabs and the span panel, following the

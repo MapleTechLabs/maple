@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The dashboards list's writes: create, duplicate, export, import, delete and tags. */
 import { Command } from "effect/ui"
 import { Number as Num, Effect, Option, Schema } from "effect"

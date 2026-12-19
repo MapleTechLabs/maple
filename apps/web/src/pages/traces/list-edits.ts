@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { toExactAttributeFilters } from "@maple/views/lib/where-clause-filters"
 import { formatCompact } from "@maple/views/kit/filters/range-format"
 import { applyWhereClause, type TracesSearchLike } from "./model/advanced-filter-sync"

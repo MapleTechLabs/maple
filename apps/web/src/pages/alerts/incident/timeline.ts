@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The incident's timeline: when it opened, who was told and paged, acknowledgements and the investigation. */
 import { TextLink } from "@maple/views/kit/TextLink"
 import type { Html } from "effect/ui/html"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The silence dialog's props, messages, events and the write that saves a silence. */
 import { SelectionCause } from "@maple/views/kit/Combobox"
 import { V2AlertSilence, V2AlertSilenceMatchers } from "@maple/domain/http/v2"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/schedules/new`: creates an on-call schedule, or edits the one `?scheduleId=` names. */
 import type { V2OnCallOverride } from "@maple/domain/http/v2"
 import { Component, Subscription } from "effect/ui"

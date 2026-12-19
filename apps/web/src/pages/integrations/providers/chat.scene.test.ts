@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The chat card in an HtmlScene: the install, the account link, a workspace's own disconnect through
 // the page's dialog and its switches; and the page's chat return toast on a later search.
 import { Component } from "effect/ui"

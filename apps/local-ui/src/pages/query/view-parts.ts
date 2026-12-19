@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The query console's sidebar (tables, examples) and its result table and error. */
 import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"

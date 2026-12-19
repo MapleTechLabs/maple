@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The audit log's filters (Effect UI): platform, category, outcome and actor, and the detection they make. */
 import { AuditTrailCategory } from "@maple/domain/audit-trail"
 import type { AuditTrailSourcesResponse } from "@maple/domain/http"

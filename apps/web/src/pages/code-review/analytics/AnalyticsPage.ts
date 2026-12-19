@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review`: AI review analytics over a window, by repository and author. */
 import type { AiCardGate } from "@maple/domain/billing"
 import { type CodeReviewAnalytics, type GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"

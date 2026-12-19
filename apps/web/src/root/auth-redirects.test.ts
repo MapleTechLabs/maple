@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Sign-in across apps: Maple's auth pages return to a configured product's app, and a satellite
 // build hands its auth pages to the primary's.
 import * as Toast from "@maple/views/kit/toast.helpers"

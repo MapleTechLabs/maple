@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Supabase pages' reads: project metrics and log issues in a window, and the advisors of the
  * first projects. The integration status is `SupabaseStatus` (`./integrations`), shared with the hub.

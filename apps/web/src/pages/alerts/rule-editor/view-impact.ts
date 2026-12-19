@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The before-and-after block, once the draft differs from the saved rule. */
 import { type AlertRulePreviewResponse, UNGROUPED_GROUP_KEY } from "@maple/domain/http"
 import { countLabel, pluralize } from "@maple/ui/lib/format"

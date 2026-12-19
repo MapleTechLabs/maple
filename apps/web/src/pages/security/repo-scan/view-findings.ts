@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The findings table (Effect UI): one row per secret or misconfiguration, worst first as the
  * server sorts them, under a status and a repository filter.

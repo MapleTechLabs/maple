@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Keys tab's tables: API and MCP keys, and the keys phones minted for their widgets. */
 import type { V2ApiKey } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"

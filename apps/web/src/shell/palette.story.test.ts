@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The palette's picks, ported from `shell/palette/palette.test.ts`: a pick (Enter, or the list's pick) of a
 // link navigates and of an action runs it; a click on a link only closes (the link navigates); the services
 // are read for the open org. The ranking itself is shared (`shownFor`) and stays tested there.

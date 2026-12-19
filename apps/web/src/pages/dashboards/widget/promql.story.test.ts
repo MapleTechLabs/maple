@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The editor over a PromQL line chart: the tab it opens on, the preview it asks for, the parser's
 // message under the query, the autocomplete, and what Apply writes.
 import { DashboardDocument, DashboardWidgetSchema } from "@maple/domain/http"

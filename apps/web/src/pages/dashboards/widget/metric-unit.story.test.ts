@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The editor's unit follows the unit the picked metric reports, from the picker and from its own read.
 import { createQueryDraft, resetQueryForDataSource } from "@maple/query-client/query-builder"
 import { makeQueryDataSource } from "@maple/widgets/dashboard"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What the editor's views read, and a step's target chips and picker entries. */
 import type { AlertDestinationId } from "@maple/domain/http"
 import type { V2EscalationChain, V2EscalationTarget, V2OnCallSchedule } from "@maple/domain/http/v2"

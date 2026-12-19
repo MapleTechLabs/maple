@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The new page builder on fixture data, for its tests and lab entries: no API, no writes. */
 import { Component } from "effect/ui"
 import type { V2UptimeMonitor } from "@maple/domain/http/v2"

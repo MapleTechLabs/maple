@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Google Cloud's card on `/integrations?integration=gcp`, as `page/infra-integrations/gcp/integration`:
  * its connections with the usage band, their removal and cleanup scripts, and the configure wizard

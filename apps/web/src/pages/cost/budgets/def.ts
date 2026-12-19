@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Budgets page's component: props, Model, reads, and what is derived from them. */
 import { AlertRuleId, type CostBudgetStatus } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The schedule page's messages, and the writes and clock read that answer with them. */
 import { OnCallOverrideId, OnCallScheduleId } from "@maple/domain/http"
 import { V2OnCallCalendarFeed, V2OnCallOverrideCreateParams, V2OnCallSchedule } from "@maple/domain/http/v2"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The add-source dialog's first step: the providers to add, searchable and grouped by what they
  * are, two cards a row. The page keeps the search, so Back from a step finds it as it was left.

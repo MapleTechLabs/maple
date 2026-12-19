@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Security audit log scene tests, on the Effect UI page: what is asked before the session
 // answers, the refusal, the rows and their detail, the filters in the URL, Load more and the detection link.
 import {

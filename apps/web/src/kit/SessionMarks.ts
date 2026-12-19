@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Browser, OS and device marks for session rows and rails, and a live session's pill. */
 import type { Html } from "effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"

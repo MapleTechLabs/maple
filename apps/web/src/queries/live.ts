@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Live data for native pages: a `Query.StreamService` whose entry follows an Electric collection.
  * Every watcher of an entry shares one open live query; each change replaces the entry's rows and

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The agent sessions pages' reads: the resolved window, the Evals tab's evaluators and one
  * evaluator's detail. Each goes through the app's query cache, so a

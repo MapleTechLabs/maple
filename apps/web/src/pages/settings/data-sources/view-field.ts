@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr } from "effect"
 import { type DraftField, DataSourcesTabMessage as Msg } from "./model"
 import type { Html } from "effect/ui/html"

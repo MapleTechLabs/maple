@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { IssueSeverity, WorkflowState } from "@maple/domain/http"
 import { cn } from "@maple/ui/lib/utils"
 import { UiSchema } from "effect/ui"

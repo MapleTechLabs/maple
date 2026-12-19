@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Synchronized multi-signal metric strips for infra detail pages (Effect UI).
  * Shares one linked hover cursor, synced multi-strip readout, and drag-to-zoom controller across

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The CI tab's runs list (Effect UI): its pages, each run's meta and failed jobs, and its footer. */
 import type { CodeReviewCiRun } from "@maple/domain/http"
 import { formatDuration } from "@maple/ui/lib/format"

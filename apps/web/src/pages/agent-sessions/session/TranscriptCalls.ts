@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The transcript's model calls: assistant replies, prompts without replies, structure-only rows and tool cards. */
 import type { Html } from "effect/ui/html"
 import type { AiSessionSpan } from "@maple/domain/http"

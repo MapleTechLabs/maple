@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Clock, Effect, Option } from "effect"
 import { readEffectiveTimeZone, readSelectedTimeZone } from "../../platform/time-zone"
 import { AppRoute } from "../../route"

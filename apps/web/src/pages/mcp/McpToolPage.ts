@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/mcp-servers/$service/tools/$tool`: one MCP tool. One instance across tools; route changes arrive as props. */
 import { Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"

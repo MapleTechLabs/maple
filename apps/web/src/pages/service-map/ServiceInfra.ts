@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { EMPTY_VALUE, formatPercent } from "@maple/ui/lib/format"
 import type { ServiceWorkload } from "@maple/web-data/warehouse/service-infra"
 import { AppRoute, hrefOf } from "../../route"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/metrics` in Maple Local: the metric catalog as a grid of sparkline cards over a filter rail.
  * Its Model, messages and reads are in `def.ts`; the grid is `MetricGrid.ts`.

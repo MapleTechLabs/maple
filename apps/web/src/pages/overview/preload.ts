@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Overview's reads before its facets answer, from the entry clock and stored hint: what the page
  * watches on its first frame, so a hovered link warms exactly those cache entries.

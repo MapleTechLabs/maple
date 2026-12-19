@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { RepoScanFindingKind } from "@maple/domain/repo-scan"
 import type { NativePageEnvelope } from "../../../context"
 import { defineNativePage, type NativePageSpec } from "../../../island"

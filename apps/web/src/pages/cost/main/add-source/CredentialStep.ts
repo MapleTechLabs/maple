@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The add-source dialog's credential form: adding a provider's source by pasting a key or token,
  * or replacing the credential of the one that exists. The secret stays in this component's Model

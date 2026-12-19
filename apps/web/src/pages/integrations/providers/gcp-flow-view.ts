@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Google Cloud's Go live step (the setup and a checklist that ticks as Google Cloud reports) and the step switch. */
 import type { Html } from "effect/ui/html"
 import type { V2GcpConnector, V2GcpSetupScripts } from "@maple/domain/http/v2"

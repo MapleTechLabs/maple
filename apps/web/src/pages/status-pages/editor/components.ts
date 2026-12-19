@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Components under Settings > Monitors: opened in place and saved from the save bar (leaving
  * unsaved edits asks first), removed behind a confirm, moved within their group (the order saves

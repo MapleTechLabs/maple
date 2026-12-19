@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The run page's model, messages and writes (Effect UI), as `page/security/run/model` and `command`. */
 import {
 	SECURITY_AUDIT_EVENTS_DEFAULT_LIMIT,

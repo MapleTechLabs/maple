@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Smart Alerts: where the worker stands for the org, its decisions a page at a time, and where it sends them. */
 import {
 	V2SmartAlertsSettings,

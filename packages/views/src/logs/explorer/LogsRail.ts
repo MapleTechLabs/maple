@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The logs explorer's filter rail (Effect UI), as `./view-rail`: the search box (text or a trace
  * id, debounced), then severity, environment, namespace, service and event facets. The URL's query

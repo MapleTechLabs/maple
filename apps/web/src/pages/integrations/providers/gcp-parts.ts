@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Pieces every part of the Google Cloud card draws, as `view-gcp-parts` and `view-gcp-configure-parts`:
  * a command to copy, the Cloud Shell and copy-script buttons, the cleanup script block, and the

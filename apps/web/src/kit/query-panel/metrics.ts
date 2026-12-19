@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A metrics query's body (Effect UI), as `page/kit/query-builder/metrics-body`: the metric picker,
  * the where clause, and the two aggregation stages.

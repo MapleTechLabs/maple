@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * What a native page with charts reads beside its data, as queries: the chart library loaded once,
  * and the theme colours its charts draw with. Queries (not a Command and a Mount) so a server

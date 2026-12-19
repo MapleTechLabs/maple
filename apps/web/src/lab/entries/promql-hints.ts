@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { UiSchema } from "effect/ui"
 import { Html as EffectHtml } from "effect/ui/html"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"

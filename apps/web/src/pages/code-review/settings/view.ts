@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab's view (Effect UI): reviewer, default rules, repositories and the repository dialog. */
 import type { AiCardGate } from "@maple/domain/billing"
 import type { View } from "effect/ui"

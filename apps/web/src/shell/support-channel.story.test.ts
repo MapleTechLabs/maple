@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The support channel dialog's behaviour, ported from `shell/clerk-shell.test.ts` ("support channel"):
 // the channel is read when the dialog opens, one invite runs at a time, a sent invite shows the outcome
 // and refreshes the read, and closing forgets the outcome.

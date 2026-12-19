@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** This cycle's AI credit usage, as a query keyed by org. */
 import { AiCreditUsageResponse } from "@maple/domain/http"
 import { Query } from "effect/ui"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The share page's view: the public frame or an embed, the cards for every refusal, and the board. */
 import { containerKeyFor, containerKeyOf, ROOT_CONTAINER_KEY } from "@maple/domain/http"
 import { normalizeLayout } from "@maple/grid-engine"

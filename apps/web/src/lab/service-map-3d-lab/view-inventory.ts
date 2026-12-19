@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { formatErrorRate } from "@maple/ui/lib/format"
 import { health } from "../../pages/service-map/model/three/spatial-layout"
 import type { Node3D } from "../../pages/service-map/model/three/types"

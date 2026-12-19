@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The error issue page's Commands: its writes, copies, timers and the re-reads a write asks for. */
 import {
 	ErrorIssueClaimRequest,

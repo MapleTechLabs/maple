@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Members tab's reads: the organization's memberships and pending invitations off clerk-js, and its roles. */
 import * as Policy from "@maple/domain/policy"
 import { Query } from "effect/ui"

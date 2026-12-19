@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { requestKey } from "@maple/views/data/request-key"
 import { resolveWindow } from "../../data/time-range"
 import { defineNativePage, type NativePageSpec } from "../../island"

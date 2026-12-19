@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { AppRoute, hrefOf } from "../../../route"
 import { defineNativePage, type NativePageSpec } from "../../../island"
 import { AiCreditsPage, AiCreditsProps } from "./AiCreditsPage"

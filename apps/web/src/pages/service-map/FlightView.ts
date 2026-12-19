@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { Heading } from "@maple/views/kit/Heading"

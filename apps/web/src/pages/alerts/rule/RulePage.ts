@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/rules/$ruleId`: one alert rule, its diagnosis, signal, checks and incident history. */
 import { AlertRuleId } from "@maple/domain/http"
 import { Component } from "effect/ui"

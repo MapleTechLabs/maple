@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { FilterChip } from "@maple/views/kit/FilterChip"
 import { ListToolbar, ToolbarCount } from "../../../kit/ListToolbar"
 import type { AlertDestinationDocument, AlertRuleDocument } from "@maple/domain/http"

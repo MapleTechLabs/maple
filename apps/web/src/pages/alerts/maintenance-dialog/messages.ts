@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The maintenance window dialog's props, messages, events and the write that saves a window. */
 import { AlertRuleId, MaintenanceWeekday } from "@maple/domain/http"
 import { V2AlertMaintenanceWindow } from "@maple/domain/http/v2"

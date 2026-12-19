@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The containers list's body (Effect UI), as `page/infra/containers/list/view`: band, toolbar, table. */
 import type { View } from "effect/ui"
 import { refreshingClass } from "@maple/ui/lib/refreshing"

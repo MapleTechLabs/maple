@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Railway's card on `/integrations?integration=railway`, as `page/infra-integrations/railway/integration`:
  * the connection with its environments, Sync now, Update credential (a token form, shown anyway

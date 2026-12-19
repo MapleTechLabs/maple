@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The shell as the native root draws it: the native frame and its layers, fed from the shell's
  * Model and the session, with the page body and its top bar actions as the root hands them.

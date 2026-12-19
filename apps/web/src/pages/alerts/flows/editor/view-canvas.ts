@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The flow's canvas: cards, curves, add buttons, the run overlay's marks, pan and zoom. */
 import { parseEdge } from "@maple/alerting-core/flows"
 import { type AlertFlowNode, alertFlowOutputPorts } from "@maple/domain/alert-flows"

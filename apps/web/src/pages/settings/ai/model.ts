@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The AI tab's props, Model and messages: the model provider, auto-triage and its daily ceilings. */
 import { UiSchema } from "effect/ui"
 import type { AiTriageSettingsDocument, OpenRouterKeyDocument } from "@maple/domain/http"

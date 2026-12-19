@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Cloudflare's card in a Story and an HtmlScene: the zone board, "Manage zones", the feature
 // switches, the settling re-reads, the connect hooks and grants. Ports `cloudflare.scene.test.ts`
 // and `cloudflare-zones.scene.test.ts`, and the module's hooks from `provider-modules.test.ts`.

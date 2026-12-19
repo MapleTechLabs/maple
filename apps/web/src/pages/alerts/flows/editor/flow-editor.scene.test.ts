@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The alert flow canvas editor as a viewer drives it (HtmlScene), as the Foldkit editor's scene tests held it.
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"

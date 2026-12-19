@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What the editor offers by permission: SQL needs `query:sql`, a new destination `alerts:manage`.
 import * as Policy from "@maple/domain/policy"
 import { Effect } from "effect"

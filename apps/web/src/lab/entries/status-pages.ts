@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr } from "effect"
 import { editorCaseOf, editorLabPage, editorLabRoute } from "../../pages/status-pages/editor/lab"
 import { EDITOR_STATES } from "../../pages/status-pages/editor-states"

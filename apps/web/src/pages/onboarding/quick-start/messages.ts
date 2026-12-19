@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/quick-start`'s Model, messages and the requests that answer them (progress, region, the step flow). */
 import { Command, type Query, UiSchema } from "effect/ui"
 import { ChooseOrganizationRegionRequest } from "@maple/domain/http"

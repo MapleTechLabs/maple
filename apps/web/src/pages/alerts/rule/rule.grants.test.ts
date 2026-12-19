@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Silencing a rule needs `alerts:manage`: without it the header's Silence is drawn locked with who
 // can use it, and before the session answers it is locked too. Self-hosted mode holds every permission.
 import * as Policy from "@maple/domain/policy"

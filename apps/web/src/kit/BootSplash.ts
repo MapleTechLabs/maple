@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { MAPLE_MARK_PATH } from "@maple/views/kit/icons.generated"
 import { Array as Arr } from "effect"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What `/infra/gcp/$service/$name` asks for and when, ported from the Foldkit scene and lab tests, and
 // the full statement list, reached by a click (no baseline holds it).
 import { Component } from "effect/ui"

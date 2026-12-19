@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The builder's update, as the Foldkit builder's scene tests drove it: the list it starts with,
 // the order, groups, the Add sheet, the create and the preview's debounce.
 import { Component } from "effect/ui"

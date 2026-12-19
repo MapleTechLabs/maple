@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The editor's Commands that touch no API: the clock, the org key, the preview's pause, focus and files. */
 import { Command, Component } from "effect/ui"
 import { HtmlFiles } from "effect/ui/html"

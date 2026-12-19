@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The repository scan pages on fixture data, for their tests and lab entries: no API. */
 import {
 	IntegrationsPersistenceError,

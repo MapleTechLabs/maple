@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Active sessions tab: where the user is signed in, and signing another device out. */
 import { Typography } from "@maple/views/kit/Typography"
 import { Command, Query, UiSchema } from "effect/ui"

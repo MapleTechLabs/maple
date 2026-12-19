@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The chat card's writes, as `page/integrations/chat`'s Commands: the install and the account link
  * leave for the platform's consent screen; every write re-reads the connector list.

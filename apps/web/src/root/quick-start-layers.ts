@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Every service `/quick-start` asks for, live (its fixtures list the same set as fakes). */
 import { ReadSetupKeys } from "../queries/overview"
 import { ListBillingPlans } from "../queries/settings-billing"

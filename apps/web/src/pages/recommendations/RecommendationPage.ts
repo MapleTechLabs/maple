@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/recommendations/$recommendationKey`: one instrumentation recommendation, its fix and triage. */
 import type { V2Recommendation } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The span name search keeps its typing: only the text standing when the pause after the last
 // keystroke ends reaches the page, and a filter picked elsewhere meanwhile drops it.
 import { Story } from "effect/ui/testing"

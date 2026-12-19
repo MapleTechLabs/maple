@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Code Review loading states (Effect UI): drawn in the real
  * panels, headers and row geometry, so only the values swap in.

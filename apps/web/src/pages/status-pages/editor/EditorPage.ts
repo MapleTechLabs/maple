@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/status-pages/$pageId`: the live page, its incidents, its maintenance and its settings. A
  * component opens in place under Settings > Monitors; an incident, or Add monitors, in a side sheet.

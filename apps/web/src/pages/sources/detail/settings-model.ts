@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab's props and form, and what makes the form dirty. */
 import { V2Source } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"

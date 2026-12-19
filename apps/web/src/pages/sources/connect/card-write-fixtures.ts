@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The provider cards' writes the connect fixtures do not answer otherwise: each never answers, so a
  * lab or test that mounts a flow needs no API and drives a write itself.

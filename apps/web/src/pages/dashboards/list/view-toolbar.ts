@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The dashboards list's toolbar: scope, search, the Tags filter, the sort menu and the count. */
 import type * as Policy from "@maple/domain/policy"
 import type { Html } from "effect/ui/html"
