@@ -8,10 +8,10 @@ Maple supplies a private tarball. Install it in the service directory with your 
 
 ```sh
 # Bun
-bun add ./maple-dev-probes-0.1.0-pilot.4.tgz
+bun add ./maple-dev-probes-0.1.0-pilot.5.tgz
 
 # Node.js
-npm install ./maple-dev-probes-0.1.0-pilot.4.tgz
+npm install ./maple-dev-probes-0.1.0-pilot.5.tgz
 ```
 
 Use a machine with a supported native OXC parser build and keep optional dependencies enabled. The SDK ships compiled ESM. The examples below run TypeScript directly on Bun 1.4.5 or Node 24.14.1. A JavaScript service can use an ESM preload and the exact URL of its emitted JavaScript module instead. Keep target modules out of bundles that change function or parameter names.
@@ -111,7 +111,7 @@ An optional `comparison` on an investigation proposal or `verify_probe` changes 
 - `{"kind":"error"}` compares an Error root with an Ok or Unset root. Unset means no recorded error.
 - `{"kind":"latency","threshold_ms":40}` compares non-error roots below 40 ms with those at or above 40 ms. Choose a positive integer threshold between observed request durations, up to 900,000 ms.
 
-ClickHouse selects up to two spans after checking the matching traces for both outcomes. It skips spans containing multiple matching events and excludes traces with competing roots from comparisons. Both trace roots must be available in the service and time window. A downstream service whose root is elsewhere cannot provide this comparison. The pair is chosen by outcome, independently of the values. ClickHouse compares stored string representations. `pair.argument_equal` reports equality without returning the argument. Each side contains a trace ID, probe span ID and root timing and status. A single delivered event without a pair is insufficient. The investigation reports `comparison_incomplete` if it receives only one side before the deadline. The event limit can be exhausted by one outcome alone.
+ClickHouse selects up to two spans after checking the matching traces for both outcomes. A comparison requires exactly one matching event across the entire trace. Maple excludes retries on the same span or on sibling spans, and traces with competing roots. Both trace roots must be available in the service and time window. A downstream service whose root is elsewhere cannot provide this comparison. The pair is chosen by outcome, independently of the values. ClickHouse compares stored string representations. `pair.argument_equal` reports equality without returning the argument. Each side contains a trace ID, probe span ID and root timing and status. A single delivered event without a pair is insufficient. The investigation reports `comparison_incomplete` if it receives only one side before the deadline. The event limit can be exhausted by one outcome alone.
 
 The follow-up can read the original investigation, the traces and the spans. It posts an assessment in the same conversation and leaves the filed diagnosis intact. Approve only values that are safe to store in telemetry and share with the model. A live sample reflects current traffic and may differ from the original incident.
 
@@ -125,7 +125,9 @@ The follow-up can read the original investigation, the traces and the spans. It 
 
 ## Manual captures over MCP
 
-Use a Maple admin or a custom role with `probes:manage`. A scoped MCP key also needs `probes:write` for changes, in addition to the usual MCP scopes. Reading requires the `probes:read` permission and matching scope, both included in their respective write grants. Maple chat offers only the checked investigation path to start captures. The direct MCP creation tool is for manual operation and skips investigation evidence checks. Clients must handle user confirmation and cleanup themselves.
+Use a Maple admin or a custom role with `probes:manage`. With a scoped MCP key, `create_probe` and `stop_probe` require `probes:write` and write access to every baseline MCP family listed below. A key with only read access to any baseline family stays read-only across MCP, even with `probes:write`. Reading requires the `probes:read` permission and matching scope, both included in their respective write grants. Maple chat offers only the checked investigation path to start captures. The direct MCP creation tool is for manual operation and skips investigation evidence checks. Clients must handle user confirmation and cleanup themselves.
+
+The baseline MCP families are `traces`, `logs`, `metrics`, `services`, `service_map`, `error_issues`, `session_replays`, `alerts`, `anomalies`, `dashboards`, `sources`, `instrumentation` and `integrations`. Only grant these permissions to a trusted operator. Keep the SDK on its separate restricted key.
 
 1. Call `list_probe_targets` with `service` and `environment`. Choose a target and parameter pair with at least one bound process. Counts cover reports from the last three minutes, capped at 100 processes and 200 pairs. Check `truncated` before interpreting counts. If reporting is disabled, consult the application preload. Call `get_probe` with the same scope to check for an existing capture.
 2. With the user's approval, call `create_probe` with the following arguments.
@@ -158,7 +160,7 @@ Verification checks one event for the target, revision, duration and argument ke
 
 ## Boundaries
 
-- The loader rewrites only the selected ESM files in memory. It supports named function declarations with simple named parameters, including async functions. It skips generators, arrow functions, methods, function bodies with directives or direct nested function declarations, and missing parameters. It does not remap stack columns.
+- The loader rewrites only the selected ESM files in memory. It resolves symlinks at installation. Register targets before import, including after closing an earlier installation. Modules already loaded stay cached. It supports named function declarations with simple named parameters, including async functions. It skips generators, arrow functions, methods, function bodies with directives or direct nested function declarations, and missing parameters. It does not remap stack columns.
 - The loader skips modules that reference `eval` because those calls can observe injected bindings. A TypeScript `this` declaration is never eligible for capture.
 - Timing starts after parameter initialization and ends on body exit, including throws and time spent in explicit `await` expressions. A returned promise that the function does not await may finish later. The probe leaves promise identity and return semantics alone.
 - Only a recording OpenTelemetry span active at entry can receive an event. Sampling, span limits, early span completion and downstream filtering still apply. The prototype does not install an exporter or integrate with the Effect SDK's own tracer.

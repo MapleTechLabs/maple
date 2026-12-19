@@ -103,8 +103,12 @@ export function controller(bindings: ReadonlyMap<string, Binding>, bound: Readon
 		if (closed || !isSnapshot(input)) return "invalid"
 		if (input.revision <= revision) return "stale"
 		revision = input.revision
-		observedRevision = revision
 		stop()
+		// Reject replay and disarm the old capture even when this activation
+		// arrived too late. Keep reporting the last accepted revision.
+		const remaining = input.target === null ? 0 : Math.min(input.expiresAt - Date.now(), MAX_DURATION_MS)
+		if (input.target !== null && remaining <= 0) return "invalid"
+		observedRevision = revision
 		if (input.target === null) return "stopped"
 
 		const { target, parameter, expiresAt, maxEvents } = input
@@ -117,13 +121,7 @@ export function controller(bindings: ReadonlyMap<string, Binding>, bound: Readon
 			(input.span_name !== undefined && input.span_name !== binding.spanName)
 		)
 			return "unavailable"
-		// A slow host clock can put the API's expiry more than ten minutes away.
-		// Bound both the timer and the monotonic deadline from first receipt.
-		const remaining = Math.min(expiresAt - Date.now(), MAX_DURATION_MS)
-		if (remaining <= 0) {
-			observedRevision = undefined
-			return "invalid"
-		}
+		// A slow host clock cannot extend the monotonic deadline past ten minutes.
 		const deadline = performance.now() + remaining
 		const activeRevision = revision
 		const valid = () =>

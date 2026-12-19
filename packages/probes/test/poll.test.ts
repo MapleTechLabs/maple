@@ -270,3 +270,55 @@ it("still applies a stop if the application tracer throws", async () => {
 		probes.close()
 	}
 })
+
+it("continues discovery without acknowledging an expired activation", async () => {
+	const probes = installProbes([
+		{
+			id: "charge",
+			module: new URL("./private.ts", import.meta.url),
+			name: "charge",
+			parameters: ["provider"],
+		},
+	])
+	const expired = {
+		revision: 1,
+		target: "charge",
+		parameter: "provider",
+		max_events: 1,
+		expires_at_ms: Date.now() - 1,
+	}
+	const snapshots = [{ revision: 0, target: null }, expired, expired, { revision: 2, target: null }]
+	const reports: number[] = []
+	const clock = vi.spyOn(performance, "now").mockReturnValue(0)
+	vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
+		if (init.method === "POST") {
+			if (typeof init.body !== "string") throw new Error("Expected JSON report")
+			reports.push(JSON.parse(init.body).revision)
+			return Response.json({})
+		}
+		return Response.json({
+			service: source.service,
+			environment: source.environment,
+			snapshot: snapshots.shift(),
+		})
+	})
+	try {
+		const updates = poll(
+			probes,
+			{ ...source, reportTargets: true, apiUrl: "https://api.example.test" },
+			AbortSignal.timeout(5000),
+			1,
+		)
+		expect((await updates.next()).value).toBe("stopped")
+		expect((await updates.next()).value).toBe("invalid")
+		clock.mockReturnValue(61000)
+		expect((await updates.next()).value).toBe("stale")
+		expect((await updates.next()).value).toBe("stopped")
+		expect(reports).toEqual([0, 0, 2])
+		await updates.return(undefined)
+	} finally {
+		clock.mockRestore()
+		vi.unstubAllGlobals()
+		probes.close()
+	}
+})

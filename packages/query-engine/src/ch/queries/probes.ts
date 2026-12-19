@@ -110,14 +110,18 @@ export function probeSamplesQuery(opts: Delivery, comparison: ProbeComparison) {
 	const captures = from(traces)
 		.select(($) => ({
 			trace_id: $.TraceId,
-			span_id: $.SpanId,
-			captured: CH.rawExpr(argument, string),
+			span_id: CH.any_($.SpanId),
+			captured: CH.any_(CH.rawExpr(argument, string)),
 		}))
 		.where(($) => [
 			...deploymentWindow($, opts),
 			CH.when(opts.span_name, (name: string) => $.SpanName.eq(name)),
-			CH.rawCond(`arrayCount(${matches}) = 1`),
+			CH.rawCond(`arrayExists(${matches})`),
 		])
+		// Count every matching invocation, including retries on sibling spans.
+		// The selected span and argument are unique only after this check.
+		.groupBy("trace_id")
+		.having(() => [CH.rawCond(`sum(arrayCount(${matches})) = 1`)])
 	// A manual activation can prove delivery even if its root has not arrived.
 	const candidates = fromQuery(captures, "events")
 		.leftJoinQuery(captureRoots(opts), "roots", (event, root) => event.trace_id.eq(root.id))

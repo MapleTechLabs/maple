@@ -1,7 +1,7 @@
 import Module from "node:module"
-import { readFileSync } from "node:fs"
+import { readFileSync, realpathSync } from "node:fs"
 import { extname } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { controller, hooks, sensitiveParameter, type Binding } from "./runtime.ts"
 import { instrument, type Site } from "./transform.ts"
 
@@ -16,13 +16,27 @@ export interface Target {
 	readonly parameters: readonly string[]
 }
 
+// Match the loader's resolved file without losing URL identity (including
+// query and fragment) when Node preserves symlinks or loads a module variant.
+function resolvedModule(module: URL) {
+	try {
+		const url = pathToFileURL(realpathSync(module))
+		url.search = module.search
+		url.hash = module.hash
+		return url.href
+	} catch {
+		// Generated files may not exist when the preload runs.
+		return module.href
+	}
+}
+
 /** Install before importing any target modules. The allowlist is local to this process. */
 export function installProbes(targets: readonly Target[]) {
 	if (targets.length > 128) throw new Error("Expected at most 128 probe targets")
 	const modules = new Map<string, Site[]>()
 	const bindings = new Map<string, Binding>()
 	for (const target of targets) {
-		const url = target.module.href
+		const url = resolvedModule(target.module)
 		const sites = modules.get(url) ?? []
 		if (
 			target.module.protocol !== "file:" ||
@@ -46,6 +60,7 @@ export function installProbes(targets: readonly Target[]) {
 		const site = { name: target.name, parameters, slot: hooks.length + bindings.size }
 		sites.push(site)
 		modules.set(url, sites)
+		modules.set(target.module.href, sites)
 		bindings.set(target.id, { ...site, ...(target.spanName ? { spanName: target.spanName } : undefined) })
 	}
 	// Reserve slots only after the whole allowlist passes validation.
@@ -103,45 +118,59 @@ export function installProbes(targets: readonly Target[]) {
 }
 export { poll, type ProbeSource } from "./poll.ts"
 
-// Bun keeps load plugins for the life of the process. Install a handler only
-// for the exact local paths, and detach our transform on close. A matching
-// onLoad must always return source, including for closed or unsupported sites.
+// Bun keeps onLoad filters for the process lifetime and stops at the first
+// match. Register each path once, then compose only its live installations.
+type Transform = (path: string, text: string) => string | undefined
+const bunTransforms = new Map<string, Set<Transform>>()
+
+function registerBunPaths(paths: string[]) {
+	const escaped = paths.map((path) => path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+	Bun.plugin({
+		name: "maple-probes",
+		setup(build) {
+			build.onLoad({ filter: new RegExp("^(?:" + escaped.join("|") + ")$") }, ({ path }) => {
+				let contents = readFileSync(path, "utf8")
+				for (const transform of bunTransforms.get(path) ?? []) {
+					try {
+						contents = transform(path, contents) ?? contents
+					} catch {
+						// A parse failure must not stop the application from starting.
+					}
+				}
+				return { contents, loader: bunLoader(extname(path)) }
+			})
+		},
+	})
+}
+
 function installBunLoader(
 	modules: ReadonlyMap<string, Site[]>,
 	rewrite: (filename: string, text: string, sites: readonly Site[]) => string | undefined,
 ) {
+	const pending: string[] = []
 	const entries = new Map<string, Site[]>()
 	for (const [url, sites] of modules) {
 		const file = new URL(url)
 		if (file.search || file.hash) continue
 		const path = fileURLToPath(file)
-		if (/^\.(?:m?[jt]s|[jt]sx)$/.test(extname(path))) entries.set(path, sites)
+		if (!/^\.(?:m?[jt]s|[jt]sx)$/.test(extname(path))) continue
+		if (!bunTransforms.has(path)) pending.push(path)
+		entries.set(path, sites)
 	}
-	let transform: typeof rewrite | undefined = rewrite
-	if (entries.size > 0) {
-		const paths = [...entries.keys()].map((path) => path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-		Bun.plugin({
-			name: "maple-probes",
-			setup(build) {
-				build.onLoad({ filter: new RegExp("^(?:" + paths.join("|") + ")$") }, ({ path }) => {
-					const original = readFileSync(path, "utf8")
-					const sites = entries.get(path)
-					let contents = original
-					if (transform && sites) {
-						try {
-							contents = transform(path, original, sites) ?? original
-						} catch {
-							// A parse failure must not stop the application from starting.
-						}
-					}
-					return { contents, loader: bunLoader(extname(path)) }
-				})
-			},
-		})
+	if (pending.length > 0) registerBunPaths(pending)
+	const transform: Transform = (path, text) => {
+		const sites = entries.get(path)
+		if (sites) return rewrite(path, text, sites)
+		return undefined
+	}
+	for (const path of entries.keys()) {
+		const active = bunTransforms.get(path) ?? new Set<Transform>()
+		active.add(transform)
+		bunTransforms.set(path, active)
 	}
 	return {
 		deregister() {
-			transform = undefined
+			for (const path of entries.keys()) bunTransforms.get(path)?.delete(transform)
 			entries.clear()
 		},
 	}

@@ -31,6 +31,11 @@ try {
 			const source = readFileSync(new URL("../demo/" + file, import.meta.url), "utf8")
 			writeFileSync(join(cwd, file), source.replaceAll("../src/index.ts", pkg.name))
 		}
+		// Preserving symlinks needs npm's hoisted dependency layout.
+		const lifecycle = readFileSync(new URL("./loader-lifecycle.ts", import.meta.url), "utf8")
+		writeFileSync(join(cwd, "loader.ts"), lifecycle.replace("../src/index.ts", pkg.name))
+		const flags = manager === "npm" ? ["--preserve-symlinks"] : []
+		execFileSync(runtime, [...flags, "loader.ts"], { cwd, timeout: 15000 })
 		const output = execFileSync(runtime, ["run.ts"], { cwd, encoding: "utf8", timeout: 15000 })
 		const rows = output
 			.trim()

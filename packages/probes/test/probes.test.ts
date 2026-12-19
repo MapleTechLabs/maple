@@ -300,3 +300,22 @@ it("distinguishes a requested probe from a loaded target", () => {
 	).toBe("pending")
 	runtime.close()
 })
+
+it.each(runtimes)(
+	"binds symlinked modules across installations and close on $name",
+	async ({ executable }) => {
+		const entry = fileURLToPath(new URL("./loader-lifecycle.ts", import.meta.url))
+		await expect(promisify(execFile)(executable, [entry])).resolves.toMatchObject({ stdout: "" })
+	},
+)
+
+it("keeps the previous reported revision but refuses replay after local expiry", async () => {
+	const { runtime, snapshot, enter, finish } = harness()
+	expect(runtime.apply(snapshot)).toBe("active")
+	expect(runtime.apply({ ...snapshot, revision: 2, expiresAt: Date.now() - 1 })).toBe("invalid")
+	expect(runtime.observedRevision()).toBe(1)
+	expect(runtime.apply({ ...snapshot, revision: 2 })).toBe("stale")
+	expect(enter("after")).toBeUndefined()
+	runtime.close()
+	expect(await finish()).toEqual([])
+})

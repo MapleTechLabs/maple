@@ -1,7 +1,7 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr } from "effect"
-import { ProbePersistenceError } from "@maple/domain/http/probes"
+import { ProbePersistenceError, ProbeVerification } from "@maple/domain/http/probes"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
 import { Env } from "@maple/backend/platform/Env"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
@@ -113,17 +113,16 @@ describe("probe tools", () => {
 			assert.include((yield* approve().pipe(Effect.flip)).message, "No recent SDK")
 			yield* report()
 			const event = { trace_id: input.trace_id, span_id: "0123456789abcdef" }
-			const root = {
-				trace_id: input.trace_id,
-				root_span_id: "fedcba9876543210",
-				operation: "POST /other",
-				root_duration_ms: 100,
-				root_status: "Ok",
-			}
-			const roots = [root]
+			// The warehouse now checks root uniqueness and operation in the delivery query.
+			let matched = false
 			installFakeWarehouse([
-				{ match: (sql) => sql.includes("maple.probe.revision"), rows: () => [event] },
-				{ match: (sql) => sql.includes("root_span_id"), rows: () => roots },
+				{
+					match: (sql) => sql.includes("maple.probe.revision"),
+					rows: (sql) => {
+						assert.include(sql, input.root_operation)
+						return matched ? [event] : []
+					},
+				},
 				{
 					match: () => true,
 					rows: () => [
@@ -161,9 +160,7 @@ describe("probe tools", () => {
 			const verify = () =>
 				call("verify_probe", { ...scope, revision: 1 }).pipe(Effect.map((r) => r.structuredContent))
 			assert.include(yield* verify(), { trace_id: null })
-			roots.push({ ...root, operation: input.root_operation })
-			assert.include(yield* verify(), { trace_id: null })
-			roots.shift()
+			matched = true
 			assert.include(yield* verify(), { status: "delivered", ...event })
 			yield* TestClock.adjust("61 seconds")
 			// A refused or lost response must still recover this exact committed revision.
@@ -197,6 +194,55 @@ describe("probe tools", () => {
 				target: null,
 				revision: 2,
 			})
+		}).pipe(
+			Effect.ensuring(Effect.sync(restoreWarehouse)),
+			Effect.provide(layerFor(createTestDb(trackedDbs), ["org:admin"])),
+		),
+	)
+
+	it.effect("compares manual MCP captures without an investigation or a fixed root operation", () =>
+		Effect.gen(function* () {
+			const fast = {
+				trace_id: "11111111111111111111111111111111",
+				span_id: "2222222222222222",
+				root_span_id: "3333333333333333",
+				operation: "POST /charge",
+				root_status: "Ok",
+				root_duration_ms: 10,
+				argument_group: "1",
+			}
+			const slow = {
+				...fast,
+				trace_id: "44444444444444444444444444444444",
+				span_id: "5555555555555555",
+				root_span_id: "6666666666666666",
+				root_duration_ms: 40,
+				argument_group: "2",
+			}
+			const samples = [fast]
+			installFakeWarehouse([
+				{
+					match: (sql) => sql.includes("maple.probe.revision") && sql.includes("argument_group"),
+					rows: () => samples,
+				},
+			])
+			yield* call("create_probe", create)
+			const input = { ...scope, revision: 1, comparison: { kind: "latency", threshold_ms: 40 } }
+			const first = yield* call("verify_probe", input)
+			const decode = Schema.decodeUnknownSync(ProbeVerification)
+			const partial = decode(first.structuredContent)
+			assert.equal(partial.status, "delivered")
+			assert.isUndefined(partial.pair)
+			assert.include(first.content[0]?.text ?? "", "No comparable pair yet")
+			samples.push(slow)
+			const complete = yield* call("verify_probe", input)
+			const pair = decode(complete.structuredContent).pair
+			assert.equal(pair?.reference.trace_id, fast.trace_id)
+			assert.equal(pair?.affected.trace_id, slow.trace_id)
+			assert.isFalse(pair?.argument_equal)
+			assert.include(complete.content[0]?.text ?? "", "Different stored values")
+			assert.notInclude(JSON.stringify(complete), "argument_group")
+			yield* call("stop_probe", { ...scope, revision: 1 })
 		}).pipe(
 			Effect.ensuring(Effect.sync(restoreWarehouse)),
 			Effect.provide(layerFor(createTestDb(trackedDbs), ["org:admin"])),

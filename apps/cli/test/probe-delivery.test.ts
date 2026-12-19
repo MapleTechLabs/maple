@@ -39,10 +39,10 @@ const read = (selection: typeof event & { root_operation?: string } = event, ten
 	)
 const attrs =
 	"map('maple.probe.revision','1','maple.probe.target','checkout.charge','maple.probe.duration_ms','15','maple.probe.arg.provider','private-value')"
-const insert = (names: string, attributes: string, times: string) =>
+const insert = (names: string, attributes: string, times: string, traceId = trace) =>
 	db.exec(
 		`INSERT INTO traces (OrgId, Timestamp, ServiceName, ResourceAttributes, TraceId, SpanId, SpanName, EventsName, EventsAttributes, EventsTimestamp)
-	VALUES ('org_probes','2027-01-15 07:59:30','checkout',map('deployment.environment.name','prod'),'${trace}','${span}','payments.charge',[${names}],[${attributes}],[${times}])`,
+	VALUES ('org_probes','2027-01-15 07:59:30','checkout',map('deployment.environment.name','prod'),'${traceId}','${span}','payments.charge',[${names}],[${attributes}],[${times}])`,
 	)
 
 describeWithChdb("probe delivery evidence", () => {
@@ -151,6 +151,35 @@ describeWithChdb("probe delivery evidence", () => {
 		expect(read({ ...selection, root_operation: "POST /refund" })).toContain(id("103"))
 		expect(read({ ...selection, root_operation: "GET /absent" })).toBe("")
 	}, 30_000)
+	test("excludes retries across spans, including a sibling with multiple matching events", () => {
+		const params = { orgId, startTime: "2027-01-15 07:55:00", endTime: "2027-01-15 08:02:00" }
+		const tagged = Str.replace("'1'", "'11'")(attrs)
+		const at = "'2027-01-15 08:00:00.123'"
+		const verify = () =>
+			Str.trim(
+				db.query(
+					normalizeSqlForClickHouseClient(
+						CH.compileUnsafe(
+							CH.probeSamplesQuery({ ...event, revision: 11 }, { kind: "error" }),
+							params,
+						).sql,
+					),
+				),
+			)
+		insert("'maple.probe'", tagged, at)
+		expect(verify()).toContain(span)
+		const retry = (id: string, count: number, spanId = "9999999999999999") =>
+			db.exec(`INSERT INTO traces (OrgId, Timestamp, ServiceName, ResourceAttributes, TraceId, SpanId, SpanName, ParentSpanId, EventsName, EventsAttributes, EventsTimestamp)
+			SELECT 'org_probes','2027-01-15 07:59:30','checkout',map('deployment.environment.name','prod'),'${id}','${spanId}','payments.charge','1111111111111111',
+				arrayWithConstant(${count}, 'maple.probe'),arrayWithConstant(${count}, ${tagged}),arrayWithConstant(${count}, ${at})`)
+		retry(trace, 1)
+		expect(verify()).toBe("")
+		const other = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+		retry(other, 1)
+		expect(verify()).toContain(other)
+		retry(other, 2, "8888888888888888")
+		expect(verify()).toBe("")
+	}, 30_000)
 	test("compares only unambiguous in-window events without returning the argument", () => {
 		const at = "'2027-01-15 08:00:00.123'"
 		const params = { orgId, startTime: "2027-01-15 07:55:00", endTime: "2027-01-15 08:02:00" }
@@ -168,7 +197,12 @@ describeWithChdb("probe delivery evidence", () => {
 		// Isolate this case from the single-event delivery test.
 		const selection = { ...event, revision: 7 }
 		const tagged = Str.replace("'1'", "'7'")(attrs)
-		insert("'maple.probe','maple.probe'", `${tagged},${tagged}`, `${at},${at}`)
+		insert(
+			"'maple.probe','maple.probe'",
+			`${tagged},${tagged}`,
+			`${at},${at}`,
+			"ffffffffffffffffffffffffffffffff",
+		)
 		insert("'maple.probe'", tagged, "'2027-01-15 08:01:00'")
 		expect(samples(selection)).toBe("")
 		insert("'other','maple.probe'", `map(),${tagged}`, `${at},${at}`)
