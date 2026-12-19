@@ -164,6 +164,10 @@
 			// The dev-sidecar entry alchemy loads by URL, not by import.
 			"entry": ["src/Local.ts"]
 		},
+		"packages/probes": {
+			// The AI checkout harness forks the service by file URL with a preload.
+			"entry": ["bench/checkout/service.ts"]
+		},
 		"packages/query-client": {
 			"entry": ["src/**/*.test-d.ts"]
 		},
