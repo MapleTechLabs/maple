@@ -165,7 +165,8 @@ describe("migrations", () => {
 				FROM (VALUES
 					('json-null', '["b","a"]', 'null'),
 					('no-destinations', 'null', 'null'),
-					('tiered', '["a"]', '[{"severity":"warning","value":12}]')
+					('tiered', '["a"]', '[{"severity":"warning","value":12}]'),
+					('tiered-no-destinations', 'null', '[{"destinationIds":["d","c"]},{"destinationIds":["c"]}]')
 				) AS rules(id, destinations, tiers);
 			`)
 			const migration = readMigrationSql(name)
@@ -184,6 +185,11 @@ describe("migrations", () => {
 					id: "tiered",
 					thresholds_json: [{ severity: "warning", value: 12 }],
 					destination_ids_json: ["a"],
+				},
+				{
+					id: "tiered-no-destinations",
+					thresholds_json: [{ destinationIds: ["d", "c"] }, { destinationIds: ["c"] }],
+					destination_ids_json: ["c", "d"],
 				},
 			])
 		} finally {
