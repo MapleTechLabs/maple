@@ -605,6 +605,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/status-badge.ts` `STATUS_PRESETS`: A record's state (a domain, key, connection, invoice) as a badge, one word and colour per state on every page.
 - `apps/web/src/kit/table-sort.ts` `SortDir`, `SortState`, `sortStateOf`, `nextSort`, `isNumericString`, `urlSortPatch`, `sortRows`, `sortRowsByField`, `sortRowsBy`: The click-to-sort state as Model data, and the comparator.
 - `apps/web/src/kit/time-controls.ts` `PRESET_VALUES`, `LONG_RANGE_PRESET_VALUES`, `DAY_RANGE_PRESET_VALUES`, `isPresetValue`, `searchPreset`, `WIDEN_TIME_PRESET`, `canWidenTimeRange`: The time range header controls: the picker trigger, the reset for a custom range, and Reload.
+- `apps/web/src/kit/time-frame.ts` `FrameFields`, `initFrame`, `FrameMessageFields`, `QuietFrameMessageFields`, `reloadSpin`, `pickedSearch`, `resetSearch`, `frameHandlers`, `quietFrameHandlers`: Shared Effect UI time-frame state, message fields, reload spinner and update handlers for windowed pages.
 - `apps/web/src/kit/time-range-picker.ts` `isActivePreset`, `quickSelectOf`, `isOpenKey`, `openOnHotkey`: The URL time fields a picked range writes.
 - `apps/web/src/kit/timezone-zones.ts` `ZoneRow`, `shortZoneName`, `formatUtcOffset`, `formatClock`, `zoneLabel`, `matchesZoneQuery`, `zoneRows`, `readZoneRows`: The zone list logic of the timezone select.
 - `apps/web/src/kit/tool-marks.ts` `ToolId`, `TOOL_MARKS`, `toolMark`: The tools and places a setup step runs in.

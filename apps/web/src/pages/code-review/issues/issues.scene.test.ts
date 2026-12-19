@@ -206,6 +206,33 @@ describe("code review issues", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("picking or resetting the time range resets the list limit back to one page", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story()
+					s.send(Msg.ClickedLoadMore())
+					s.loaded("findings", FINDINGS)
+					assert.strictEqual(s.model.limit, 100)
+					s.send(
+						Msg.PickedTimeRange({
+							patch: { startTime: undefined, endTime: undefined, timePreset: "7d" },
+						}),
+					).expectExact(Navigate)
+					assert.strictEqual(s.model.limit, 50)
+					s.resolve(Navigate, Component.noop)
+					s.loaded("findings", FINDINGS)
+					s.send(Msg.ClickedLoadMore())
+					s.loaded("findings", FINDINGS)
+					assert.strictEqual(s.model.limit, 100)
+					s.send(Msg.ClickedResetTimeRange()).expectExact(Navigate)
+					assert.strictEqual(s.model.limit, 50)
+					s.resolve(Navigate, Component.noop)
+					s.loaded("findings", FINDINGS)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("a failed list offers Try again, which reads only the list again", () =>
 		expect(
 			run(
