@@ -12,20 +12,13 @@ import type { V2AttributeMapping } from "@maple/domain/http/v2"
 import { Array as Arr, Effect } from "effect"
 import * as Policy from "@maple/domain/policy"
 import { diffAuditChanges, pickPresentFields } from "@/routes/v2/audit-changes"
+import { toCamelKeys, toSnakeKeys } from "@/routes/v2/wire-keys"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { IngestAttributeMappingService } from "@maple/backend/services/org/IngestAttributeMappingService"
 
 const toV2AttributeMapping = (mapping: IngestAttributeMapping): V2AttributeMapping => ({
-	id: mapping.id,
 	object: "attribute_mapping",
-	name: mapping.name,
-	source_context: mapping.sourceContext,
-	source_key: mapping.sourceKey,
-	target_key: mapping.targetKey,
-	operation: mapping.operation,
-	enabled: mapping.enabled,
-	created_at: mapping.createdAt,
-	updated_at: mapping.updatedAt,
+	...toSnakeKeys(mapping),
 })
 
 /** Update-payload fields that are diffable through the wire shape. */
@@ -87,14 +80,7 @@ export const HttpV2AttributeMappingsLive = HttpApiBuilder.group(MapleApiV2, "att
 					yield* requireMappingWrite(tenant)
 					const created = yield* service.create(
 						tenant.orgId,
-						new CreateIngestAttributeMappingRequest({
-							name: payload.name,
-							sourceContext: payload.source_context,
-							sourceKey: payload.source_key,
-							targetKey: payload.target_key,
-							operation: payload.operation,
-							...(payload.enabled !== undefined ? { enabled: payload.enabled } : undefined),
-						}),
+						new CreateIngestAttributeMappingRequest(toCamelKeys(payload)),
 					)
 
 					yield* recordHttpAudit("attribute_mapping.created", {
@@ -113,24 +99,7 @@ export const HttpV2AttributeMappingsLive = HttpApiBuilder.group(MapleApiV2, "att
 					const updated = yield* service.update(
 						tenant.orgId,
 						params.id,
-						new UpdateIngestAttributeMappingRequest({
-							...(payload.name !== undefined ? { name: payload.name } : undefined),
-							...(payload.source_context !== undefined
-								? {
-										sourceContext: payload.source_context,
-									}
-								: undefined),
-							...(payload.source_key !== undefined
-								? { sourceKey: payload.source_key }
-								: undefined),
-							...(payload.target_key !== undefined
-								? { targetKey: payload.target_key }
-								: undefined),
-							...(payload.operation !== undefined
-								? { operation: payload.operation }
-								: undefined),
-							...(payload.enabled !== undefined ? { enabled: payload.enabled } : undefined),
-						}),
+						new UpdateIngestAttributeMappingRequest(toCamelKeys(payload)),
 					)
 
 					const changes = diffAuditChanges(

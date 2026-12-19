@@ -1,6 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import type { AlertDestinationDocument, AlertDestinationUpdateRequest } from "@maple/domain/http"
 import { auditDiff } from "./audit-changes"
+import { toCamelKeys } from "./wire-keys"
 import {
 	ChatAlertDestinationConfig,
 	CurrentTenant,
@@ -53,163 +54,30 @@ const toV2DestinationMutation = (doc: AlertDestinationDocument): V2AlertDestinat
 const toCreateRequest = (params: V2AlertDestinationCreateParams) => {
 	switch (params.type) {
 		case "pagerduty":
-			return new PagerDutyAlertDestinationConfig({
-				type: "pagerduty",
-				name: params.name,
-				integrationKey: params.integration_key,
-				...(params.enabled !== undefined ? { enabled: params.enabled } : undefined),
-			})
+			return new PagerDutyAlertDestinationConfig(toCamelKeys(params))
 		case "webhook":
-			return new WebhookAlertDestinationConfig({
-				type: "webhook",
-				name: params.name,
-				url: params.url,
-				...(params.signing_secret !== undefined
-					? { signingSecret: params.signing_secret }
-					: undefined),
-				...(params.enabled !== undefined ? { enabled: params.enabled } : undefined),
-			})
+			return new WebhookAlertDestinationConfig(toCamelKeys(params))
 		case "discord":
-			return new DiscordAlertDestinationConfig({
-				type: "discord",
-				name: params.name,
-				webhookUrl: params.webhook_url,
-				...(params.enabled !== undefined ? { enabled: params.enabled } : undefined),
-			})
+			return new DiscordAlertDestinationConfig(toCamelKeys(params))
 		case "telegram":
-			return new TelegramAlertDestinationConfig({
-				type: "telegram",
-				name: params.name,
-				botToken: params.bot_token,
-				chatId: params.chat_id,
-				...(params.enabled !== undefined ? { enabled: params.enabled } : undefined),
-			})
+			return new TelegramAlertDestinationConfig(toCamelKeys(params))
 		case "google-chat":
-			return new GoogleChatAlertDestinationConfig({
-				type: "google-chat",
-				name: params.name,
-				webhookUrl: params.webhook_url,
-				...(params.enabled !== undefined ? { enabled: params.enabled } : undefined),
-			})
+			return new GoogleChatAlertDestinationConfig(toCamelKeys(params))
 		case "microsoft-teams":
-			return new MicrosoftTeamsAlertDestinationConfig({
-				type: "microsoft-teams",
-				name: params.name,
-				webhookUrl: params.webhook_url,
-				...(params.enabled !== undefined ? { enabled: params.enabled } : undefined),
-			})
+			return new MicrosoftTeamsAlertDestinationConfig(toCamelKeys(params))
 		case "incident-io":
-			return new IncidentIoAlertDestinationConfig({
-				type: "incident-io",
-				name: params.name,
-				alertSourceConfigId: params.alert_source_config_id,
-				token: params.token,
-				...(params.enabled !== undefined ? { enabled: params.enabled } : undefined),
-			})
+			return new IncidentIoAlertDestinationConfig(toCamelKeys(params))
 		case "email":
-			return new EmailAlertDestinationConfig({
-				type: "email",
-				name: params.name,
-				memberUserIds: params.member_user_ids,
-				...(params.enabled !== undefined ? { enabled: params.enabled } : undefined),
-			})
+			return new EmailAlertDestinationConfig(toCamelKeys(params))
 		case "chat":
-			return new ChatAlertDestinationConfig({
-				type: "chat",
-				name: params.name,
-				workspaceId: params.workspace_id,
-				channelId: params.channel_id,
-				...(params.enabled !== undefined ? { enabled: params.enabled } : undefined),
-			})
+			return new ChatAlertDestinationConfig(toCamelKeys(params))
 		case "linear":
-			return new LinearAlertDestinationConfig({
-				type: "linear",
-				name: params.name,
-				teamId: params.team_id,
-				...(params.enabled !== undefined ? { enabled: params.enabled } : undefined),
-			})
+			return new LinearAlertDestinationConfig(toCamelKeys(params))
 	}
 }
 
-const toUpdateRequest = (params: V2AlertDestinationUpdateParams): AlertDestinationUpdateRequest => {
-	const shared = {
-		...(params.name !== undefined ? { name: params.name } : undefined),
-		...(params.enabled !== undefined ? { enabled: params.enabled } : undefined),
-	}
-	switch (params.type) {
-		case "pagerduty":
-			return {
-				type: "pagerduty",
-				...shared,
-				...(params.integration_key !== undefined
-					? { integrationKey: params.integration_key }
-					: undefined),
-			}
-		case "webhook":
-			return {
-				type: "webhook",
-				...shared,
-				...(params.url !== undefined ? { url: params.url } : undefined),
-				...(params.signing_secret !== undefined
-					? { signingSecret: params.signing_secret }
-					: undefined),
-			}
-		case "discord":
-			return {
-				type: "discord",
-				...shared,
-				...(params.webhook_url !== undefined ? { webhookUrl: params.webhook_url } : undefined),
-			}
-		case "telegram":
-			return {
-				type: "telegram",
-				...shared,
-				...(params.bot_token !== undefined ? { botToken: params.bot_token } : undefined),
-				...(params.chat_id !== undefined ? { chatId: params.chat_id } : undefined),
-			}
-		case "google-chat":
-			return {
-				type: "google-chat",
-				...shared,
-				...(params.webhook_url !== undefined ? { webhookUrl: params.webhook_url } : undefined),
-			}
-		case "microsoft-teams":
-			return {
-				type: "microsoft-teams",
-				...shared,
-				...(params.webhook_url !== undefined ? { webhookUrl: params.webhook_url } : undefined),
-			}
-		case "incident-io":
-			return {
-				type: "incident-io",
-				...shared,
-				...(params.alert_source_config_id !== undefined
-					? { alertSourceConfigId: params.alert_source_config_id }
-					: undefined),
-				...(params.token !== undefined ? { token: params.token } : undefined),
-			}
-		case "email":
-			return {
-				type: "email",
-				...shared,
-				...(params.member_user_ids !== undefined
-					? { memberUserIds: params.member_user_ids }
-					: undefined),
-			}
-		case "chat":
-			return {
-				type: "chat",
-				...shared,
-				...(params.channel_id !== undefined ? { channelId: params.channel_id } : undefined),
-			}
-		case "linear":
-			return {
-				type: "linear",
-				...shared,
-				...(params.team_id !== undefined ? { teamId: params.team_id } : undefined),
-			}
-	}
-}
+const toUpdateRequest = (params: V2AlertDestinationUpdateParams): AlertDestinationUpdateRequest =>
+	toCamelKeys(params)
 
 /** Credential-bearing config keys; their values must never reach the audit row. */
 /**

@@ -15,6 +15,7 @@ import type {
 import { MapleApiV2, paginateOffsetQuery, timestamp, V2ParameterInvalid } from "@maple/domain/http/v2"
 import { Number as Num, Array as Arr, Clock, DateTime, Effect, Schema } from "effect"
 import { auditDiff } from "@/routes/v2/audit-changes"
+import { toCamelKeys, toSnakeKeys } from "@/routes/v2/wire-keys"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
 import { timestampMs } from "@maple/backend/platform/time"
@@ -28,19 +29,9 @@ const silenceAuditDiff = auditDiff<keyof V2AlertSilenceUpdateParams & keyof V2Al
 	fields: ["reason", "matchers", "starts_at", "ends_at"],
 })
 
-export const toMatchers = (matchers: V2AlertSilenceMatchers): AlertSilenceMatchers => ({
-	...(matchers.rule_ids === undefined ? undefined : { ruleIds: matchers.rule_ids }),
-	...(matchers.tags === undefined ? undefined : { tags: matchers.tags }),
-	...(matchers.services === undefined ? undefined : { services: matchers.services }),
-	...(matchers.environments === undefined ? undefined : { environments: matchers.environments }),
-})
+export const toMatchers = (matchers: V2AlertSilenceMatchers): AlertSilenceMatchers => toCamelKeys(matchers)
 
-export const fromMatchers = (matchers: AlertSilenceMatchers): V2AlertSilenceMatchers => ({
-	...(matchers.ruleIds === undefined ? undefined : { rule_ids: matchers.ruleIds }),
-	...(matchers.tags === undefined ? undefined : { tags: matchers.tags }),
-	...(matchers.services === undefined ? undefined : { services: matchers.services }),
-	...(matchers.environments === undefined ? undefined : { environments: matchers.environments }),
-})
+export const fromMatchers = (matchers: AlertSilenceMatchers): V2AlertSilenceMatchers => toSnakeKeys(matchers)
 
 export const hasMatcher = (matchers: V2AlertSilenceMatchers) =>
 	Num.sum(

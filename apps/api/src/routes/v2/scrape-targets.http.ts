@@ -18,6 +18,7 @@ import { redactUrlCredentials } from "@maple/domain/url-redaction"
 import type { V2ScrapeTarget, V2ScrapeTargetCheck } from "@maple/domain/http/v2"
 import { DateTime, Number as Num, Effect, Array as Arr } from "effect"
 import { auditDiff, redactAuditUrl } from "@/routes/v2/audit-changes"
+import { toCamelKeys, toSnakeKeys } from "@/routes/v2/wire-keys"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
 import {
@@ -45,25 +46,8 @@ const forReader = (target: V2ScrapeTarget, canManage: boolean): V2ScrapeTarget =
 	canManage ? target : { ...target, url: redactUrlCredentials(target.url, SCRAPE_TARGET_REDACTED_VALUE) }
 
 const toV2ScrapeTarget = (target: ScrapeTargetResponse): V2ScrapeTarget => ({
-	id: target.id,
 	object: "scrape_target",
-	name: target.name,
-	service_name: target.serviceName,
-	url: target.url,
-	target_type: target.targetType,
-	organization: target.organization,
-	include_branches: target.includeBranches,
-	exclude_branches: target.excludeBranches,
-	scrape_interval_seconds: target.scrapeIntervalSeconds,
-	labels_json: target.labelsJson,
-	auth_type: target.authType,
-	has_credentials: target.hasCredentials,
-	managed_by: target.managedBy,
-	enabled: target.enabled,
-	last_scrape_at: target.lastScrapeAt,
-	last_scrape_error: target.lastScrapeError,
-	created_at: target.createdAt,
-	updated_at: target.updatedAt,
+	...toSnakeKeys(target),
 })
 
 /** Update-payload fields diffable through the wire shape; credentials never appear. */
@@ -123,46 +107,7 @@ export const HttpV2ScrapeTargetsLive = HttpApiBuilder.group(MapleApiV2, "scrapeT
 						service,
 						runtime,
 						tenant.orgId,
-						new CreateScrapeTargetRequest({
-							name: payload.name,
-							...(payload.url !== undefined ? { url: payload.url } : undefined),
-							...(payload.target_type !== undefined
-								? { targetType: payload.target_type }
-								: undefined),
-							...(payload.organization !== undefined
-								? { organization: payload.organization }
-								: undefined),
-							...(payload.include_branches !== undefined
-								? {
-										includeBranches: payload.include_branches,
-									}
-								: undefined),
-							...(payload.exclude_branches !== undefined
-								? {
-										excludeBranches: payload.exclude_branches,
-									}
-								: undefined),
-							...(payload.scrape_interval_seconds !== undefined
-								? {
-										scrapeIntervalSeconds: payload.scrape_interval_seconds,
-									}
-								: undefined),
-							...(payload.labels_json !== undefined
-								? { labelsJson: payload.labels_json }
-								: undefined),
-							...(payload.auth_type !== undefined
-								? { authType: payload.auth_type }
-								: undefined),
-							...(payload.service_name !== undefined
-								? { serviceName: payload.service_name }
-								: undefined),
-							...(payload.auth_credentials !== undefined
-								? {
-										authCredentials: payload.auth_credentials,
-									}
-								: undefined),
-							...(payload.enabled !== undefined ? { enabled: payload.enabled } : undefined),
-						}),
+						new CreateScrapeTargetRequest(toCamelKeys(payload)),
 					)
 
 					yield* recordHttpAudit("scrape_target.created", {
@@ -183,43 +128,7 @@ export const HttpV2ScrapeTargetsLive = HttpApiBuilder.group(MapleApiV2, "scrapeT
 					const updated = yield* service.update(
 						tenant.orgId,
 						params.id,
-						new UpdateScrapeTargetRequest({
-							...(payload.name !== undefined ? { name: payload.name } : undefined),
-							...(payload.url !== undefined ? { url: payload.url } : undefined),
-							...(payload.organization !== undefined
-								? { organization: payload.organization }
-								: undefined),
-							...(payload.include_branches !== undefined
-								? {
-										includeBranches: payload.include_branches,
-									}
-								: undefined),
-							...(payload.exclude_branches !== undefined
-								? {
-										excludeBranches: payload.exclude_branches,
-									}
-								: undefined),
-							...(payload.scrape_interval_seconds !== undefined
-								? {
-										scrapeIntervalSeconds: payload.scrape_interval_seconds,
-									}
-								: undefined),
-							...(payload.labels_json !== undefined
-								? { labelsJson: payload.labels_json }
-								: undefined),
-							...(payload.auth_type !== undefined
-								? { authType: payload.auth_type }
-								: undefined),
-							...(payload.service_name !== undefined
-								? { serviceName: payload.service_name }
-								: undefined),
-							...(payload.auth_credentials !== undefined
-								? {
-										authCredentials: payload.auth_credentials,
-									}
-								: undefined),
-							...(payload.enabled !== undefined ? { enabled: payload.enabled } : undefined),
-						}),
+						new UpdateScrapeTargetRequest(toCamelKeys(payload)),
 					)
 
 					// Read-then-write with no CAS: a concurrent update can make `before`
