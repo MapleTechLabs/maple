@@ -1,8 +1,8 @@
+import { ClickHouseSettingsStore } from "@maple/backend/services/org/ClickHouseSettingsStore"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Cause, Effect, Exit, Fiber, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
-import { Database } from "@maple/backend/platform/DatabaseLive"
 import { OrgId } from "@maple/domain/http"
 import { FetchHttpClient } from "effect/http"
 
@@ -378,7 +378,8 @@ describe("withRunHeartbeat", () => {
 					[ORG],
 				),
 			)
-			const fence = { database: yield* Database, orgId: ORG, runId: "run-1" }
+			const store = yield* ClickHouseSettingsStore.make
+			const fence = store.forRun(ORG, "run-1")
 			// A backfill chunk that outlasts the staleness window.
 			const fiber = yield* withRunHeartbeat(fence, Effect.never).pipe(Effect.forkChild)
 

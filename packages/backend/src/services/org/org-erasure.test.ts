@@ -138,6 +138,18 @@ const chatSessions = (failing: ReadonlyArray<string> = []) => {
 }
 
 describe("queueOrgErasures and purgeConversationRows", () => {
+	it.effect("ignores an unrelated table without deleting replies or queuing erasures", () => {
+		const testDb = freshDb()
+		return Effect.gen(function* () {
+			yield* seedSessions(testDb, ORG_A)
+			const database = yield* Database
+			const count = yield* database.execute((db) => purgeConversationRows(db, OrgErasures, ORG_A, 0))
+			assert.strictEqual(count, 0)
+			assert.deepStrictEqual(yield* erasures, [])
+			assert.strictEqual(yield* countOrgRows(testDb, "pr_review_replies", "org_id", ORG_A), 1)
+		}).pipe(Effect.provide(testDb.layer))
+	})
+
 	it.effect(
 		"queue each of the org's conversations as its row is deleted, and its replay prefix, once",
 		() => {

@@ -1,5 +1,5 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { OrgSupportChannels, type OrgSupportChannelRow } from "@maple/db/tables"
+import { OrgSupportChannels } from "@maple/db/tables"
 import type { OrgId, UserId, TenantContext } from "@maple/domain/http"
 import {
 	SupportChannelBusyError,
@@ -25,6 +25,12 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
 import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
+import {
+	makeSupportChannelReads,
+	persistenceError,
+	type SupportChannelView,
+	toActive,
+} from "./SupportChannelReads"
 import { SupportSlackClient } from "./SupportSlackClient"
 
 /** Slack reads `<…>` as a mention or link and `&` as an entity, so a customer's text is escaped. */
@@ -80,15 +86,7 @@ interface SlackChannelRef {
 	readonly name: string
 }
 
-export type SupportChannelView =
-	| { readonly status: "unavailable" }
-	| { readonly status: "not_created" }
-	| {
-			readonly status: "active"
-			readonly channelId: string
-			readonly channelName: string
-			readonly createdAtMs: number
-	  }
+export type { SupportChannelView } from "./SupportChannelReads"
 
 export type ActiveSupportChannel = Extract<SupportChannelView, { status: "active" }>
 
@@ -123,23 +121,6 @@ export interface SupportChannelServiceApi {
 	) => Effect.Effect<void, SupportChannelUnavailableError>
 }
 
-const toActive = (row: OrgSupportChannelRow): SupportChannelView =>
-	row.slackChannelId !== null && row.slackChannelName !== null
-		? {
-				status: "active",
-				channelId: row.slackChannelId,
-				channelName: row.slackChannelName,
-				createdAtMs: row.createdAt,
-			}
-		: { status: "not_created" }
-
-const persistenceError = (operation: string) => (cause: unknown) =>
-	new SupportChannelUnavailableError({
-		message: "Support channel persistence failed",
-		operation,
-		cause,
-	})
-
 const make = Effect.gen(function* () {
 	const database = yield* Database
 	const dbExecute = (operation: string) =>
@@ -149,23 +130,7 @@ const make = Effect.gen(function* () {
 	const organizations = yield* OrganizationService
 	const random = yield* SecureRandom.SecureRandom
 
-	const findRow = (orgId: OrgId) =>
-		dbExecute("find")((db) =>
-			db.run(
-				PG.from(OrgSupportChannels)
-					.select()
-					.where(($) => [$.orgId.eq(orgId)]),
-			),
-		).pipe(Effect.map((rows) => Option.fromNullishOr(rows[0])))
-
-	const retrieve = Effect.fn("SupportChannelService.retrieve")(function* (orgId: OrgId) {
-		if (!slack.configured) return { status: "unavailable" } satisfies SupportChannelView
-		const row = yield* findRow(orgId)
-		return Option.match(row, {
-			onNone: (): SupportChannelView => ({ status: "not_created" }),
-			onSome: toActive,
-		})
-	})
+	const { find, retrieve } = makeSupportChannelReads(database, slack.configured)
 
 	/**
 	 * Insert the reservation row, or take over a stale one. Answers the reservation id this call
@@ -362,18 +327,13 @@ const make = Effect.gen(function* () {
 		orgId: OrgId,
 		userId: UserId,
 	) {
-		const existing = yield* findRow(orgId)
-		if (Option.isSome(existing)) {
-			const view = toActive(existing.value)
-			if (view.status === "active") return { view, created: false }
-		}
+		const existing = yield* find(orgId)
+		if (existing.status === "active") return { view: existing, created: false }
 		const reservation = yield* reserve(orgId, userId)
 		if (Option.isNone(reservation)) {
 			// Lost the race: the winner may have finished between our read and our insert.
-			const row = yield* findRow(orgId)
-			const view = Option.map(row, toActive)
-			if (Option.isSome(view) && view.value.status === "active")
-				return { view: view.value, created: false }
+			const view = yield* find(orgId)
+			if (view.status === "active") return { view, created: false }
 			return yield* new SupportChannelBusyError({
 				message: `Support channel for ${orgId} is being created`,
 			})

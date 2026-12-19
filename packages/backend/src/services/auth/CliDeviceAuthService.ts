@@ -20,13 +20,10 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ONBOARDING_HANDOFF_TTL_MS } from "@maple/domain/onboarding-agent-run"
 import { generateApiKey, hashApiKey, hashLookupToken } from "../../platform/credential-tokens"
-import {
-	ApiKeys,
-	CliDeviceAuthorizations,
-	OnboardingAgentRuns,
-	type CliDeviceAuthorizationRow,
-} from "@maple/db/tables"
+import { CliDeviceAuthorizations, type CliDeviceAuthorizationRow } from "@maple/db/tables"
 import { Number as Num, DateTime, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import { insertDelegatedKey } from "@maple/backend/services/org/api-key-rows"
+import { bindHandoffKey } from "@maple/backend/services/onboarding/agent-run-handoff"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { ingestKeyLookupHmacKey } from "@maple/backend/platform/Crypto"
@@ -406,48 +403,39 @@ export class CliDeviceAuthService extends Context.Service<
 						// A handoff's key is the only credential that reports to the run it started,
 						// and only while that run is open: a replaced or closed run rolls the claim back.
 						if (isHandoff) {
-							const bound = yield* db.run(
-								PG.update(OnboardingAgentRuns)
-									.set({ apiKeyId })
-									.where(($) => [
-										$.orgId.eq(approvedOrgId),
-										$.handoffCodeHash.eq(row.deviceCodeHash),
-										$.apiKeyId.isNull(),
-										$.status.neq("completed"),
-										$.status.neq("failed"),
-										$.status.neq("expired"),
-										$.expiresAt.gt(now),
-									])
-									.returning("id"),
+							const bound = yield* bindHandoffKey(
+								db,
+								approvedOrgId,
+								row.deviceCodeHash,
+								apiKeyId,
+								now,
 							)
 							if (bound.length !== 1) {
 								return yield* new HandoffRunClosed({ message: "The handoff's run is closed" })
 							}
 						}
-						yield* db.run(
-							PG.insertInto(ApiKeys).values({
-								id: apiKeyId,
-								orgId: approvedOrgId,
-								name: row.deviceName,
-								description: "Created by maple auth login",
-								keyHash: hashApiKey(rawToken, apiKeyHmacKey),
-								keyPrefix: Str.slice(0, 12)(rawToken) + "...",
-								kind: "standard",
-								scopes: null,
-								metadataJson: {
-									source: "maple_cli",
-									roles: [...approvedRoles],
-									...(row.approvedPermissions === null
-										? undefined
-										: { permissions: [...row.approvedPermissions] }),
-									deviceName: row.deviceName,
-								},
-								expiresAt: Num.sum(now, CLI_KEY_TTL_MS),
-								createdAt: now,
-								createdBy: approvedUserId,
-								createdByEmail: row.approvedUserEmail,
-							}),
-						)
+						yield* insertDelegatedKey(db, {
+							id: apiKeyId,
+							orgId: approvedOrgId,
+							name: row.deviceName,
+							description: "Created by maple auth login",
+							keyHash: hashApiKey(rawToken, apiKeyHmacKey),
+							keyPrefix: Str.slice(0, 12)(rawToken) + "...",
+							kind: "standard",
+							scopes: null,
+							metadataJson: {
+								source: "maple_cli",
+								roles: [...approvedRoles],
+								...(row.approvedPermissions === null
+									? undefined
+									: { permissions: [...row.approvedPermissions] }),
+								deviceName: row.deviceName,
+							},
+							expiresAt: Num.sum(now, CLI_KEY_TTL_MS),
+							createdAt: now,
+							createdBy: approvedUserId,
+							createdByEmail: row.approvedUserEmail,
+						})
 						return true
 					}),
 				),

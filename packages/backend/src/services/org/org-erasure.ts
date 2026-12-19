@@ -2,12 +2,16 @@ import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
 import { Investigations, OrgErasures, PrReviewReplies, PrReviews, type OrgErasureRow } from "@maple/db/tables"
-import { prReplySessionId, prReviewSessionId } from "@maple/domain/chat-session"
+import { deleteInvestigationSessions } from "@maple/backend/services/errors/investigation-rows"
+import {
+	deleteReviewSessions,
+	deleteReplySessions,
+} from "@maple/backend/services/pr-review/conversation-rows"
 import type { OrgErasureKind } from "@maple/domain/org-erasure"
 import { WAREHOUSE_ERASURE_TARGETS, warehouseErasureRank } from "@maple/domain/tinybird/org-erasure-plan"
 import { RETENTION_PERIODS } from "@maple/domain/retention"
 import type { OrgId } from "@maple/primitives"
-import { Number as Num, Array as Arr, Clock, Duration, Effect, Option, Order, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Duration, Effect, Option, Order, Schema } from "effect"
 import {
 	ChatSessions,
 	type ObjectPrefixEraser,
@@ -78,57 +82,27 @@ export const queueOrgErasures = (db: MapleDb, orgId: OrgId, now: number) =>
 		return targets.length
 	})
 
-/** The tables whose rows name a conversation, and the session id each row names. */
-const CONVERSATION_TABLES = [
-	[Investigations, (orgId: OrgId, id: string) => `${orgId}:inv-${id}`],
-	[PrReviews, prReviewSessionId],
-	[PrReviewReplies, prReplySessionId],
-] as const
-
-/** Whether the purge deletes `table` through {@link purgeConversationRows}. */
 export const namesConversations = (table: unknown): boolean =>
-	Arr.some(CONVERSATION_TABLES, ([named]) => named === table)
+	table === Investigations || table === PrReviews || table === PrReviewReplies
 
-/**
- * Delete the org's rows that name a conversation, queuing each one's erasure in the same
- * transaction: a conversation started while the deletion runs is erased too.
- */
+/** Delete only the owning domain's rows and queue their sessions in the same transaction. */
 export const purgeConversationRows = (db: MapleDb, table: unknown, orgId: OrgId, now: number) =>
 	db.transaction(
 		Effect.gen(function* () {
-			// Undecoded: a malformed id must still be erased, never fail the deletion.
-			const ids =
-				table === Investigations
-					? yield* db.run(
-							PG.deleteFrom(Investigations)
-								.where(($) => [$.orgId.eq(orgId)])
-								.returning(($) => ({ id: PG.undecoded($.id) })),
-						)
-					: table === PrReviews
-						? yield* db.run(
-								PG.deleteFrom(PrReviews)
-									.where(($) => [$.orgId.eq(orgId)])
-									.returning(($) => ({ id: PG.undecoded($.id) })),
-							)
-						: yield* db.run(
-								PG.deleteFrom(PrReviewReplies)
-									.where(($) => [$.orgId.eq(orgId)])
-									.returning(($) => ({ id: PG.undecoded($.id) })),
-							)
-			const sessionOf = Option.getOrElse(
-				Option.map(
-					Arr.findFirst(CONVERSATION_TABLES, ([named]) => named === table),
-					([, session]) => session,
-				),
-				() => prReplySessionId,
-			)
+			const sessions = yield* table === Investigations
+				? deleteInvestigationSessions(db, orgId)
+				: table === PrReviews
+					? deleteReviewSessions(db, orgId)
+					: table === PrReviewReplies
+						? deleteReplySessions(db, orgId)
+						: Effect.succeed([])
 			yield* insertErasures(
 				db,
 				orgId,
 				now,
-				Arr.map(ids, (row) => ["chat_session", sessionOf(orgId, row.id)] as const),
+				Arr.map(sessions, (session) => ["chat_session", session] as const),
 			)
-			return ids.length
+			return sessions.length
 		}),
 	)
 
@@ -439,7 +413,9 @@ const claimDueWarehouseRows = (database: DatabaseApi, now: number, orgId?: OrgId
 						)
 						.pipe(
 							Effect.map((updated) =>
-								updated.length > 0 ? Option.some<Claim>({ row, lease }) : Option.none<Claim>(),
+								updated.length > 0
+									? Option.some<Claim>({ row, lease })
+									: Option.none<Claim>(),
 							),
 						),
 				)
@@ -577,58 +553,6 @@ const drainDueRows = (database: DatabaseApi, now: number, orgId?: OrgId) =>
 		}
 	})
 
-/**
- * One drain tick: erase every due target. A finished one loses its row; one with more to delete
- * is due again next tick; a failed erase keeps its error and backs off without stopping the tick.
- */
-export const runOrgErasures = Effect.gen(function* () {
-	const database = yield* Database
-	const now = yield* Clock.currentTimeMillis
-	const { dueCount, results } = yield* drainDueRows(database, now)
-	const ran = Arr.getSomes(results)
-	const failed = Arr.filter(ran, (ok) => !ok).length
-	yield* Effect.annotateCurrentSpan({
-		"maple.org_erasure.due": dueCount,
-		"maple.org_erasure.skipped": Num.subtract(dueCount, ran.length),
-		"maple.org_erasure.failed": failed,
-	})
-}).pipe(
-	Effect.tapCause((cause) =>
-		Effect.logError("[org-erasure] drain tick failed").pipe(
-			Effect.annotateLogs({ error: String(cause) }),
-		),
-	),
-	Effect.withSpan("OrgErasure.tick"),
-)
-
-/**
- * Single-org step for the Effect Cluster `OrgErasureEntity`. Drains one bounded chunk of
- * `orgId`'s pending erasure rows (still enforcing the global `MAX_WAREHOUSE_JOBS` cap in Postgres)
- * and returns the exact next epoch ms to wake, or `null` once every target for `orgId` is gone.
- */
-export const runOrgErasureStep = (orgId: OrgId) =>
-	Effect.gen(function* () {
-		const database = yield* Database
-		const now = yield* Clock.currentTimeMillis
-		yield* drainDueRows(database, now, orgId)
-		const remaining = yield* database.execute((db) =>
-			db.run(
-				PG.from(OrgErasures)
-					.select("kind", "nextAttemptAt", "jobId")
-					.where(($) => [$.orgId.eq(orgId)]),
-			),
-		)
-		if (remaining.length === 0) return { nextAtMs: null }
-		const after = yield* Clock.currentTimeMillis
-		const minDue = Arr.reduce(remaining, Number.MAX_SAFE_INTEGER, (min, row) =>
-			Num.ReducerMin.combine(min, row.nextAttemptAt),
-		)
-		if (minDue > after) return { nextAtMs: minDue }
-		const hasOnlyWarehouse = Arr.every(remaining, (row) => row.kind === "warehouse")
-		// Poll async warehouse deletes every minute; R2 pagination / chat sessions step every 15s.
-		return { nextAtMs: Num.sum(after, hasOnlyWarehouse ? 60_000 : 15_000) }
-	}).pipe(Effect.withSpan("OrgErasure.step", { attributes: { "maple.org_id": orgId } }))
-
 const PENDING_ORGS_PAGE_SIZE = 200
 const PENDING_ORGS_MAX = 5_000
 
@@ -651,23 +575,88 @@ const fetchPages = <Row, E>(
 	return step(0, [])
 }
 
-/** Distinct org IDs with pending erasure rows, paginated so hourly Cluster seeding never starves orgs past 200. */
-export const listPendingErasureOrgs = Effect.gen(function* () {
-	const database = yield* Database
-	const rows = yield* fetchPages(PENDING_ORGS_PAGE_SIZE, PENDING_ORGS_MAX, (offset, limit) =>
-		database.execute((db) =>
-			db.run(
-				PG.from(OrgErasures)
-					.select(($) => ({ orgId: $.orgId, firstDue: PG.min($.nextAttemptAt) }))
-					.groupBy("orgId")
-					.orderBy(($) => [
-						[PG.min($.nextAttemptAt), "asc"],
-						[$.orgId, "asc"],
-					])
-					.limit(limit)
-					.offset(offset),
-			),
-		),
-	)
-	return Arr.map(rows, (row) => row.orgId)
-})
+/** One invocation's database coordinates both global and per-organization erasure leases. */
+export class OrgErasureDrain extends Context.Service<OrgErasureDrain>()(
+	"@maple/backend/services/org/OrgErasureDrain",
+	{
+		make: Effect.gen(function* () {
+			const database = yield* Database
+			/**
+			 * One drain tick: erase every due target. A finished one loses its row; one with more to delete
+			 * is due again next tick; a failed erase keeps its error and backs off without stopping the tick.
+			 */
+			const drain = Effect.gen(function* () {
+				const now = yield* Clock.currentTimeMillis
+				const { dueCount, results } = yield* drainDueRows(database, now)
+				const ran = Arr.getSomes(results)
+				const failed = Arr.filter(ran, (ok) => !ok).length
+				yield* Effect.annotateCurrentSpan({
+					"maple.org_erasure.due": dueCount,
+					"maple.org_erasure.skipped": Num.subtract(dueCount, ran.length),
+					"maple.org_erasure.failed": failed,
+				})
+			}).pipe(
+				Effect.tapCause((cause) =>
+					Effect.logError("[org-erasure] drain tick failed").pipe(
+						Effect.annotateLogs({ error: String(cause) }),
+					),
+				),
+				Effect.withSpan("OrgErasure.tick"),
+			)
+
+			/**
+			 * Single-org step for the Effect Cluster `OrgErasureEntity`. Drains one bounded chunk of
+			 * `orgId`'s pending erasure rows (still enforcing the global `MAX_WAREHOUSE_JOBS` cap in Postgres)
+			 * and returns the exact next epoch ms to wake, or `null` once every target for `orgId` is gone.
+			 */
+			const step = (orgId: OrgId) =>
+				Effect.gen(function* () {
+					const now = yield* Clock.currentTimeMillis
+					yield* drainDueRows(database, now, orgId)
+					const remaining = yield* database.execute((db) =>
+						db.run(
+							PG.from(OrgErasures)
+								.select("kind", "nextAttemptAt", "jobId")
+								.where(($) => [$.orgId.eq(orgId)]),
+						),
+					)
+					if (remaining.length === 0) return { nextAtMs: null }
+					const after = yield* Clock.currentTimeMillis
+					const minDue = Arr.reduce(remaining, Number.MAX_SAFE_INTEGER, (min, row) =>
+						Num.ReducerMin.combine(min, row.nextAttemptAt),
+					)
+					if (minDue > after) return { nextAtMs: minDue }
+					const hasOnlyWarehouse = Arr.every(remaining, (row) => row.kind === "warehouse")
+					// Poll async warehouse deletes every minute; R2 pagination / chat sessions step every 15s.
+					return { nextAtMs: Num.sum(after, hasOnlyWarehouse ? 60_000 : 15_000) }
+				}).pipe(Effect.withSpan("OrgErasure.step", { attributes: { "maple.org_id": orgId } }))
+
+			/** Distinct org IDs with pending erasure rows, paginated so hourly Cluster seeding never starves orgs past 200. */
+			const pendingOrgs = Effect.gen(function* () {
+				const rows = yield* fetchPages(PENDING_ORGS_PAGE_SIZE, PENDING_ORGS_MAX, (offset, limit) =>
+					database.execute((db) =>
+						db.run(
+							PG.from(OrgErasures)
+								.select(($) => ({ orgId: $.orgId, firstDue: PG.min($.nextAttemptAt) }))
+								.groupBy("orgId")
+								.orderBy(($) => [
+									[PG.min($.nextAttemptAt), "asc"],
+									[$.orgId, "asc"],
+								])
+								.limit(limit)
+								.offset(offset),
+						),
+					),
+				)
+				return Arr.map(rows, (row) => row.orgId)
+			})
+
+			return { drain, step, pendingOrgs }
+		}),
+	},
+) {}
+
+export const runOrgErasures = Effect.flatMap(OrgErasureDrain.make, (worker) => worker.drain)
+export const runOrgErasureStep = (orgId: OrgId) =>
+	Effect.flatMap(OrgErasureDrain.make, (worker) => worker.step(orgId))
+export const listPendingErasureOrgs = Effect.flatMap(OrgErasureDrain.make, (worker) => worker.pendingOrgs)

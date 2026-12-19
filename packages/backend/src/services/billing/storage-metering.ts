@@ -8,6 +8,7 @@ import {
 	Number as Num,
 	Array as Arr,
 	Clock,
+	Context,
 	DateTime,
 	Effect,
 	Record as Rec,
@@ -92,90 +93,129 @@ interface Charge {
 	readonly value: number
 }
 
+/** Postgres accounting for the storage meter. External charges happen between these operations. */
+class StorageBillingLedger extends Context.Service<StorageBillingLedger>()(
+	"@maple/backend/services/billing/StorageBillingLedger",
+	{
+		make: Effect.gen(function* () {
+			const database = yield* Database
+			const loadUnbilled = (nowMs: number) => {
+				const todayMs = utcDayStart(nowMs)
+				// Oldest first, ending with the last day settled `SETTLE_MS` ago; today is never billed.
+				const lastDayMs = Num.subtract(utcDayStart(Num.subtract(nowMs, SETTLE_MS)), DAY_MS)
+				const days = Arr.makeBy(BACKFILL_DAYS, (index) =>
+					Num.subtract(
+						lastDayMs,
+						Num.multiply(Num.subtract(Num.decrement(BACKFILL_DAYS), index), DAY_MS),
+					),
+				)
+				const firstDayMs = days[0] ?? lastDayMs
+				return database.execute((db) =>
+					Effect.gen(function* () {
+						const pruned = yield* db.run(
+							PG.deleteFrom(IngestStorageLedger)
+								.where(($) => [
+									$.day.lt(
+										Num.subtract(todayMs, Num.multiply(PRUNE_LEDGER_AFTER_DAYS, DAY_MS)),
+									),
+								])
+								.returning("orgId"),
+						)
+						yield* db.run(
+							PG.deleteFrom(StorageBillingRuns).where(($) => [
+								$.day.lt(Num.subtract(todayMs, Num.multiply(PRUNE_RUNS_AFTER_DAYS, DAY_MS))),
+							]),
+						)
+						const billed = yield* db.run(
+							PG.from(StorageBillingRuns)
+								.select(($) => ({ orgId: $.orgId, day: $.day }))
+								.where(($) => [$.day.gte(firstDayMs)]),
+						)
+						const alreadyBilled = new Set(Arr.map(billed, (run) => runKey(run.orgId, run.day)))
+						// One scan of the rows kept on any day of the window, one sum per day.
+						const sums = yield* db.run(
+							PG.from(IngestStorageLedger)
+								.select(($) =>
+									Object.assign(
+										{ orgId: $.orgId, signal: $.signal },
+										Rec.fromEntries(
+											Arr.map(days, (dayMs) =>
+												Tuple.make(
+													daySumKey(dayMs),
+													// Only bytes received by the end of the billed day.
+													PG.sumIf(
+														$.bytes,
+														PG.and($.day.lte(dayMs), keptOn($, dayMs)),
+													),
+												),
+											),
+										),
+									),
+								)
+								.where(($) => [$.day.lte(lastDayMs), keptOn($, firstDayMs)])
+								.groupBy("orgId", "signal"),
+						)
+						// Oldest day first, skipping each (org, day) already billed.
+						const stored = Arr.flatMap(days, (dayMs) =>
+							Arr.flatMap(sums, (row) =>
+								alreadyBilled.has(runKey(row.orgId, dayMs))
+									? []
+									: [
+											{
+												orgId: row.orgId,
+												signal: row.signal,
+												dayMs,
+												bytes: row[daySumKey(dayMs)] ?? null,
+											},
+										],
+							),
+						)
+						const orgIds = Arr.dedupe(Arr.map(stored, (row) => row.orgId))
+						const links = Arr.isArrayNonEmpty(orgIds)
+							? yield* db.run(
+									PG.from(OrgBillingLinks)
+										.select(($) => ({
+											orgId: $.orgId,
+											billingOrgId: $.billingOrgId,
+											createdAt: $.createdAt,
+										}))
+										.where(($) => [PG.inList($.orgId, orgIds)]),
+								)
+							: []
+						return { firstDayMs, lastDayMs, stored, links, pruned: pruned.length }
+					}),
+				)
+			}
+			const recordCompleted = (
+				completedDays: Arr.NonEmptyReadonlyArray<Arr.NonEmptyReadonlyArray<Charge>>,
+			) =>
+				database.execute((db) =>
+					db.run(
+						PG.insertInto(StorageBillingRuns)
+							.values(
+								Arr.map(completedDays, ([first, ...rest]) => ({
+									orgId: first.orgId,
+									day: first.dayMs,
+									gbMonths: Arr.reduce(rest, first.value, (sum, charge) =>
+										Num.sum(sum, charge.value),
+									),
+								})),
+							)
+							.onConflictDoNothing(),
+					),
+				)
+			return { loadUnbilled, recordCompleted }
+		}),
+	},
+) {}
+
 /**
  * Bills every completed UTC day of the last `BACKFILL_DAYS` before `nowMs` that an org has not
  * been billed for, and prunes rows nothing bills any more.
  */
 export const meterStorage = Effect.fn("StorageMetering.meter")(function* (nowMs: number) {
-	const todayMs = utcDayStart(nowMs)
-	// Oldest first, ending with the last day settled `SETTLE_MS` ago; today is never billed.
-	const lastDayMs = Num.subtract(utcDayStart(Num.subtract(nowMs, SETTLE_MS)), DAY_MS)
-	const days = Arr.makeBy(BACKFILL_DAYS, (index) =>
-		Num.subtract(lastDayMs, Num.multiply(Num.subtract(Num.decrement(BACKFILL_DAYS), index), DAY_MS)),
-	)
-	const firstDayMs = days[0] ?? lastDayMs
-	const database = yield* Database
-
-	const { stored, links, pruned } = yield* database.execute((db) =>
-		Effect.gen(function* () {
-			const pruned = yield* db.run(
-				PG.deleteFrom(IngestStorageLedger)
-					.where(($) => [
-						$.day.lt(Num.subtract(todayMs, Num.multiply(PRUNE_LEDGER_AFTER_DAYS, DAY_MS))),
-					])
-					.returning("orgId"),
-			)
-			yield* db.run(
-				PG.deleteFrom(StorageBillingRuns).where(($) => [
-					$.day.lt(Num.subtract(todayMs, Num.multiply(PRUNE_RUNS_AFTER_DAYS, DAY_MS))),
-				]),
-			)
-			const billed = yield* db.run(
-				PG.from(StorageBillingRuns)
-					.select(($) => ({ orgId: $.orgId, day: $.day }))
-					.where(($) => [$.day.gte(firstDayMs)]),
-			)
-			const alreadyBilled = new Set(Arr.map(billed, (run) => runKey(run.orgId, run.day)))
-			// One scan of the rows kept on any day of the window, one sum per day.
-			const sums = yield* db.run(
-				PG.from(IngestStorageLedger)
-					.select(($) =>
-						Object.assign(
-							{ orgId: $.orgId, signal: $.signal },
-							Rec.fromEntries(
-								Arr.map(days, (dayMs) =>
-									Tuple.make(
-										daySumKey(dayMs),
-										// Only bytes received by the end of the billed day.
-										PG.sumIf($.bytes, PG.and($.day.lte(dayMs), keptOn($, dayMs))),
-									),
-								),
-							),
-						),
-					)
-					.where(($) => [$.day.lte(lastDayMs), keptOn($, firstDayMs)])
-					.groupBy("orgId", "signal"),
-			)
-			// Oldest day first, skipping each (org, day) already billed.
-			const stored = Arr.flatMap(days, (dayMs) =>
-				Arr.flatMap(sums, (row) =>
-					alreadyBilled.has(runKey(row.orgId, dayMs))
-						? []
-						: [
-								{
-									orgId: row.orgId,
-									signal: row.signal,
-									dayMs,
-									bytes: row[daySumKey(dayMs)] ?? null,
-								},
-							],
-				),
-			)
-			const orgIds = Arr.dedupe(Arr.map(stored, (row) => row.orgId))
-			const links = Arr.isArrayNonEmpty(orgIds)
-				? yield* db.run(
-						PG.from(OrgBillingLinks)
-							.select(($) => ({
-								orgId: $.orgId,
-								billingOrgId: $.billingOrgId,
-								createdAt: $.createdAt,
-							}))
-							.where(($) => [PG.inList($.orgId, orgIds)]),
-					)
-				: []
-			return { stored, links, pruned: pruned.length }
-		}),
-	)
+	const ledger = yield* StorageBillingLedger.make
+	const { firstDayMs, lastDayMs, stored, links, pruned } = yield* ledger.loadUnbilled(nowMs)
 
 	const linkOf = new Map(Arr.map(links, (link) => [link.orgId, link] as const))
 	// A member bills to its billing org's customer, as its ingest does, from the first whole day it
@@ -252,23 +292,7 @@ export const meterStorage = Effect.fn("StorageMetering.meter")(function* (nowMs:
 	}
 
 	// A run lost here is billed again next tick under the same key, which Autumn answers with 409.
-	if (Arr.isArrayNonEmpty(completedDays)) {
-		yield* database.execute((db) =>
-			db.run(
-				PG.insertInto(StorageBillingRuns)
-					.values(
-						Arr.map(completedDays, ([first, ...rest]) => ({
-							orgId: first.orgId,
-							day: first.dayMs,
-							gbMonths: Arr.reduce(rest, first.value, (sum, charge) =>
-								Num.sum(sum, charge.value),
-							),
-						})),
-					)
-					.onConflictDoNothing(),
-			),
-		)
-	}
+	if (Arr.isArrayNonEmpty(completedDays)) yield* ledger.recordCompleted(completedDays)
 
 	const storedGbTotal = Arr.reduce(accepted, 0, (sum, charge) => Num.sum(sum, charge.storedGb))
 	yield* Effect.annotateCurrentSpan({

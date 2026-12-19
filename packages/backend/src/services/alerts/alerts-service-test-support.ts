@@ -87,6 +87,8 @@ export const getError = <A, E>(exit: Exit.Exit<A, E>): unknown => {
 	return Cause.squash(exit.cause)
 }
 
+const TEST_APP_BASE_URL = "http://127.0.0.1:3471"
+
 const makeConfig = () =>
 	ConfigProvider.layer(
 		ConfigProvider.fromUnknown({
@@ -99,7 +101,7 @@ const makeConfig = () =>
 			MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 5).toString("base64"),
 			MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "lookup-key",
 			MAPLE_INGEST_PUBLIC_URL: "http://127.0.0.1:3474",
-			MAPLE_APP_BASE_URL: "http://127.0.0.1:3471",
+			MAPLE_APP_BASE_URL: TEST_APP_BASE_URL,
 			LINEAR_OAUTH_CLIENT_ID: "lin-client-id",
 			LINEAR_OAUTH_CLIENT_SECRET: "lin-client-secret",
 		}),
@@ -377,7 +379,7 @@ export const makeLayer = (
 	const orgProductLive =
 		orgLinks === undefined
 			? OrgProductService.layer.pipe(Layer.provide(envLive))
-			: OrgProductService.fixed(orgLinks)
+			: OrgProductService.fixed(orgLinks, TEST_APP_BASE_URL)
 	const orgChSettingsLive = OrgClickHouseRuntimeConfig.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, databaseLive, edgeCacheLive)),
 	)

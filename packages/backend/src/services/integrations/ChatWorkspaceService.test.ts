@@ -39,8 +39,7 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import { Database } from "@maple/backend/platform/DatabaseLive"
-import { forgetChatWorkspace, resolveChatWorkspace } from "./chat-workspace-rows"
+import { ChatWorkspaceRows } from "./chat-workspace-rows"
 import type { RegisteredChatConnector } from "./chat-outbound"
 import { ChatConnectorRegistry, ChatWorkspaceService } from "./ChatWorkspaceService"
 
@@ -844,14 +843,12 @@ describe("ChatWorkspaceService", () => {
 			const testDb = freshDb()
 			yield* insertWorkspace(testDb, "55555555-5555-4555-8555-555555555555", ORG, "workspace-5")
 			yield* Effect.gen(function* () {
-				const database = yield* Database
-				assert.isTrue(yield* forgetChatWorkspace(database, TEST_CONNECTOR, "workspace-5"))
-				assert.isTrue(
-					Option.isNone(yield* resolveChatWorkspace(database, TEST_CONNECTOR, "workspace-5", null)),
-				)
+				const workspaces = yield* ChatWorkspaceRows.make
+				assert.isTrue(yield* workspaces.forget(TEST_CONNECTOR, "workspace-5"))
+				assert.isTrue(Option.isNone(yield* workspaces.resolve(TEST_CONNECTOR, "workspace-5", null)))
 				// A removal nobody linked is not a failure — the bot can be added and removed from a
 				// workspace that never reached Maple at all.
-				assert.isFalse(yield* forgetChatWorkspace(database, TEST_CONNECTOR, "workspace-5"))
+				assert.isFalse(yield* workspaces.forget(TEST_CONNECTOR, "workspace-5"))
 			}).pipe(Effect.provide(testDb.layer))
 		}),
 	)

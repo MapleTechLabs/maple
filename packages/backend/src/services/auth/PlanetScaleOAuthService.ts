@@ -8,8 +8,7 @@ import {
 	OrgId,
 	type UserId,
 } from "@maple/domain/http"
-import * as PG from "@maple-dev/effect-orm/postgres"
-import { PlanetscaleConnections } from "@maple/db/tables"
+import { resetPlanetScaleInventory } from "@maple/backend/services/integrations/oauth-grant-state"
 import * as PlanetScale from "@distilled.cloud/planetscale"
 import {
 	Context,
@@ -245,11 +244,7 @@ export class PlanetScaleOAuthService extends Context.Service<
 			// a grant that sees several organizations is never bound again to say so.
 			onUpsert: (db, orgId, currentTime) =>
 				Effect.andThen(
-					db.run(
-						PG.update(PlanetscaleConnections)
-							.set({ lastInventoryError: null, updatedAt: currentTime })
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
+					resetPlanetScaleInventory(db, orgId, currentTime),
 					releasePlanetScaleCostSources(db, orgId, currentTime),
 				),
 		})

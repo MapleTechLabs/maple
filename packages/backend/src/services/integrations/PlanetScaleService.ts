@@ -56,7 +56,7 @@ import {
 	PLANETSCALE_DEPLOY_REQUESTS_DATASET,
 	pollStateResult,
 } from "./planetscale/poll-state"
-import { insertPlanetScaleEvent } from "./planetscale/webhook-events"
+import { PlanetScaleWebhookEvents } from "./planetscale/webhook-events"
 import { isolatePollFailure, pollFleet } from "./poll-fleet"
 import { timestampMs } from "@maple/backend/platform/time"
 import { type PollOutcome } from "@maple/backend/services/integrations/integration-sources"
@@ -429,14 +429,7 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 					),
 				)
 
-			/**
-			 * `insertPlanetScaleEvent` is shared with the webhook consumer, which
-			 * runs in a layer that provides `Database` directly. Here the service
-			 * already holds a resolved instance, so re-provide it rather than let the
-			 * requirement leak into every caller's signature.
-			 */
-			const appendTimelineEvent = (input: Parameters<typeof insertPlanetScaleEvent>[0]) =>
-				insertPlanetScaleEvent(input).pipe(Effect.provideService(Database, database))
+			const { append: appendTimelineEvent } = yield* PlanetScaleWebhookEvents.make
 
 			const recordInventoryResult = Effect.fn("PlanetScaleService.recordInventoryResult")(function* (
 				lease: PollStateLease,

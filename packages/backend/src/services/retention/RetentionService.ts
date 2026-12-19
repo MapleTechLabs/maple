@@ -20,6 +20,7 @@ import type { OrgId, SourceId, UserId } from "@maple/primitives"
 import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
 import type { MapleDb } from "@maple/db/client"
 import { Number as Num, Array as Arr, Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect"
+import { setSourceRetention } from "@maple/backend/services/org/source-mutations"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 
@@ -596,11 +597,7 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 									})
 									.onConflictDoNothing(),
 							)
-							yield* db.run(
-								PG.update(Sources)
-									.set({ retentionDays: overrides, updatedAt: now, updatedBy: userId })
-									.where(($) => [$.orgId.eq(orgId), $.id.eq(sourceId)]),
-							)
+							yield* setSourceRetention(db, orgId, sourceId, overrides, userId, now)
 							return {
 								before: row.retentionDays,
 								after: overrides,
