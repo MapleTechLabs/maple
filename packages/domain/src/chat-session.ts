@@ -671,7 +671,7 @@ export type ChatProposalSettlement = ChatProposalApproval & {
  * decision actually produced. `"settled"` is the second click on the same control — someone else
  * got there first, or the same person clicked twice — and is a no-op by design.
  */
-export type ChatProposalOutcome = "unknown" | "settled" | "decided" | "busy"
+export type ChatProposalOutcome = "unknown" | "settled" | "decided" | "busy" | "unconfirmed"
 
 /**
  * The origin of a turn raised through Maple's own HTTP surface.

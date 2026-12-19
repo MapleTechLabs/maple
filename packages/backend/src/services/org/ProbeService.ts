@@ -18,6 +18,11 @@ import {
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 
+// A failed connection may leave COMMIT in flight. A reconciliation read must
+// wait for the writer before treating a missing approval as a refusal.
+const lockPublication = (db: MapleDb, orgId: OrgId) =>
+	db.execute(Orm.sql`select pg_advisory_xact_lock(hashtext(${orgId}), hashtext('probe_revisions'))`)
+
 // A retry after the database committed but before chat recorded the outcome
 // must recover the same activation, even after it has expired.
 const approved = (db: MapleDb, orgId: OrgId, scope: ProbeScope, approvalId: string) =>
@@ -152,6 +157,21 @@ export class ProbeService extends Context.Service<ProbeService>()("@maple/backen
 		const findApproval = (orgId: OrgId, scope: ProbeScope, approvalId: string) =>
 			execute((db) => approved(db, orgId, scope, approvalId))
 
+		const reconcileApproval = Effect.fn("ProbeService.reconcileApproval")(function* (
+			orgId: OrgId,
+			scope: ProbeScope,
+			approvalId: string,
+		) {
+			return yield* execute((db) =>
+				db.transaction(
+					Effect.gen(function* () {
+						yield* lockPublication(db, orgId)
+						return yield* approved(db, orgId, scope, approvalId)
+					}),
+				),
+			)
+		})
+
 		const publish = Effect.fn("ProbeService.publish")(function* (
 			orgId: OrgId,
 			userId: UserId,
@@ -161,10 +181,7 @@ export class ProbeService extends Context.Service<ProbeService>()("@maple/backen
 			const result = yield* execute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
-						// Lock even when no revision exists. Readers never take the writer lock.
-						yield* db.execute(
-							Orm.sql`select pg_advisory_xact_lock(hashtext(${orgId}), hashtext('probe_revisions'))`,
-						)
+						yield* lockPublication(db, orgId)
 						if (approvalId) {
 							const existing = yield* approved(db, orgId, input, approvalId)
 							if (existing) return { config: existing, inserted: false }
@@ -337,7 +354,7 @@ export class ProbeService extends Context.Service<ProbeService>()("@maple/backen
 			}
 		})
 
-		return { get, findApproval, publish, report, listTargets, verification }
+		return { get, findApproval, reconcileApproval, publish, report, listTargets, verification }
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make)

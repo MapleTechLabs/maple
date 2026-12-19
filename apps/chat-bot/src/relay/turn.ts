@@ -622,6 +622,8 @@ const settleAction = Effect.fn("ChatBotRelay.settleApproval")(function* <R>(
 	// added to the contract has to be answered here rather than quietly taking the last branch,
 	// which for this one would mean editing the message after a decision that never happened.
 	switch (outcome.value) {
+		case "unconfirmed":
+			return yield* tellClicker(transport, action, notice(UNAVAILABLE_NOTICE))
 		case "busy":
 			return yield* tellClicker(transport, action, notice(BUSY_NOTICE))
 		case "unknown":

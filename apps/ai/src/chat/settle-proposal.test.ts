@@ -94,10 +94,14 @@ describe("settling a proposal", () => {
 			expires_at_ms: 60000,
 		}
 		const seen: unknown[] = []
+		let confirmed = false
 		const session = new ChatSession(
 			state,
 			{},
-			() => Effect.succeed({ output: "Applied", isError: false, probe }),
+			() =>
+				confirmed
+					? Effect.succeed({ output: "Applied", isError: false, probe })
+					: Effect.succeed({ output: "Unknown", isError: true, unconfirmed: true as const }),
 			(run) =>
 				Effect.sync(() => {
 					seen.push(run.probe)
@@ -124,6 +128,11 @@ describe("settling a proposal", () => {
 		} as const
 		assert.equal(await settleOn(session, { ...approval, toolCallId: "no", decision: "deny" }), "decided")
 		assert.lengthOf(seen, 0)
+		const before = session.cursor()
+		assert.equal(await settleOn(session, approval), "unconfirmed")
+		assert.equal(session.cursor(), before)
+		assert.lengthOf(seen, 0)
+		confirmed = true
 		assert.equal(await settleOn(session, approval), "decided")
 		assert.equal(await settleOn(session, approval), "settled")
 		await Promise.all(state.pending)

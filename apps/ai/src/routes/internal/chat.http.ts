@@ -95,6 +95,13 @@ export const HttpChatLive = HttpApiBuilder.group(MapleAiApi, "chat", (handlers) 
 				}),
 			)
 			if (outcome === "unknown") return yield* notFound
+			if (outcome === "unconfirmed") {
+				return yield* new ChatToolExecutionError({
+					toolCallId,
+					message:
+						"Maple could not confirm the capture. Retry the same approval to check for a saved revision.",
+				})
+			}
 			if (outcome === "busy") {
 				return yield* new ChatToolNotApplicableError({
 					toolCallId,

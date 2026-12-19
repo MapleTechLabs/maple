@@ -832,6 +832,8 @@ export class ChatSession {
 					})
 		let controllerStarted = false
 		const record = (result: AppliedProposal): ChatProposalOutcome => {
+			// Leave an uncertain approval open. Retrying uses the same durable approval ID.
+			if (probeApproval && result.unconfirmed) return "unconfirmed"
 			this.append({
 				type: "tool-result",
 				// The assistant message that issued the proposal: the transcript fold opens a message
@@ -932,7 +934,13 @@ export class ChatSession {
 		}).pipe(
 			Effect.catchTag("@maple/ai/chat/ChatSessionError", (error) =>
 				Effect.logError("[chat.approval] Failed to apply a proposal", error.cause).pipe(
-					Effect.as({ output: PROPOSAL_FAILED, isError: true }),
+					Effect.as({
+						output: PROPOSAL_FAILED,
+						isError: true,
+						...(proposal.name === "investigate_probe"
+							? { unconfirmed: true as const }
+							: undefined),
+					}),
 				),
 			),
 		)

@@ -98,7 +98,7 @@ export function registerProbeTools(server: McpToolRegistrar) {
 		name: "list_probe_targets",
 		title: "List Probe Targets",
 		description:
-			"Discover approved target and parameter pairs reported by SDKs in the last three minutes for a service and environment. Prefer a pair bound in a running process. No reports may mean reporting is disabled. A bound hook does not prove delivery.",
+			"Discover approved target and parameter pairs reported by SDKs in the last three minutes for a service and environment. Prefer a pair bound in a running process. Reports come from deployment key holders. Instance IDs and bindings are self-reported. Reporting is optional. Verify delivery separately.",
 		parameters: ProbeScope,
 		hints: { readOnly: true },
 		permission: "probes:read",
@@ -120,7 +120,10 @@ export function registerProbeTools(server: McpToolRegistrar) {
 			],
 			untrusted: true,
 			blocks: [
-				doc.fields([["Reporting processes in the last 3 minutes", result.instances]]),
+				doc.fields([["Reported instance IDs in the last 3 minutes", result.instances]]),
+				doc.text(
+					"A deployment credential authenticates the report. Process identities and bindings are self-reported.",
+				),
 				result.targets.length > 0
 					? doc.table(
 							["Target", "Parameter", "Span operation", "Configured", "Bound"],

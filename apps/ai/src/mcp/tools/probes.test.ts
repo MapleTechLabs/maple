@@ -1,6 +1,7 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr } from "effect"
+import { ProbePersistenceError } from "@maple/domain/http/probes"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
 import { Env } from "@maple/backend/platform/Env"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
@@ -12,6 +13,7 @@ import {
 } from "@maple/backend/testing/test-pglite"
 import { ProbeService } from "@maple/backend/services/org/ProbeService"
 import { fakeableWarehouseLayer, installFakeWarehouse, restoreWarehouse } from "../__evals__/fake-warehouse"
+import { reconcileProbeApproval } from "../../chat/apply-proposal"
 import { CurrentMcpTenant } from "../tenant"
 import { TestClock } from "effect/testing"
 import { executeRegisteredMcpToolUnscoped } from "./registry"
@@ -164,6 +166,29 @@ describe("probe tools", () => {
 			roots.shift()
 			assert.include(yield* verify(), { status: "delivered", ...event })
 			yield* TestClock.adjust("61 seconds")
+			// A refused or lost response must still recover this exact committed revision.
+			const refusal = { output: "Expired during publication", isError: true }
+			const recovered = yield* reconcileProbeApproval(tenant.orgId, "p1", input, refusal)
+			assert.isFalse(recovered.isError)
+			assert.deepEqual(recovered.probe, { ...input, revision: 1, expires_at_ms: 240000 })
+			assert.deepEqual(yield* reconcileProbeApproval(tenant.orgId, "p2", input, refusal), refusal)
+			const mismatch = yield* reconcileProbeApproval(
+				tenant.orgId,
+				"p1",
+				{ ...input, parameter: "other" },
+				refusal,
+			)
+			assert.isTrue(mismatch.unconfirmed)
+			const unavailable = yield* reconcileProbeApproval(tenant.orgId, "p1", input, refusal).pipe(
+				Effect.provide(
+					Layer.mock(ProbeService)({
+						reconcileApproval: () =>
+							Effect.fail(new ProbePersistenceError({ message: "connection lost" })),
+					}),
+				),
+			)
+			assert.isTrue(unavailable.unconfirmed)
+			assert.isUndefined(unavailable.probe)
 			assert.deepEqual(
 				(yield* approve()).structuredContent,
 				yield* service.findApproval(tenant.orgId, scope, "p1"),

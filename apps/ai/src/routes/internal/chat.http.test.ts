@@ -130,6 +130,24 @@ const byReference = (decision: "approve" | "deny") => ({
 })
 
 describe("POST /internal/chat/apply", () => {
+	it("keeps an unconfirmed probe approval retryable", async () => {
+		const harness = makeHarness({
+			history: recorded({ output: "" }, "investigate_probe"),
+			tenant: new CurrentTenant.TenantSchema({
+				...TENANT,
+				permissions: Policy.grantsOf(["org:admin"]),
+			}),
+			settle: () => Promise.resolve("unconfirmed"),
+		})
+		try {
+			const response = await harness.apply(byReference("approve"))
+			expect(response.status).toBe(500)
+			expect(JSON.stringify(response.body)).toContain("Retry the same approval")
+		} finally {
+			await harness.dispose()
+		}
+	})
+
 	it("requires probe management before consuming an investigation approval", async () => {
 		const harness = makeHarness({ history: recorded({ output: "" }, "investigate_probe") })
 		try {

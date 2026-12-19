@@ -246,7 +246,7 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 						commands: [LoadChatHistory.make({ sessionId: model.sessionId, generation })],
 						toast: message.isError
 							? { type: "error", title: message.content || "Couldn't start the probe" }
-							: { type: "success", title: "Probe started. Checking for evidence." },
+							: { type: "success", title: "Probe approved. Checking for evidence." },
 					},
 				)
 			}

@@ -88,6 +88,8 @@ Call `closeProbes()` from the service shutdown handler. The poller requests `GET
 
 Discovery is off by default. When enabled, the poller sends a report to `POST /v2/probe_reports` when a revision or binding changes and approximately once a minute while polling succeeds. Each report includes a random instance ID, service, environment, observed revision, target IDs, optional span names, approved parameter names and binding flags. File paths and argument values stay out of reports. Use at most 128 targets with 32 parameters each and keep names within 128 characters. Report failures leave local probe operation intact.
 
+A deployment key authenticates a report for its service and environment. The SDK supplies the instance ID and binding status. Anyone with the same key can report another instance or change its reported state. Treat counts as guidance. Confirm delivery in stored spans and keep reporting credentials limited to trusted processes.
+
 If discovery fails, `poll` yields the local configuration result first, then a separate diagnostic for the failed POST. For `report-forbidden` (401 or 403), check the SDK key and its deployment-specific reporting scope. For `report-rejected`, check the API response status in server logs. For `report-offline`, check connectivity and timeouts. An unchanged manifest is retried on the next poll after 15 seconds.
 
 ## Investigations in Maple
@@ -98,7 +100,7 @@ Maple checks for a recent bound target, consistent span mappings, an idle scope 
 
 The card identifies the missing observation and proposed next actions. Open the linked traces and decide whether the result could change the response to the incident. A proposal alone captures nothing. A person with `ai:act` and `probes:manage` can approve it in the investigation thread. Maple repeats the evidence and binding checks at approval time. The approver needs telemetry read access.
 
-Approval authorizes up to five events per process over 60 seconds. The thread checks for a matching stored event about every five seconds, allowing ten extra seconds for late exports. It requests a stop for that revision once the requested event or pair arrives, on cancellation during polling, on verification failure or if the model credit check refuses the turn. Retrying an interrupted approval recovers the original revision, even after expiry. After a chat restart, the session can resume verification without publishing another capture. The local expiry remains in force if the service loses contact.
+Approval authorizes up to five events per process over 60 seconds. The thread checks for a matching stored event about every five seconds, allowing ten extra seconds for late exports. It requests a stop for that revision once the requested event or pair arrives, on cancellation during polling, on verification failure or if the model credit check refuses the turn. If publication returns an error, Maple looks up the approval ID before closing the proposal. If that lookup fails or the worker exits before recording the result, retry the same approval. An existing revision is reused even after expiry. After a chat restart, the session can resume verification without publishing another capture. The local expiry remains in force if the service loses contact.
 
 An optional `comparison` on an investigation proposal or `verify_probe` changes the evidence requirement. The SDK still captures one approved argument with the same budget. Maple matches two distinct traces of the same root operation in the approved service and environment.
 
