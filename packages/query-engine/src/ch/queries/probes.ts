@@ -110,6 +110,8 @@ export function probeBasisQuery(opts: {
 	readonly span_name: string
 }) {
 	const ids = opts.reference_trace_id ? [opts.trace_id, opts.reference_trace_id] : [opts.trace_id]
+	// At most one root and one target per cited trace can qualify. Return
+	// one extra row so decisionBlocker rejects any overflow without sorting.
 	return from(traces)
 		.select(($) => ({
 			trace_id: $.TraceId,
@@ -127,6 +129,6 @@ export function probeBasisQuery(opts: {
 			CH.inList($.TraceId, ids),
 			$.ParentSpanId.eq("").or($.SpanName.eq(opts.span_name)),
 		])
-		.limit(5)
+		.limit(opts.reference_trace_id ? 5 : 3)
 		.format("JSON")
 }

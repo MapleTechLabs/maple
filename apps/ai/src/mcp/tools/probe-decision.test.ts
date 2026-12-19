@@ -1,3 +1,4 @@
+import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { decisionBlocker } from "./probe-decision"
 
@@ -50,11 +51,21 @@ describe("evidence for a probe proposal", () => {
 			decisionBlocker(proposal, [affected, child, { ...reference, duration_ms: 50 }, healthy]),
 		).toContain("threshold")
 	})
+	it("rejects every five-row subset of ambiguous traces with the same reason", () => {
+		const ambiguous = [...pair, child, healthy]
+		for (const omitted of ambiguous.keys()) {
+			const rows = Arr.filter(ambiguous, (_, index) => index !== omitted)
+			expect(decisionBlocker(proposal, rows)).toBe(
+				"Each cited trace must have one unambiguous root and one matching target span.",
+			)
+		}
+	})
 	it("a single capture still requires a failed request and a failing operation", () => {
 		const { comparison, reference_trace_id, ...single } = proposal
 		const failed = { ...affected, status: "Error" }
 		expect(decisionBlocker(single, [failed, child])).toContain("recorded an error")
 		expect(decisionBlocker(single, [failed, { ...child, status: "Error" }])).toBeUndefined()
+		expect(decisionBlocker(single, [failed, child, child])).toContain("unambiguous")
 		expect(decisionBlocker({ ...single, comparison }, pair)).toContain("different reference")
 		expect(
 			decisionBlocker({ ...single, reference_trace_id }, [failed, { ...child, status: "Error" }]),

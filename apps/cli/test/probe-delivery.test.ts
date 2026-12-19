@@ -77,6 +77,36 @@ describeWithChdb("probe delivery evidence", () => {
 			expect(read({ ...event, ...change })).toBe("")
 		expect(read(event, Schema.decodeSync(OrgId)("org_other"))).toBe("")
 	}, 30_000)
+	test("returns one overflow row when cited traces contain repeated targets", () => {
+		const affected = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		const reference = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		const count = (comparison: boolean) => {
+			const query = CH.probeBasisQuery({
+				...event,
+				trace_id: affected,
+				...(comparison ? { reference_trace_id: reference } : undefined),
+			})
+			const { sql } = CH.compileUnsafe(query, {
+				orgId,
+				startTime: "2027-01-15 07:55:00",
+				endTime: "2027-01-15 08:02:00",
+			})
+			return Str.split("\n")(Str.trim(db.query(normalizeSqlForClickHouseClient(sql)))).length
+		}
+		const addSpan = (id: string, parent: string, operation: string) =>
+			db.exec(`INSERT INTO traces (OrgId, Timestamp, ServiceName, ResourceAttributes, TraceId, SpanId, SpanName, ParentSpanId)
+				SELECT 'org_probes','2027-01-15 07:59:30','checkout',map('deployment.environment.name','prod'),trace,'${id}','${operation}','${parent}'
+				FROM (SELECT arrayJoin(['${affected}','${reference}']) AS trace)`)
+		addSpan("1111111111111111", "", "POST /checkout")
+		addSpan("2222222222222222", "1111111111111111", event.span_name)
+		addSpan("3333333333333333", "1111111111111111", "other")
+		expect(count(false)).toBe(2)
+		expect(count(true)).toBe(4)
+		addSpan("4444444444444444", "1111111111111111", event.span_name)
+		addSpan("5555555555555555", "1111111111111111", event.span_name)
+		expect(count(false)).toBe(3)
+		expect(count(true)).toBe(5)
+	}, 30_000)
 	test("retains competing roots so verification can reject ambiguous requests", () => {
 		const id = "abcdef0123456789abcdef0123456789"
 		for (const operation of ["POST /checkout", "GET /other"]) {

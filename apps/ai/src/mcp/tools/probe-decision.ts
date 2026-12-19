@@ -26,6 +26,10 @@ export function decisionBlocker(
 		normalize(probe.if_supported) === normalize(probe.if_refuted)
 	)
 		return "State the missing fact and two different next actions."
+	// probeBasisQuery returns only roots and matching targets. Reject overflow
+	// before inspecting individual traces, regardless of which rows arrived first.
+	if (rows.length > (comparison ? 4 : 2))
+		return "Each cited trace must have one unambiguous root and one matching target span."
 	const sample = (id: string) => {
 		const spans = Arr.filter(rows, (row) => row.trace_id === id)
 		const roots = Arr.filter(spans, (row) => row.parent === "")
