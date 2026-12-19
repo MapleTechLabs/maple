@@ -4,7 +4,15 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "nod
 import { dirname, join, posix, resolve, win32 } from "node:path"
 import { Effect, Graph } from "effect"
 import { indexGraph, queryGraph } from "./lib/effect-graph.mjs"
-import { graphReport, jsonReport, restoreSnapshot, review, scoreReport, tree } from "./effect-audit"
+import {
+	graphReport,
+	jsonReport,
+	restoreSnapshot,
+	review,
+	scoreCheckFailures,
+	scoreReport,
+	tree,
+} from "./effect-audit"
 import { type Access, auditPath, type Provision, type Service, type Write } from "./lib/effect-audit-scan"
 import {
 	compareScoreReports,
@@ -1003,6 +1011,10 @@ test("scoring recommends stop for clean architecture with cohesive coordinators 
 	expect(first.action).toBe("stop")
 	expect(first.stoppingRule.canAutoStop).toBe(true)
 	expect(first.scores).toEqual({ overall: 100, hard: 100, advisory: 100 })
+	expect(scoreCheckFailures(first)).toEqual([])
+	expect(scoreCheckFailures({ ...first, scores: { ...first.scores, advisory: 99 } })).toEqual([
+		"advisory score is 99/100 (required 100)",
+	])
 	expect(first.hard.violationCount).toBe(0)
 	expect(first.advisory.context.sameDomainSharedTables).toBe(1)
 	expect(first.advisory.context.helperMediatedCrossDomainTables).toBe(1)
@@ -1117,6 +1129,7 @@ test("scoring recommends review for ambiguous advisory hotspots or low scan conf
 	const emptyGraph = Graph.directed<Service, Access>(() => {})
 	const emptyReport = scoreReport({ files: 0, graph: emptyGraph, consumers: [], writes: [] })
 	expect(emptyReport.coverage.confidence).toBe("low")
+	expect(scoreCheckFailures(emptyReport)).toContain("scan confidence is low (required high)")
 	expect(emptyReport.action).toBe("review")
 	expect(emptyReport.stoppingRule.canAutoStop).toBe(false)
 })
@@ -1174,6 +1187,7 @@ test("scoring recommends continue for hard guardrail violations and caps overall
 	expect(report.action).toBe("continue")
 	expect(report.stoppingRule.canAutoStop).toBe(false)
 	expect(report.hard.passed).toBe(false)
+	expect(scoreCheckFailures(report).some((reason) => reason.startsWith("hard score"))).toBe(true)
 	expect(report.hard.byRule).toEqual({
 		cycle: 1,
 		"shared-write": 1,
@@ -1526,6 +1540,34 @@ test("baseline comparison catches per-finding swaps, private helpers, target-lev
 	expect(evalReport.advisory.context.retainedCoordinators.map((c) => c.name)).toEqual(["AlertEvaluation"])
 })
 
+test("--score --check fails on a single missing owner even when the score and confidence are perfect", () => {
+	const fixture = withFixture(() => {})
+	try {
+		const file = "packages/backend/src/services/org/ItemsService.ts"
+		const graph = Graph.directed<Service, Access>((draft) => {
+			Graph.addNode(draft, makeServiceNode(file, "ItemsService"))
+		})
+		const snapshot = join(fixture.cwd, "writes.json")
+		const run = (...args: string[]) => fixture.run("--score", "--snapshot", snapshot, "--json", ...args)
+		const save = (writes: Write[]) =>
+			writeFileSync(snapshot, JSON.stringify(jsonReport({ files: 1, graph, consumers: [], writes })))
+		const write: Write = { file, line: 42, operation: "update", table: "Items", source: "orm" }
+		save([{ ...write, owner: `${file}#ItemsService` }])
+		expect(run("--check")).toBe(run())
+		save([write])
+		const report: ScoreReport = JSON.parse(run())
+		expect(report.scores).toEqual({ overall: 100, hard: 100, advisory: 100 })
+		expect(report.coverage.confidence).toBe("high")
+		expect(report.action).toBe("stop")
+		expect(() => run("--check")).toThrow(`${file}:42 update Items`)
+		save([])
+		expect(() => run("--check")).toThrow("scan found no write sites")
+		expect(() => fixture.run("--check")).toThrow("--check requires --score")
+	} finally {
+		fixture.cleanup()
+	}
+}, 30_000)
+
 test("CLI --score, --score --json, --limit and --baseline work end-to-end and preserve flag validation", () => {
 	const fixture = withFixture((write) => {
 		write(
@@ -1580,6 +1622,7 @@ test("CLI --score, --score --json, --limit and --baseline work end-to-end and pr
 		const fromSnapshot = (...args: string[]) =>
 			fixture.run("--snapshot", rawBaselinePath, "--score", ...args)
 		const scoreText = fromSnapshot()
+		expect(() => fromSnapshot("--check", "--limit", "1")).toThrow("advisory score is 98/100")
 		expect(scoreText).toContain(
 			"Action: STOP  |  Overall: 99/100  |  Hard guardrails: 100/100 (0 violations)  |  Advisory: 98/100  |  Coverage: high",
 		)

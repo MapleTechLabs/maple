@@ -47,6 +47,13 @@ Omit `--json` for text. In JSON, `totalMatches` counts matching services before 
 
 ### Architecture score and stopping rule (`--score`)
 
+Run `bun run audit:effect --score --check` to reproduce the TypeScript quality check in CI.
+It scans the checkout and requires 100/100 on the overall, hard and advisory scores, high scan
+confidence, and at least one detected write with every detected write attributed. A single missing
+owner fails the check even when the score rounds to 100 and the exploratory action is `stop`.
+The error lists sample file and line locations. With `--json`, the report stays on stdout and the
+failure goes to stderr. The gate uses absolute targets, so updating a baseline cannot relax them.
+
 Use `--score` (with optional `--json`, `--limit <n>`, and `--baseline <path>`) to decide whether to continue refactoring, inspect advisory hotspots, or stop. The score keeps three axes separate so hard guardrail failures, soft advisory pressure, and static-scan blind spots never hide one another:
 
 - **Hard guardrails (`hard.score`, 0-100)**: Strict findings from `--graph issues` (`cycle` -25, `shared-write` -20, `repository-dependency` -15, `split` >=10 direct deps or >=1,000 lines -12, `direct-storage` -10). Any hard violation caps `scores.overall <= 49` and forces `action: "continue"`.

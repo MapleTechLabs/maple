@@ -395,6 +395,24 @@ export function scoreReport(
 	}
 }
 
+// The exploratory stopping rule tolerates small penalties and gaps in attribution.
+// Check each score independently because overall rounds to the nearest point.
+export function scoreCheckFailures({ scores, coverage }: ScoreReport): string[] {
+	const failures: string[] = []
+	for (const axis of ["overall", "hard", "advisory"] as const) {
+		if (scores[axis] !== 100) failures.push(`${axis} score is ${scores[axis]}/100 (required 100)`)
+	}
+	if (coverage.confidence !== "high")
+		failures.push(`scan confidence is ${coverage.confidence} (required high)`)
+	if (coverage.totalWrites === 0) failures.push("scan found no write sites")
+	if (coverage.unattributedWrites > 0) {
+		failures.push(`unattributed writes: ${coverage.unattributedWrites} (required 0)`)
+		for (const site of coverage.unattributedSample)
+			failures.push(`  ${location(site)} ${site.operation} ${site.table}`)
+	}
+	return failures
+}
+
 const decodeUnknownJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
 
 const readReport = Effect.fn("EffectAudit.readReport")(function* (
@@ -631,6 +649,12 @@ const command = Command.make(
 				"Compute a deterministic architecture score, action signal (continue/review/stop), ranked reasons and stopping rule",
 			),
 		),
+		check: Flag.Boolean("check").pipe(
+			Flag.withDefault(false),
+			Flag.withDescription(
+				"With --score, require perfect scores, high scan confidence and full attribution of a nonempty set of writes",
+			),
+		),
 		snapshot: Flag.String("snapshot").pipe(
 			Flag.withDescription(
 				"Read a saved full --json report instead of scanning for --graph, --focus, --tree or --score",
@@ -688,6 +712,8 @@ const command = Command.make(
 				})
 			const input = () =>
 				snapshot === undefined ? scanWorkspace({ allowEmpty: flags.score }) : loadSnapshot(snapshot)
+			if (flags.check && !flags.score)
+				return yield* new AuditInputError({ message: "--check requires --score" })
 			if (baselinePath !== undefined && !flags.score)
 				return yield* new AuditInputError({ message: "--baseline requires --score" })
 			if (
@@ -705,7 +731,7 @@ const command = Command.make(
 					minLines !== undefined)
 			)
 				return yield* new AuditInputError({
-					message: "--score only supports --json, --limit, --snapshot and --baseline",
+					message: "--score only supports --check, --json, --limit, --snapshot and --baseline",
 				})
 			if (
 				(mode || focus !== undefined) &&
@@ -736,7 +762,15 @@ const command = Command.make(
 				const result = yield* input()
 				const report = scoreReport(result, { limit, baseline, snapshot })
 				const output = flags.json ? yield* encodeReport(report) : formatScoreReport(report, limit)
-				return yield* Console.log(output)
+				yield* Console.log(output)
+				if (flags.check) {
+					const failures = scoreCheckFailures(report)
+					if (failures.length > 0)
+						return yield* new AuditInputError({
+							message: `Effect architecture check failed:\n${failures.join("\n")}`,
+						})
+				}
+				return
 			}
 			if (mode || focus !== undefined) {
 				const result = yield* input()
