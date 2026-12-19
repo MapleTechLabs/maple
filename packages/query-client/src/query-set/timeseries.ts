@@ -117,6 +117,9 @@ function alignPreviousPeriod(
 		// A constant formula has no operand grid. Its value is identical on
 		// every boundary of the current union, even with multiple step sizes.
 		if (grid === undefined && result.operandNames !== undefined && result.status === "success") {
+			// Successful formulas replace earlier aliases in the evaluator. A
+			// constant must also clear the old alias's interval for later formulas.
+			byAlias.delete(Str.toUpperCase(result.queryName))
 			const counterpart = current.get(result.queryId)
 			if (counterpart?.status === "success") return counterpart
 		}

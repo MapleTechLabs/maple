@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { GRID_TIERS, projectLayout, type PlacedWidget } from "./grid-breakpoints"
+import { GRID_TIERS, projectLayout, tierForWidth, type PlacedWidget } from "./grid-breakpoints"
 import { Number as Num, Array as Arr, Option, Order } from "effect"
 
 // No cast: placement reads `id` and `layout`, and nothing else. That is the
@@ -22,6 +22,13 @@ const AUTHORED = [
 ]
 
 const derivedTiers = Arr.filter(GRID_TIERS, (tier) => !tier.canonical)
+
+it("selects each tier at its minimum width and the narrower tier just below", () => {
+	for (const [index, tier] of GRID_TIERS.entries()) {
+		expect(tierForWidth(tier.minWidth)).toBe(tier)
+		if (tier.minWidth > 0) expect(tierForWidth(tier.minWidth - 1)).toBe(GRID_TIERS[index + 1])
+	}
+})
 
 describe("projectLayout", () => {
 	it("passes the authored layout through untouched at the canonical tier", () => {

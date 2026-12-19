@@ -2,10 +2,22 @@
 // BOUNDARY: Test doubles preserve opaque values so the consuming boundary can be exercised.
 import { AlertValidationError, WebhookAlertDestinationConfig } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Cause, Duration, Effect, Exit, Schema, Array as Arr, String as Str, DateTime, Option } from "effect"
+import {
+	Layer,
+	Cause,
+	Duration,
+	Effect,
+	Exit,
+	Schema,
+	Array as Arr,
+	String as Str,
+	DateTime,
+	Option,
+} from "effect"
 import { TestClock } from "effect/testing"
 
 import { AlertRuleUpsertRequest, OrgId, UserId } from "@maple/domain/http"
+import { AlertIncidentAckService } from "./AlertIncidentAckService"
 import { interleaveAlertRulesByOrg } from "./AlertsService"
 import {
 	cleanupTestDbs,
@@ -422,6 +434,44 @@ describe("AlertsService", () => {
 				)
 				return new Response("ok", { status: 200 })
 			}) as typeof fetch
+
+		it.effect(
+			"orders the promotion after the acknowledgement it clears when the clock rolls back",
+			() => {
+				const testDb = createTestDb(trackedDbs)
+				const state = { tracesAggregateRows: errorRateRows(10) }
+				const layer = Layer.merge(
+					makeLayer(testDb, makeWarehouseStub(state), { fetch: recordingFetch([]) }),
+					AlertIncidentAckService.layer.pipe(Layer.provide(testDb.layer)),
+				)
+				return Effect.gen(function* () {
+					const alerts = yield* alertServices
+					const acks = yield* AlertIncidentAckService
+					const orgId = asOrgId("org_clear_history")
+					const userId = asUserId("user_clear_history")
+					yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+					yield* createTieredSetup(alerts, orgId, userId)
+					yield* alerts.runSchedulerTick()
+					yield* TestClock.adjust(Duration.minutes(1))
+					yield* alerts.runSchedulerTick()
+					const [incident] = (yield* alerts.listIncidents(orgId)).incidents
+					if (!incident) return yield* Effect.die("expected a warning incident")
+					yield* TestClock.adjust(Duration.minutes(5))
+					yield* acks.acknowledge(orgId, incident.id, { userId, name: "Dana", source: "web" })
+					state.tracesAggregateRows = errorRateRows(30)
+					yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS + 120000)
+					yield* alerts.runSchedulerTick()
+					yield* TestClock.adjust(Duration.minutes(1))
+					yield* alerts.runSchedulerTick()
+					const events = yield* acks.listEvents(orgId, incident.id)
+					assert.deepStrictEqual(
+						Arr.map(events, (event) => event.type),
+						["acknowledged", "ack_cleared"],
+					)
+					assert.isTrue(events[1]!.createdAt > events[0]!.createdAt)
+				}).pipe(Effect.provide(layer))
+			},
+		)
 
 		it.effect("reminds only the current tier after a de-escalation", () => {
 			const testDb = createTestDb(trackedDbs)

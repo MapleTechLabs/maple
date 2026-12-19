@@ -144,6 +144,49 @@ describe("runTimeseriesQuerySet", () => {
 	)
 
 	describe("previous_period comparison", () => {
+		it.effect("forgets a query's interval when a constant reuses its alias", () =>
+			Effect.gen(function* () {
+				const { executor } = makeExecutor(({ query, startTime }) => {
+					const current = startTime === WINDOW.startTime
+					const fine = query.kind === "timeseries" && query.bucketSeconds === 60
+					const buckets = current
+						? fine
+							? ["00:00", "00:01"]
+							: ["00:00"]
+						: fine
+							? ["23:58", "23:59", "00:00"]
+							: ["23:55", "00:00"]
+					return ok(
+						Arr.map(buckets, (time) =>
+							point(
+								`2026-01-${time === "00:00" || time === "00:01" ? "02" : "01"}T${time}:00.000Z`,
+								{ all: 1 },
+							),
+						),
+					)
+				})
+				const result = yield* runTimeseriesQuerySet(executor, {
+					querySet: set({
+						queries: [
+							draft({ hidden: true, stepInterval: "5m" }),
+							draft({ id: "q-2", name: "B", hidden: true, stepInterval: "1m" }),
+						],
+						formulas: [
+							{ id: "k", name: "A", expression: "42", legend: "", hidden: true },
+							{ id: "f", name: "F", expression: "A + B", legend: "" },
+						],
+						comparison: { mode: "previous_period" },
+					}),
+					startTime: WINDOW.startTime,
+					endTime: "2026-01-02 00:01:30",
+				})
+				assert.deepStrictEqual(result.rows, [
+					{ bucket: "2026-01-02T00:00:00.000Z", F: 43, "F (prev)": 43, "F (%Δ)": 0 },
+					{ bucket: "2026-01-02T00:01:00.000Z", F: 43, "F (prev)": 43, "F (%Δ)": 0 },
+				])
+			}),
+		)
+
 		it.effect("pairs formulas on the shared boundaries of different operand grids", () =>
 			Effect.gen(function* () {
 				const { executor } = makeExecutor(({ query, startTime }) => {

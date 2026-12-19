@@ -129,7 +129,7 @@ const statuses = (alerts: AlertServices, orgId: OrgId) =>
 describe("AlertsService manual resolve", () => {
 	const dana: AlertIncidentActor = { userId: asUserId("user_dana"), name: "Dana Kim", source: "web" }
 
-	for (const clock of ["fixed", "backwards"]) {
+	for (const clock of ["fixed", "backwards", "rollback before ack"]) {
 		it.effect(`records a resolve after re-acknowledgement with a ${clock} clock`, () => {
 			const testDb = createTestDb(trackedDbs)
 			const layer = Layer.merge(
@@ -144,7 +144,8 @@ describe("AlertsService manual resolve", () => {
 				const acks = yield* AlertIncidentAckService
 				const orgId = asOrgId("org_resolve_history")
 				const incident = yield* firing(alerts, orgId, asUserId("user_resolve_history"))
-				yield* acks.acknowledge(orgId, incident.id, dana)
+				if (clock === "rollback before ack") yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const ack = yield* acks.acknowledge(orgId, incident.id, dana)
 				yield* acks.unacknowledge(orgId, incident.id, dana)
 				yield* acks.acknowledge(orgId, incident.id, dana)
 				if (clock === "backwards") yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
@@ -153,6 +154,11 @@ describe("AlertsService manual resolve", () => {
 					resolved.resolvedAt !== null && resolved.resolvedAt >= incident.firstTriggeredAt,
 				)
 				const events = yield* acks.listEvents(orgId, incident.id)
+				assert.isTrue(events[0]!.createdAt >= incident.firstTriggeredAt)
+				assert.isTrue(
+					ack.incident.firstAcknowledgedAt !== null &&
+						ack.incident.firstAcknowledgedAt >= incident.firstTriggeredAt,
+				)
 				assert.deepStrictEqual(
 					Arr.map(events, (event) => event.type),
 					["acknowledged", "unacknowledged", "acknowledged", "resolved"],
@@ -368,4 +374,83 @@ describe("AlertsService manual resolve", () => {
 			assert.strictEqual(row?.status, "open")
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: recordingFetch([]) })))
 	})
+})
+
+it.effect("keeps a recovered incident open until its all-clear can be queued", () => {
+	const testDb = createTestDb(trackedDbs)
+	const state = { tracesAggregateRows: errorRateRows(10) }
+	const requests: Array<Request> = []
+	return Effect.gen(function* () {
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+		const alerts = yield* alertServices
+		const orgId = asOrgId("org_recovery_rollback")
+		yield* firing(alerts, orgId, asUserId("user_recovery"))
+		state.tracesAggregateRows = errorRateRows(0.5)
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				"alter table alert_delivery_events add constraint refuse_resolve check (event_type <> 'resolve')",
+			),
+		)
+		yield* ticks(alerts, 2)
+		assert.deepStrictEqual(yield* statuses(alerts, orgId), ["open"])
+		yield* Effect.promise(() =>
+			executeSql(testDb, "alter table alert_delivery_events drop constraint refuse_resolve"),
+		)
+		yield* ticks(alerts, 3)
+		assert.deepStrictEqual(yield* statuses(alerts, orgId), ["resolved"])
+		assert.lengthOf(
+			Arr.filter(requests, (r) => r.event === "resolve"),
+			1,
+		)
+	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: recordingFetch(requests) })))
+})
+
+it.effect("queues a manual all-clear for a destination paged during resolve preparation", () => {
+	const testDb = createTestDb(trackedDbs)
+	const state = { tracesAggregateRows: errorRateRows(10) }
+	return Effect.gen(function* () {
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+		const alerts = yield* alertServices
+		const orgId = asOrgId("org_page_during_resolve")
+		const uid = asUserId("user_page_during_resolve")
+		const incident = yield* firing(alerts, orgId, uid)
+		const extra = yield* createWebhookDestination(alerts, orgId, uid)
+		// PGlite serializes connections. Insert the concurrent page at the resolve write
+		// boundary, after payload preparation and before the outbox is written.
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`
+			create function paged_during_prepare() returns trigger language plpgsql as $$
+			begin
+				insert into alert_delivery_events
+					(id, org_id, incident_id, rule_id, destination_id, delivery_key, event_type, attempt_number,
+					 status, scheduled_at, attempted_at, payload_json, created_at, updated_at)
+				select gen_random_uuid()::text, org_id, incident_id, rule_id, TG_ARGV[0], 'late-destination',
+				       'trigger', 1, 'success', scheduled_at, now(), payload_json, now(), now()
+				  from alert_delivery_events where incident_id = new.id and event_type = 'trigger' limit 1;
+				return new;
+			end $$`,
+			),
+		)
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`create trigger new_page before update of resolved_at on alert_incidents
+                 for each row execute function paged_during_prepare('${extra.id}')`,
+			),
+		)
+		yield* alerts.resolveIncident(orgId, incident.id, { userId: uid, name: "Dana", source: "web" })
+		const counts = yield* Effect.promise(() =>
+			queryFirstRow<{ pages: number; clears: number }>(
+				testDb,
+				`select count(*) filter (where event_type='trigger')::int as pages,
+                        count(*) filter (where event_type='resolve')::int as clears
+                   from alert_delivery_events where destination_id=$1 and incident_id=$2`,
+				[extra.id, incident.id],
+			),
+		)
+		assert.deepStrictEqual(counts, { pages: 1, clears: 1 })
+	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: recordingFetch([]) })))
 })

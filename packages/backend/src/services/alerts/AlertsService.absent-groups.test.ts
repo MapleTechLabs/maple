@@ -1,3 +1,4 @@
+import type { IncidentPushEvent } from "@maple/backend/services/push/MobilePushService"
 import {
 	AlertFlowGraph,
 	AlertFlowUpsertRequest,
@@ -659,4 +660,70 @@ from alert_delivery_events where event_type = 'resolve'`,
 		)
 		assert.deepStrictEqual(queued, { count: 2, due: 2 })
 	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+})
+
+it.effect("bounds the resolution time of each group independently on a clock rollback", () => {
+	const testDb = createTestDb(trackedDbs)
+	const state = { tracesAggregateRows: [failing("payments")] }
+	return Effect.gen(function* () {
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+		const alerts = yield* alertServices
+		const orgId = asOrgId("org_independent_clocks")
+		const rule = yield* createGroupedRule(alerts, orgId, true)
+		yield* alerts.runSchedulerTick()
+		yield* tick(alerts)
+		state.tracesAggregateRows = [failing("payments"), failing("checkout")]
+		yield* ticks(alerts, 2)
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS + 120000)
+		yield* rule.edit({ environments: ["production"] })
+		const rows = yield* Effect.promise(() =>
+			testDb.pglite.query<{ group_key: string; elapsed: number }>(
+				"select group_key, extract(epoch from resolved_at - first_triggered_at)::int as elapsed from alert_incidents where rule_id = $1 order by group_key",
+				[rule.id],
+			),
+		)
+		assert.deepStrictEqual(rows.rows, [
+			{ group_key: "checkout", elapsed: 0 },
+			{ group_key: "payments", elapsed: 60 },
+		])
+	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+})
+
+it.effect("announces committed retirements even if the updated rule cannot be decoded", () => {
+	const testDb = createTestDb(trackedDbs)
+	const state = { tracesAggregateRows: [failing("payments")] }
+	const pushes: Array<IncidentPushEvent> = []
+	return Effect.gen(function* () {
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+		const alerts = yield* alertServices
+		const orgId = asOrgId("org_announce_before_read")
+		const rule = yield* createGroupedRule(alerts, orgId, true)
+		yield* alerts.runSchedulerTick()
+		yield* tick(alerts)
+		// Cause only the returned document to fail decoding, after the update commits.
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`
+create function invalid_readback() returns trigger language plpgsql as $$
+begin
+ new.destination_ids_json := '{"bad":"shape"}'::jsonb;
+ return new;
+end $$`,
+			),
+		)
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`create trigger invalid_after_write before update on alert_rules for each row execute function invalid_readback()`,
+			),
+		)
+		const error = yield* Effect.flip(rule.edit({ environments: ["production"] }))
+		assert.strictEqual(error._tag, "@maple/http/errors/AlertRuleStoredConfigInvalidError")
+		assert.deepStrictEqual(yield* incidentsOf(alerts, orgId), [["payments", "resolved", 42]])
+		assert.deepStrictEqual(
+			Arr.map(pushes, (p) => p.eventType),
+			["trigger", "resolve"],
+		)
+	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch, pushes })))
 })

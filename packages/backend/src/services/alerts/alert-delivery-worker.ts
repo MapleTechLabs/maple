@@ -762,8 +762,7 @@ export const makeAlertDeliveryWorker = (options: {
 							$.updatedAt.lte(settledBefore),
 							PG.or(
 								// `resolvedAt` is the evaluation's start, so it can precede a claim that saw the
-								// incident open. A page landed before it is the resolve's own to answer, which
-								// queues its all-clear only after committing the incident.
+								// incident open. The resolve transaction answers pages that landed before it.
 								PG.and(
 									$.i.status.neq("open"),
 									$.i.resolvedAt.lte($.updatedAt),

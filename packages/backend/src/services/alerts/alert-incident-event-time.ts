@@ -14,6 +14,7 @@ export const nextIncidentEventTime = (
 	orgId: OrgId,
 	incidentId: AlertIncidentId,
 	clock: number,
+	firstTriggeredAt: number,
 ) =>
 	Effect.gen(function* () {
 		const [last] = yield* db.run(
@@ -23,5 +24,6 @@ export const nextIncidentEventTime = (
 				.orderBy(["createdAt", "desc"])
 				.limit(1),
 		)
-		return last === undefined ? clock : Num.ReducerMax.combine(clock, Num.increment(last.createdAt))
+		const earliest = Num.max(clock, firstTriggeredAt)
+		return last === undefined ? earliest : Num.max(earliest, Num.increment(last.createdAt))
 	})

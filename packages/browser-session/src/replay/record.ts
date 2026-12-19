@@ -2,6 +2,7 @@ import { record } from "rrweb"
 import { consentRevokedAt } from "../identity/consent"
 import { BLOCK_SELECTOR } from "../privacy-markers"
 import { clearPendingChunk, PENDING_CHUNK_KEY } from "../session/pending-chunk"
+import { onceTeardown } from "../session/teardown"
 import { isReplayHalted, markActivity, markReplayHalted, nextChunkSeq } from "../session/session"
 import { isJsonObject } from "../platform/json"
 import { mayUseStorage } from "../platform/persistence"
@@ -740,8 +741,8 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 	}
 	return {
 		stop,
-		flushAndStop: async (keepalive) => {
-			if (isTerminal() || finishingAt !== undefined) return
+		flushAndStop: onceTeardown(async (_, keepalive) => {
+			if (isTerminal()) return
 			finishingAt = Date.now()
 			detach()
 			try {
@@ -749,7 +750,7 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 			} finally {
 				stop()
 			}
-		},
+		}),
 		flush,
 		getClickCount: () => clickCount,
 	}

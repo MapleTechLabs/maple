@@ -33,6 +33,7 @@ import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { currentTxid, readTxid } from "@maple/backend/platform/electric-txid"
 import { missingDestination } from "./managed-rule-write"
 import {
+	type NormalizedRule,
 	makeAlertRuleNormalizer,
 	makeAlertValidationError,
 	normalizedRuleToDocument,
@@ -45,7 +46,7 @@ import {
 import { tierConditionChanged } from "./alert-thresholds"
 import { lockOrgAlertRules, makePersistenceError } from "./alert-persistence"
 import type { AlertIncidentNotifications } from "./alert-incident-notifications"
-import { retireAlertGroups } from "./alert-stale-groups"
+import { retireAlertGroups, type RetiredIncidents } from "./alert-stale-groups"
 import { computeStaleGroupKeys, ruleStartsFresh } from "./alert-service-shared"
 import {
 	DELETED_RULE_RESOLVE_INSERT_CHUNK,
@@ -513,6 +514,11 @@ export const makeAlertRulePersistence = (options: {
 		userId: UserId,
 		existingId: AlertRuleId,
 		request: AlertRuleUpsertRequest,
+		afterCommit?: (
+			rule: NormalizedRule,
+			retired: RetiredIncidents,
+			timestamp: number,
+		) => Effect.Effect<void>,
 	) {
 		const { ruleId, txid, retired, timestamp, normalized } = yield* writeRuleRow(
 			orgId,
@@ -520,6 +526,8 @@ export const makeAlertRulePersistence = (options: {
 			existingId,
 			request,
 		)
+		// A retry cannot re-announce retired incidents, even if the response read fails.
+		if (afterCommit) yield* afterCommit({ ...normalized, id: ruleId }, retired, timestamp)
 		const row = yield* findRuleRow(orgId, ruleId)
 		if (row === undefined) {
 			return yield* new AlertPersistenceError({
@@ -530,9 +538,6 @@ export const makeAlertRulePersistence = (options: {
 		const document = yield* rowToRuleDocument(row, stateByRule.get(ruleId))
 		return {
 			document: txid === undefined ? document : new AlertRuleDocument({ ...document, txid }),
-			retired,
-			timestamp,
-			normalized: { ...normalized, id: ruleId },
 		}
 	})
 

@@ -177,6 +177,7 @@ export function startOfflineQueue(config: OfflineQueueOptions): OfflineQueue {
 	let lifecycle: "Running" | "Stopped" = "Running"
 	/** The resend in flight: a second call joins it rather than returning before it is done. */
 	let inflight: Promise<void> | undefined
+	let reconnected = false
 	const run = async (): Promise<void> => {
 		try {
 			// A reconnect can beat a queued stash to IndexedDB. Wait for writes already queued
@@ -193,17 +194,23 @@ export function startOfflineQueue(config: OfflineQueueOptions): OfflineQueue {
 			// Storage went away mid-resend; the batches stay for the next attempt.
 		}
 	}
+	const ready = () =>
+		lifecycle === "Running" &&
+		hasConsent() &&
+		(typeof navigator === "undefined" || navigator.onLine !== false)
 	const resend = (): Promise<void> => {
 		if (inflight) return inflight
-		if (
-			lifecycle === "Stopped" ||
-			!hasConsent() ||
-			(typeof navigator !== "undefined" && navigator.onLine === false)
-		)
-			return Promise.resolve()
-		inflight = run().finally(() => {
-			inflight = undefined
-		})
+		if (!ready()) return Promise.resolve()
+		inflight = (async () => {
+			try {
+				do {
+					reconnected = false
+					await run()
+				} while (reconnected && ready())
+			} finally {
+				inflight = undefined
+			}
+		})()
 		return inflight
 	}
 
@@ -223,7 +230,12 @@ export function startOfflineQueue(config: OfflineQueueOptions): OfflineQueue {
 		if (lifecycle === "Running" && body && hasConsent()) queue(() => add(signal, body, createdAt))
 	}
 
-	const onOnline = (): void => void resend()
+	const onOnline = (): void => {
+		// A reconnect can arrive after this drain's snapshot or before its failed
+		// POST has settled. Coalesce those events into another pass on the same promise.
+		if (inflight) reconnected = true
+		else void resend()
+	}
 	window.addEventListener("online", onOnline)
 	// Withdrawn consent also withdraws what was kept for later.
 	const stopConsent = onConsentChange((allowed) => {

@@ -17,13 +17,15 @@ import type { AlertIncidentNotifications, NotificationPreread } from "./alert-in
 import { selectActiveSilences } from "./alert-silence-store"
 
 type Item = {
+	readonly heldForMs: number
+	readonly payload?: PreparedIncidentDelivery["payload"] | null
 	readonly incident: AlertIncidentRow
 	readonly resolvedIncident: AlertIncidentRow
 	readonly evaluation: EvaluatedRule
 	readonly resolveRule: NormalizedRule
 }
 
-/** Use the same routing snapshot for a rule edit, a disabled sweep and a disappearing group. */
+/** Refresh routing under the incident lock for every resolution path. */
 export const makeResolveRouting = (
 	notifications: AlertIncidentNotifications,
 	orgId: OrgId,
@@ -105,7 +107,43 @@ export const makeResolveRouting = (
 			withChart,
 		).pipe(Effect.map((notification) => notification.payload))
 
-	return { readRouting, route, allClearPayload }
+	// Render the optional chart before taking locks. The transaction below reads
+	// routing again, including destinations paged while preparation was running.
+	const prepare = (item: Item, routing: Routing) =>
+		Effect.map(
+			route(item, routing, {}).owed.length > 0 ? allClearPayload(item, true) : Effect.succeed(null),
+			(payload) => ({ ...item, payload }),
+		)
+
+	const queue = Effect.fnUntraced(function* (db: MapleDb, items: Arr.NonEmptyReadonlyArray<Item>) {
+		const routing = yield* readRouting(db, items)
+		const outcomes = yield* Effect.forEach(items, (item) =>
+			Effect.gen(function* () {
+				const probe = route(item, routing, item.payload ?? {})
+				if (item.payload != null || probe.owed.length === 0) return { ...item, ...probe }
+				// A page can land during preparation. Build its all-clear without a
+				// warehouse read while holding the incident lock.
+				const payload = yield* allClearPayload(item, false).pipe(
+					Effect.mapError(
+						(cause) =>
+							new AlertPersistenceError({
+								message: "Unable to prepare an all-clear",
+								cause: cause.message,
+							}),
+					),
+				)
+				if (payload === null)
+					return yield* new AlertPersistenceError({ message: "Missing all-clear payload" })
+				return { ...item, ...route(item, routing, payload) }
+			}),
+		)
+		yield* notifications.insertIncidentDeliveries(
+			db,
+			Arr.flatMap(outcomes, (o) => o.owed),
+		)
+		return outcomes
+	})
+	return { readRouting, prepare, queue }
 }
 
 const resolveAndQueue = Effect.fnUntraced(function* (
@@ -123,20 +161,20 @@ const resolveAndQueue = Effect.fnUntraced(function* (
 		})
 	// A backwards clock must not produce a negative duration. Keep the actual
 	// clock for silence matching and scheduling so the all-clear is due now.
-	const resolvedAt = Arr.reduce(incidents, timestamp, (at, incident) =>
-		Num.max(at, incident.firstTriggeredAt),
-	)
 	yield* db.run(
 		PG.update(AlertIncidents)
-			.set({
+			.set(($) => ({
 				status: "resolved",
-				resolvedAt,
+				resolvedAt: PG.greatest(
+					$.firstTriggeredAt,
+					PG.typedValue(AlertIncidents.columns.firstTriggeredAt, timestamp),
+				),
 				holdReason: null,
 				heldSince: null,
 				silencedAt: null,
 				...clearedAcknowledgement,
 				updatedAt: timestamp,
-			})
+			}))
 			.where(($) => [
 				$.orgId.eq(orgId),
 				$.ruleId.eq(normalized.id),
@@ -151,7 +189,7 @@ const resolveAndQueue = Effect.fnUntraced(function* (
 		resolvedIncident: {
 			...incident,
 			status: "resolved",
-			resolvedAt,
+			resolvedAt: Num.max(timestamp, incident.firstTriggeredAt),
 			holdReason: null,
 			heldSince: null,
 			...clearedAcknowledgement,
@@ -159,34 +197,7 @@ const resolveAndQueue = Effect.fnUntraced(function* (
 		} satisfies AlertIncidentRow,
 		heldForMs: incident.heldSince === null ? 0 : Num.max(0, Num.subtract(timestamp, incident.heldSince)),
 	}))
-	const { readRouting, route, allClearPayload } = makeResolveRouting(notifications, orgId, timestamp)
-	const routing = yield* readRouting(db, items)
-	const outcomes = yield* Effect.forEach(items, (item) =>
-		Effect.gen(function* () {
-			const probe = route(item, routing, {})
-			if (probe.owed.length === 0) return { ...item, ...probe }
-			// Do not wait on a warehouse chart query under the rule and incident locks.
-			const payload = yield* allClearPayload(item, false).pipe(
-				Effect.mapError(
-					(cause) =>
-						new AlertPersistenceError({
-							message: "Unable to prepare a retirement all-clear",
-							cause: cause.message,
-						}),
-				),
-			)
-			if (payload === null)
-				return yield* new AlertPersistenceError({
-					message: "Missing retirement all-clear payload",
-				})
-			return { ...item, ...route(item, routing, payload) }
-		}),
-	)
-	yield* notifications.insertIncidentDeliveries(
-		db,
-		Arr.flatMap(outcomes, (outcome) => outcome.owed),
-	)
-	return outcomes
+	return yield* makeResolveRouting(notifications, orgId, timestamp).queue(db, items)
 })
 
 /**

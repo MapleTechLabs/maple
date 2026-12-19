@@ -134,6 +134,67 @@ afterEach(() => {
 })
 
 describe("startSessionLifecycle", () => {
+	it("skips the pause hook when the hidden POST shuts down capture", async () => {
+		const onPause = vi.fn()
+		const onSuspend = vi.fn()
+		const handle = start({
+			onPause,
+			onSuspend,
+			post: (row, keepalive) => {
+				posted.push({ row, keepalive })
+				if (row.status === "ended") void handle.shutdown()
+			},
+		})!
+		setVisibility("hidden")
+		await handle.shutdown()
+		expect(onSuspend).toHaveBeenCalledTimes(1)
+		expect(onPause).not.toHaveBeenCalled()
+		expect(statuses()).toEqual(["active", "ended"])
+	})
+
+	it("settles when the suspend hook directly returns the same shutdown", async () => {
+		const handle = start({ onSuspend: (): Promise<void> => handle.shutdown() })!
+		const pending = handle.shutdown()
+		expect(handle.shutdown()).toBe(pending)
+		await pending
+		expect(statuses()).toEqual(["active", "ended"])
+	})
+
+	it("does not restart heartbeats when the resume POST shuts down the session", async () => {
+		let shutdown: Promise<void> | undefined
+		const handle = start({
+			onPause: () => {},
+			post: (row, keepalive) => {
+				posted.push({ row, keepalive })
+				if (posted.length === 3) shutdown = handle!.shutdown()
+			},
+		})
+		setVisibility("hidden")
+		setVisibility("visible")
+		await shutdown
+		const count = posted.length
+		vi.advanceTimersByTime(HEARTBEAT)
+		expect(posted).toHaveLength(count)
+		expect(last().status).toBe("ended")
+	})
+
+	it("joins a shutdown from the suspend callback and propagates its outcome", async () => {
+		let nested: Promise<void> | undefined
+		const failure = new Error("suspend failed")
+		const handle = start({
+			onSuspend: () => {
+				nested = handle.shutdown()
+				return Promise.reject(failure)
+			},
+		})!
+		const first = handle.shutdown()
+		const second = handle.shutdown()
+		await expect(first).rejects.toBe(failure)
+		expect(nested).toBe(first)
+		expect(second).toBe(first)
+		expect(statuses()).toEqual(["active", "ended"])
+	})
+
 	it("posts an active row on start and heartbeats while the tab is visible", () => {
 		const handle = start()
 		expect(handle).toBeDefined()

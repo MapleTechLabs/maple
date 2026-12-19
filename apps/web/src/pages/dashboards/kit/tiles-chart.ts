@@ -35,7 +35,11 @@ import { type PlottedOverlays, plottedOverlays } from "./tile-overlay-view"
 import { frame } from "./tiles-frame"
 import { isServiceChart, serviceChart, serviceLegend } from "./tiles-service"
 import { Number as Num, Array as Arr, Option, Predicate, Record as Rec } from "effect"
-import { dataSourceEndpoint, PRODUCT_EVENTS_FUNNEL_ENDPOINT } from "@maple/widgets/dashboard"
+import {
+	dataSourceEndpoint,
+	dataSourceQuerySet,
+	PRODUCT_EVENTS_FUNNEL_ENDPOINT,
+} from "@maple/widgets/dashboard"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { chartFrameClass } from "@maple/views/kit/ChartFrame"
@@ -200,6 +204,11 @@ const withOverlays = <M>(
 		onNone: () => chart,
 		onSome: (drawn) => PlotLayers(h, chart, drawn.layers(ctx.chart)),
 	})
+
+const breakdownRowKindOf = (source: unknown) => {
+	const kind = dataSourceQuerySet(source)?.resultShape
+	return kind === "timeseries" || kind === "breakdown" ? kind : undefined
+}
 
 const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render: Render) => {
 	const display = widget.display
@@ -370,6 +379,7 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 				unit: display.unit,
 				showStepPercent: display.funnel?.showStepPercent,
 				isSingleHue: isStepFunnel(widget.dataSource),
+				rowKind: breakdownRowKindOf(widget.dataSource),
 			}
 			return display.funnel?.variant === "dropoff"
 				? FunnelDropoffChart(h, { ...common, ...inputs })
@@ -379,7 +389,13 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 			return PathsChart(h, { ...common, data, className, direction: display.paths?.direction })
 
 		case "hbar":
-			return HbarChart(h, { ...common, data, className, unit: display.unit })
+			return HbarChart(h, {
+				...common,
+				data,
+				className,
+				unit: display.unit,
+				rowKind: breakdownRowKindOf(widget.dataSource),
+			})
 	}
 }
 

@@ -9,6 +9,7 @@
  * commented at its site.
  */
 
+import { claimSeriesName } from "../series-name"
 import type { QueryRunResult, TimeseriesPoint } from "../formula-results"
 import { ENGINE_UNGROUPED_GROUP_KEY, isEngineUngroupedKey } from "../group-key"
 import { Number as Num, DateTime, Option, Array as Arr, Record as Rec, String as Str } from "effect"
@@ -102,19 +103,6 @@ export interface MergedSeries {
 	rowsByBucket: Map<string, Record<string, string | number>>
 	seriesNameByStableKey: Map<string, string>
 	seriesNames: string[]
-}
-
-// Series and metadata share the same row. Current, previous and derived columns
-// must claim distinct keys, even when a group already looks like a generated name.
-const claimSeriesName = (used: Set<string>, base: string): string => {
-	let name = base
-	let suffix = 2
-	while (name === "bucket" || name === "partial" || name === "__proto__" || used.has(name)) {
-		name = `${base} (${suffix})`
-		suffix = Num.increment(suffix)
-	}
-	used.add(name)
-	return name
 }
 
 /**

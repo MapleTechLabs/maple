@@ -1,13 +1,56 @@
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { bucketBarSeries, hoistedBarSeries } from "../bar-chart"
+import { init } from "../chart"
+import { pieViewModel } from "../pie-chart"
 import { cellsOf, visibleSeries } from "../definitions/bar"
 import { hbarBars } from "../hbar-chart"
+import { funnelStages } from "../funnel-stages"
+import { toSteps } from "../funnel-dropoff-steps"
 import { normaliseRows, scaleRates, seriesDefinitionsOf } from "../timeseries"
 import { pickValueField, toBreakdownRows } from "./breakdown-rows"
 import { bucketTimeseries } from "./bucket-series"
 
 describe("chart series labels", () => {
+	it("uses an explicit timeseries shape when the group names are name and value", () => {
+		const rows = [
+			{ bucket: "T", name: 1, value: 3 },
+			{ bucket: "U", name: 2, value: 4 },
+		]
+		const expected = [
+			{ name: "value", value: 7 },
+			{ name: "name", value: 3 },
+		]
+		expect(hbarBars(rows, "timeseries")).toMatchObject(expected)
+		expect(funnelStages(rows, "timeseries").stages).toMatchObject(expected)
+		expect(toSteps(rows, "value", "timeseries").steps).toMatchObject(expected)
+		expect(hbarBars(rows)).toMatchObject([
+			{ name: "2", value: 4 },
+			{ name: "1", value: 3 },
+		])
+	})
+
+	it("assigns the folded pie slice a distinct identity and mutes only the aggregate", () => {
+		const { spec, legendState } = pieViewModel(init(), {
+			chartId: "test",
+			data: [
+				{ name: "Other", value: 40 },
+				{ name: "Other (2)", value: 30 },
+				...Arr.map(Arr.range(1, 11), (value) => ({ name: `group${value}`, value })),
+			],
+			theme: { "--muted-foreground": "#888888" },
+		})
+		expect(new Set(Arr.map(legendState.series, (entry) => entry.key)).size).toBe(12)
+		expect(spec.rows[0]).toMatchObject({ name: "Other", value: 40 })
+		expect(spec.rows[0]?.color).not.toBe("#888888")
+		expect(spec.rows.at(-1)).toMatchObject({
+			name: "Other (3)",
+			value: 3,
+			color: "#888888",
+			collapsedCount: 2,
+		})
+	})
+
 	it("keeps undefined formulas absent and actual zeros present through rate scaling and bar layout", () => {
 		const data = [
 			{ bucket: "2026-01-01T00:00:00Z", A: 60, F: 30 },

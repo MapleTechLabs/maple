@@ -466,14 +466,21 @@ export function buildFormulaResults(
 		const eligibleBuckets =
 			referencedBucketMaps.length === 0 ? allBuckets : listIntersectedBuckets(referencedBucketMaps)
 
-		const eligibleBucketSet = new Set(eligibleBuckets)
-		const missingOperandBuckets =
-			referencedBucketMaps.length === 0
+		// In chart mode the empty points distinguish missing readings from
+		// timestamps that only a finer-grained operand was scheduled to report.
+		const operands =
+			grids === undefined
 				? []
 				: Arr.filter(
-						listUnionBuckets(referencedBucketMaps),
-						(bucket) => !eligibleBucketSet.has(bucket),
+						Arr.map(compiled.identifiers, (id) => grids.get(id)),
+						(grid): grid is Set<string> => grid !== undefined,
 					)
+		const sharedGrid = operands.length === 0 ? undefined : listIntersectedBuckets(operands)
+		const eligibleBucketSet = new Set(eligibleBuckets)
+		const missingOperandBuckets = Arr.filter(
+			sharedGrid ?? listUnionBuckets(referencedBucketMaps),
+			(bucket) => !eligibleBucketSet.has(bucket),
+		)
 
 		const warnings: string[] = []
 		if (missingOperandBuckets.length > 0) {
@@ -582,11 +589,7 @@ export function buildFormulaResults(
 		// empty points out of the evaluator and inspector's numeric inputs.
 		let points = data
 		if (grids !== undefined) {
-			const operands = Arr.filter(
-				Arr.map(compiled.identifiers, (id) => grids.get(id)),
-				(grid): grid is Set<string> => grid !== undefined,
-			)
-			const buckets = operands.length === 0 ? allBuckets : listIntersectedBuckets(operands)
+			const buckets = sharedGrid ?? allBuckets
 			grids.set(alias, new Set(buckets))
 			if (buckets.length > data.length) {
 				const byBucket = new Map(Arr.map(data, (point) => [point.bucket, point] as const))

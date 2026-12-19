@@ -6,6 +6,7 @@
 // are for. Keeping one driver is what stops the two SDKs (and the recorded and
 // unrecorded paths within one SDK) from disagreeing about which sessions exist.
 import { browserDocument } from "../platform/browser-globals"
+import { onceTeardown } from "./teardown"
 import { getActiveSink } from "../events/events-sink"
 import type { ResolvedIdentity } from "../identity/identity"
 import { buildSessionMetaRow } from "../events/meta-row"
@@ -283,18 +284,25 @@ export function startSessionLifecycle(
 		post("active", false)
 	}
 
-	const enterRunning = (): void =>
+	// A synchronous POST hook can shut down the session. Arm each timer before
+	// posting so shutdown can disarm it and leave the session stopped.
+	const enterRunning = (): void => {
 		enter({ _tag: "Running", heartbeat: setInterval(heartbeatTick, HEARTBEAT_INTERVAL_MS) })
+		post("active", false)
+	}
 
 	/** Post `ended` and keep capture until the session would have gone idle, so a hidden tab does not record for long. */
-	const enterPaused = (): void => {
-		post("ended", true)
+	const enterPaused = (): boolean => {
 		const idleIn = liveRecord().lastActivityAt + IDLE_TIMEOUT_MS - Date.now()
 		const pauseTimer = setTimeout(
 			() => void endRun({ flush: true, keepalive: false }),
 			Math.max(0, idleIn) + 1_000,
 		)
-		enter({ _tag: "Paused", pauseTimer })
+		const paused = { _tag: "Paused", pauseTimer } as const
+		enter(paused)
+		post("ended", true)
+		// A synchronous POST hook may have resumed or shut down this run.
+		return state === paused
 	}
 
 	const startRun = (): void => {
@@ -305,13 +313,11 @@ export function startSessionLifecycle(
 		adoptReplayDecision(record.id, isRecorded(), hooks.buffered?.())
 		rebaseCounts(record)
 		hooks.onStart?.(record)
+		if (state._tag !== "Idle") return
 		// A run started in a hidden tab (a background span rotating the session)
 		// gets no visibilitychange until shown, so it starts paused, as a hide would leave it.
 		if (isHidden()) enterPaused()
-		else {
-			post("active", false)
-			enterRunning()
-		}
+		else enterRunning()
 	}
 
 	const endRun = (
@@ -324,17 +330,6 @@ export function startSessionLifecycle(
 		enter(next)
 		if (suspend.flush) post("ended", suspend.keepalive, alreadyEnded)
 		return hooks.onSuspend?.(suspend)
-	}
-
-	const pauseRun = (onPause: NonNullable<SessionLifecycleHooks["onPause"]>): void => {
-		if (state._tag !== "Running") return
-		enterPaused()
-		void onPause({ keepalive: true })
-	}
-
-	const resumeRun = (): void => {
-		post("active", false)
-		enterRunning()
 	}
 
 	const stopRotationListener = onSessionRotate((previous, next) => {
@@ -355,8 +350,9 @@ export function startSessionLifecycle(
 		const doc = browserDocument()
 		if (!doc) return
 		if (doc.visibilityState === "hidden") {
-			if (hooks.onPause) pauseRun(hooks.onPause)
-			else void endRun({ flush: true, keepalive: true })
+			const pause = hooks.onPause
+			if (!pause) void endRun({ flush: true, keepalive: true })
+			else if (state._tag === "Running" && enterPaused()) void pause({ keepalive: true })
 			return
 		}
 		// Back in view. The session may have gone idle while hidden — resolving it
@@ -366,7 +362,7 @@ export function startSessionLifecycle(
 			getSession()
 			return
 		}
-		if (state._tag === "Paused") resumeRun()
+		if (state._tag === "Paused") enterRunning()
 		else startRun()
 	}
 
@@ -398,15 +394,15 @@ export function startSessionLifecycle(
 			if (state._tag === "Running") post("active", false)
 			else if (state._tag === "Paused") post("ended", false)
 		},
-		shutdown: async (shutdownOptions) => {
-			if (state._tag === "Stopped") return
+		shutdown: onceTeardown(async (pending, shutdownOptions) => {
 			stopRotationListener()
 			visibilityTarget?.removeEventListener("visibilitychange", onVisibilityChange)
 			pageHideTarget?.removeEventListener("pagehide", onPageHide)
 			const flush = shutdownOptions?.flush ?? true
 			const ending = endRun({ flush, keepalive: flush }, { _tag: "Stopped" })
 			enter({ _tag: "Stopped" })
-			await ending
-		},
+			// A suspend hook can return shutdown() itself. Only wait for independent work.
+			if (ending !== pending) await ending
+		}),
 	}
 }

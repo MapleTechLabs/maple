@@ -31,7 +31,7 @@ export { type HbarChartInputs, hbarBars } from "../../charts/hbar-chart"
 
 export const HbarChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & HbarChartInputs) => {
 	const { model, onMessage } = options
-	const bars = hbarBars(options.data)
+	const bars = hbarBars(options.data, options.rowKind)
 	if (bars.length === 0) return ChartNoData(h, { className: options.className })
 	const { truncated, hiddenCount, rowH, barH } = hbarLayout(bars.length, model.containerHeight)
 	const hover = Option.getOrNull(model.activeKey)

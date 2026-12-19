@@ -73,4 +73,19 @@ describe("formula evaluation", () => {
 			{ bucket: "U" },
 		])
 	})
+
+	it("warns only about missing readings on the common operand grid", () => {
+		const a = query("A", 6, 6)
+		const b = query("B", 2, 2)
+		a.data.push({ bucket: "V", series: {} })
+		b.data.push({ bucket: "V", series: {} }, { bucket: "W", series: { all: 2 } })
+		const [result] = buildFormulaResults(
+			[{ id: "f", name: "F", legend: "", expression: "A / B" }],
+			[a, b],
+			{ includeEmptyBuckets: true },
+		)
+		expect(result?.warnings).toEqual([
+			"Skipped 1 bucket due to missing values for formula operands (bucket: V)",
+		])
+	})
 })

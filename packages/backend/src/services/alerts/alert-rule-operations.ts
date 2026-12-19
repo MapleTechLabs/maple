@@ -160,13 +160,14 @@ export const makeAlertRuleOperations = (options: {
 		if (isManagedSignalType(oldRow.signalType)) {
 			return yield* makeValidationError(managedRuleMessage(oldRow.signalType))
 		}
-		const {
-			document: result,
-			retired,
-			timestamp,
-			normalized,
-		} = yield* upsertRuleRow(orgId, userId, ruleId, request)
-		yield* announceRetiredIncidents(orgId, normalized, retired, timestamp, null)
+		const { document: result } = yield* upsertRuleRow(
+			orgId,
+			userId,
+			ruleId,
+			request,
+			(normalized, retired, timestamp) =>
+				announceRetiredIncidents(orgId, normalized, retired, timestamp, null),
+		)
 		return result
 	})
 

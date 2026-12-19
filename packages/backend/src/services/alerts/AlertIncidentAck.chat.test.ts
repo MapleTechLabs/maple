@@ -185,3 +185,38 @@ describe("redrawing the chat card an ack was clicked on", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 })
+
+it.effect("a failed late-page ack cannot absorb a user re-ack at the same millisecond", () => {
+	const testDb = createTestDb(createdDbs)
+	return Effect.gen(function* () {
+		yield* seed(testDb)
+		const acks = yield* AlertIncidentAckService
+		const start = 1_800_000_000_000
+		yield* TestClock.setTime(start)
+		yield* acks.acknowledge(ORG, INCIDENT, sam)
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`
+insert into alert_delivery_events
+(id, org_id, incident_id, rule_id, destination_id, delivery_key, event_type, attempt_number,
+status, scheduled_at, attempted_at, payload_json, created_at, updated_at)
+select gen_random_uuid()::text, org_id, incident_id, rule_id, destination_id, $1, 'acknowledge', 1,
+'failed', scheduled_at, scheduled_at, payload_json, created_at, updated_at
+from alert_delivery_events where destination_id=$2 and event_type='acknowledge'`,
+				[`${INCIDENT}:${PD_PRIOR}:acknowledge:${start + 2}`, PD_PRIOR],
+			),
+		)
+		yield* acks.unacknowledge(ORG, INCIDENT, sam)
+		yield* acks.acknowledge(ORG, INCIDENT, sam)
+		const counts = yield* Effect.promise(() =>
+			queryFirstRow<{ queued: number; failed: number }>(
+				testDb,
+				`select count(*) filter(where status='queued')::int as queued, count(*) filter(where status='failed')::int as failed
+from alert_delivery_events where destination_id=$1 and event_type='acknowledge'`,
+				[PD_PRIOR],
+			),
+		)
+		assert.deepStrictEqual(counts, { queued: 2, failed: 1 })
+	}).pipe(Effect.provide(makeLayer(testDb)))
+})

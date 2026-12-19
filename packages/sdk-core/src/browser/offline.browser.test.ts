@@ -47,6 +47,34 @@ afterEach(() => {
 
 describe("offline queue", () => {
 	it.each([true, false])(
+		"honors a reconnect during an active POST with Web Locks available = %s",
+		async (locks) => {
+			if (!locks) vi.stubGlobal("navigator", { onLine: true })
+			let answer = () => {}
+			const post = vi
+				.fn()
+				.mockImplementationOnce(
+					() => new Promise<Response>((resolve) => (answer = () => resolve(new Response(null)))),
+				)
+				.mockResolvedValue(new Response(null))
+			vi.stubGlobal("fetch", post)
+			const queue = startOfflineQueue(CONFIG)
+			stop = queue.stop
+			await queue.resend()
+			queue.stash("traces", body("first"))
+			const active = queue.resend()
+			await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+			queue.stash("logs", body("later"))
+			window.dispatchEvent(new Event("online"))
+			expect(queue.resend()).toBe(active)
+			answer()
+			await active
+			expect(post).toHaveBeenCalledTimes(2)
+			expect(await storedCount()).toBe(0)
+		},
+	)
+
+	it.each([true, false])(
 		"drains both pending stashes on reconnect with Web Locks available = %s",
 		async (locks) => {
 			if (!locks) vi.stubGlobal("navigator", { onLine: true })

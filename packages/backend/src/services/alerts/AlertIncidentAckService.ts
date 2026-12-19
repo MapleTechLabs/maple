@@ -205,7 +205,13 @@ export class AlertIncidentAckService extends Context.Service<
 							}
 
 							const clock = yield* runtime.now
-							const eventTime = yield* nextIncidentEventTime(db, orgId, incidentId, clock)
+							const eventTime = yield* nextIncidentEventTime(
+								db,
+								orgId,
+								incidentId,
+								clock,
+								current.firstTriggeredAt,
+							)
 							const [updated] = yield* db.run(
 								PG.update(AlertIncidents)
 									.set(

@@ -6,6 +6,8 @@ import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effec
 // Both cases used to be handled inside the funnel only; the horizontal bar chart
 // needs exactly the same treatment, so it lives here rather than being copied.
 
+export type BreakdownRowKind = "timeseries" | "breakdown"
+
 export interface BreakdownRow {
 	name: string
 	/** True when the source row had no usable label. */
@@ -52,15 +54,18 @@ export function pickValueField(rows: ReadonlyArray<Record<string, unknown>>): st
 export function toBreakdownRows(
 	source: ReadonlyArray<Record<string, unknown>>,
 	valueField: string,
+	rowKind?: BreakdownRowKind,
 ): BreakdownRow[] {
 	const first = source[0]
-	// A numeric "name" can itself be a series. An explicit {name, value}
-	// category takes precedence, even when SQL also selected a bucket.
+	// A typed query may produce two series literally called name and value.
+	// Use row shape only for callers without a result contract, including SQL.
 	const isTimeseriesData =
-		first != null &&
-		"bucket" in first &&
-		!isBucketedCategory(first) &&
-		(!("name" in first) || typeof first.name === "number")
+		rowKind === "timeseries" ||
+		(rowKind === undefined &&
+			first != null &&
+			"bucket" in first &&
+			!isBucketedCategory(first) &&
+			(!("name" in first) || typeof first.name === "number"))
 	if (isTimeseriesData) {
 		const totals = new Map<string, number>()
 		for (const row of source) {
