@@ -1,5 +1,6 @@
 import type { V2SmartAlertsShadow, V2SmartAlertsShadowDecision } from "@maple/domain/http/v2"
 import type { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
+import { formatDuration, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { Array as Arr, Number as Num, String as Str } from "effect"
 
 // What each Smart Alerts decision and status is called, and how its badge is toned.
@@ -126,3 +127,34 @@ export const uniqueDecisions = (
  * so underscores read as spaces and the first letter is capitalised.
  */
 export const reasonText = (reason: string): string => Str.capitalize(Str.replaceAll("_", " ")(reason))
+
+/** Keep the policy reason visible even when the candidate was held. */
+export const evidenceText = (e: NonNullable<V2SmartAlertsShadowDecision["evidence"]>): string => {
+	const format = (value: number) => {
+		switch (e.unit) {
+			case "ms":
+				return formatDuration(value)
+			case "ratio":
+				return formatPercent(value)
+			case "per_minute":
+				return `${formatNumber(value)}/min`
+			case "count":
+				return formatNumber(value)
+		}
+	}
+	return Arr.join(
+		Arr.filter(
+			[
+				`${Str.capitalize(e.metric)} ${format(e.value)}`,
+				e.baseline === undefined ? "" : `baseline ${format(e.baseline)}`,
+				e.target ?? "",
+				e.window_minutes === undefined ? "" : `${e.window_minutes}m`,
+				e.sample_count === undefined
+					? ""
+					: `${formatNumber(e.sample_count)} ${e.sample_count === 1 ? "sample" : "samples"}`,
+			],
+			Str.isNonEmpty,
+		),
+		" · ",
+	)
+}

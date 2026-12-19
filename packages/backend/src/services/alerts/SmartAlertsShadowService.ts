@@ -68,6 +68,8 @@ export interface SmartAlertsShadowDecision {
 	readonly decision: SmartAlertsShadowDecisionKind
 	readonly service: string
 	readonly reason: string
+	readonly evidence: SmartAlertsEvidence | null
+	readonly version: string
 	readonly recordedAtMs: number
 	/** When it reached the org's destinations; null while unsent. */
 	readonly notifiedAtMs: number | null
@@ -184,6 +186,8 @@ const toDecision = (row: SmartAlertsShadowDecisionRow): SmartAlertsShadowDecisio
 	decision: decodeDecision(row.decision),
 	service: row.service,
 	reason: row.reason,
+	evidence: row.evidenceJson,
+	version: row.version,
 	recordedAtMs: row.recordedAt,
 	notifiedAtMs: row.notifiedAt,
 })

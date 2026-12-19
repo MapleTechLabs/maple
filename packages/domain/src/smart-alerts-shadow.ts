@@ -43,6 +43,9 @@ export const SmartAlertsEvidence = Schema.Struct({
 			Schema.isLessThanOrEqualTo(1440),
 		),
 	),
+	/** Candidate signal before the warning policy applied a hold. */
+	signal: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z0-9_]{1,60}$/))),
+	sampleCount: Schema.optionalKey(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1))),
 	/** The span or endpoint that moved most, e.g. `GET /sync`. */
 	target: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))),
 })

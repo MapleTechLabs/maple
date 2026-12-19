@@ -276,6 +276,8 @@ describe("internal shadow aggregates", () => {
 				unit: "ms",
 				baseline: 560,
 				windowMinutes: 5,
+				signal: "latency",
+				sampleCount: 32,
 			}
 			const withEvidence = {
 				...report,
@@ -295,6 +297,8 @@ describe("internal shadow aggregates", () => {
 				{ ...evidence, unit: "seconds" },
 				{ ...evidence, value: "1840" },
 				{ ...evidence, extra: true },
+				{ ...evidence, sampleCount: 0 },
+				{ ...evidence, signal: "bad signal" },
 				null,
 			]) {
 				const body = { ...report, events: [[end - 60, "warn", "maple-vcs-sync", "latency", bad]] }
