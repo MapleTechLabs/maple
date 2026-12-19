@@ -4859,11 +4859,11 @@ SELECT
         ORDER BY lastSeen DESC, hostName ASC
         FORMAT JSON
 
--- builder:infra:listNodesQuery:default  [34e90265]
+-- builder:infra:listNodesQuery:default  [7625cc67]
 SELECT
           arrayElement(infra_points.ResourceAttributes, 'k8s.node.name') AS nodeName,
           anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.node.uid'), arrayElement(infra_points.ResourceAttributes, 'k8s.node.uid') != '') AS nodeUid,
-          anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.cluster.name'), arrayElement(infra_points.ResourceAttributes, 'k8s.cluster.name') != '') AS clusterName,
+          arrayElement(infra_points.ResourceAttributes, 'k8s.cluster.name') AS clusterName,
           anyIf(coalesce(nullIf(arrayElement(infra_points.ResourceAttributes, 'deployment.environment.name'), ''), arrayElement(infra_points.ResourceAttributes, 'deployment.environment')), coalesce(nullIf(arrayElement(infra_points.ResourceAttributes, 'deployment.environment.name'), ''), arrayElement(infra_points.ResourceAttributes, 'deployment.environment')) != '') AS environment,
           anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version'), arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version') != '') AS kubeletVersion,
           max(infra_points.TimeUnix) AS lastSeen,
@@ -4901,9 +4901,9 @@ SELECT
           AND metrics_gauge.ResourceAttributes['k8s.node.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = ''
 ) AS infra_points
-        GROUP BY nodeName
+        GROUP BY nodeName, clusterName
         HAVING countIf(infra_points.MetricName = 'k8s.node.cpu.usage') > 0
-        ORDER BY lastSeen DESC
+        ORDER BY lastSeen DESC, clusterName ASC, nodeName ASC
         LIMIT 200
         OFFSET 0
         FORMAT JSON
@@ -5726,9 +5726,10 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:nodeDetailSummaryQuery:default  [97dd6c67]
+-- builder:infra:nodeDetailSummaryQuery:default  [6236c7e8]
 SELECT
           arrayElement(infra_points.ResourceAttributes, 'k8s.node.name') AS nodeName,
+          arrayElement(infra_points.ResourceAttributes, 'k8s.cluster.name') AS clusterName,
           anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.node.uid'), arrayElement(infra_points.ResourceAttributes, 'k8s.node.uid') != '') AS nodeUid,
           anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version'), arrayElement(infra_points.ResourceAttributes, 'k8s.kubelet.version') != '') AS kubeletVersion,
           anyIf(coalesce(nullIf(arrayElement(infra_points.ResourceAttributes, 'container.runtime.name'), ''), arrayElement(infra_points.ResourceAttributes, 'container.runtime')), coalesce(nullIf(arrayElement(infra_points.ResourceAttributes, 'container.runtime.name'), ''), arrayElement(infra_points.ResourceAttributes, 'container.runtime')) != '') AS containerRuntime,
@@ -5771,13 +5772,14 @@ SELECT
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = ''
           AND metrics_gauge.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
 ) AS infra_points
-        GROUP BY nodeName
+        GROUP BY nodeName, clusterName
+        ORDER BY lastSeen DESC
         FORMAT JSON
 
--- builder:infra:nodeFacetsQuery:default  [0dff8530]
+-- builder:infra:nodeFacetsQuery:default  [907adc9c]
 SELECT
           metrics_gauge.ResourceAttributes['k8s.node.name'] AS name,
-          uniq(metrics_gauge.ResourceAttributes['k8s.node.name']) AS count,
+          uniq(tuple(metrics_gauge.ResourceAttributes['k8s.cluster.name'], metrics_gauge.ResourceAttributes['k8s.node.name'])) AS count,
           'node' AS facetType
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
@@ -5793,7 +5795,7 @@ SELECT
 UNION ALL
 SELECT
           metrics_gauge.ResourceAttributes['k8s.cluster.name'] AS name,
-          uniq(metrics_gauge.ResourceAttributes['k8s.node.name']) AS count,
+          uniq(tuple(metrics_gauge.ResourceAttributes['k8s.cluster.name'], metrics_gauge.ResourceAttributes['k8s.node.name'])) AS count,
           'cluster' AS facetType
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
@@ -5809,7 +5811,7 @@ SELECT
 UNION ALL
 SELECT
           coalesce(nullIf(metrics_gauge.ResourceAttributes['deployment.environment.name'], ''), metrics_gauge.ResourceAttributes['deployment.environment']) AS name,
-          uniq(metrics_gauge.ResourceAttributes['k8s.node.name']) AS count,
+          uniq(tuple(metrics_gauge.ResourceAttributes['k8s.cluster.name'], metrics_gauge.ResourceAttributes['k8s.node.name'])) AS count,
           'environment' AS facetType
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
@@ -5902,11 +5904,12 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:infra:podDetailSummaryQuery:default  [8108ef55]
+-- builder:infra:podDetailSummaryQuery:default  [8cdd3028]
 SELECT
           arrayElement(pod_partials.Resource, 'k8s.pod.name') AS podName,
           any(arrayElement(pod_partials.Resource, 'k8s.namespace.name')) AS namespace,
           any(arrayElement(pod_partials.Resource, 'k8s.node.name')) AS nodeName,
+          any(arrayElement(pod_partials.Resource, 'k8s.cluster.name')) AS clusterName,
           any(arrayElement(pod_partials.Resource, 'k8s.deployment.name')) AS deploymentName,
           any(arrayElement(pod_partials.Resource, 'k8s.statefulset.name')) AS statefulsetName,
           any(arrayElement(pod_partials.Resource, 'k8s.daemonset.name')) AS daemonsetName,
@@ -6009,11 +6012,12 @@ SELECT
         GROUP BY podName
         FORMAT JSON
 
--- builder:infra:podDetailSummaryQuery:rawTier  [5dde2589]
+-- builder:infra:podDetailSummaryQuery:rawTier  [14ceb548]
 SELECT
           arrayElement(pod_partials.Resource, 'k8s.pod.name') AS podName,
           any(arrayElement(pod_partials.Resource, 'k8s.namespace.name')) AS namespace,
           any(arrayElement(pod_partials.Resource, 'k8s.node.name')) AS nodeName,
+          any(arrayElement(pod_partials.Resource, 'k8s.cluster.name')) AS clusterName,
           any(arrayElement(pod_partials.Resource, 'k8s.deployment.name')) AS deploymentName,
           any(arrayElement(pod_partials.Resource, 'k8s.statefulset.name')) AS statefulsetName,
           any(arrayElement(pod_partials.Resource, 'k8s.daemonset.name')) AS daemonsetName,

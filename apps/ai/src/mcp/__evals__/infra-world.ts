@@ -783,7 +783,10 @@ export const infraFixtureRules = (): FixtureRule[] => [
 			Arr.map(
 				Arr.filter(
 					NODES,
-					(n) => matches(sql, "k8s.node.name", n.nodeName) && searched(sql, n.nodeName),
+					(n) =>
+						matches(sql, "k8s.node.name", n.nodeName) &&
+						matches(sql, "k8s.cluster.name", INFRA_WORLD.cluster) &&
+						searched(sql, n.nodeName),
 				),
 				(n) => ({
 					...n,
@@ -897,6 +900,7 @@ export const infraFixtureRules = (): FixtureRule[] => [
 			const metric = metricOf(sql)
 			if (Str.startsWith("k8s.pod.")(metric)) return podSeries(sql)
 			if (metric === "k8s.node.cpu.usage") {
+				if (!matches(sql, "k8s.cluster.name", INFRA_WORLD.cluster)) return []
 				return Option.match(
 					Arr.findFirst(NODES, (n) => n.nodeName === filterValues(sql, "k8s.node.name")?.[0]),
 					{ onNone: () => [], onSome: (node) => series(sql, nodeCpu(node.nodeName)) },

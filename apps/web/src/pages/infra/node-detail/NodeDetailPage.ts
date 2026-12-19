@@ -5,7 +5,7 @@ import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
-import { Array as Arr, Predicate, Schema } from "effect"
+import { Array as Arr, Option, Predicate, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { bucketSecondsForRange } from "../kit/constants"
 import { zoomSearchPatch } from "../../../kit/chart-zoom"
@@ -21,7 +21,7 @@ import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadInstallIngestKey, RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
 import { ListInfraPods, NodeMetric, ReadNodeSeries, ReadNodeSummary } from "../../../queries/kubernetes"
-import { effectiveTimeSearch } from "../kit/DetailPivots"
+import { ClickableHeroChip, effectiveTimeSearch } from "../kit/DetailPivots"
 import { InstallModal } from "../kit/InstallModal"
 import {
 	FrameControls,
@@ -60,8 +60,23 @@ export const CompleteNodeReloadSpin = reloadSpin("infra-node/CompleteReloadSpin"
 	Msg.CompletedReloadSpin({ version }),
 )
 
-/** The pods on this node: `listPods` with `nodeNames: [nodeName]`, limit 200. */
+/** The pods on this node: `listPods` with `nodeNames: [nodeName]` (+ `clusters` when scoped), limit 200. */
 const NODE_PODS_LIMIT = 200
+
+const scopeOf = (props: NodeDetailProps) => ({
+	nodeName: props.nodeName,
+	clusterName: props.search.cluster,
+})
+
+const resolvedClusterOf = (
+	props: NodeDetailProps,
+	summary: AsyncResult.AsyncResult<{ readonly clusterName?: string | undefined } | null, unknown>,
+): Option.Option<string | undefined> =>
+	props.search.cluster !== undefined
+		? Option.some(props.search.cluster)
+		: AsyncResult.isInitial(summary)
+			? Option.none()
+			: Option.some(AsyncResult.isSuccess(summary) ? summary.value?.clusterName : undefined)
 
 const seriesArgs = (
 	props: NodeDetailProps,
@@ -69,12 +84,15 @@ const seriesArgs = (
 		{ readonly window: Readonly<{ startTime: string; endTime: string }> },
 		unknown
 	>,
+	summary: AsyncResult.AsyncResult<{ readonly clusterName?: string | undefined } | null, unknown>,
 	metric: NodeMetric,
-) =>
-	AsyncResult.isSuccess(window)
+) => {
+	const cluster = resolvedClusterOf(props, summary)
+	return AsyncResult.isSuccess(window) && Option.isSome(cluster)
 		? {
 				orgId: props.context.orgId,
 				nodeName: props.nodeName,
+				clusterName: cluster.value,
 				metric,
 				...window.value.window,
 				bucketSeconds: bucketSecondsForRange(
@@ -83,6 +101,7 @@ const seriesArgs = (
 				),
 			}
 		: undefined
+}
 
 const NodeDetailDef = Html.component({
 	name: "NodeDetailPage",
@@ -97,42 +116,57 @@ const NodeDetailDef = Html.component({
 		},
 		summary: {
 			query: ReadNodeSummary,
+			dropPrevious: true,
 			args: ({ props, queries }) =>
 				AsyncResult.isSuccess(queries.window)
-					? { orgId: props.context.orgId, nodeName: props.nodeName, ...queries.window.value.window }
+					? { orgId: props.context.orgId, ...scopeOf(props), ...queries.window.value.window }
 					: undefined,
 		},
 		pods: {
 			query: ListInfraPods,
-			args: ({ props, queries }) =>
-				AsyncResult.isSuccess(queries.window)
+			dropPrevious: true,
+			args: ({ props, queries }) => {
+				const cluster = resolvedClusterOf(props, queries.summary)
+				return AsyncResult.isSuccess(queries.window) && Option.isSome(cluster)
 					? {
 							orgId: props.context.orgId,
 							nodeNames: [props.nodeName],
+							...Option.match(Option.fromUndefinedOr(cluster.value), {
+								onNone: () => undefined,
+								onSome: (resolved) => ({ clusters: [resolved] }),
+							}),
 							...queries.window.value.window,
 							limit: NODE_PODS_LIMIT,
 						}
-					: undefined,
+					: undefined
+			},
 		},
 		cpu_utilization: {
 			query: ReadNodeSeries,
-			args: ({ props, queries }) => seriesArgs(props, queries.window, "cpu_utilization"),
+			dropPrevious: true,
+			args: ({ props, queries }) =>
+				seriesArgs(props, queries.window, queries.summary, "cpu_utilization"),
 		},
 		memory_utilization: {
 			query: ReadNodeSeries,
-			args: ({ props, queries }) => seriesArgs(props, queries.window, "memory_utilization"),
+			dropPrevious: true,
+			args: ({ props, queries }) =>
+				seriesArgs(props, queries.window, queries.summary, "memory_utilization"),
 		},
 		cpu_usage: {
 			query: ReadNodeSeries,
-			args: ({ props, queries }) => seriesArgs(props, queries.window, "cpu_usage"),
+			dropPrevious: true,
+			args: ({ props, queries }) => seriesArgs(props, queries.window, queries.summary, "cpu_usage"),
 		},
 		memory_usage: {
 			query: ReadNodeSeries,
-			args: ({ props, queries }) => seriesArgs(props, queries.window, "memory_usage"),
+			dropPrevious: true,
+			args: ({ props, queries }) => seriesArgs(props, queries.window, queries.summary, "memory_usage"),
 		},
 		uptime: {
 			query: ReadNodeSeries,
-			args: ({ props, queries }) => seriesArgs(props, queries.window, "uptime"),
+			dropPrevious: true,
+			args: ({ props, queries }) => seriesArgs(props, queries.window, queries.summary, "uptime"),
 		},
 		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },
 		themeColors: { query: ReadThemeColors, args: () => ({ tokens: INFRA_CHART_TOKENS }) },
@@ -183,26 +217,31 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 		const queries = h.queries
 		const summary = valueOf(queries.summary)
 		const window = windowOf(queries.window)
+		const cluster = search.cluster ?? summary?.clusterName
 		const hero = PageHeroParts(h, {
 			kind: "Node",
 			title: props.nodeName,
 			mono: true,
 			description:
 				"Usage from the kubelet stats receiver, allocatable capacity from the cluster receiver.",
-			meta:
-				summary === null
-					? undefined
-					: Arr.filter(
-							[
-								summary.kubeletVersion
-									? HeroChip(h, ["kubelet ", summary.kubeletVersion])
-									: null,
-								summary.containerRuntime
-									? HeroChip(h, ["runtime ", summary.containerRuntime])
-									: null,
-							],
-							Predicate.isNotNull,
-						),
+			meta: Arr.filter(
+				[
+					cluster
+						? ClickableHeroChip(
+								h,
+								["cluster ", cluster],
+								hrefOf(
+									AppRoute.InfraKubernetesNodes({
+										search: { ...timeSearch, clusters: [cluster] },
+									}),
+								),
+							)
+						: null,
+					summary?.kubeletVersion ? HeroChip(h, ["kubelet ", summary.kubeletVersion]) : null,
+					summary?.containerRuntime ? HeroChip(h, ["runtime ", summary.containerRuntime]) : null,
+				],
+				Predicate.isNotNull,
+			),
 		})
 		const isChartReady = AsyncResult.isSuccess(queries.chartRuntime)
 		return h.div.class("contents").children(
@@ -221,6 +260,7 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 					}),
 					rightPanel: RightPanel(h, {
 						nodeName: props.nodeName,
+						cluster,
 						summary: queries.summary,
 						timeSearch,
 					}),
@@ -231,6 +271,7 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 						SummaryArea(h, queries.summary),
 						MetricsArea(h, {
 							nodeName: props.nodeName,
+							cluster,
 							timeSearch,
 							summary,
 							series: {

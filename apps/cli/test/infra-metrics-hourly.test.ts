@@ -10,7 +10,7 @@ import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "@maple/query-engine"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
-import { DateTime, Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_infra_rollup"
@@ -873,5 +873,148 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 			[atSecond(DAY_MS + 12 * HOUR_MS), 0],
 			[atSecond(DAY_MS + 13 * HOUR_MS), 0.25],
 		])
+	})
+
+	test("cluster-scoped node identity keeps same-named nodes in different clusters separate", () => {
+		const multiOrg = "org_node_cluster_scope"
+		const clusterA = `map('k8s.node.name', 'worker-1', 'k8s.cluster.name', 'cluster-a', 'k8s.node.uid', 'uid-a', 'k8s.kubelet.version', 'v1.30.0', 'deployment.environment.name', 'production')`
+		const clusterB = `map('k8s.node.name', 'worker-1', 'k8s.cluster.name', 'cluster-b', 'k8s.node.uid', 'uid-b', 'k8s.kubelet.version', 'v1.31.0', 'deployment.environment.name', 'production')`
+		const untagged = `map('k8s.node.name', 'worker-1', 'k8s.node.uid', 'uid-none', 'k8s.kubelet.version', 'v1.29.0')`
+		const t1 = at(DAY_MS + 10 * HOUR_MS + 60_000)
+		const t2 = at(DAY_MS + 11 * HOUR_MS + 60_000)
+		db.exec(
+			`INSERT INTO metrics_gauge (OrgId, ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value) VALUES
+			('${multiOrg}', ${clusterA}, 'kubeletstats', 'k8s.node.cpu.usage', map(), '${t1}', 1),
+			('${multiOrg}', ${clusterA}, 'kubeletstats', 'k8s.node.memory.working_set', map(), '${t1}', 4000000000),
+			('${multiOrg}', ${clusterA}, 'k8s_cluster', 'k8s.node.allocatable_cpu', map(), '${t1}', 4),
+			('${multiOrg}', ${clusterA}, 'k8s_cluster', 'k8s.node.allocatable_memory', map(), '${t1}', 16000000000),
+			('${multiOrg}', ${clusterB}, 'kubeletstats', 'k8s.node.cpu.usage', map(), '${t2}', 6),
+			('${multiOrg}', ${clusterB}, 'kubeletstats', 'k8s.node.memory.working_set', map(), '${t2}', 24000000000),
+			('${multiOrg}', ${clusterB}, 'k8s_cluster', 'k8s.node.allocatable_cpu', map(), '${t2}', 8),
+			('${multiOrg}', ${clusterB}, 'k8s_cluster', 'k8s.node.allocatable_memory', map(), '${t2}', 32000000000),
+			('${multiOrg}', ${untagged}, 'kubeletstats', 'k8s.node.cpu.usage', map(), '${t1}', 0.5),
+			('${multiOrg}', ${untagged}, 'k8s_cluster', 'k8s.node.allocatable_cpu', map(), '${t1}', 2)`,
+		)
+		const multiWindow = {
+			orgId: OrgId.make(multiOrg),
+			startTime: atSecond(DAY_MS + 10 * HOUR_MS),
+			endTime: atSecond(DAY_MS + 12 * HOUR_MS),
+		}
+
+		// List returns three distinct rows for the shared nodeName: cluster-a, cluster-b, and untagged ("").
+		const listed = run(CH.compileUnsafe(CH.listNodesQuery({}), multiWindow))
+		expect(
+			Arr.map(listed, (row) => [
+				row.clusterName,
+				row.nodeName,
+				row.nodeUid,
+				Number(row.cpuUsage),
+				Number(row.cpuAllocatable),
+				Num.round(Number(row.cpuUtilization), 2),
+				Num.round(Number(row.memoryUtilization), 2),
+			]),
+		).toEqual([
+			["cluster-b", "worker-1", "uid-b", 6, 8, 0.75, 0.75],
+			["", "worker-1", "uid-none", 0.5, 2, 0.25, 0],
+			["cluster-a", "worker-1", "uid-a", 1, 4, 0.25, 0.25],
+		])
+
+		// Detail summary isolates each cluster's capacity and utilization, including explicit empty cluster "".
+		const detailA = run(
+			CH.compileUnsafe(
+				CH.nodeDetailSummaryQuery({ nodeName: "worker-1", clusterName: "cluster-a" }),
+				multiWindow,
+			),
+		)
+		expect(
+			Arr.map(detailA, (row) => [
+				row.clusterName,
+				row.nodeUid,
+				Number(row.cpuUsage),
+				Number(row.cpuAllocatable),
+				Num.round(Number(row.cpuUtilization), 2),
+			]),
+		).toEqual([["cluster-a", "uid-a", 1, 4, 0.25]])
+
+		const detailB = run(
+			CH.compileUnsafe(
+				CH.nodeDetailSummaryQuery({ nodeName: "worker-1", clusterName: "cluster-b" }),
+				multiWindow,
+			),
+		)
+		expect(
+			Arr.map(detailB, (row) => [
+				row.clusterName,
+				row.nodeUid,
+				Number(row.cpuUsage),
+				Number(row.cpuAllocatable),
+				Num.round(Number(row.cpuUtilization), 2),
+			]),
+		).toEqual([["cluster-b", "uid-b", 6, 8, 0.75]])
+
+		const detailUntagged = run(
+			CH.compileUnsafe(
+				CH.nodeDetailSummaryQuery({ nodeName: "worker-1", clusterName: "" }),
+				multiWindow,
+			),
+		)
+		expect(
+			Arr.map(detailUntagged, (row) => [
+				row.clusterName,
+				row.nodeUid,
+				Number(row.cpuUsage),
+				Number(row.cpuAllocatable),
+				Num.round(Number(row.cpuUtilization), 2),
+			]),
+		).toEqual([["", "uid-none", 0.5, 2, 0.25]])
+
+		// Omitting clusterName (legacy node-only URL) still never merges clusters into one row.
+		const detailUnscoped = run(
+			CH.compileUnsafe(CH.nodeDetailSummaryQuery({ nodeName: "worker-1" }), multiWindow),
+		)
+		expect(detailUnscoped[0]?.clusterName).toBe("cluster-b")
+		expect(Number(detailUnscoped[0]?.cpuAllocatable)).toBe(8)
+		expect(Num.round(Number(detailUnscoped[0]?.cpuUtilization), 2)).toBe(0.75)
+
+		// Timeseries queries isolate each cluster's utilization buckets.
+		const seriesA = run(
+			CH.compileUnsafe(
+				CH.nodeGaugeTimeseriesQuery({
+					nodeName: "worker-1",
+					clusterName: "cluster-a",
+					metricName: "k8s.node.cpu.usage",
+					capacityMetricName: "k8s.node.allocatable_cpu",
+				}),
+				{ ...multiWindow, bucketSeconds: 3600 },
+			),
+		)
+		expect(Arr.map(seriesA, (row) => [String(row.bucket), Num.round(Number(row.avgValue), 2)])).toEqual([
+			[atSecond(DAY_MS + 10 * HOUR_MS), 0.25],
+		])
+
+		const seriesB = run(
+			CH.compileUnsafe(
+				CH.nodeGaugeTimeseriesQuery({
+					nodeName: "worker-1",
+					clusterName: "cluster-b",
+					metricName: "k8s.node.cpu.usage",
+					capacityMetricName: "k8s.node.allocatable_cpu",
+				}),
+				{ ...multiWindow, bucketSeconds: 3600 },
+			),
+		)
+		expect(Arr.map(seriesB, (row) => [String(row.bucket), Num.round(Number(row.avgValue), 2)])).toEqual([
+			[atSecond(DAY_MS + 11 * HOUR_MS), 0.75],
+		])
+
+		// Node facets count distinct (cluster, node) pairs rather than collapsing shared names.
+		const facets = run(CH.compileUnionUnsafe(CH.nodeFacetsQuery({}), multiWindow))
+		const nodeFacet = Arr.findFirst(facets, (row) => row.facetType === "node" && row.name === "worker-1")
+		const envFacet = Arr.findFirst(
+			facets,
+			(row) => row.facetType === "environment" && row.name === "production",
+		)
+		expect(Number(Option.getOrUndefined(nodeFacet)?.count)).toBe(3)
+		expect(Number(Option.getOrUndefined(envFacet)?.count)).toBe(2)
 	})
 })
