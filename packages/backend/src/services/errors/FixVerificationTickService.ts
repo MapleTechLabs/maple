@@ -489,7 +489,7 @@ const make: Effect.Effect<
 					)
 					if (issue !== undefined) {
 						const split = yield* occurrenceSplit(row, issue.fingerprintHash, nowMs).pipe(
-							Effect.map(Option.some),
+							Effect.asSome,
 							Effect.catchCause((cause) =>
 								Cause.hasInterruptsOnly(cause)
 									? Effect.interrupt

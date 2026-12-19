@@ -7,7 +7,7 @@ import type { OrgErasureKind } from "@maple/domain/org-erasure"
 import { WAREHOUSE_ERASURE_TARGETS, warehouseErasureRank } from "@maple/domain/tinybird/org-erasure-plan"
 import { RETENTION_PERIODS } from "@maple/domain/retention"
 import type { OrgId } from "@maple/primitives"
-import { Number as Num, Array as Arr, Clock, Duration, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Duration, Effect, Option, Order, Schema } from "effect"
 import {
 	ChatSessions,
 	type ObjectPrefixEraser,
@@ -393,10 +393,12 @@ const claimDueWarehouseRows = (database: DatabaseApi, now: number, orgId?: OrgId
 							firstDueByOrg.set(row.orgId, row.nextAttemptAt)
 						}
 					}
+					const orgOrder = Order.combine(
+						Order.mapInput(Order.Number, (entry: readonly [OrgId, number]) => entry[1]),
+						Order.mapInput(Order.String, (entry: readonly [OrgId, number]) => entry[0]),
+					)
 					const orgs = Arr.take(
-						[...firstDueByOrg.entries()]
-							.sort((a, b) => (a[1] !== b[1] ? Num.subtract(a[1], b[1]) : a[0].localeCompare(b[0])))
-							.map(([id]) => id),
+						Arr.map(Arr.sort([...firstDueByOrg.entries()], orgOrder), ([id]) => id),
 						WAREHOUSE_ORGS,
 					)
 					const topRank = (candidateOrgId: OrgId) =>
@@ -421,28 +423,27 @@ const claimDueWarehouseRows = (database: DatabaseApi, now: number, orgId?: OrgId
 				const targetRows =
 					orgId === undefined ? selected : Arr.filter(selected, (row) => row.orgId === orgId)
 				const lease = Num.sum(now, ERASURE_LEASE_MS)
-				const claims = Arr.getSomes(
-					yield* Effect.forEach(targetRows, (row) =>
-						db
-							.run(
-								PG.update(OrgErasures)
-									.set({ claimedUntil: lease })
-									.where(($) => [
-										$.id.eq(row.id),
-										PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
-										$.attempts.eq(row.attempts),
-										$.pollFailures.eq(row.pollFailures),
-										row.jobId === null ? $.jobId.isNull() : $.jobId.eq(row.jobId),
-									])
-									.returning(($) => ({ id: $.id })),
-							)
-							.pipe(
-								Effect.map((updated) =>
-									updated.length > 0 ? Option.some<Claim>({ row, lease }) : Option.none<Claim>(),
-								),
+				const maybeClaims = yield* Effect.forEach(targetRows, (row) =>
+					db
+						.run(
+							PG.update(OrgErasures)
+								.set({ claimedUntil: lease })
+								.where(($) => [
+									$.id.eq(row.id),
+									PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
+									$.attempts.eq(row.attempts),
+									$.pollFailures.eq(row.pollFailures),
+									row.jobId === null ? $.jobId.isNull() : $.jobId.eq(row.jobId),
+								])
+								.returning(($) => ({ id: $.id })),
+						)
+						.pipe(
+							Effect.map((updated) =>
+								updated.length > 0 ? Option.some<Claim>({ row, lease }) : Option.none<Claim>(),
 							),
-					),
+						),
 				)
+				const claims = Arr.getSomes(maybeClaims)
 				return { dueCount: targetRows.length, claims }
 			}),
 		),
