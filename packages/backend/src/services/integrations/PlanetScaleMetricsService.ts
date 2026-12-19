@@ -93,7 +93,7 @@ export interface PlanetScaleMetricsServiceApi {
 }
 
 type OrgOutcome =
-	| { readonly _tag: "Skipped" }
+	| { readonly _tag: "Skipped"; readonly reason: string }
 	| { readonly _tag: "Polled"; readonly branches: number; readonly rows: number; readonly failed: boolean }
 
 const toPersistenceError = makePersistenceErrorMapper(
@@ -310,7 +310,7 @@ export class PlanetScaleMetricsService extends Context.Service<
 			yield* Effect.annotateCurrentSpan({ orgId: connection.orgId })
 			const skip = (reason: string) =>
 				Effect.annotateCurrentSpan("maple.planetscale.skip_reason", reason).pipe(
-					Effect.as<OrgOutcome>({ _tag: "Skipped" }),
+					Effect.as<OrgOutcome>({ _tag: "Skipped", reason }),
 				)
 			if (!connection.metricsEnabled) return yield* skip("metrics_off")
 			const grant = yield* psOAuth.grantStatus(connection.orgId)
@@ -523,6 +523,13 @@ export class PlanetScaleMetricsService extends Context.Service<
 			}
 		}).pipe(Effect.withSpan("PlanetScaleMetricsService.pollAll"))
 
+		const TERMINAL_METRICS_SKIPS: ReadonlySet<string> = new Set([
+			"metrics_off",
+			"grant_revoked",
+			"prometheus",
+			"source_paused",
+		])
+
 		const pollOrgById = Effect.fn("PlanetScaleMetricsService.pollOrgById")(function* (orgId: OrgId) {
 			const currentTimeMs = yield* Clock.currentTimeMillis
 			const deadlineMs = Num.sum(currentTimeMs, POLL_BUDGET_MS)
@@ -535,18 +542,23 @@ export class PlanetScaleMetricsService extends Context.Service<
 				),
 			)
 			if (connection === undefined) return { active: false }
-			yield* pollOrg(connection, deadlineMs).pipe(
+			const outcome = yield* pollOrg(connection, deadlineMs).pipe(
 				Effect.catchTags({
 					"@maple/http/errors/IngestKeyEncryptionError": (error) =>
 						Effect.logWarning("PlanetScale metrics poll ingest key encryption error").pipe(
 							Effect.annotateLogs({ orgId, error: error.message }),
+							Effect.as<OrgOutcome>({ _tag: "Polled", branches: 0, rows: 0, failed: true }),
 						),
 					"@maple/http/errors/IngestKeyPersistenceError": (error) =>
 						Effect.logWarning("PlanetScale metrics poll ingest key persistence error").pipe(
 							Effect.annotateLogs({ orgId, error: error.message }),
+							Effect.as<OrgOutcome>({ _tag: "Polled", branches: 0, rows: 0, failed: true }),
 						),
 				}),
 			)
+			if (outcome._tag === "Skipped" && TERMINAL_METRICS_SKIPS.has(outcome.reason)) {
+				return { active: false }
+			}
 			return { active: true }
 		})
 

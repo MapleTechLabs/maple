@@ -4,6 +4,7 @@
  *   - `enqueueWithRetry` (bounded exponential retry returning acceptance boolean)
  *   - `makeScheduledEntity` (typed, schema-validated entity + serialized `toLayer` + `dispatch` / `dispatchNow`)
  */
+import { randomUUID } from "node:crypto"
 import { Cause, Clock, DateTime, Effect, Number as Num, PrimaryKey, Schedule, Schema } from "effect"
 import { ClusterSchema, DeliverAt, Entity } from "effect/cluster"
 import { Rpc } from "effect/rpc"
@@ -61,6 +62,15 @@ export const enqueueWithRetry = <E, R>(
 		),
 	)
 
+export class ClusterRescheduleError extends Schema.TaggedError<ClusterRescheduleError>()(
+	"@maple/backend/ClusterRescheduleError",
+	{
+		entityId: Schema.String,
+		dueAt: Schema.Int,
+		message: Schema.String,
+	},
+) {}
+
 export interface ScheduledEntityOptions<A> {
 	readonly minRescheduleMs: number
 	readonly defaultWindowMs: number
@@ -101,8 +111,14 @@ export const makeScheduledEntity = <const Name extends string, A, I>(
 	}
 
 	const entity = Entity.make(name, [
-		Rpc.make("Wake", { payload: ScheduledWakePayload }).annotate(ClusterSchema.Persisted, true),
-		Rpc.make("WakeNow", { payload: ImmediateWakePayload }).annotate(ClusterSchema.Persisted, true),
+		Rpc.make("Wake", { payload: ScheduledWakePayload, error: ClusterRescheduleError }).annotate(
+			ClusterSchema.Persisted,
+			true,
+		),
+		Rpc.make("WakeNow", { payload: ImmediateWakePayload, error: ClusterRescheduleError }).annotate(
+			ClusterSchema.Persisted,
+			true,
+		),
 	])
 
 	const windowOf = (data: A) =>
@@ -134,7 +150,7 @@ export const makeScheduledEntity = <const Name extends string, A, I>(
 							windowOf(nextData),
 							currentSlot,
 						)
-						yield* enqueueWithRetry(
+						const accepted = yield* enqueueWithRetry(
 							`${name}.Wake`,
 							{ entityId, dueAt },
 							makeClient(entityId).Wake(
@@ -142,6 +158,13 @@ export const makeScheduledEntity = <const Name extends string, A, I>(
 								{ discard: true },
 							),
 						)
+						if (!accepted) {
+							return yield* new ClusterRescheduleError({
+								entityId,
+								dueAt,
+								message: `Failed to enqueue next ${name}.Wake after retries`,
+							})
+						}
 					})
 				return entity.of({
 					Wake: ({ address, payload }) =>
@@ -182,15 +205,16 @@ export const makeScheduledEntity = <const Name extends string, A, I>(
 
 	const dispatchNow = (entityId: string, data: A) =>
 		Effect.gen(function* () {
-			const now = yield* Clock.currentTimeMillis
 			const makeClient = yield* entity.client
+			// Discrete immediate events (ack, resolve, manual check/prime) use a unique key so a
+			// second event right after a completed WakeNow is never dropped by processed-key dedup.
 			return yield* enqueueWithRetry(
 				`${name}.WakeNow`,
 				{ entityId },
 				makeClient(entityId).WakeNow(
 					new ImmediateWakePayload({
 						data,
-						slot: slotFor(now, options.immediateWindowMs ?? options.defaultWindowMs),
+						slot: randomUUID(),
 					}),
 					{ discard: true },
 				),

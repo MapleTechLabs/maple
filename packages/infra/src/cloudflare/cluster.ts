@@ -112,6 +112,18 @@ export const dispatchClusterTrigger = <A, I>(options: {
 				}),
 			),
 		),
+		Effect.withSpan("cluster.trigger.dispatch", {
+			attributes: {
+				"maple.cluster.binding": options.bindingName,
+				"maple.cluster.host": options.host,
+				...(typeof options.payload === "object" &&
+				options.payload !== null &&
+				"_tag" in options.payload &&
+				typeof options.payload._tag === "string"
+					? { "maple.cluster.trigger_tag": options.payload._tag }
+					: undefined),
+			},
+		}),
 	)
 
 /**

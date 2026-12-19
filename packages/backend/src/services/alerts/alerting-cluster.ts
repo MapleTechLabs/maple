@@ -197,13 +197,30 @@ export const listAlertingSeedTriggers = (db: MapleDb, nowMs: number) =>
 					PG.from(ErrorIssueVerifications)
 						.select("id", "orgId", "attempt", "verifyAfter")
 						.where(($) => [$.status.in_("waiting", "running")])
+						.orderBy(($) => [
+							[$.verifyAfter, "asc"],
+							[$.id, "asc"],
+						])
 						.limit(200),
 				),
-				db.run(PG.from(StatusPageCustomDomains).select("orgId", "pageId", "hostname").limit(500)),
+				db.run(
+					PG.from(StatusPageCustomDomains)
+						.select("orgId", "pageId", "hostname")
+						.orderBy(($) => [
+							[PG.asBoolean($.lastCheckedAt.isNotNull()), "asc"],
+							[$.lastCheckedAt, "asc"],
+							[$.pageId, "asc"],
+						])
+						.limit(500),
+				),
 				db.run(
 					PG.from(AlertFlowRuns)
 						.select("id", "orgId", "nextWakeAt")
 						.where(($) => [$.status.in_("running", "incident_open"), $.nextWakeAt.isNotNull()])
+						.orderBy(($) => [
+							[$.nextWakeAt, "asc"],
+							[$.id, "asc"],
+						])
 						.limit(200),
 				),
 				db.run(
@@ -248,6 +265,10 @@ export const listAlertingSeedTriggers = (db: MapleDb, nowMs: number) =>
 					PG.from(IssueEscalations)
 						.select("id", "orgId")
 						.where(($) => [$.status.eq("queued")])
+						.orderBy(($) => [
+							[$.createdAt, "asc"],
+							[$.id, "asc"],
+						])
 						.limit(200),
 				),
 				db.run(
@@ -282,7 +303,9 @@ export const listAlertingSeedTriggers = (db: MapleDb, nowMs: number) =>
 				_tag: "AlertFlowRun",
 				orgId: row.orgId,
 				runId: row.id,
-				wakeAt: row.nextWakeAt ?? nowMs,
+				// Clamp overdue flows to `nowMs` so reconcile generates a fresh PrimaryKey slot
+				// instead of re-sending an already-processed historical `nextWakeAt` key.
+				wakeAt: Num.ReducerMax.combine(nowMs, row.nextWakeAt ?? nowMs),
 			})),
 			Arr.map(deliveries, (row): AlertingClusterTrigger => ({
 				_tag: "AlertDeliveryDestination",
@@ -304,6 +327,55 @@ export const listAlertingSeedTriggers = (db: MapleDb, nowMs: number) =>
 			Arr.map(smartAlerts, (row): AlertingClusterTrigger => ({
 				_tag: "SmartAlertsNotify",
 				orgId: row.orgId,
+				dueAt: nowMs,
+			})),
+		])
+	})
+
+/**
+ * Lightweight 1-minute outbox scan for overdue alert flow runs and unclaimed queued escalations
+ * (including rows written by `apps/ai` diagnoses, which cannot directly bind `AlertingWorker`).
+ */
+export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
+	Effect.gen(function* () {
+		const [flowRuns, escalations] = yield* Effect.all([
+			db.run(
+				PG.from(AlertFlowRuns)
+					.select("id", "orgId")
+					.where(($) => [
+						$.status.in_("running", "incident_open"),
+						$.nextWakeAt.isNotNull(),
+						$.nextWakeAt.lte(nowMs),
+						$.claimedAt.isNull(),
+					])
+					.orderBy(($) => [
+						[$.nextWakeAt, "asc"],
+						[$.id, "asc"],
+					])
+					.limit(50),
+			),
+			db.run(
+				PG.from(IssueEscalations)
+					.select("id", "orgId")
+					.where(($) => [$.status.eq("queued"), $.claimedAt.isNull()])
+					.orderBy(($) => [
+						[$.createdAt, "asc"],
+						[$.id, "asc"],
+					])
+					.limit(50),
+			),
+		])
+		return Arr.flatten([
+			Arr.map(flowRuns, (row): AlertingClusterTrigger => ({
+				_tag: "AlertFlowRun",
+				orgId: row.orgId,
+				runId: row.id,
+				wakeAt: nowMs,
+			})),
+			Arr.map(escalations, (row): AlertingClusterTrigger => ({
+				_tag: "IssueEscalation",
+				orgId: row.orgId,
+				escalationId: row.id,
 				dueAt: nowMs,
 			})),
 		])

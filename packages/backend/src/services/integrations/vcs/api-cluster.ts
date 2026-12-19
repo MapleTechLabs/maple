@@ -7,9 +7,9 @@
  *     commit/branch backfills and rate-limited continuations per repository without coalescing
  *     distinct jobs into the same time slot.
  */
-import { VcsProviderId, VcsRepositoryId } from "@maple/domain/vcs"
+import { GitCommitSha, VcsProviderId, VcsRepositoryId } from "@maple/domain/vcs"
 import { OrgId } from "@maple/primitives"
-import { enqueueWithRetry, slotFor } from "@maple/backend/platform/cluster-entity"
+import { ClusterRescheduleError, enqueueWithRetry, slotFor } from "@maple/backend/platform/cluster-entity"
 import type { ApiClusterTrigger } from "@maple/backend/platform/cluster-wake"
 import {
 	Clock,
@@ -47,7 +47,7 @@ export class PrReviewSchedulePushPayload extends Schema.Class<PrReviewSchedulePu
 	orgId: OrgId,
 	repositoryId: VcsRepositoryId,
 	prNumber: Schema.Int,
-	headSha: Schema.String,
+	headSha: GitCommitSha,
 	dueAt: Schema.Int,
 	jobJson: Schema.String,
 }) {
@@ -62,7 +62,7 @@ export class PrReviewFlushPushPayload extends Schema.Class<PrReviewFlushPushPayl
 	orgId: OrgId,
 	repositoryId: VcsRepositoryId,
 	prNumber: Schema.Int,
-	headSha: Schema.String,
+	headSha: GitCommitSha,
 	dueAt: Schema.Int,
 	attempt: Schema.Int,
 	jobJson: Schema.String,
@@ -84,11 +84,14 @@ export class PrReviewCancelDebouncePayload extends Schema.Class<PrReviewCancelDe
 }) {}
 
 export const PrReviewDebounceEntity = Entity.make("PrReviewDebounce", [
-	Rpc.make("SchedulePush", { payload: PrReviewSchedulePushPayload }).annotate(
-		ClusterSchema.Persisted,
-		true,
-	),
-	Rpc.make("FlushPush", { payload: PrReviewFlushPushPayload }).annotate(ClusterSchema.Persisted, true),
+	Rpc.make("SchedulePush", {
+		payload: PrReviewSchedulePushPayload,
+		error: ClusterRescheduleError,
+	}).annotate(ClusterSchema.Persisted, true),
+	Rpc.make("FlushPush", {
+		payload: PrReviewFlushPushPayload,
+		error: ClusterRescheduleError,
+	}).annotate(ClusterSchema.Persisted, true),
 	Rpc.make("Cancel", { payload: PrReviewCancelDebouncePayload }).annotate(ClusterSchema.Persisted, true),
 ])
 
@@ -96,7 +99,10 @@ export const prReviewDebounceEntityId = (orgId: OrgId, repositoryId: VcsReposito
 	`${orgId}:${repositoryId}:${prNumber}`
 
 export const makePrReviewDebounceEntityLayer = (
-	runDeferredReview: (jobJson: string) => Effect.Effect<{ readonly retryAfterMs: number | null }>,
+	runDeferredReview: (
+		orgId: OrgId,
+		jobJson: string,
+	) => Effect.Effect<{ readonly retryAfterMs: number | null }>,
 ) =>
 	PrReviewDebounceEntity.toLayer(
 		Effect.gen(function* () {
@@ -106,10 +112,13 @@ export const makePrReviewDebounceEntityLayer = (
 				SchedulePush: ({ payload }) =>
 					Effect.gen(function* () {
 						yield* Ref.set(latestHeadRef, payload.headSha)
-						const client = makeClient(
-							prReviewDebounceEntityId(payload.orgId, payload.repositoryId, payload.prNumber),
+						const entityId = prReviewDebounceEntityId(
+							payload.orgId,
+							payload.repositoryId,
+							payload.prNumber,
 						)
-						yield* enqueueWithRetry(
+						const client = makeClient(entityId)
+						const accepted = yield* enqueueWithRetry(
 							"PrReviewDebounce.FlushPush",
 							{
 								orgId: payload.orgId,
@@ -131,13 +140,20 @@ export const makePrReviewDebounceEntityLayer = (
 								{ discard: true },
 							),
 						)
+						if (!accepted) {
+							return yield* new ClusterRescheduleError({
+								entityId,
+								dueAt: payload.dueAt,
+								message: "Failed to enqueue PrReviewDebounce.FlushPush",
+							})
+						}
 					}),
 				FlushPush: ({ payload }) =>
 					Effect.gen(function* () {
 						const latest = yield* Ref.get(latestHeadRef)
 						// If another push arrived while this entity stayed warm, skip the superseded head.
 						if (latest !== null && latest !== payload.headSha) return
-						const { retryAfterMs } = yield* runDeferredReview(payload.jobJson)
+						const { retryAfterMs } = yield* runDeferredReview(payload.orgId, payload.jobJson)
 						if (retryAfterMs !== null && payload.attempt < MAX_DEFERRED_REVIEW_RETRIES) {
 							const now = yield* Clock.currentTimeMillis
 							const dueAt = Num.sum(
@@ -145,14 +161,13 @@ export const makePrReviewDebounceEntityLayer = (
 								Num.ReducerMax.combine(15_000, Math.floor(retryAfterMs)),
 							)
 							const nextAttempt = Num.increment(payload.attempt)
-							const client = makeClient(
-								prReviewDebounceEntityId(
-									payload.orgId,
-									payload.repositoryId,
-									payload.prNumber,
-								),
+							const entityId = prReviewDebounceEntityId(
+								payload.orgId,
+								payload.repositoryId,
+								payload.prNumber,
 							)
-							yield* enqueueWithRetry(
+							const client = makeClient(entityId)
+							const accepted = yield* enqueueWithRetry(
 								"PrReviewDebounce.FlushPush.retry",
 								{
 									orgId: payload.orgId,
@@ -175,6 +190,13 @@ export const makePrReviewDebounceEntityLayer = (
 									{ discard: true },
 								),
 							)
+							if (!accepted) {
+								return yield* new ClusterRescheduleError({
+									entityId,
+									dueAt,
+									message: "Failed to enqueue PrReviewDebounce.FlushPush retry",
+								})
+							}
 							return
 						}
 						yield* Ref.update(latestHeadRef, (current) =>
@@ -210,7 +232,10 @@ export class VcsBackfillRunPayload extends Schema.Class<VcsBackfillRunPayload>("
 }
 
 export const VcsBackfillEntity = Entity.make("VcsBackfill", [
-	Rpc.make("RunJob", { payload: VcsBackfillRunPayload }).annotate(ClusterSchema.Persisted, true),
+	Rpc.make("RunJob", {
+		payload: VcsBackfillRunPayload,
+		error: ClusterRescheduleError,
+	}).annotate(ClusterSchema.Persisted, true),
 ])
 
 export const vcsBackfillEntityId = (
@@ -227,6 +252,7 @@ export interface VcsClusterJobResult {
 
 export const makeVcsBackfillEntityLayer = (
 	runBackfillJob: (jobJson: string) => Effect.Effect<VcsClusterJobResult>,
+	onBackfillExhausted?: (jobJson: string) => Effect.Effect<void>,
 ) =>
 	VcsBackfillEntity.toLayer(
 		Effect.gen(function* () {
@@ -254,6 +280,11 @@ export const makeVcsBackfillEntityLayer = (
 										jobHash: payload.jobHash,
 										errorAttempts: nextErrorAttempts,
 									}),
+									Effect.andThen(
+										onBackfillExhausted === undefined
+											? Effect.void
+											: onBackfillExhausted(payload.jobJson),
+									),
 								)
 							}
 							return Clock.currentTimeMillis.pipe(
@@ -262,14 +293,13 @@ export const makeVcsBackfillEntityLayer = (
 										now,
 										Num.ReducerMax.combine(15_000, Math.floor(retryAfterMs)),
 									)
-									const client = makeClient(
-										vcsBackfillEntityId(
-											payload.provider,
-											payload.orgId,
-											payload.externalInstallationId,
-											payload.externalRepoId,
-										),
+									const entityId = vcsBackfillEntityId(
+										payload.provider,
+										payload.orgId,
+										payload.externalInstallationId,
+										payload.externalRepoId,
 									)
+									const client = makeClient(entityId)
 									return enqueueWithRetry(
 										"VcsBackfill.RunJob.retry",
 										{
@@ -303,7 +333,20 @@ export const makeVcsBackfillEntityLayer = (
 											}),
 											{ discard: true },
 										),
-									).pipe(Effect.asVoid)
+									).pipe(
+										Effect.flatMap((accepted) =>
+											accepted
+												? Effect.void
+												: Effect.fail(
+														new ClusterRescheduleError({
+															entityId,
+															dueAt,
+															message:
+																"Failed to enqueue VcsBackfill.RunJob retry",
+														}),
+													),
+										),
+									)
 								}),
 							)
 						}),
@@ -316,12 +359,13 @@ export const makeVcsBackfillEntityLayer = (
 export const API_CLUSTER_ENTITIES = [PrReviewDebounceEntity, VcsBackfillEntity] as const
 
 export const makeApiClusterLayers = (handlers: {
-	readonly runDeferredReview: (jobJson: string) => Effect.Effect<VcsClusterJobResult>
+	readonly runDeferredReview: (orgId: OrgId, jobJson: string) => Effect.Effect<VcsClusterJobResult>
 	readonly runBackfillJob: (jobJson: string) => Effect.Effect<VcsClusterJobResult>
+	readonly onBackfillExhausted?: (jobJson: string) => Effect.Effect<void>
 }) =>
 	Layer.mergeAll(
 		makePrReviewDebounceEntityLayer(handlers.runDeferredReview),
-		makeVcsBackfillEntityLayer(handlers.runBackfillJob),
+		makeVcsBackfillEntityLayer(handlers.runBackfillJob, handlers.onBackfillExhausted),
 	)
 
 /**

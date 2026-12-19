@@ -35,6 +35,9 @@ import {
 	dispatchApiClusterTrigger,
 	makeApiClusterLayers,
 } from "@maple/backend/services/integrations/vcs/api-cluster"
+import { PullRequestEventJob } from "@maple/domain/http"
+import type { OrgId } from "@maple/primitives"
+import { PrReviewService } from "@maple/backend/services/pr-review/PrReviewService"
 import { VcsSyncService } from "@maple/backend/services/integrations/vcs/VcsSyncService"
 import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCloudflareCluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -168,14 +171,80 @@ export default class MapleApi extends Cloudflare.Worker<MapleApi>()(
 				)
 			}).pipe(Effect.withSpan(spanName))
 
+		const decodePullRequestEvent = Schema.decodeUnknownOption(PullRequestEventJob)
+
+		const executeDeferredReview = (orgId: OrgId, jobJson: string) =>
+			Effect.gen(function* () {
+				const raw = decodeJson(jobJson)
+				const job = Option.flatMap(raw, decodePullRequestEvent)
+				if (Option.isNone(job)) {
+					yield* Effect.annotateCurrentSpan({ "maple.cluster.decode_failed": true })
+					yield* Effect.logWarning(
+						"[ApiCluster] Dropping undecodable deferred review payload",
+					).pipe(Effect.annotateLogs({ orgId, payloadBytes: jobJson.length }))
+					return { retryAfterMs: null as number | null }
+				}
+				const { PrReviewDeferredLive } = yield* vcsSyncModule
+				const layer = PrReviewDeferredLive.pipe(
+					Layer.provide(vcsSyncCaches),
+					Layer.provideMerge(vcsSyncTelemetry),
+					Layer.provideMerge(ports),
+				)
+				return yield* runEvent(
+					PrReviewService.use((reviews) => reviews.onPullRequestEvent(orgId, job.value)),
+					layer,
+				).pipe(
+					Effect.map((outcome) =>
+						outcome.outcome === "failed"
+							? { retryAfterMs: 60_000, retryReason: "error" as const }
+							: { retryAfterMs: null as number | null },
+					),
+					Effect.catchCause((cause) =>
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning("[ApiCluster] api.cluster.pr_review_debounce failed").pipe(
+									Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
+									Effect.as({ retryAfterMs: 60_000, retryReason: "error" as const }),
+								),
+					),
+				)
+			}).pipe(
+				Effect.withSpan("api.cluster.pr_review_debounce", { attributes: { "maple.org_id": orgId } }),
+			)
+
+		const recordExhaustedBackfill = (jobJson: string) =>
+			Effect.gen(function* () {
+				const raw = decodeJson(jobJson)
+				if (Option.isNone(raw)) return
+				const { VcsSyncLive } = yield* vcsSyncModule
+				const layer = VcsSyncLive.pipe(
+					Layer.provide(vcsSyncCaches),
+					Layer.provideMerge(vcsSyncTelemetry),
+					Layer.provideMerge(ports),
+				)
+				yield* runEvent(
+					VcsSyncService.use((vcs) => vcs.recordExhaustedFailure(raw.value)),
+					layer,
+				)
+			}).pipe(
+				Effect.withSpan("api.cluster.vcs_backfill.exhausted"),
+				Effect.catchCause((cause) =>
+					Cause.hasInterruptsOnly(cause)
+						? Effect.interrupt
+						: Effect.logWarning("[ApiCluster] Failed to record exhausted backfill failure").pipe(
+								Effect.annotateLogs({ cause: summarizeCause(cause) }),
+							),
+				),
+			)
+
 		// @effect-diagnostics-next-line experimentalApiUsage:off -- Cloudflare adapter pinned alongside Effect
 		const cluster = yield* AlchemyCloudflareCluster.make({
 			entities: [...API_CLUSTER_ENTITIES],
 			jurisdiction,
 			layer: makeApiClusterLayers({
-				runDeferredReview: (jobJson) =>
-					executeVcsClusterJob(jobJson, "api.cluster.pr_review_debounce"),
+				runDeferredReview: executeDeferredReview,
 				runBackfillJob: (jobJson) => executeVcsClusterJob(jobJson, "api.cluster.vcs_backfill"),
+				onBackfillExhausted: recordExhaustedBackfill,
 			}),
 		})
 

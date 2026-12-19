@@ -3,7 +3,7 @@
  * (chat session DOs, R2 replay blobs, source maps, and ranked warehouse delete jobs).
  *
  * Keyed by `orgId` with `concurrency: 1` and persisted `DeliverAt` self-scheduling, so large
- * erasures drain with O(1) Durable Object state, no step cap, and safe re-waking from reconcile.
+ * erasures drain across unlimited steps with no step cap and safe re-waking from reconcile.
  */
 import { OrgId } from "@maple/primitives"
 import { type Effect, Schema } from "effect"

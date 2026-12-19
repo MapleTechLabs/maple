@@ -863,8 +863,42 @@ export class StatusPageCustomDomainsService extends Context.Service<
 			)
 			if (current === undefined) return { nextAtMs: null }
 			if (current.activatedAt === null && Num.subtract(nowMs, current.createdAt) >= CLAIM_EXPIRES_MS) {
-				yield* dbExecute((db) => db.transaction(dropDomain(db, current)))
-				return { nextAtMs: null }
+				// Re-read and lock inside the transaction so a concurrent activation or hostname
+				// replacement is never deleted by a stale pre-transaction snapshot.
+				const dropped = yield* dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							const [locked] = yield* db.run(
+								PG.from(StatusPageCustomDomains)
+									.select()
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.pageId.eq(pageId),
+										$.hostname.eq(hostname),
+										$.activatedAt.isNull(),
+										$.createdAt.lte(Num.subtract(nowMs, CLAIM_EXPIRES_MS)),
+									])
+									.limit(1)
+									.forUpdate(),
+							)
+							if (locked === undefined) return false
+							yield* dropDomain(db, locked)
+							return true
+						}),
+					),
+				)
+				if (dropped) return { nextAtMs: null }
+				const [fresh] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(StatusPageCustomDomains)
+							.select()
+							.where(($) => [$.orgId.eq(orgId), $.pageId.eq(pageId), $.hostname.eq(hostname)])
+							.limit(1),
+					),
+				)
+				if (fresh === undefined) return { nextAtMs: null }
+				const afterMs = yield* Clock.currentTimeMillis
+				return { nextAtMs: nextDomainCheckAt(fresh, afterMs) }
 			}
 			const outcome = yield* refresh(current, { revalidate: options?.revalidate === true })
 			const updated = outcome.row

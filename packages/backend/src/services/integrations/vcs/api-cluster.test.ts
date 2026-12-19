@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { VcsRepositoryId } from "@maple/domain/vcs"
+import { GitCommitSha, VcsRepositoryId } from "@maple/domain/vcs"
 import { OrgId } from "@maple/primitives"
 import { Array as Arr, Effect, Layer, Number as Num } from "effect"
 import { TestRunner } from "effect/cluster"
@@ -8,12 +8,15 @@ import { dispatchApiClusterTrigger, makeApiClusterLayers } from "./api-cluster"
 
 const ORG_1 = OrgId.make("org_1")
 const REPO_1 = VcsRepositoryId.make("00000000-0000-4000-8000-000000000010")
+const SHA_1 = GitCommitSha.make("1111111111111111111111111111111111111111")
+const SHA_2 = GitCommitSha.make("2222222222222222222222222222222222222222")
+const SHA_RETRY = GitCommitSha.make("3333333333333333333333333333333333333333")
 
 describe("api-cluster entities", () => {
 	it.effect("coalesces rapid PR pushes and runs only the latest head after the debounce window", () => {
 		const reviewed: Array<string> = []
 		const layer = makeApiClusterLayers({
-			runDeferredReview: (jobJson) =>
+			runDeferredReview: (_orgId, jobJson) =>
 				Effect.sync(() => {
 					reviewed.push(jobJson)
 					return { retryAfterMs: null }
@@ -27,9 +30,9 @@ describe("api-cluster entities", () => {
 				orgId: ORG_1,
 				repositoryId: REPO_1,
 				prNumber: 42,
-				headSha: "sha_1",
+				headSha: SHA_1,
 				dueAt: 90_000,
-				jobJson: JSON.stringify({ headSha: "sha_1" }),
+				jobJson: JSON.stringify({ headSha: SHA_1 }),
 			})
 			assert.strictEqual(first, true)
 			yield* TestClock.adjust("30 seconds")
@@ -39,9 +42,9 @@ describe("api-cluster entities", () => {
 				orgId: ORG_1,
 				repositoryId: REPO_1,
 				prNumber: 42,
-				headSha: "sha_2",
+				headSha: SHA_2,
 				dueAt: 120_000,
-				jobJson: JSON.stringify({ headSha: "sha_2" }),
+				jobJson: JSON.stringify({ headSha: SHA_2 }),
 			})
 			assert.strictEqual(second, true)
 			// Let SchedulePush(sha_2) run at t=30s before advancing past sha_1's 90s FlushPush.
@@ -51,14 +54,14 @@ describe("api-cluster entities", () => {
 			assert.deepStrictEqual(reviewed, [])
 
 			yield* TestClock.adjust("30 seconds")
-			assert.deepStrictEqual(reviewed, [JSON.stringify({ headSha: "sha_2" })])
+			assert.deepStrictEqual(reviewed, [JSON.stringify({ headSha: SHA_2 })])
 		}).pipe(Effect.provide(layer))
 	})
 
 	it.effect("retries a failed deferred PR review when runDeferredReview returns retryAfterMs", () => {
 		const attempts: Array<string> = []
 		const layer = makeApiClusterLayers({
-			runDeferredReview: (jobJson) =>
+			runDeferredReview: (_orgId, jobJson) =>
 				Effect.sync(() => {
 					attempts.push(jobJson)
 					return { retryAfterMs: attempts.length === 1 ? 60_000 : null }
@@ -67,13 +70,13 @@ describe("api-cluster entities", () => {
 		}).pipe(Layer.provideMerge(TestRunner.layer))
 
 		return Effect.gen(function* () {
-			const jobJson = JSON.stringify({ headSha: "sha_retry" })
+			const jobJson = JSON.stringify({ headSha: SHA_RETRY })
 			yield* dispatchApiClusterTrigger({
 				_tag: "PrReviewPushDebounce",
 				orgId: ORG_1,
 				repositoryId: REPO_1,
 				prNumber: 77,
-				headSha: "sha_retry",
+				headSha: SHA_RETRY,
 				dueAt: 90_000,
 				jobJson,
 			})
@@ -139,34 +142,44 @@ describe("api-cluster entities", () => {
 		},
 	)
 
-	it.effect("caps permanently failing VCS backfill jobs after max error retries", () => {
-		let attempts = 0
-		const layer = makeApiClusterLayers({
-			runDeferredReview: () => Effect.succeed({ retryAfterMs: null }),
-			runBackfillJob: () =>
-				Effect.sync(() => {
-					attempts = Num.increment(attempts)
-					return { retryAfterMs: 60_000, retryReason: "error" as const }
-				}),
-		}).pipe(Layer.provideMerge(TestRunner.layer))
+	it.effect(
+		"caps permanently failing VCS backfill jobs after max error retries and records exhaustion",
+		() => {
+			let attempts = 0
+			const exhausted: Array<string> = []
+			const layer = makeApiClusterLayers({
+				runDeferredReview: () => Effect.succeed({ retryAfterMs: null }),
+				runBackfillJob: () =>
+					Effect.sync(() => {
+						attempts = Num.increment(attempts)
+						return { retryAfterMs: 60_000, retryReason: "error" as const }
+					}),
+				onBackfillExhausted: (jobJson) =>
+					Effect.sync(() => {
+						exhausted.push(jobJson)
+					}),
+			}).pipe(Layer.provideMerge(TestRunner.layer))
 
-		return Effect.gen(function* () {
-			yield* dispatchApiClusterTrigger({
-				_tag: "VcsBackfill",
-				provider: "github",
-				orgId: ORG_1,
-				externalInstallationId: "inst_1",
-				externalRepoId: "repo_err",
-				branch: "main",
-				dueAt: 0,
-				jobJson: JSON.stringify({ kind: "sync-commits", broken: true }),
-			})
-			yield* TestClock.adjust("1 second")
-			for (let i = 0; i < 15; i = Num.increment(i)) {
-				yield* TestClock.adjust("65 seconds")
-			}
-			// 1 initial attempt + 10 retries = 11 total, then stops.
-			assert.strictEqual(attempts, 11)
-		}).pipe(Effect.provide(layer))
-	})
+			return Effect.gen(function* () {
+				const payload = JSON.stringify({ kind: "sync-commits", broken: true })
+				yield* dispatchApiClusterTrigger({
+					_tag: "VcsBackfill",
+					provider: "github",
+					orgId: ORG_1,
+					externalInstallationId: "inst_1",
+					externalRepoId: "repo_err",
+					branch: "main",
+					dueAt: 0,
+					jobJson: payload,
+				})
+				yield* TestClock.adjust("1 second")
+				for (let i = 0; i < 15; i = Num.increment(i)) {
+					yield* TestClock.adjust("65 seconds")
+				}
+				// 1 initial attempt + 10 retries = 11 total, then stops and records terminal exhaustion.
+				assert.strictEqual(attempts, 11)
+				assert.deepStrictEqual(exhausted, [payload])
+			}).pipe(Effect.provide(layer))
+		},
+	)
 })

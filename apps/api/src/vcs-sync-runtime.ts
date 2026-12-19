@@ -96,6 +96,19 @@ export const VcsSyncLive = VcsSyncService.layer.pipe(
 	),
 )
 
+export const PrReviewDeferredLive = PrReviewLive.pipe(
+	Layer.provide(
+		Layer.mergeAll(
+			EventBaseLive,
+			GithubAppPrivateKey.layer,
+			GithubAppClientSecret.layer,
+			GithubAppWebhookSecret.layer,
+			EdgeCacheServiceLive,
+			FindingEmbedder.none,
+		),
+	),
+)
+
 export const VcsScheduledLive = VcsScheduledSyncService.layer.pipe(Layer.provide(EventBaseLive))
 
 // The cron program: enqueue a periodic refresh per processable installation.

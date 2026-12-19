@@ -44,7 +44,7 @@ import { transitionRow } from "@maple/backend/platform/transition-row"
 import { ErrorActorsService } from "./ErrorActorsService"
 import { makeErrorDatabaseExecute } from "./error-persistence"
 import { issueFingerprintHashes } from "./issue-fingerprints"
-import { writeIssueSeverity } from "./issue-severity"
+import { wakeIssueEscalationAfterCommit, writeIssueSeverity } from "./issue-severity"
 
 const StoredJsonRecord = Schema.Record(Schema.String, Schema.Unknown)
 type StoredJsonRecord = typeof StoredJsonRecord.Type
@@ -849,7 +849,7 @@ const make: Effect.Effect<
 		// One transaction: a severity that committed without its escalation row
 		// could never page anyone; a retry sees the severity already stored and
 		// returns before reaching the outbox insert.
-		const severityRows = yield* dbExecute((db) =>
+		const { rows: severityRows, escalationId } = yield* dbExecute((db) =>
 			db.transaction(
 				writeIssueSeverity(db, {
 					orgId,
@@ -870,6 +870,7 @@ const make: Effect.Effect<
 				}),
 			),
 		)
+		yield* wakeIssueEscalationAfterCommit(orgId, escalationId)
 		if (current.severity !== severity && severityRows.length > 0) {
 			yield* recordEventAudit(orgId, issueId, actorId, "severity_change", {})
 		}

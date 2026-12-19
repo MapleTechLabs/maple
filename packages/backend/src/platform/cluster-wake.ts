@@ -7,7 +7,7 @@
  * into their local `AlchemyCloudflareCluster` or across private Cloudflare Service Bindings.
  */
 import { PrReviewId } from "@maple/domain/http/pr-review"
-import { VcsProviderId, VcsRepositoryId } from "@maple/domain/vcs"
+import { GitCommitSha, VcsProviderId, VcsRepositoryId } from "@maple/domain/vcs"
 import {
 	ALERTING_CLUSTER_BINDING,
 	ALERTING_CLUSTER_SECRET,
@@ -233,7 +233,7 @@ export const ApiClusterTrigger = Schema.Union([
 		orgId: OrgId,
 		repositoryId: VcsRepositoryId,
 		prNumber: Schema.Int,
-		headSha: Schema.String,
+		headSha: GitCommitSha,
 		dueAt: Schema.Int,
 		jobJson: Schema.String,
 	}),

@@ -10,7 +10,10 @@ import { AnomalyAlertSource } from "@maple/backend/services/alerts/anomaly/Anoma
 import { AlertMemberNotifier } from "@maple/backend/services/alerts/AlertMemberNotifier"
 import { SmartAlertsNotifier } from "@maple/backend/services/alerts/SmartAlertsNotifier"
 import { SmartAlertsShadowService } from "@maple/backend/services/alerts/SmartAlertsShadowService"
-import { listAlertingSeedTriggers } from "@maple/backend/services/alerts/alerting-cluster"
+import {
+	listAlertingSeedTriggers,
+	listOverdueAiAlertingTriggers,
+} from "@maple/backend/services/alerts/alerting-cluster"
 import { withManagedReadCircuit } from "@maple/backend/services/warehouse/managed-read-circuit"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
 import {
@@ -147,17 +150,20 @@ const laneLayerFactories = (
 	clusterWake: Option.Option<AlertingClusterWakeApi> = Option.none(),
 ) => {
 	const { dbConnection, base } = baseLayer(env, email, chatSessions, clusterWake)
+	const wakeLayer = clusterWakeLayerIfBound(clusterWake)
 	return {
 		alert: () =>
 			Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
 				Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
 				Layer.provide(base),
+				Layer.provideMerge(wakeLayer),
 				Layer.provideMerge(dbConnection),
 			),
 		alert_long_query: () =>
 			Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
 				Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
 				Layer.provide(base),
+				Layer.provideMerge(wakeLayer),
 				Layer.provideMerge(dbConnection),
 			),
 		error: () =>
@@ -166,13 +172,14 @@ const laneLayerFactories = (
 				IncidentClassifier.layer,
 			).pipe(
 				Layer.provide(Layer.mergeAll(LinearOAuthClientSecret.layer, GithubAppSecretsLive)),
-				Layer.provide(base),
+				Layer.provideMerge(base),
 				Layer.provideMerge(dbConnection),
 			),
 		status_pages: () =>
 			statusPagesLayerIfBound(statusPages).pipe(
 				Layer.provide(StatusDomainsApiToken.layer),
 				Layer.provide(base),
+				Layer.provideMerge(wakeLayer),
 				Layer.provideMerge(dbConnection),
 			),
 		anomaly: () =>
@@ -180,7 +187,7 @@ const laneLayerFactories = (
 				AnomalyDetectionService.layer,
 				AnomalyAlertSource.layer,
 				IncidentClassifier.layer,
-			).pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+			).pipe(Layer.provide(base), Layer.provideMerge(wakeLayer), Layer.provideMerge(dbConnection)),
 		service_map_rollup: () =>
 			ServiceMapRollupService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
 		maintenance_windows: () =>
@@ -226,8 +233,43 @@ const schedulerTick = (lane: AlertSchedulerLane, spanKey: string) =>
 		}),
 	)
 
+const wakeOverdueAiOutbox = Effect.gen(function* () {
+	const wake = yield* Effect.serviceOption(AlertingClusterWake)
+	const database = yield* Effect.serviceOption(Database)
+	if (Option.isNone(wake) || Option.isNone(database)) return
+	const now = yield* Clock.currentTimeMillis
+	const triggers = yield* database.value.execute((db) => listOverdueAiAlertingTriggers(db, now))
+	if (triggers.length === 0) return
+	yield* Effect.forEach(
+		triggers,
+		(trigger) =>
+			wake.value.trigger(trigger).pipe(
+				Effect.catchCause((cause) =>
+					Cause.hasInterruptsOnly(cause)
+						? Effect.interrupt
+						: Effect.logWarning("Failed to wake overdue AI outbox trigger").pipe(
+								Effect.annotateLogs({
+									triggerTag: trigger._tag,
+									cause: summarizeCause(cause),
+								}),
+							),
+				),
+			),
+		{ concurrency: 4, discard: true },
+	)
+}).pipe(
+	Effect.withSpan("alerting.ai_outbox_wake"),
+	Effect.catchCause((cause) =>
+		Cause.hasInterruptsOnly(cause)
+			? Effect.interrupt
+			: Effect.logWarning("Overdue AI outbox wake scan failed").pipe(
+					Effect.annotateLogs({ cause: summarizeCause(cause) }),
+				),
+	),
+)
+
 const errorTick = makeTick(
-	ErrorsService.use((errors) => errors.runTick),
+	ErrorsService.use((errors) => errors.runTick).pipe(Effect.tap(() => wakeOverdueAiOutbox)),
 	"error",
 	(result) => ({
 		orgsProcessed: result.orgsProcessed,

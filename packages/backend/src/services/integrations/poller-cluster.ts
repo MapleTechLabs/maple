@@ -17,6 +17,7 @@ import {
 	PlanetscaleConnections,
 	RailwayConnections,
 	SearchConsoleSites,
+	Sources,
 	SupabaseConnections,
 	VercelConnections,
 } from "@maple/db/tables"
@@ -174,11 +175,45 @@ export const listIntegrationSeedTriggers = (db: MapleDb, nowMs: number) =>
 					.where(($) => [$.provider.eq("cloudflare"), $.revokedAt.isNull()]),
 			),
 			db.run(PG.from(GcpConnectors).select("id", "orgId", "metricsEnabled", "securityEnabled")),
-			db.run(PG.from(PlanetscaleConnections).select("orgId")),
-			db.run(PG.from(RailwayConnections).select("orgId")),
-			db.run(PG.from(VercelConnections).select("orgId")),
-			db.run(PG.from(SupabaseConnections).select("orgId")),
-			db.run(PG.from(AwsConnections).select("id", "orgId", "grantedModules")),
+			db.run(
+				PG.from(PlanetscaleConnections, "p")
+					.innerJoin(OAuthConnections, "o", (conn, oauth) =>
+						oauth.orgId.eq(conn.orgId).and(oauth.provider.eq("planetscale")),
+					)
+					.select(($) => ({ orgId: $.orgId }))
+					.where(($) => [$.o.revokedAt.isNull()])
+					.groupBy("orgId"),
+			),
+			db.run(
+				PG.from(RailwayConnections)
+					.select("orgId")
+					.where(($) => [$.authFailedAt.isNull()]),
+			),
+			db.run(
+				PG.from(VercelConnections)
+					.select("orgId")
+					.where(($) => [$.authFailedAt.isNull()]),
+			),
+			db.run(
+				PG.from(SupabaseConnections, "s")
+					.innerJoin(OAuthConnections, "o", (conn, oauth) =>
+						oauth.orgId.eq(conn.orgId).and(oauth.provider.eq("supabase")),
+					)
+					.select(($) => ({ orgId: $.orgId }))
+					.where(($) => [$.o.revokedAt.isNull()])
+					.groupBy("orgId"),
+			),
+			db.run(
+				PG.from(AwsConnections, "a")
+					.innerJoin(Sources, "s", (conn, source) => conn.sourceId.eq(source.id))
+					.select(($) => ({ id: $.id, orgId: $.orgId, grantedModules: $.grantedModules }))
+					.where(($) => [
+						PG.or(
+							$.s.pausedAt.isNull(),
+							PG.and($.s.pausedUntil.isNotNull(), $.s.pausedUntil.lte(nowMs)),
+						),
+					]),
+			),
 			db.run(
 				PG.from(FleetConnections)
 					.select("id", "orgId")
