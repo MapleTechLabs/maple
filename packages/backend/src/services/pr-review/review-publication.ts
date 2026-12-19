@@ -643,6 +643,26 @@ const agentPrompt = (finding: PrReviewFinding, repositoryUrl?: string): string =
 	)
 }
 
+/**
+ * Reply on a resolved finding's thread when a later push reintroduces the same problem.
+ * Names the head and location, and carries the new explanation (and any sketch or replacement)
+ * so the thread has the current context without opening a second one.
+ */
+export const renderReopenReply = (
+	finding: PrReviewFinding,
+	headSha: GitCommitSha,
+	repositoryUrl?: string,
+): string => {
+	const sha = `\`${Str.slice(0, 7)(headSha)}\``
+	const where = `\`${whereLabel(finding)}\``
+	const body = finding.body ? sanitizePrMarkdown(finding.body, { repositoryUrl }) : ""
+	const lines = [`This problem comes back in ${sha} at ${where}.`]
+	if (body) lines.push("", body)
+	if (finding.suggestion) lines.push("", ...fenced(finding.suggestion))
+	if (finding.replacement !== undefined) lines.push("", ...fenced(finding.replacement))
+	return Arr.join(lines, "\n")
+}
+
 /** A finding with a replacement comments on its whole range, the lines the suggestion replaces. */
 const inlineComment = (
 	finding: PrReviewFinding,
@@ -677,6 +697,8 @@ export const buildPublication = (input: {
 	readonly carried?: CarriedFindings
 	readonly minInlineSeverity?: PrReviewSeverity
 	readonly keys?: ReadonlyMap<string, string>
+	/** Reopened handles already replied to and unresolved in their original thread: skip new inline comments. */
+	readonly reopenedInThread?: ReadonlySet<string>
 	readonly commentAttempt?: number
 	readonly mention?: string
 	/** Fail the check while a telemetry contract break is open (the repository's setting). */
@@ -700,7 +722,12 @@ export const buildPublication = (input: {
 		message: finding.body || finding.title,
 	}))
 	const comments: Array<PullRequestReviewComment> = Arr.map(
-		Arr.filter(report.findings, (finding) => SEVERITY_RANK[finding.severity] >= threshold),
+		Arr.filter(
+			report.findings,
+			(finding) =>
+				SEVERITY_RANK[finding.severity] >= threshold &&
+				!(finding.handle !== undefined && input.reopenedInThread?.has(finding.handle)),
+		),
 		(finding) =>
 			inlineComment(
 				finding,

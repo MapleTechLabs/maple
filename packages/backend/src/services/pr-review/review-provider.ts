@@ -6,6 +6,7 @@ import {
 	type OrgId,
 	PR_REVIEW_COMMENT_MARKER_PREFIX,
 	prReviewAutoApproval,
+	type PullRequestReviewThread,
 	type SubmitPrReviewRequest,
 	type VcsInstallation,
 	type VcsRepo,
@@ -24,6 +25,7 @@ import {
 	reviewCheckFor,
 	pausedCheckFor,
 	renderWithdrawalFailure,
+	renderReopenReply,
 	WITHDRAWAL_FAILURE_MARKER,
 	buildPublication,
 	providerApprovalRefusal,
@@ -231,12 +233,12 @@ export const makeReviewProvider = (
 		readonly installation: VcsInstallation
 		readonly config: PrReviewRepositoryConfig
 		readonly request: Pick<SubmitPrReviewRequest, "partial" | "partialReason">
-		readonly result: Pick<ReconciledFindings, "report" | "carried" | "approvalSignals">
+		readonly result: Pick<ReconciledFindings, "report" | "carried" | "approvalSignals" | "reopened">
 		readonly keys: ReadonlyMap<string, string>
 	}) {
 		const { review, attempt, nowMs, repo, installation, config, request, keys } = input
 		const { id: reviewId, orgId } = review
-		const { report, carried, approvalSignals } = input.result
+		const { report, carried, approvalSignals, reopened } = input.result
 		const { resolved } = carried
 		const ref = { externalRepoId: repo.externalRepoId, owner: repo.owner, name: repo.name }
 		const provider = yield* providers.resolve(repo.provider).pipe(Effect.result)
@@ -247,6 +249,10 @@ export const makeReviewProvider = (
 			})
 			return
 		}
+		const loadThreads = () =>
+			provider.success
+				.fetchReviewThreads(installation, ref, review.number)
+				.pipe(Effect.orElseSucceed((): ReadonlyArray<PullRequestReviewThread> => []))
 		// An early end gets the retry notice, not a half review that reads as finished. The partial
 		// report stays stored for the review page.
 		if (request.partial === true) {
@@ -269,6 +275,59 @@ export const makeReviewProvider = (
 				yield* withdrawApprovals(orgId, repo, review.number, "its latest review ended early")
 			}
 		} else {
+			// A finding a review confirmed fixed that came back reopens its original thread rather
+			// than posting a duplicate; any thread that is gone or refuses the reply falls back to
+			// a new inline comment under the same handle below.
+			const reopenedInThread = new Set<string>()
+			const toReopen = Arr.filter(reopened, ({ previous }) => previous.commentId !== null)
+			if (toReopen.length > 0) {
+				const threads = yield* loadThreads()
+				yield* Effect.forEach(
+					toReopen,
+					({ previous, finding }) => {
+						const thread = threadForFinding(previous, threads)
+						if (
+							thread === undefined ||
+							previous.commentId === null ||
+							thread.commentsTruncated === true ||
+							thread.comments.length >= 20
+						)
+							return Effect.void
+						return provider.success
+							.unresolveReviewThread(installation, ref, {
+								number: review.number,
+								threadId: thread.id,
+								commentId: previous.commentId,
+								reply: renderReopenReply(finding, review.headSha, repo.htmlUrl),
+							})
+							.pipe(
+								Effect.tap(() =>
+									Effect.sync(() => {
+										reopenedInThread.add(previous.handle)
+									}),
+								),
+								Effect.catchCause((cause) =>
+									Cause.hasInterruptsOnly(cause)
+										? Effect.interrupt
+										: Effect.logWarning(
+												"[PrReview] could not reopen a regressed finding's thread; posting a new comment",
+											).pipe(
+												Effect.annotateLogs({
+													orgId,
+													reviewId,
+													handle: previous.handle,
+													cause: summarizeCause(cause),
+												}),
+											),
+								),
+							)
+					},
+					{ discard: true },
+				)
+			}
+			if (reopened.length > 0) {
+				yield* Effect.annotateCurrentSpan("maple.pr_review.reopened_in_thread", reopenedInThread.size)
+			}
 			const approval =
 				config.autoApprove === true
 					? prReviewAutoApproval({
@@ -296,6 +355,7 @@ export const makeReviewProvider = (
 				partial: false,
 				carried,
 				keys,
+				...(reopenedInThread.size > 0 ? { reopenedInThread } : undefined),
 				mention: provider.success.reviewerMention,
 				...Option.match(Option.fromUndefinedOr(config.minInlineSeverity), {
 					onNone: () => undefined,
@@ -380,6 +440,29 @@ export const makeReviewProvider = (
 						),
 					{ discard: true },
 				)
+				// If a regressed finding could neither reopen its old thread nor record a new
+				// inline comment, detach the stale resolved commentId so the next review does not
+				// mistake the old resolved thread for a human resolution of the regression.
+				const inlineReceiptKeys = new Set(Arr.map(published.success.inlineComments, ({ key }) => key))
+				const detachedReopened = Arr.filter(
+					reopened,
+					({ previous }) =>
+						previous.commentId !== null &&
+						!reopenedInThread.has(previous.handle) &&
+						!inlineReceiptKeys.has(previous.id),
+				)
+				yield* Effect.forEach(
+					detachedReopened,
+					({ previous }) =>
+						dbExecute((db) =>
+							db.run(
+								PG.update(PrReviewFindings)
+									.set({ commentId: null })
+									.where(($) => [$.id.eq(previous.id)]),
+							),
+						),
+					{ discard: true },
+				)
 				// Each push posts a new summary; the earlier ones fold away as outdated, so
 				// the pull request reads one review instead of one per push. Losing this only
 				// leaves them open, so a refusal is logged.
@@ -408,9 +491,7 @@ export const makeReviewProvider = (
 		// A fixed finding's thread is answered and resolved, so the conversation shows it.
 		const toResolve = Arr.filter(resolved, (finding) => finding.commentId !== null)
 		if (toResolve.length === 0) return
-		const threads = yield* provider.success
-			.fetchReviewThreads(installation, ref, review.number)
-			.pipe(Effect.orElseSucceed(() => []))
+		const threads = yield* loadThreads()
 		yield* Effect.forEach(
 			toResolve,
 			(finding) => {

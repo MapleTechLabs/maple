@@ -170,6 +170,24 @@ export const makePullProvider = (client: Context.Service.Shape<typeof GithubAppC
 				Effect.mapError(toVcsError),
 			)
 
+	const unresolveReviewThread: VcsProviderClient["unresolveReviewThread"] = (installation, repo, input) =>
+		client
+			.replyToReviewComment(
+				installation.externalInstallationId,
+				repo.owner,
+				repo.name,
+				input.number,
+				input.commentId,
+				input.reply,
+			)
+			.pipe(
+				Effect.andThen(
+					client.unresolveReviewThread(installation.externalInstallationId, input.threadId),
+				),
+				Effect.asVoid,
+				Effect.mapError(toVcsError),
+			)
+
 	const fetchChangesSince: VcsProviderClient["fetchChangesSince"] = (installation, repo, input) => {
 		const compare = (base: string, head: string) =>
 			client.compareCommits(installation.externalInstallationId, repo.owner, repo.name, base, head)
@@ -320,6 +338,7 @@ export const makePullProvider = (client: Context.Service.Shape<typeof GithubAppC
 		fetchPullRequestContext,
 		fetchReviewThreads,
 		resolveReviewThread,
+		unresolveReviewThread,
 		hideEarlierComments,
 		fetchChangesSince,
 		fetchPullRequestHead,

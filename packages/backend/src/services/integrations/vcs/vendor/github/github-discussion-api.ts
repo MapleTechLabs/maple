@@ -108,6 +108,9 @@ const REVIEW_THREADS_QUERY = `query($owner: String!, $name: String!, $number: In
 const RESOLVE_THREAD_MUTATION = `mutation($threadId: ID!) {
   resolveReviewThread(input: { threadId: $threadId }) { thread { id } }
 }`
+const UNRESOLVE_THREAD_MUTATION = `mutation($threadId: ID!) {
+  unresolveReviewThread(input: { threadId: $threadId }) { thread { id } }
+}`
 
 const COMMENT_STATES_QUERY = `query($ids: [ID!]!) {
   nodes(ids: $ids) { ... on IssueComment { id isMinimized } }
@@ -223,6 +226,24 @@ export const makeDiscussionApi = ({
 		)
 		if (decoded.errors && decoded.errors.length > 0)
 			return yield* graphqlFailure("Resolve review thread", decoded.errors)
+	})
+
+	// Needs `pull_requests: write`, like resolving the thread.
+	const unresolveReviewThread = Effect.fn("GithubAppClient.unresolveReviewThread")(function* (
+		externalInstallationId: string,
+		threadId: string,
+	) {
+		const json = yield* graphql(
+			externalInstallationId,
+			UNRESOLVE_THREAD_MUTATION,
+			{ threadId },
+			"Unresolve review thread",
+		)
+		const decoded = yield* decodeMutation(json).pipe(
+			Effect.mapError((cause) => new GithubAppError({ message: "Unexpected mutation payload", cause })),
+		)
+		if (decoded.errors && decoded.errors.length > 0)
+			return yield* graphqlFailure("Unresolve review thread", decoded.errors)
 	})
 
 	/**
@@ -499,6 +520,7 @@ export const makeDiscussionApi = ({
 	return {
 		listReviewThreads,
 		resolveReviewThread,
+		unresolveReviewThread,
 		minimizeEarlierComments,
 		listReviewComments,
 		replyToReviewComment,

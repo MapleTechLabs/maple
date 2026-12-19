@@ -177,6 +177,7 @@ const layerFor = (
 		fetchPullRequestContext: unused,
 		fetchReviewThreads: () => Effect.succeed([]),
 		resolveReviewThread: unused,
+		unresolveReviewThread: unused,
 		hideEarlierComments: unused,
 		fetchChangesSince: unused,
 		fetchPullRequestHead: () => Effect.sync(() => options.livePr?.current ?? options.pr ?? head()),
