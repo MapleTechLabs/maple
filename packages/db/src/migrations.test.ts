@@ -166,7 +166,8 @@ describe("migrations", () => {
 					('json-null', '["b","a"]', 'null'),
 					('no-destinations', 'null', 'null'),
 					('tiered', '["a"]', '[{"severity":"warning","value":12}]'),
-					('tiered-no-destinations', 'null', '[{"destinationIds":["d","c"]},{"destinationIds":["c"]}]')
+					('tiered-no-destinations', 'null', '[{"destinationIds":["d","c"]},{"destinationIds":["c"]}]'),
+					('copied-null', 'null', '[{"severity":"critical","destinationIds":null}]')
 				) AS rules(id, destinations, tiers);
 			`)
 			const migration = readMigrationSql(name)
@@ -179,11 +180,16 @@ describe("migrations", () => {
 				{ severity: "critical", value: 0.05, upper: null, recoveryValue: null, destinationIds },
 			]
 			expect(tiers.rows).toEqual([
+				{
+					id: "copied-null",
+					thresholds_json: [{ severity: "critical", destinationIds: [] }],
+					destination_ids_json: [],
+				},
 				{ id: "json-null", thresholds_json: tier(["b", "a"]), destination_ids_json: ["b", "a"] },
 				{ id: "no-destinations", thresholds_json: tier([]), destination_ids_json: [] },
 				{
 					id: "tiered",
-					thresholds_json: [{ severity: "warning", value: 12 }],
+					thresholds_json: [{ severity: "warning", value: 12, destinationIds: ["a"] }],
 					destination_ids_json: ["a"],
 				},
 				{
