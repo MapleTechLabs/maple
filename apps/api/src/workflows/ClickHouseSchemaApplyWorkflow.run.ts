@@ -663,31 +663,27 @@ export const runClickHouseSchemaApply = (
 				const finishedAt = yield* Clock.currentTimeMillis
 				const message = causeMessage(cause)
 				// Only the run that still owns the row may report the org's sync error.
-				const owned = yield* fence
+				yield* fence
 					.update({
 						status: "failed",
 						errorMessage: message,
 						finishedAt,
 					})
 					.pipe(
-						Effect.as(true),
-						Effect.catchTag("@maple/api/workflows/SchemaApplyRunSupersededError", () =>
-							Effect.succeed(false),
+						Effect.catchTag("@maple/backend/lib/DatabaseError", (error) =>
+							Effect.logWarning("Failed to mark schema apply run failed", error.message),
 						),
-						Effect.catch((error) =>
-							Effect.logWarning("Failed to mark schema apply run failed", error.message).pipe(
-								Effect.as(true),
-							),
+						Effect.andThen(fence.recordError(finishedAt, message)),
+						Effect.andThen(bustRuntimeConfigCache(orgId)),
+						Effect.catchTag(
+							"@maple/api/workflows/SchemaApplyRunSupersededError",
+							() => Effect.void,
 						),
+						Effect.ignore({
+							log: true,
+							message: "Failed to record schema apply error on settings",
+						}),
 					)
-				if (!owned) return
-				yield* fence.recordError(finishedAt, message).pipe(
-					Effect.ignore({
-						log: true,
-						message: "Failed to record schema apply error on settings",
-					}),
-				)
-				yield* bustRuntimeConfigCache(orgId)
 			})
 
 		return yield* applySchema(fence).pipe(

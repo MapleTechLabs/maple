@@ -37,6 +37,7 @@ import type { TableDiffEntry } from "@maple/domain/clickhouse"
 import { Env } from "@maple/backend/platform/Env"
 import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
 import { clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
+import { ClickHouseSettingsStore } from "./ClickHouseSettingsStore"
 import { SchemaApplyWorkflow, WorkflowStartError } from "@maple/backend/platform/bindings"
 import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
 import { AutumnClient, type AutumnResult } from "@maple/backend/services/billing/autumn-http"
@@ -1747,6 +1748,45 @@ describe("applySchema claim lifecycle", () => {
 			}
 		}),
 	)
+
+	it.effect("a replacement claim fences late settings writes from the previous workflow", () => {
+		const testDb = createTestDb(applyTrackedDbs)
+		const orgId = asOrgId("org_apply_replaced")
+		return Effect.gen(function* () {
+			yield* Effect.promise(() => seedSettings(testDb, orgId))
+			const store = yield* ClickHouseSettingsStore.make
+			yield* store.claim(orgId, "old", 0)
+			const old = store.forRun(orgId, "old")
+			yield* old.update({ status: "running" })
+			yield* old.update({ status: "failed", errorMessage: "old error", finishedAt: 1 })
+
+			// A failed run is immediately reclaimable, even before its settings write.
+			expect(yield* store.claim(orgId, "new", 2)).toHaveLength(1)
+			const current = store.forRun(orgId, "new")
+			yield* current.update({ status: "running" })
+			yield* current.recordSuccess(3, "new-version")
+			expect((yield* Effect.flip(current.recordError(4, "premature error")))._tag).toBe(
+				"@maple/api/workflows/SchemaApplyRunSupersededError",
+			)
+			expect((yield* Effect.flip(old.recordError(1, "old error")))._tag).toBe(
+				"@maple/api/workflows/SchemaApplyRunSupersededError",
+			)
+			expect((yield* Effect.flip(old.recordSuccess(4, "old-version")))._tag).toBe(
+				"@maple/api/workflows/SchemaApplyRunSupersededError",
+			)
+			expect((yield* current.settings)[0]).toMatchObject({
+				syncStatus: "connected",
+				lastSyncError: null,
+				schemaVersion: "new-version",
+			})
+			yield* current.update({ status: "failed", errorMessage: "new error", finishedAt: 5 })
+			yield* current.recordError(5, "new error")
+			expect((yield* current.settings)[0]).toMatchObject({
+				syncStatus: "error",
+				lastSyncError: "new error",
+			})
+		}).pipe(Effect.provide(testDb.layer))
+	})
 
 	it.effect("an active claim blocks a second start, and a stale one is reclaimed", () => {
 		const testDb = createTestDb(applyTrackedDbs)

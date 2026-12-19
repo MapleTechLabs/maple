@@ -11,7 +11,12 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import { IntegrationInventoryService } from "@maple/backend/services/integrations/IntegrationInventoryService"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+import {
+	IntegrationInventoryService,
+	IntegrationInventoryUnavailableError,
+} from "@maple/backend/services/integrations/IntegrationInventoryService"
+import { makeSetupAuditConfigReader } from "./setup-audit-config"
 import { OnboardingService } from "@maple/backend/services/org/OnboardingService"
 import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
 import { SetupAuditService } from "@maple/backend/services/org/SetupAuditService"
@@ -307,6 +312,28 @@ describe("SetupAuditService alert routing reads", () => {
 				],
 			)
 		})
+
+	it.effect("keeps routing data scoped to the requested org when inventory is unavailable", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			yield* seed(testDb)
+			const read = makeSetupAuditConfigReader(yield* Database, {
+				list: () => Effect.fail(new IntegrationInventoryUnavailableError({ message: "offline" })),
+			})
+			const config = yield* read(ORG)
+			assert.isUndefined(config.integrationInventory)
+			assert.deepStrictEqual(
+				Arr.map(config.alertDestinations, (row) => row.id),
+				[DEST_OFF],
+			)
+			assert.strictEqual(config.alertRules.length, 2)
+			const chain = Option.getOrThrow(Arr.findFirst(config.alertRules, (row) => row.id === RULE_CHAIN))
+			assert.deepStrictEqual(chain.escalationChainIds, ["chain-1"])
+			const other = yield* read(Schema.decodeSync(OrgId)("org_other"))
+			assert.deepStrictEqual(other.alertRules, [])
+			assert.deepStrictEqual(other.alertDestinations, [])
+		}).pipe(Effect.provide(testDb.layer))
+	})
 
 	it.effect("reports a destination Maple auto-disabled, and treats an escalation chain as a route", () => {
 		const testDb = createTestDb(trackedDbs)

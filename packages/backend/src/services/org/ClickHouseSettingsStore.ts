@@ -1,6 +1,6 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { OrgClickHouseSchemaApplyRuns, OrgClickHouseSettings } from "@maple/db/tables"
-import type { MapleDb } from "@maple/db/client"
+import type { MapleDb, MapleDbError } from "@maple/db/client"
 import { OrgId } from "@maple/domain/http"
 import { Clock, Context, Duration, Effect, Number as Num, Option, Schema } from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
@@ -199,8 +199,37 @@ export class ClickHouseSettingsStore extends Context.Service<ClickHouseSettingsS
 					)
 
 				const settings = database.execute((db) => readSettings(db, orgId))
-				const recordError = (finishedAt: number, message: string) =>
+				// A failed run can be replaced immediately after its progress update.
+				// Hold its claim through the settings write so a retry cannot race it.
+				const writeSettings = <A>(
+					status: "running" | "failed",
+					write: (db: MapleDb) => Effect.Effect<A, MapleDbError>,
+				) =>
 					database.execute((db) =>
+						db.transaction(
+							Effect.gen(function* () {
+								const claim = yield* db.run(
+									PG.from(OrgClickHouseSchemaApplyRuns)
+										.select("orgId")
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.workflowInstanceId.eq(runId),
+											$.status.eq(status),
+										])
+										.forUpdate(),
+								)
+								if (claim.length === 0)
+									return yield* new SchemaApplyRunSupersededError({
+										message: "Schema apply run no longer owns the settings update",
+										orgId,
+										runId,
+									})
+								return yield* write(db)
+							}),
+						),
+					)
+				const recordError = (finishedAt: number, message: string) =>
+					writeSettings("failed", (db) =>
 						db.run(
 							PG.update(OrgClickHouseSettings)
 								.set({
@@ -212,7 +241,7 @@ export class ClickHouseSettingsStore extends Context.Service<ClickHouseSettingsS
 						),
 					)
 				const recordSuccess = (stampedAt: number, version: string) =>
-					database.execute((db) => stampSchemaVersion(db, orgId, version, stampedAt))
+					writeSettings("running", (db) => stampSchemaVersion(db, orgId, version, stampedAt))
 				return { orgId, update, settings, recordError, recordSuccess }
 			}
 			return {
