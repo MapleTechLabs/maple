@@ -179,6 +179,9 @@ export function startOfflineQueue(config: OfflineQueueOptions): OfflineQueue {
 	let inflight: Promise<void> | undefined
 	const run = async (): Promise<void> => {
 		try {
+			// A reconnect can beat a queued stash to IndexedDB. Wait for writes already queued
+			// when this resend starts before taking the lock and reading the stored batches.
+			await writes
 			// The store is shared by every tab of the origin: tabs drain it in turn, and a
 			// later one finds what an earlier one sent already deleted.
 			if (typeof navigator !== "undefined" && navigator.locks != null) {
@@ -191,10 +194,14 @@ export function startOfflineQueue(config: OfflineQueueOptions): OfflineQueue {
 		}
 	}
 	const resend = (): Promise<void> => {
-		if (lifecycle === "Stopped") return inflight ?? Promise.resolve()
-		if (!hasConsent() || (typeof navigator !== "undefined" && navigator.onLine === false))
+		if (inflight) return inflight
+		if (
+			lifecycle === "Stopped" ||
+			!hasConsent() ||
+			(typeof navigator !== "undefined" && navigator.onLine === false)
+		)
 			return Promise.resolve()
-		inflight ??= run().finally(() => {
+		inflight = run().finally(() => {
 			inflight = undefined
 		})
 		return inflight

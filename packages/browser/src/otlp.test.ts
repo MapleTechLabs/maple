@@ -103,6 +103,37 @@ const exportBatch = (
 const names = (batch: ReadableSpan[]): string[] => batch.map((span) => span.name)
 
 describe("OtlpExporter", () => {
+	it("waits for the response and callback when a synchronous fetch hook flushes", async () => {
+		vi.useFakeTimers()
+		const exporter = otlp()
+		const order: string[] = []
+		let answer = (): void => {}
+		vi.stubGlobal("fetch", () => {
+			void exporter.forceFlush().then(() => order.push("flush"))
+			return new Promise<Response>((resolve) => (answer = () => resolve(new Response(null))))
+		})
+		exporter.export(spans(1), () => order.push("callback"))
+		await vi.advanceTimersByTimeAsync(0)
+		expect(order).toEqual([])
+		answer()
+		await exporter.shutdown()
+		expect(order).toEqual(["callback", "flush"])
+	})
+
+	it("releases the in-flight reservation when serialization throws", async () => {
+		const exporter = new OtlpExporter(
+			TRACES,
+			{},
+			{
+				serializeRequest() {
+					throw new Error("serialization failed")
+				},
+			},
+		)
+		expect(() => exporter.export([], () => {})).toThrow("serialization failed")
+		await exporter.forceFlush()
+	})
+
 	it("posts a batch as one OTLP/JSON keepalive request with the ingest headers", async () => {
 		const results = exportBatch(otlp(), spans(2))
 		await vi.waitFor(() => expect(results).toEqual([{ code: 0 }]))

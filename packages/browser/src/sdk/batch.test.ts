@@ -5,6 +5,64 @@ import type { ExportResult } from "./span"
 afterEach(() => vi.useRealTimers())
 
 describe("BatchQueue.forceFlush", () => {
+	it("includes a strict export in a flush called synchronously from that exporter", async () => {
+		vi.useFakeTimers()
+		const nested = vi.fn()
+		let finish = (): void => {}
+		const queue = new BatchQueue<string>(
+			{
+				export(_items, callback) {
+					void queue.forceFlush().then(nested)
+					finish = () => callback({ code: 0 })
+				},
+				shutdown: async () => {},
+			},
+			1_000,
+			true,
+		)
+		queue.add("a")
+		const flush = queue.forceFlush()
+		await vi.advanceTimersByTimeAsync(0)
+		expect(nested).not.toHaveBeenCalled()
+		finish()
+		await flush
+		await vi.advanceTimersByTimeAsync(0)
+		expect(nested).toHaveBeenCalledTimes(1)
+	})
+
+	it("keeps ownership of later batches when the first explicit export flushes again", async () => {
+		vi.useFakeTimers()
+		const results: Array<(result: ExportResult) => void> = []
+		const nested = vi.fn()
+		const outer = vi.fn()
+		const queue = new BatchQueue<number>(
+			{
+				export(_items, callback) {
+					results.push(callback)
+					if (results.length === 2) void queue.forceFlush().then(nested, nested)
+				},
+				shutdown: async () => {},
+			},
+			1_000,
+			true,
+		)
+		// One full batch starts automatically. The next 513 items need two explicit exports.
+		for (let i = 0; i < 1_025; i++) queue.add(i)
+		const flush = queue.forceFlush().then(outer, outer)
+		expect(results).toHaveLength(3)
+		results[0]?.({ code: 0 })
+		results[1]?.({ code: 0 })
+		await vi.advanceTimersByTimeAsync(0)
+		expect(outer).not.toHaveBeenCalled()
+		expect(nested).not.toHaveBeenCalled()
+		const error = new Error("last batch failed")
+		results[2]?.({ code: 1, error })
+		await flush
+		await vi.advanceTimersByTimeAsync(0)
+		expect(outer).toHaveBeenCalledWith(error)
+		expect(nested).toHaveBeenCalledWith(undefined)
+	})
+
 	it("waits for the scheduled export before reporting the new batch's error", async () => {
 		vi.useFakeTimers()
 		const results: Array<(result: ExportResult) => void> = []

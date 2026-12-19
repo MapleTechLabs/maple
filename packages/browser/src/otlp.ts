@@ -8,6 +8,7 @@ import {
 	otlpKeepaliveRoom,
 	postToIngest,
 } from "@maple/browser-session"
+import { beginExport } from "./sdk/inflight"
 import type { Serializer } from "./sdk/otlp-json"
 import type { ExportResult } from "./sdk/span"
 
@@ -85,22 +86,28 @@ export class OtlpExporter<T> implements Exporter<T> {
 	) {}
 
 	export(items: T[], callback: (result: ExportResult) => void, leaveFree = 0): void {
-		const grant = currentConsentGrant()
-		const body = this.serializer.serializeRequest(items)
-		if (!body) {
-			callback({ code: 1 })
-			return
+		const finish = beginExport(this.inflight)
+		try {
+			const grant = currentConsentGrant()
+			const body = this.serializer.serializeRequest(items)
+			if (!body) {
+				finish()
+				callback({ code: 1 })
+				return
+			}
+			const headers = { ...this.headers, "content-type": "application/json" }
+			void send(this.url, headers, body, leaveFree, grant)
+				.then((result) => {
+					if (result.code !== 0 && grant === currentConsentGrant()) this.stash?.(items)
+					callback(result)
+				})
+				// A callback that throws must not surface in the host page or fail a later shutdown.
+				.then(finish, finish)
+		} catch (error) {
+			// Synchronous serialization errors still belong to the batch processor.
+			finish()
+			throw error
 		}
-		const headers = { ...this.headers, "content-type": "application/json" }
-		const sent = send(this.url, headers, body, leaveFree, grant)
-			.then((result) => {
-				if (result.code !== 0 && grant === currentConsentGrant()) this.stash?.(items)
-				callback(result)
-			})
-			// A callback that throws must not surface in the host page or fail a later shutdown.
-			.catch(() => {})
-		this.inflight.add(sent)
-		void sent.finally(() => this.inflight.delete(sent))
 	}
 
 	/** Resolves once every export in flight has reported its result. */
