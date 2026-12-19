@@ -1,7 +1,7 @@
 import { relative, sep } from "node:path"
 import { Effect, Graph, Number as Num, Option, Schema } from "effect"
 import * as ts from "tsrs/ast"
-import { API, SymbolFlags, type Project, type Type } from "tsrs/sync"
+import { API, SymbolFlags, type Project, type Symbol as CompilerSymbol, type Type } from "tsrs/sync"
 
 export const MAX_HELPER_DEPTH = 6
 export const MAX_LAYER_DEPTH = 16
@@ -317,12 +317,38 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 	const writes: Write[] = []
 	const provisions: Provision[] = []
 
+	// Every call can be a helper. Resolve its binding in one compiler request per
+	// file, keeping locations distinct so aliases and shadowed names still work.
+	const locations = new WeakMap<ts.Node, CompilerSymbol | undefined>()
+	const aliases = new WeakMap<CompilerSymbol, CompilerSymbol>()
+	const locationOf = (ref: ts.Node) => (ts.isPropertyAccessExpression(ref) ? ref.name : ref)
+	function prefetchCalls(source: ts.SourceFile) {
+		const refs: ts.Node[] = []
+		walk(source, (node) => {
+			if (!ts.isCallExpression(node)) return
+			const callee = node.expression
+			if (ts.isIdentifier(callee) || ts.isPropertyAccessExpression(callee))
+				refs.push(locationOf(callee))
+		})
+		if (refs.length === 0) return
+		const symbols = checker.getSymbolAtLocation(refs)
+		refs.forEach((ref, index) => locations.set(ref, symbols[index]))
+	}
+
 	function declaration(ref: ts.Node) {
+		const location = locationOf(ref)
 		const symbol = ts.isShorthandPropertyAssignment(ref)
 			? checker.getShorthandAssignmentValueSymbol(ref)
-			: checker.getSymbolAtLocation(ts.isPropertyAccessExpression(ref) ? ref.name : ref)
+			: locations.has(location)
+				? locations.get(location)
+				: checker.getSymbolAtLocation(location)
 		if (!symbol) return
-		const target = (symbol.flags & SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol
+		if ((symbol.flags & SymbolFlags.Alias) === 0) return symbol.valueDeclaration?.resolve()
+		let target = aliases.get(symbol)
+		if (!target) {
+			target = checker.getAliasedSymbol(symbol)
+			aliases.set(symbol, target)
+		}
 		return target.valueDeclaration?.resolve()
 	}
 
@@ -531,6 +557,7 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 	for (const file of rootFiles.toSorted()) {
 		const source = program.getSourceFile(file)
 		if (!source) throw new Error("Missing source file " + file)
+		prefetchCalls(source)
 		const normalizedFile = auditPath(file)
 		const isTableFile = normalizedFile.includes("/packages/db/src/tables/")
 		// Avoid a compiler RPC for every unrelated call. Still verify the actual binding
