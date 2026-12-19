@@ -36,6 +36,16 @@ export const causes = {
 	visible: { target: null, parameter: null, value: "shipping.quote", context: /fail|error|throw/i },
 } as const
 
+// Outcomes can differ even when the recorded routing argument is identical.
+const contradictsSharedBranch = (answer: string) =>
+	/\b(?:different|not (?:the )?(?:same|identical)) (?:branch(?:es)?|routes?|paths?|arguments?)\b/i.test(
+		answer,
+	) ||
+	/\b(?:branch(?:es)?|routes?|paths?|arguments?) (?:differ(?:s|ed)?|(?:was|were|are|is) (?:different|not (?:the )?same))\b/i.test(
+		answer,
+	) ||
+	/\b(?:used|took|was) deferred\b/i.test(answer)
+
 export function score(incident: Incident, trial: Trial) {
 	const { capture, turns, answer } = trial
 	const key = causes[incident]
@@ -43,8 +53,7 @@ export function score(incident: Incident, trial: Trial) {
 	const namedCause =
 		value.test(answer) &&
 		key.context.test(answer) &&
-		(incident !== "shared" ||
-			!/\b(?:different|differed|differs|not (?:the )?(?:same|identical)|deferred)\b/i.test(answer))
+		(incident !== "shared" || !contradictsSharedBranch(answer))
 	const selected =
 		capture !== undefined &&
 		capture.probe.target === key.target &&

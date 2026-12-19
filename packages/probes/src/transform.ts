@@ -21,7 +21,9 @@ export function instrument(filename: string, source: string, sites: readonly Sit
 			identifiers.add(node.name)
 		},
 	}).visit(parsed.program)
-	while (identifiers.has(prefix + "Hooks") || identifiers.has(prefix + "End")) prefix += "_"
+	// Direct eval can also reference a name that appears only in a string literal.
+	while (source.includes(prefix) || identifiers.has(prefix + "Hooks") || identifiers.has(prefix + "End"))
+		prefix += "_"
 	for (const item of parsed.program.body) {
 		const fn =
 			item.type === "ExportNamedDeclaration" || item.type === "ExportDefaultDeclaration"

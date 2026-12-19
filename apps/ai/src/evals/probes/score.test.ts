@@ -125,9 +125,25 @@ describe("checkout scoring", () => {
 			}),
 		).toMatchObject({ pairInspected: true, correct: false })
 		expect(
-			score("shared", { ...trial, answer: "ghi / jkl and abc / def took the same branch, direct." })
-				.correct,
-		).toBe(true)
+			score("shared", {
+				...trial,
+				answer: "The branch was not the same for ghi / jkl and abc / def. Only one took direct.",
+			}).correct,
+		).toBe(false)
+		const shared = "ghi / jkl and abc / def took the same branch, direct."
+		expect(score("shared", { ...trial, answer: shared }).correct).toBe(true)
+		expect(
+			score("shared", {
+				...trial,
+				answer: `${shared} The different outcomes rule out branch choice as the cause.`,
+			}),
+		).toMatchObject({ pairInspected: true, correct: true })
+		expect(
+			score("shared", {
+				...trial,
+				answer: "ghi / jkl and abc / def had the same status but took different branches, direct and deferred.",
+			}).correct,
+		).toBe(false)
 	})
 	it("requires the specific cause, inspection and both citations", () => {
 		expect(score("provider", observed)).toMatchObject({ correct: true, unnecessaryCaptures: 0 })

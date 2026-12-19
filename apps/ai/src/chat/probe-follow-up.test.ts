@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Clock, Effect, Fiber, Schema } from "effect"
+import { Clock, Effect, Exit, Fiber, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/primitives"
 import type { ChatEventInput } from "@maple/domain/chat-session"
@@ -300,6 +300,33 @@ describe("investigation probe follow-up", () => {
 			assert.equal(result.status, "verification_failed")
 			assert.isUndefined(result.pair)
 			assert.isTrue(result.early_stop_confirmed)
+		}),
+	)
+	it.effect("stops the approved revision if writing the first verification event fails", () =>
+		Effect.gen(function* () {
+			const calls: string[] = []
+			const ctx = harness((_tenant, name, input) => {
+				calls.push(name)
+				assert.deepStrictEqual(input, { ...scope, revision: activation.revision })
+				return Effect.succeed({
+					content: [],
+					structuredContent: { ...scope, snapshot: { revision: 4, target: null } },
+				})
+			})
+			const result = yield* Effect.exit(
+				collectProbeEvidence(
+					{
+						...ctx,
+						append: () => {
+							throw new Error("event write failed")
+						},
+					},
+					activation,
+					() => calls.push("cleanup"),
+				),
+			)
+			assert.isTrue(Exit.isFailure(result))
+			assert.deepStrictEqual(calls, ["stop_probe", "cleanup"])
 		}),
 	)
 	it.effect("requests cleanup on cancellation and never treats query failures as empty traces", () =>

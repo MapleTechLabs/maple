@@ -91,26 +91,30 @@ export const stopApprovedProbe = (ctx: Pick<ProbeContext, "executor" | "tenant">
 
 // The controller, not the model, owns polling and cleanup. Each executor call
 // has its own connection scope so no Postgres connection is held between polls.
-export const collectProbeEvidence = (ctx: ProbeContext, probe: ProbeFollowUp) =>
+export const collectProbeEvidence = (ctx: ProbeContext, probe: ProbeFollowUp, onCleanup?: () => void) =>
 	Effect.gen(function* () {
 		const { executor, tenant, messageId, append } = ctx
 		const stopInput = { ...scopeOf(probe), revision: probe.revision }
 		const { comparison } = probe
 		const input = { ...stopInput, ...(comparison ? { comparison } : undefined) }
 		const callId = SecureRandom.uuidV4Unsafe()
-		append({
-			type: "tool-call",
-			messageId,
-			callId,
-			name: "verify_probe",
-			input,
-			label: comparison ? "Waiting for two comparable traces" : "Waiting for a stored probe event",
-		})
+		// The first durable write can fail too. Run it inside the same finalizer as polling.
+		const announce = Effect.sync(() =>
+			append({
+				type: "tool-call",
+				messageId,
+				callId,
+				name: "verify_probe",
+				input,
+				label: comparison ? "Waiting for two comparable traces" : "Waiting for a stored probe event",
+			}),
+		)
 		const deadline = Num.sum(probe.expires_at_ms, 10_000)
 		let stopped = false
 		const stop = stopApprovedProbe(ctx, probe).pipe(
 			Effect.map((confirmed) => {
 				stopped = confirmed
+				onCleanup?.()
 			}),
 		)
 		const verify = Effect.gen(function* () {
@@ -154,7 +158,8 @@ export const collectProbeEvidence = (ctx: ProbeContext, probe: ProbeFollowUp) =>
 			}),
 			Effect.map(({ row }) => row),
 		)
-		const evidence = yield* poll.pipe(
+		const evidence = yield* announce.pipe(
+			Effect.andThen(poll),
 			Effect.timeoutOption("75 seconds"),
 			Effect.map(Option.flatten),
 			Effect.ensuring(stop),

@@ -55,6 +55,7 @@ import {
 	decidedBy,
 	decodeChatEventPayload,
 	encodeChatEventPayload,
+	endsChatStream,
 	type ChatEvent,
 	type ChatEventInput,
 	type ChatMessage,
@@ -221,7 +222,7 @@ const TURN_SETTLING = "Maple was restarted mid-review too often and is posting w
 /** How a conversation turn ended: its one `turn-end`, without the message it lands on. */
 export type TurnEnding = Omit<
 	Extract<ChatEventInput, { readonly type: "turn-end" }>,
-	"type" | "messageId" | "task"
+	"type" | "messageId" | "task" | "nextMessageId"
 >
 
 const TURN_FAILED: TurnEnding = { reason: "error", error: CHAT_TURN_FAILED }
@@ -252,6 +253,7 @@ type SlotChange =
 			readonly resumes: number
 			/** What the dead attempt's message is closed with. */
 			readonly notice: string
+			readonly continueStream?: true
 	  }
 
 /**
@@ -508,6 +510,7 @@ export class ChatSession {
 					messageId: change.from,
 					reason: "error",
 					error: change.notice,
+					...(change.continueStream ? { nextMessageId: change.to } : undefined),
 				})
 				this.sql.exec(
 					"UPDATE session SET running_since = ?, running_message_id = ?, running_resumes = ? WHERE id = 1",
@@ -635,11 +638,7 @@ export class ChatSession {
 				const seen = appends()
 				const events = since(position)
 				yield* Effect.forEach(events, (event) => write(frameChatEvent(event)), { discard: true })
-				// Only the *conversation's* turn ending closes the stream. A sub-agent's `turn-end`
-				// is tagged with `task` and merely closes its card — treating it as terminal would
-				// cut the connection the moment the first delegated search finished, and the rest of
-				// the parent's answer would only arrive on the client's next reconnect.
-				if (Arr.some(events, (event) => event.type === "turn-end" && event.task === undefined)) return
+				if (Arr.some(events, endsChatStream)) return
 				const nextPosition = events.at(-1)?.seq ?? position
 				// A full page means more rows may already be waiting in SQLite: drain the next page
 				// immediately rather than waiting for a new append.
@@ -1018,6 +1017,7 @@ export class ChatSession {
 					to: turnId,
 					resumes: Num.increment(resumes),
 					notice: "The session restarted. Resuming verification of the approved probe.",
+					continueStream: true,
 				})
 			) {
 				this.append({ type: "turn-start", messageId: turnId })

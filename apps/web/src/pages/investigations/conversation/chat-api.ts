@@ -3,6 +3,7 @@ import {
 	type ChatEvent,
 	ChatSendResponse,
 	decodeChatEvent,
+	endsChatStream,
 } from "@maple/domain/chat-session"
 import { apiBaseUrl } from "../../../platform/api-base-url"
 import {
@@ -19,7 +20,6 @@ import {
 } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
 import { MapleSyncHttpClient } from "../../../platform/api-clients"
-import { taskOf } from "./fold"
 
 // The chat transport: Maple's durable chat session at
 // `/api/chat/sessions/<orgId>:inv-<investigation id>`. Raw routes, so plain requests with the session bearer.
@@ -128,9 +128,6 @@ export type TailOutput =
 	| { readonly _tag: "Events"; readonly events: ReadonlyArray<ChatEvent> }
 	| { readonly _tag: "Failed"; readonly message: string }
 
-const isTopLevelTurnEnd = (event: ChatEvent): boolean =>
-	event.type === "turn-end" && taskOf(event) === undefined
-
 /**
  * `GET .../events?cursor=`, read as SSE frames until the top-level `turn-end`. A clean EOF without
  * one is the server recycling the connection: it reconnects from the last seq, at once if it
@@ -201,9 +198,7 @@ export const tailEvents = (
 							),
 							Stream.filter((events) => events.length > 0),
 							Stream.mapEffect((events) => {
-								const endIndex = Arr.findFirstIndex(events, (event) =>
-									isTopLevelTurnEnd(event),
-								)
+								const endIndex = Arr.findFirstIndex(events, endsChatStream)
 								const kept = Option.match(endIndex, {
 									onNone: () => events,
 									onSome: (end) => events.slice(0, Num.increment(end)),
@@ -248,4 +243,4 @@ export const tailEvents = (
 		}),
 	)
 
-const isEndBatch = (events: ReadonlyArray<ChatEvent>): boolean => Arr.some(events, isTopLevelTurnEnd)
+const isEndBatch = (events: ReadonlyArray<ChatEvent>): boolean => Arr.some(events, endsChatStream)

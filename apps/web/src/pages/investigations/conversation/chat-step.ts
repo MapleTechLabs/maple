@@ -1,6 +1,6 @@
 /** `chatUpdate`: one chat message folded into the chat's Model, as the Foldkit chat's update. */
 import { Command } from "effect/ui"
-import type { ChatEvent } from "@maple/domain/chat-session"
+import { type ChatEvent, endsChatStream } from "@maple/domain/chat-session"
 import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	AbortChatTurn,
@@ -57,7 +57,7 @@ const foldEvent = (model: ChatModel, event: ChatEvent, nowMs: number): ChatModel
 	const next = { ...model, lastSeq: event.seq, messages: applyChatEvent(model.messages, event, nowMs) }
 	if (taskOf(event) !== undefined) return next
 	if (event.type === "turn-start") return { ...next, status: "streaming" }
-	if (event.type !== "turn-end") return next
+	if (event.type !== "turn-end" || !endsChatStream(event)) return next
 	return event.reason === "error"
 		? { ...next, status: "error", error: event.error ?? "The chat turn failed.", stream: null }
 		: { ...next, status: "ready", stream: null }

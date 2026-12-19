@@ -43,6 +43,28 @@ const posted = (model: ChatModel, cursor: number, messageId: string) =>
 	).model
 
 describe("chat conversation", () => {
+	test("keeps the active stream between a superseded verification and its replacement", () => {
+		const running = step(ready(), history(1, 5, true)).model
+		const waiting = step(
+			running,
+			events(1, [
+				{ type: "turn-end", seq: 6, messageId: "old", reason: "error", nextMessageId: "resumed" },
+			]),
+		).model
+		expect(waiting.stream).toEqual(running.stream)
+		expect(waiting.status).toBe("streaming")
+		const done = step(
+			waiting,
+			events(1, [
+				{ type: "turn-start", seq: 7, messageId: "resumed" },
+				{ type: "text-delta", seq: 8, messageId: "resumed", text: "Evidence" },
+				{ type: "turn-end", seq: 9, messageId: "resumed", reason: "stop" },
+			]),
+		).model
+		expect(done.messages.at(-1)?.parts[0]).toMatchObject({ text: "Evidence", state: "done" })
+		expect(done.status).toBe("ready")
+		expect(done.stream).toBeNull()
+	})
 	test("the accepted send opens the tail; its events stream the reply and the turn's end settles it", () => {
 		const sending = step(ready(), Message.ClickedSuggestion({ text: "Health?" })).model
 		const accepted = posted(sending, 0, "msg_user")

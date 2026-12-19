@@ -42,6 +42,11 @@ it.each(runtimes)(
 )
 
 const site = { name: "charge", parameters: ["provider"], slot: 0 }
+it("keeps injected names out of direct eval references", () => {
+	const source = 'function charge(provider) { return eval("typeof __mapleHooks") }'
+	expect(instrument("payment.js", source, [site])?.source).toContain("const __maple_End=__maple_Hooks[0]")
+})
+
 it("avoids escaped parameter and var bindings when injecting hooks", () => {
 	const source = String.raw`function charge(provider, __m\u0061pleHooks) { var __m\u0061ple_End; return provider }`
 	expect(instrument("payment.js", source, [site])?.source).toContain("const __maple__End=__maple__Hooks[0]")

@@ -412,7 +412,7 @@ export const runChatSessionTurn = (
 				})
 			})
 
-		let collectionFinished = false
+		let cleanupAttempted = false
 		const turnBody = (orgKey: Option.Option<Redacted.Redacted>) =>
 			Effect.gen(function* () {
 				const dbConnection = yield* MapleDbConnection
@@ -950,13 +950,9 @@ export const runChatSessionTurn = (
 
 				// A probe posts an assessment to the conversation without replacing the filed diagnosis.
 				if (input.probe && investigationId !== undefined && origin.kind === "app") {
-					const evidence = yield* collectProbeEvidence(probeContext, input.probe).pipe(
-						Effect.ensuring(
-							Effect.sync(() => {
-								collectionFinished = true
-							}),
-						),
-					)
+					const evidence = yield* collectProbeEvidence(probeContext, input.probe, () => {
+						cleanupAttempted = true
+					})
 					if (!holdsTurn()) return
 					observability.compactions = (yield* run({
 						history: spoken,
@@ -1080,7 +1076,7 @@ export const runChatSessionTurn = (
 			// preflight must release the exact revision the user approved.
 			Effect.ensuring(
 				Effect.gen(function* () {
-					if (!input.probe || collectionFinished) return
+					if (!input.probe || cleanupAttempted) return
 					const executor = yield* McpToolExecutor
 					yield* withPgConnectionScope(stopApprovedProbe({ tenant, executor }, input.probe))
 				}),

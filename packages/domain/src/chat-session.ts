@@ -329,6 +329,8 @@ const eventFields = {
 		type: Schema.Literal("turn-end"),
 		messageId: Schema.String,
 		reason: Schema.Literals(["stop", "aborted", "error", "max-steps"]),
+		/** A replacement attempt closes this message but keeps the conversation stream open. */
+		nextMessageId: Schema.optionalKey(Schema.String),
 		/** Present when `reason` is `"error"`. */
 		error: Schema.optionalKey(Schema.String),
 		...task,
@@ -379,6 +381,10 @@ export const ChatEvent = Schema.Union([
 	ChatTurnEndEvent,
 ]).pipe(Schema.toTaggedUnion("type"))
 export type ChatEvent = typeof ChatEvent.Type
+
+/** Subtasks and superseded attempts close only their own message. */
+export const endsChatStream = (event: ChatEvent): boolean =>
+	event.type === "turn-end" && event.task === undefined && event.nextMessageId === undefined
 
 /** Distributive `Omit`, so each union member keeps its own discriminated shape. */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never

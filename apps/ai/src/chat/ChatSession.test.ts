@@ -283,9 +283,14 @@ describe("ChatSession eviction recovery", () => {
 			tenant: TENANT,
 		} as const
 		assert.equal(await Effect.runPromise(first.settleProposal(decision)), "decided")
+		const cursor = first.cursor()
 		const revived = recording(state)
 		revived.session.alarm()
 		assert.deepEqual(revived.runs[0]?.probe, probe)
+		const resumed = revived.runs[0]!.messageId
+		const [closed, started] = revived.session.since(cursor, 2)
+		assert.include(closed, { type: "turn-end", nextMessageId: resumed })
+		assert.include(started, { type: "turn-start", messageId: resumed })
 		assert.equal(await Effect.runPromise(revived.session.settleProposal(decision)), "settled")
 	})
 
