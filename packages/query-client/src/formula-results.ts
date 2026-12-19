@@ -353,7 +353,7 @@ function listIntersectedBuckets(
 	).sort()
 }
 
-function listUnionBuckets(bucketMaps: Map<string, number>[]): string[] {
+function listUnionBuckets(bucketMaps: Iterable<ReadonlyMap<string, number> | ReadonlySet<string>>): string[] {
 	const bucketSet = new Set<string>()
 
 	for (const bucketMap of bucketMaps) {
@@ -402,7 +402,11 @@ export function buildFormulaResults(
 		grids?.set(alias, new Set(Arr.map(result.data, (point) => point.bucket)))
 	}
 
-	const allBuckets = listUnionBuckets([...seriesByAlias.values()])
+	const allBuckets = listUnionBuckets(seriesByAlias.values())
+	// A constant shares every query boundary, even where no query reported a value.
+	// Snapshot the source grids before a formula can replace an alias.
+	const sourceGrids = grids === undefined ? [] : [...grids.values()]
+	let constantGrid: string[] | undefined
 
 	for (const formula of formulas) {
 		const alias = Str.toUpperCase(formula.name)
@@ -589,7 +593,7 @@ export function buildFormulaResults(
 		// empty points out of the evaluator and inspector's numeric inputs.
 		let points = data
 		if (grids !== undefined) {
-			const buckets = sharedGrid ?? allBuckets
+			const buckets = sharedGrid ?? (constantGrid ??= listUnionBuckets(sourceGrids))
 			grids.set(alias, new Set(buckets))
 			if (buckets.length > data.length) {
 				const byBucket = new Map(Arr.map(data, (point) => [point.bucket, point] as const))

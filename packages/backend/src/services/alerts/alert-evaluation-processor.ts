@@ -353,8 +353,15 @@ export const makeAlertEvaluationProcessor = (options: {
 			)
 
 			const groupBy = normalized.groupBy ?? []
-			const episodeLabels: Readonly<Record<string, string>> =
-				groupBy.length === 1 && groupBy[0] !== undefined ? { [groupBy[0]]: groupKey } : {}
+			const episode: SignalEpisode = {
+				orgId: row.orgId,
+				ruleId: row.id,
+				groupKey,
+				severity: lifecycle.severity ?? normalized.severity,
+				value: evaluation.value,
+				labels: groupBy.length === 1 && groupBy[0] !== undefined ? { [groupBy[0]]: groupKey } : {},
+				nowMs: timestamp,
+			}
 			const routedResult = {
 				transition: "none" as const,
 				incidentId: null,
@@ -408,12 +415,8 @@ export const makeAlertEvaluationProcessor = (options: {
 						openSignalEpisode(
 							db,
 							{
-								orgId: row.orgId,
-								ruleId: row.id,
-								groupKey,
+								...episode,
 								severity: decodeAlertSeveritySync(openIncident.severity),
-								value: evaluation.value,
-								labels: episodeLabels,
 								nowMs: openIncident.firstTriggeredAt,
 							},
 							flows,
@@ -426,15 +429,6 @@ export const makeAlertEvaluationProcessor = (options: {
 			}
 
 			if (Arr.isReadonlyArrayNonEmpty(routedFlows) && openIncident == null) {
-				const episode: SignalEpisode = {
-					orgId: row.orgId,
-					ruleId: row.id,
-					groupKey,
-					severity: lifecycle.severity ?? normalized.severity,
-					value: evaluation.value,
-					labels: episodeLabels,
-					nowMs: timestamp,
-				}
 				yield* Effect.annotateCurrentSpan({
 					"maple.alert_flow.routed": true,
 					"maple.alert_flow.signal_transition": lifecycle.transition,
@@ -467,18 +461,9 @@ export const makeAlertEvaluationProcessor = (options: {
 				return routedResult
 			}
 
-			// Shadow flows watch the rule's own episodes, which go on to alert below.
-			if (Arr.isReadonlyArrayNonEmpty(shadowFlows)) {
-				const episode: SignalEpisode = {
-					orgId: row.orgId,
-					ruleId: row.id,
-					groupKey,
-					severity: lifecycle.severity ?? normalized.severity,
-					value: evaluation.value,
-					labels: episodeLabels,
-					nowMs: timestamp,
-				}
-				// A shadow flow only watches: a failed write of its own must not stop the rule's alert below.
+			// Starting or updating a shadow run is best effort. Ending one must
+			// commit with the incident resolution and its all-clear below.
+			if (Arr.isReadonlyArrayNonEmpty(shadowFlows) && lifecycle.transition !== "resolved") {
 				yield* Effect.gen(function* () {
 					if (lifecycle.transition === "opened") {
 						const woken = yield* writeUnderClaim(claim, (db) =>
@@ -489,10 +474,6 @@ export const makeAlertEvaluationProcessor = (options: {
 						yield* wakeFlowRunsAfterCommit(row.orgId, woken)
 					} else if (lifecycle.transition === "escalated" || lifecycle.transition === "deescalated")
 						yield* writeUnderClaim(claim, (db) => setSignalSeverity(db, episode))
-					else if (lifecycle.transition === "resolved") {
-						const woken = yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
-						yield* wakeFlowRunsAfterCommit(row.orgId, woken)
-					}
 					// A shadow flow saved while the rule's incident was already open watches that
 					// episode from its start, as a live flow taking it over would.
 					else if (openIncident != null && state?.signalSince == null) {
@@ -1292,7 +1273,10 @@ export const makeAlertEvaluationProcessor = (options: {
 						if (rows.length === 0) return null
 						if (refreshOnResolve) yield* refreshOnResolve(db)
 						const [outcome] = yield* routing.queue(db, [prepared])
-						return outcome
+						const woken = Arr.isReadonlyArrayNonEmpty(shadowFlows)
+							? yield* closeSignalEpisode(db, episode)
+							: []
+						return { outcome, woken }
 					}),
 				)
 				if (resolved === null) {
@@ -1305,10 +1289,11 @@ export const makeAlertEvaluationProcessor = (options: {
 						severity: lifecycle.severity,
 					}
 				}
+				yield* wakeFlowRunsAfterCommit(row.orgId, resolved.woken)
 				yield* incidentResolution.announceResolved(
 					row.orgId,
 					normalized,
-					resolved,
+					resolved.outcome,
 					timestamp,
 					pushBudget,
 				)

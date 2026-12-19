@@ -74,6 +74,27 @@ describe("formula evaluation", () => {
 		])
 	})
 
+	it("preserves empty readings when a hidden constant replaces a literal", () => {
+		const [constant, chained, literal] = buildFormulaResults(
+			[
+				{ id: "c", name: "C", legend: "", expression: "42" },
+				{ id: "f", name: "F", legend: "", expression: "A / C" },
+				{ id: "g", name: "G", legend: "", expression: "A / 42" },
+			],
+			[query("A", 84, null)],
+			{ includeEmptyBuckets: true },
+		)
+		expect(constant?.data).toEqual([
+			{ bucket: "T", series: { C: 42 } },
+			{ bucket: "U", series: {} },
+		])
+		expect(chained?.data).toEqual([
+			{ bucket: "T", series: { F: 2 } },
+			{ bucket: "U", series: {} },
+		])
+		expect(chained?.warnings).toEqual(literal?.warnings)
+	})
+
 	it("warns only about missing readings on the common operand grid", () => {
 		const a = query("A", 6, 6)
 		const b = query("B", 2, 2)

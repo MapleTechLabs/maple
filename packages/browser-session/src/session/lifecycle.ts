@@ -6,7 +6,6 @@
 // are for. Keeping one driver is what stops the two SDKs (and the recorded and
 // unrecorded paths within one SDK) from disagreeing about which sessions exist.
 import { browserDocument } from "../platform/browser-globals"
-import { onceTeardown } from "./teardown"
 import { getActiveSink } from "../events/events-sink"
 import type { ResolvedIdentity } from "../identity/identity"
 import { buildSessionMetaRow } from "../events/meta-row"
@@ -82,7 +81,8 @@ export interface SessionLifecycleHooks {
 	/**
 	 * Stop capture. Runs after the run's `ended` row, so tallies read off live
 	 * capture are still available to it. The returned promise is what
-	 * `shutdown()` awaits.
+	 * `shutdown()` awaits. A hook reentering shutdown must do so before its
+	 * first await. Later calls join the shutdown that is waiting for this hook.
 	 */
 	readonly onSuspend?: ((options: SessionSuspendOptions) => Promise<void> | void) | undefined
 	/** The lifecycle moved to a new session id (idle rotation). */
@@ -278,7 +278,7 @@ export function startSessionLifecycle(
 		// Effect SDK's standalone mode, by spans), and none of those writes reach
 		// the captured object.
 		if (isSessionExpired(liveRecord())) {
-			void endRun({ flush: true, keepalive: false })
+			endIdleRun()
 			return
 		}
 		post("active", false)
@@ -294,10 +294,7 @@ export function startSessionLifecycle(
 	/** Post `ended` and keep capture until the session would have gone idle, so a hidden tab does not record for long. */
 	const enterPaused = (): boolean => {
 		const idleIn = liveRecord().lastActivityAt + IDLE_TIMEOUT_MS - Date.now()
-		const pauseTimer = setTimeout(
-			() => void endRun({ flush: true, keepalive: false }),
-			Math.max(0, idleIn) + 1_000,
-		)
+		const pauseTimer = setTimeout(endIdleRun, Math.max(0, idleIn) + 1_000)
 		const paused = { _tag: "Paused", pauseTimer } as const
 		enter(paused)
 		post("ended", true)
@@ -324,19 +321,22 @@ export function startSessionLifecycle(
 		suspend: SessionSuspendOptions,
 		next: RunState = { _tag: "Idle" },
 	): Promise<void> | void => {
-		if (state._tag !== "Running" && state._tag !== "Paused") return
-		// A paused run posted `ended` when hidden; re-post only if trace ids or counts moved since.
-		const alreadyEnded = state._tag === "Paused"
+		const previous = state._tag
+		if (previous === "Stopped") return
 		enter(next)
-		if (suspend.flush) post("ended", suspend.keepalive, alreadyEnded)
+		if (previous === "Idle") return
+		// A paused run posted `ended` when hidden; re-post only if trace ids or counts moved since.
+		if (suspend.flush) post("ended", suspend.keepalive, previous === "Paused")
 		return hooks.onSuspend?.(suspend)
 	}
+
+	const endIdleRun = (): void => void endRun({ flush: true, keepalive: false })
 
 	const stopRotationListener = onSessionRotate((previous, next) => {
 		if (state._tag === "Stopped" || previous.id !== current.id) return
 		// Not keepalive: rotation is discovered by activity in a live tab, never on
 		// the way out, and the keepalive budget is shared with the unload writes.
-		void endRun({ flush: true, keepalive: false })
+		endIdleRun()
 		current = next
 		hooks.onSessionChange?.(next.id)
 		// The replacement record is written by the rotating caller immediately
@@ -351,7 +351,7 @@ export function startSessionLifecycle(
 		if (!doc) return
 		if (doc.visibilityState === "hidden") {
 			const pause = hooks.onPause
-			if (!pause) void endRun({ flush: true, keepalive: true })
+			if (!pause) onPageHide()
 			else if (state._tag === "Running" && enterPaused()) void pause({ keepalive: true })
 			return
 		}
@@ -384,6 +384,14 @@ export function startSessionLifecycle(
 	visibilityTarget?.addEventListener("visibilitychange", onVisibilityChange)
 	pageHideTarget?.addEventListener("pagehide", onPageHide)
 
+	let closing: Promise<void> | undefined
+	const shutdown: SessionLifecycleHandle["shutdown"] = async ({ flush = true } = {}) => {
+		stopRotationListener()
+		visibilityTarget?.removeEventListener("visibilitychange", onVisibilityChange)
+		pageHideTarget?.removeEventListener("pagehide", onPageHide)
+		await endRun({ flush, keepalive: flush }, { _tag: "Stopped" })
+	}
+
 	return {
 		get sessionId() {
 			return current.id
@@ -394,15 +402,14 @@ export function startSessionLifecycle(
 			if (state._tag === "Running") post("active", false)
 			else if (state._tag === "Paused") post("ended", false)
 		},
-		shutdown: onceTeardown(async (pending, shutdownOptions) => {
-			stopRotationListener()
-			visibilityTarget?.removeEventListener("visibilitychange", onVisibilityChange)
-			pageHideTarget?.removeEventListener("pagehide", onPageHide)
-			const flush = shutdownOptions?.flush ?? true
-			const ending = endRun({ flush, keepalive: flush }, { _tag: "Stopped" })
-			enter({ _tag: "Stopped" })
-			// A suspend hook can return shutdown() itself. Only wait for independent work.
-			if (ending !== pending) await ending
-		}),
+		shutdown: (options) => {
+			if (!closing) {
+				// A suspend hook can return or await shutdown() while we invoke it.
+				// Acknowledge that reentry without making the hook wait for itself.
+				closing = Promise.resolve()
+				closing = shutdown(options)
+			}
+			return closing
+		},
 	}
 }

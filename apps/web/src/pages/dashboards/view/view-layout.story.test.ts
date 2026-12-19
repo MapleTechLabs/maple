@@ -163,6 +163,28 @@ const gripKey =
 		ViewMessage.PressedGripKey({ widgetId, label, key, isShift })
 
 describe("grid gestures", () => {
+	it("applies a pending drop to the floating stored tiles before compacting", () =>
+		run(
+			Effect.gen(function* () {
+				const initial = Schema.decodeUnknownSync(DashboardDocument)({
+					...BOARD,
+					widgets: [stat("a", 3), { ...stat("b", 0), layout: { x: 0, y: 2, w: 3, h: 2 } }],
+				})
+				const s = yield* editing(initial)
+				const grid = canvasGridFor(initial, s.model.gridWidth)
+				assert.isNotNull(grid)
+				if (grid === null) return
+				const a = gripKey("a", "A")
+				s.send(a(" ")).send(a("ArrowLeft"))
+				const preview = shownLayoutOf(s.model, grid)
+				s.send(a(" ")).expectExact(layoutWrite(s, 0))
+				assert.deepStrictEqual(s.model.layoutWrite?.changes, [{ i: "a", x: 2, y: 0, w: 3, h: 2 }])
+				assert.deepStrictEqual(shownLayoutOf(s.model, grid), preview)
+				s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Synced")))
+				assert.deepStrictEqual(shownLayoutOf(s.model, grid), preview)
+			}),
+		))
+
 	for (const addWidget of [false, true]) {
 		it(`lets a second tile reverse an unconfirmed drop${addWidget ? " across a live addition" : ""}`, () =>
 			run(

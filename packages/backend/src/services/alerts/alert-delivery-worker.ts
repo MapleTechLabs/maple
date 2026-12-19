@@ -761,11 +761,11 @@ export const makeAlertDeliveryWorker = (options: {
 							$.updatedAt.gte(windowStart),
 							$.updatedAt.lte(settledBefore),
 							PG.or(
-								// `resolvedAt` is the evaluation's start, so it can precede a claim that saw the
-								// incident open. The resolve transaction answers pages that landed before it.
+								// A page can land after commit with an earlier timestamp after
+								// clock rollback. Check for an answer on the closed incident
+								// instead of ordering the landing by the displayed close time.
 								PG.and(
 									$.i.status.neq("open"),
-									$.i.resolvedAt.lte($.updatedAt),
 									// A ticket filed after the resolve was filed resolved and needs no all-clear.
 									PG.or($.d.type.neq("linear"), $.i.resolvedAt.gte($.attemptedAt)),
 									PG.not(answered("resolve")),

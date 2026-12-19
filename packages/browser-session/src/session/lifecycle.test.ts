@@ -152,11 +152,22 @@ describe("startSessionLifecycle", () => {
 		expect(statuses()).toEqual(["active", "ended"])
 	})
 
-	it("settles when the suspend hook directly returns the same shutdown", async () => {
+	it("settles when the suspend hook directly returns shutdown", async () => {
 		const handle = start({ onSuspend: (): Promise<void> => handle.shutdown() })!
 		const pending = handle.shutdown()
 		expect(handle.shutdown()).toBe(pending)
 		await pending
+		expect(statuses()).toEqual(["active", "ended"])
+	})
+
+	it("settles when an async suspend hook returns shutdown", async () => {
+		const handle = start({ onSuspend: async (): Promise<void> => handle.shutdown() })!
+		const settled = vi.fn()
+		const pending = handle.shutdown()
+		void pending.then(settled)
+		await vi.advanceTimersByTimeAsync(0)
+		expect(settled).toHaveBeenCalledTimes(1)
+		expect(handle.shutdown()).toBe(pending)
 		expect(statuses()).toEqual(["active", "ended"])
 	})
 
@@ -178,20 +189,29 @@ describe("startSessionLifecycle", () => {
 		expect(last().status).toBe("ended")
 	})
 
-	it("joins a shutdown from the suspend callback and propagates its outcome", async () => {
-		let nested: Promise<void> | undefined
+	it("waits for independent work after a reentrant shutdown and propagates its outcome", async () => {
+		let reject = (_error: Error) => {}
+		const work = new Promise<void>((_, fail) => (reject = fail))
+		const reentered = vi.fn()
 		const failure = new Error("suspend failed")
 		const handle = start({
-			onSuspend: () => {
-				nested = handle.shutdown()
-				return Promise.reject(failure)
+			onSuspend: async () => {
+				await handle.shutdown()
+				reentered()
+				await work
 			},
 		})!
 		const first = handle.shutdown()
 		const second = handle.shutdown()
-		await expect(first).rejects.toBe(failure)
-		expect(nested).toBe(first)
 		expect(second).toBe(first)
+		const settled = vi.fn()
+		void first.then(settled, settled)
+		await vi.advanceTimersByTimeAsync(0)
+		expect(reentered).toHaveBeenCalledTimes(1)
+		expect(settled).not.toHaveBeenCalled()
+		reject(failure)
+		await expect(first).rejects.toBe(failure)
+		expect(settled).toHaveBeenCalledWith(failure)
 		expect(statuses()).toEqual(["active", "ended"])
 	})
 

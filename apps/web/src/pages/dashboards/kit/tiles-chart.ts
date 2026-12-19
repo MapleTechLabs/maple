@@ -38,6 +38,7 @@ import { Number as Num, Array as Arr, Option, Predicate, Record as Rec } from "e
 import {
 	dataSourceEndpoint,
 	dataSourceQuerySet,
+	dataSourceTransform,
 	PRODUCT_EVENTS_FUNNEL_ENDPOINT,
 } from "@maple/widgets/dashboard"
 import type { View } from "effect/ui"
@@ -205,7 +206,10 @@ const withOverlays = <M>(
 		onSome: (drawn) => PlotLayers(h, chart, drawn.layers(ctx.chart)),
 	})
 
-const breakdownRowKindOf = (source: unknown) => {
+export const breakdownRowKindOf = (source: unknown) => {
+	// The renderer sees the transformed rows. Both transforms supply category names.
+	const transform = dataSourceTransform(source)
+	if (transform?.fieldMap?.name !== undefined || transform?.flattenSeries !== undefined) return "breakdown"
 	const kind = dataSourceQuerySet(source)?.resultShape
 	return kind === "timeseries" || kind === "breakdown" ? kind : undefined
 }

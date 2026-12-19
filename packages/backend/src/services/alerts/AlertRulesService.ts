@@ -40,6 +40,7 @@ import {
 	normalizeOptionalString,
 	rowToRuleDocument,
 	selectStoredAlertRules,
+	storedAlertRuleColumns,
 	storedRuleCondition,
 	managedRuleMessage,
 } from "./AlertRuleModel"
@@ -437,7 +438,7 @@ export const makeAlertRulePersistence = (options: {
 										createdAt: timestamp,
 										createdBy: userId,
 									})
-									.returning(() => ({ txid: currentTxid })),
+									.returning(($) => ({ ...storedAlertRuleColumns($), txid: currentTxid })),
 							)
 						: Effect.andThen(
 								// Ends any tick's claim on the old config: its next fenced write
@@ -450,7 +451,10 @@ export const makeAlertRulePersistence = (options: {
 										PG.update(AlertRules)
 											.set({ ...ruleFields, updatedAt: timestamp })
 											.where(($) => [$.orgId.eq(orgId), $.id.eq(existingId)])
-											.returning(() => ({ txid: currentTxid })),
+											.returning(($) => ({
+												...storedAlertRuleColumns($),
+												txid: currentTxid,
+											})),
 									)
 									.pipe(
 										// Ticks judged against the old condition must not count toward the new one.
@@ -506,6 +510,7 @@ export const makeAlertRulePersistence = (options: {
 			timestamp: written.timestamp,
 			retired: written.retired,
 			txid: readTxid(written.rows),
+			row: written.rows[0],
 		}
 	})
 
@@ -520,15 +525,14 @@ export const makeAlertRulePersistence = (options: {
 			timestamp: number,
 		) => Effect.Effect<void>,
 	) {
-		const { ruleId, txid, retired, timestamp, normalized } = yield* writeRuleRow(
+		const { ruleId, txid, retired, timestamp, normalized, row } = yield* writeRuleRow(
 			orgId,
 			userId,
 			existingId,
 			request,
 		)
-		// A retry cannot re-announce retired incidents, even if the response read fails.
+		// Announce before decoding. A later edit must not change the document paired with this txid.
 		if (afterCommit) yield* afterCommit({ ...normalized, id: ruleId }, retired, timestamp)
-		const row = yield* findRuleRow(orgId, ruleId)
 		if (row === undefined) {
 			return yield* new AlertPersistenceError({
 				message: "Alert rule row was not readable after it was saved",

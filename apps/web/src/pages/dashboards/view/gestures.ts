@@ -83,7 +83,9 @@ const layoutWithPending = (grid: CanvasGrid, pending: LayoutWrite | null): Layou
 	pending === null || sameLayout(grid.layout, pending.layout)
 		? grid.layout
 		: applyBoxes(
-				grid.layout,
+				// Changes are relative to the stored boxes. Compacting first can move
+				// an unchanged floating tile into the space the drop should occupy.
+				grid.stored,
 				grid.geometry.cols,
 				new Map(Arr.map(pending.changes, (item) => [item.i, item] as const)),
 			)

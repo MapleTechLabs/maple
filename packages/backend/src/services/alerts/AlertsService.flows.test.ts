@@ -19,6 +19,7 @@ import {
 	AlertDeliveryEvents,
 	AlertDestinations,
 	AlertEscalationRuns,
+	AlertFlowDeferreds,
 	AlertFlowRuns,
 	AlertFlowRunSteps,
 	AlertIncidentEvents,
@@ -28,6 +29,7 @@ import {
 	Investigations,
 } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import type { ChatSessionsApi } from "@maple/backend/platform/bindings"
 import { fakeChatSessions } from "@maple/backend/testing/chat-sessions-fake"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -227,6 +229,81 @@ describe("saving a rule a flow routes", () => {
 })
 
 describe("alert flow runs", () => {
+	for (const [failure, table, condition] of [
+		["the all-clear", "alert_delivery_events", "event_type <> 'resolve'"],
+		["the episode end", "alert_flow_deferreds", "name <> 'trigger:ended'"],
+	] as const) {
+		it.effect(`keeps the incident and shadow episode open when writing ${failure} fails`, () => {
+			const testDb = createTestDb(trackedDbs)
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			const wakeups: AlertFlowRunId[] = []
+			const layer = Layer.merge(
+				makeLayer(testDb, makeWarehouseStub(state), { fetch: async () => new Response("ok") }),
+				testDb.layer,
+			)
+			return Effect.gen(function* () {
+				const alerts = yield* alertServices
+				const database = yield* Database
+				const ends = database.execute((db) =>
+					db.run(
+						PG.from(AlertFlowDeferreds)
+							.select("runId")
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.name.eq("trigger:ended"),
+								$.completedAt.isNotNull(),
+							]),
+					),
+				)
+				yield* createFlow("shadow")
+				yield* minutes(2)
+				state.tracesAggregateRows = errorRateRows(0)
+				yield* minute
+				const before = yield* snapshot
+				assert.isNumber(before.states[0]?.signalSince)
+				assert.lengthOf(before.runs, 1)
+				// Leave the runner asleep while the scheduler retries the failed resolution.
+				const tick = TestClock.adjust(Duration.minutes(1)).pipe(
+					Effect.andThen(alerts.runSchedulerTick()),
+					Effect.provideService(AlertingClusterWake, {
+						trigger: (event) =>
+							Effect.sync(() => {
+								if (event._tag === "AlertFlowRun") wakeups.push(event.runId)
+								return true
+							}),
+					}),
+				)
+				yield* Effect.promise(() =>
+					executeSql(testDb, `ALTER TABLE ${table} ADD CONSTRAINT refuse_end CHECK (${condition})`),
+				)
+				yield* tick
+				const failed = yield* snapshot
+				assert.strictEqual((yield* alerts.listIncidents(orgId)).incidents[0]?.status, "open")
+				assert.deepStrictEqual(failed.runs, before.runs)
+				assert.deepStrictEqual(failed.states, before.states)
+				assert.lengthOf(yield* ends, 0)
+				assert.lengthOf(wakeups, 0)
+
+				yield* Effect.promise(() =>
+					executeSql(testDb, `ALTER TABLE ${table} DROP CONSTRAINT refuse_end`),
+				)
+				yield* tick
+				assert.strictEqual((yield* alerts.listIncidents(orgId)).incidents[0]?.status, "resolved")
+				assert.isTrue(Arr.every((yield* snapshot).states, (row) => row.signalSince === null))
+				const completed = yield* ends
+				assert.lengthOf(completed, 1)
+				assert.deepStrictEqual(wakeups, [completed[0]?.runId])
+				assert.lengthOf(
+					Arr.filter(
+						(yield* alerts.listDeliveryEvents(orgId)).events,
+						(event) => event.eventType === "resolve",
+					),
+					1,
+				)
+			}).pipe(Effect.provide(layer))
+		})
+	}
+
 	it.effect("a live flow keeps the quiet a resolve by hand left until the group has been well", () => {
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		return Effect.gen(function* () {

@@ -28,17 +28,13 @@ export function cellText(value: unknown, fallback = ""): string {
 	return fallback
 }
 
-/** Raw SQL may include a bucket alongside the explicit category and measure. */
-const isBucketedCategory = (row: Record<string, unknown>) =>
-	"bucket" in row && "name" in row && "value" in row
-
 /** Prefer the explicit measure on bucketed categories, otherwise the first numeric column. */
 export function pickValueField(rows: ReadonlyArray<Record<string, unknown>>): string {
 	const first = rows[0]
 	if (first === undefined) return "value"
-	if (isBucketedCategory(first)) return "value"
+	if ("bucket" in first && "name" in first && "value" in first) return "value"
 	for (const key of Rec.keys(first)) {
-		if (key === "name") continue
+		if (key === "name" || key === "bucket") continue
 		if (typeof first[key] === "number") return key
 	}
 	return "value"
@@ -61,11 +57,7 @@ export function toBreakdownRows(
 	// Use row shape only for callers without a result contract, including SQL.
 	const isTimeseriesData =
 		rowKind === "timeseries" ||
-		(rowKind === undefined &&
-			first != null &&
-			"bucket" in first &&
-			!isBucketedCategory(first) &&
-			(!("name" in first) || typeof first.name === "number"))
+		(rowKind === undefined && first != null && "bucket" in first && !("name" in first))
 	if (isTimeseriesData) {
 		const totals = new Map<string, number>()
 		for (const row of source) {

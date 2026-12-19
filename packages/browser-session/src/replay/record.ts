@@ -507,6 +507,11 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 
 	const isHidden = (): boolean => typeof document !== "undefined" && document.visibilityState === "hidden"
 
+	const cancelResnapshot = (): void => {
+		if (resnapshotTimer !== undefined) clearTimeout(resnapshotTimer)
+		resnapshotTimer = undefined
+	}
+
 	const takeResnapshot = (): void => {
 		resnapshotTimer = undefined
 		if (streamState() !== "AwaitingSnapshot") return
@@ -606,9 +611,15 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 	// outcome is known, so no stored chunk depends on a snapshot ingest lost. A
 	// page going away (keepalive) cannot wait and sends at once.
 	let inFlight: Promise<void> | undefined
+	const keepalives = new Set<Promise<void>>()
 	let flushAgain = false
 	const flush = (keepalive = false): Promise<void> => {
-		if (keepalive) return upload(true)
+		if (keepalive) {
+			// A visibility change may start this POST just before pagehide finalizes capture.
+			const sent = upload(true)
+			keepalives.add(sent)
+			return sent.finally(() => keepalives.delete(sent))
+		}
 		if (inFlight) {
 			flushAgain = true
 			return inFlight
@@ -672,12 +683,12 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 					dropAndResnapshot()
 					return
 				}
-				// Re-snapshotting the same DOM would emit another over-cap event, so an
-				// oversized snapshot waits for the next checkout, and a few end recording.
+				// The DOM may shrink by the next natural checkout. Only snapshots
+				// beyond the recording buffer count against the session limit.
 				buffer = emptyBuffer()
 				setStream("AwaitingSnapshot")
-				oversizedSnapshots++
-				if (oversizedSnapshots >= MAX_OVERSIZED_SNAPSHOTS) {
+				cancelResnapshot()
+				if (json.length > MAX_BUFFER_BYTES && ++oversizedSnapshots >= MAX_OVERSIZED_SNAPSHOTS) {
 					warnOversized(sessionId)
 					markReplayHalted(sessionId)
 					haltCapture()
@@ -723,8 +734,7 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 	// Stop all producers synchronously. A normal final flush still needs the buffer.
 	detach = () => {
 		clearInterval(flushTimer)
-		if (resnapshotTimer !== undefined) clearTimeout(resnapshotTimer)
-		resnapshotTimer = undefined
+		cancelResnapshot()
 		if (idleHandle !== undefined && typeof cancelIdleCallback === "function") {
 			cancelIdleCallback(idleHandle)
 			idleHandle = undefined
@@ -746,7 +756,9 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 			finishingAt = Date.now()
 			detach()
 			try {
-				await flush(keepalive)
+				// Start the final POST immediately and join earlier uploads, even for an empty buffer.
+				const uploads = await Promise.allSettled([inFlight, ...keepalives, flush(keepalive)])
+				for (const result of uploads) if (result.status === "rejected") throw result.reason
 			} finally {
 				stop()
 			}

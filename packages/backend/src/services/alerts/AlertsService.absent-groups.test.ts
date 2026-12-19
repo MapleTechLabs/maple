@@ -727,3 +727,37 @@ end $$`,
 		)
 	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch, pushes })))
 })
+
+it.effect("returns the rule version belonging to the edit even if another write wins the readback", () => {
+	const testDb = createTestDb(trackedDbs)
+	return Effect.gen(function* () {
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+		const alerts = yield* alertServices
+		const orgId = asOrgId("org_edit_snapshot")
+		const rule = yield* createGroupedRule(alerts, orgId, true)
+		// Deterministically replace the name between RETURNING and the next read.
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`
+			create function replace_name() returns trigger language plpgsql as $$
+			begin
+				update alert_rules set name = 'Later edit' where id = new.id;
+				return new;
+			end $$`,
+			),
+		)
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`
+			create constraint trigger replace_after_edit after update on alert_rules
+			deferrable initially deferred for each row when (new.name = 'First edit')
+			execute function replace_name()`,
+			),
+		)
+		const edited = yield* rule.edit({ name: "First edit" })
+		assert.strictEqual((yield* alerts.listRules(orgId)).rules[0]?.name, "Later edit")
+		assert.strictEqual(edited.name, "First edit")
+	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub({}), { fetch: okFetch })))
+})

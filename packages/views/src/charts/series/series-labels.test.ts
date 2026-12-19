@@ -1,9 +1,10 @@
+import { createChartScene, type SceneNode } from "@tanstack/charts"
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { bucketBarSeries, hoistedBarSeries } from "../bar-chart"
 import { init } from "../chart"
 import { pieViewModel } from "../pie-chart"
-import { cellsOf, visibleSeries } from "../definitions/bar"
+import { buildQueryBuilderBar, cellsOf, visibleSeries } from "../definitions/bar"
 import { hbarBars } from "../hbar-chart"
 import { funnelStages } from "../funnel-stages"
 import { toSteps } from "../funnel-dropoff-steps"
@@ -75,6 +76,41 @@ describe("chart series labels", () => {
 		])
 	})
 
+	it.each([true, false])(
+		"keeps empty buckets in the bar grid without drawing them (stacked %s)",
+		(stacked) => {
+			const widths = (nodes: ReadonlyArray<SceneNode>): number[] =>
+				Arr.flatMap(nodes, (node) =>
+					node.kind === "rect" ? [node.width] : node.kind === "group" ? widths(node.children) : [],
+				)
+			const plot = (sparse: boolean) => {
+				const data = Arr.map(["00", "01", "02", "03", "04"], (minute) => ({
+					bucket: `2026-01-01T00:${minute}:00Z`,
+					...(sparse && (minute === "01" || minute === "03") ? undefined : { F: 2 }),
+				}))
+				const { definition } = buildQueryBuilderBar({
+					_tag: "QueryBuilderBar",
+					data,
+					stacked,
+					colors: {},
+					fallbackColor: "red",
+					unit: null,
+					timeZone: "UTC",
+					nowMs: 1767229600000,
+					showTooltip: true,
+				})
+				if (!("marks" in definition)) return expect.fail("expected a static bar definition")
+				return createChartScene(definition, { width: 180, height: 150 })
+			}
+			const full = plot(false)
+			const sparse = plot(true)
+			expect(sparse.points).toHaveLength(3)
+			const bars = widths(sparse.nodes)
+			expect(bars).toHaveLength(3)
+			expect(bars[0]).toBeCloseTo(widths(full.nodes)[0] ?? 0)
+		},
+	)
+
 	it("does not invent an Other value when every folded series is missing", () => {
 		const data = [
 			{ bucket: "T", A: 20, B: 1, C: 1 },
@@ -136,19 +172,24 @@ describe("chart series labels", () => {
 			{ bucket: "T1", name: 1, a: 3 },
 			{ bucket: "T2", name: 2, a: 4 },
 		]
-		expect(toBreakdownRows(source, pickValueField(source))).toEqual([
+		expect(toBreakdownRows(source, pickValueField(source), "timeseries")).toEqual([
 			{ name: "a", unnamed: false, value: 7 },
 			{ name: "name", unnamed: false, value: 3 },
 		])
-		expect(hbarBars(source)).toMatchObject([
+		expect(hbarBars(source, "timeseries")).toMatchObject([
 			{ name: "a", value: 7 },
 			{ name: "name", value: 3 },
 		])
 	})
 
 	it.each(["2026-01-01", 1767225600])("keeps a numeric SQL category with bucket %s", (bucket) => {
-		const bars = hbarBars([{ bucket, name: 404, value: 8 }])
-		expect(bars).toMatchObject([{ name: "404", value: 8, pctOfTotal: 1 }])
+		for (const measure of ["value", "count", "total"]) {
+			const rows = [{ bucket, name: 404, [measure]: 8 }]
+			const expected = [{ name: "404", value: 8 }]
+			expect(hbarBars(rows)).toMatchObject([{ name: "404", value: 8, pctOfTotal: 1 }])
+			expect(funnelStages(rows).stages).toMatchObject(expected)
+			expect(toSteps(rows, pickValueField(rows)).steps).toMatchObject(expected)
+		}
 	})
 
 	it("retains numeric category names on ordinary breakdown rows", () => {
