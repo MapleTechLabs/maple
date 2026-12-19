@@ -124,6 +124,7 @@ const NodeDetailDef = Html.component({
 		},
 		pods: {
 			query: ListInfraPods,
+			dropPrevious: true,
 			args: ({ props, queries }) => {
 				const cluster = resolvedClusterOf(props, queries.summary)
 				return AsyncResult.isSuccess(queries.window) && Option.isSome(cluster)
@@ -142,24 +143,29 @@ const NodeDetailDef = Html.component({
 		},
 		cpu_utilization: {
 			query: ReadNodeSeries,
+			dropPrevious: true,
 			args: ({ props, queries }) =>
 				seriesArgs(props, queries.window, queries.summary, "cpu_utilization"),
 		},
 		memory_utilization: {
 			query: ReadNodeSeries,
+			dropPrevious: true,
 			args: ({ props, queries }) =>
 				seriesArgs(props, queries.window, queries.summary, "memory_utilization"),
 		},
 		cpu_usage: {
 			query: ReadNodeSeries,
+			dropPrevious: true,
 			args: ({ props, queries }) => seriesArgs(props, queries.window, queries.summary, "cpu_usage"),
 		},
 		memory_usage: {
 			query: ReadNodeSeries,
+			dropPrevious: true,
 			args: ({ props, queries }) => seriesArgs(props, queries.window, queries.summary, "memory_usage"),
 		},
 		uptime: {
 			query: ReadNodeSeries,
+			dropPrevious: true,
 			args: ({ props, queries }) => seriesArgs(props, queries.window, queries.summary, "uptime"),
 		},
 		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },
