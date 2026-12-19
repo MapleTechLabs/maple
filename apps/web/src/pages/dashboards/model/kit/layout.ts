@@ -101,6 +101,22 @@ export const withLayouts = (
 	}
 }
 
+/**
+ * A drop can undo a saved edit before its echo reaches the local collection. Even when the boxes
+ * match that stale row, submit the versioned write so a conflict retries against the newer row.
+ */
+export const commitLayouts = (
+	document: DashboardDocument,
+	layouts: ReadonlyArray<LayoutChange>,
+	nowIso: DashboardDocument["updatedAt"],
+): DocumentFields => {
+	const updated = withLayouts(document, layouts, nowIso)
+	if (updated !== null) return updated
+	return Arr.some(document.widgets, (widget) => Arr.some(layouts, (layout) => layout.i === widget.id))
+		? { ...document, updatedAt: nowIso }
+		: document
+}
+
 export const withoutWidget = (
 	document: DashboardDocument,
 	widgetId: string,

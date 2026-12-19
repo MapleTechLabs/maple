@@ -1,9 +1,11 @@
 // A drop's layout write and the grid gestures, ported from the Foldkit layout-write and view scene
 // tests: what the grid draws while a drop saves or fails, late results, drags, taps and keyboard moves.
 import { DashboardDocument } from "@maple/domain/http"
+import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Result, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
+import { ShowToast } from "../../../app-requests"
 import { EDITOR, VIEW_NOW } from "../view-states"
 import { viewFixtureProps } from "./fixtures"
 import { shownLayoutOf } from "./gestures"
@@ -80,7 +82,7 @@ const drop = (s: Scene) =>
 		.send(pointer(1100))
 		.send(ViewMessage.ReleasedPointer())
 
-const layoutResult = (generation: number, result: Result.Result<"Synced", string>) =>
+const layoutResult = (generation: number, result: Result.Result<"Synced" | "Behind", string>) =>
 	ViewMessage.CompletedLayoutWrite({ generation, result })
 
 const TARGET = { orgId: "org_story", dashboardId: "dash_platform" }
@@ -128,10 +130,104 @@ describe("a dropped layout's write", () => {
 		))
 })
 
-const gripKey = (widgetId: string, label: string) => (key: string) =>
-	ViewMessage.PressedGripKey({ widgetId, label, key, isShift: false })
+const gripKey =
+	(widgetId: string, label: string) =>
+	(key: string, isShift = false) =>
+		ViewMessage.PressedGripKey({ widgetId, label, key, isShift })
 
 describe("grid gestures", () => {
+	for (const action of ["drop", "cancel", "unchanged"]) {
+		it(`announces the displayed row after a live change and keyboard ${action}`, () =>
+			run(
+				Effect.gen(function* () {
+					const initial = documentWith("Board", 6)
+					const s = yield* editing(initial)
+					const key = gripKey("error-rate", "Error rate")
+					s.send(key(" "))
+					if (action !== "unchanged") s.send(key("ArrowLeft"))
+					const latest = Schema.decodeUnknownSync(DashboardDocument)({
+						...initial,
+						widgets: [
+							stat("total-errors", 4),
+							{ ...stat("error-rate", 6), layout: { x: 6, y: 2, w: 3, h: 2 } },
+						],
+					})
+					board(s, latest)
+					if (action === "drop") {
+						s.send(key(" ")).expectExact(
+							UpdateBoardLayouts.make({
+								...TARGET,
+								generation: 0,
+								layouts: [{ i: "error-rate", x: 5, y: 2, w: 3, h: 2 }],
+							}),
+						)
+						assert.strictEqual(
+							s.model.gridAnnouncement,
+							"Error rate dropped at column 6, row 3, 3 wide by 2 tall.",
+						)
+						s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Synced")))
+					} else {
+						s.send(key(action === "cancel" ? "Escape" : " ")).expectNone()
+						assert.match(s.model.gridAnnouncement, /column 7, row 3, 3 wide by 2 tall\.$/)
+					}
+				}),
+			))
+	}
+
+	it("writes a tile dropped back to its original position while the tab is behind", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* editing()
+				const key = gripKey("error-rate", "Error rate")
+				s.send(key(" ")).send(key("ArrowRight")).send(key(" "))
+				board(s, documentWith("Board", 4))
+				board(s, BOARD)
+				s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Behind")))
+					.expectExact(ShowToast)
+					.resolve(ShowToast, Component.noop)
+				assert.strictEqual(shownX(s, BOARD, "error-rate"), 4)
+				s.send(key(" "))
+					.send(key("ArrowLeft"))
+					.send(key(" "))
+					.expectExact(
+						UpdateBoardLayouts.make({
+							...TARGET,
+							generation: 1,
+							layouts: [{ i: "error-rate", x: 3, y: 0, w: 3, h: 2 }],
+						}),
+					)
+				board(s, documentWith("Board", 4))
+				board(s, BOARD)
+				s.resolve(UpdateBoardLayouts, layoutResult(1, Result.succeed("Synced")))
+				assert.strictEqual(shownX(s, BOARD, "error-rate"), 3)
+			}),
+		))
+
+	for (const resize of [false, true]) {
+		it(`keeps a neighbor that moved clear of a ${resize ? "resize" : "move"} preview`, () =>
+			run(
+				Effect.gen(function* () {
+					const s = yield* editing()
+					const key = gripKey("total-errors", "Total errors")
+					s.send(key(" ")).send(key("ArrowRight", resize))
+					assert.strictEqual(s.model.keyboardMove?.preview[1]?.y, 2)
+					const latest = documentWith("Board", 4)
+					board(s, latest)
+					s.send(key(" ")).expectExact(
+						UpdateBoardLayouts.make({
+							...TARGET,
+							generation: 0,
+							layouts: [
+								{ i: "total-errors", x: resize ? 0 : 1, y: 0, w: resize ? 4 : 3, h: 2 },
+							],
+						}),
+					)
+					assert.strictEqual(shownX(s, latest, "error-rate"), 4)
+					s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Synced")))
+				}),
+			))
+	}
+
 	it("keeps an unrelated live change while dropping a keyboard move", () =>
 		run(
 			Effect.gen(function* () {

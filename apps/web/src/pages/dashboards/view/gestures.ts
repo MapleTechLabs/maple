@@ -116,13 +116,13 @@ const commitLayout = (
 ): GridStep => {
 	const grid = gridOfWidget(frame, widgetId)
 	if (grid === null || sameLayout(preview, origin)) return stay(state)
-	// Tiles a write in flight moved are written again: dropping one back must undo that write too.
+	// Until the store echoes a write, dropping one of its tiles back must undo that write too.
 	const prior = state.layoutWrite?.key === grid.key ? state.layoutWrite : null
-	const pending = prior?._tag === "Saving" ? prior.changes : []
+	const pending = prior === null || prior._tag === "Failed" ? [] : prior.changes
 	// A board update can land during a move. Keep its untouched tiles, including additions and removals.
 	const final = sameLayout(origin, grid.layout)
 		? preview
-		: rebaseDrop(grid, origin, preview, prior?._tag === "Saved" ? prior.changes : pending)
+		: rebaseDrop(grid, widgetId, origin, preview, pending)
 	const movedIds = new Set(Arr.map(changedItems(grid.stored, final), ({ i }) => i))
 	const changes = Arr.map(
 		Arr.filter(final, ({ i }) => movedIds.has(i) || Arr.some(pending, (change) => change.i === i)),
@@ -139,12 +139,18 @@ const commitLayout = (
 
 const rebaseDrop = (
 	grid: CanvasGrid,
+	widgetId: string,
 	origin: Layout,
 	preview: Layout,
 	prior: ReadonlyArray<LayoutChange>,
 ): Layout => {
 	const byId = new Map(Arr.map(prior, (item) => [item.i, item] as const))
-	for (const item of changedItems(origin, preview)) byId.set(item.i, item)
+	// A neighbor displaced by the old preview may have moved clear since pickup.
+	// Keep its live position and let normalization resolve any remaining overlap.
+	const updated = new Set(Arr.map(changedItems(origin, grid.layout), (item) => item.i))
+	for (const item of changedItems(origin, preview)) {
+		if (item.i === widgetId || !updated.has(item.i)) byId.set(item.i, item)
+	}
 	const merged = Arr.map(grid.layout, (item) => ({ ...item, ...byId.get(item.i) }))
 	return normalizeLayout(merged, grid.geometry.cols, "vertical")
 }
@@ -309,22 +315,20 @@ const growItem = (layout: Layout, id: string, [dw, dh]: readonly [number, number
 export const endKeyboardMove = (state: GridState, frame: GridFrame, isCommit: boolean): GridStep => {
 	const move = state.keyboardMove
 	if (move === null) return stay(state)
-	const isSameGrid = isGestureGrid(gridOfWidget(frame, move.widgetId), move)
-	const final = isCommit && frame.isEditing && isSameGrid ? move.preview : move.origin
+	const grid = gridOfWidget(frame, move.widgetId)
+	const ended = { ...state, keyboardMove: null }
+	const dropped = isCommit && frame.isEditing && isGestureGrid(grid, move)
+	const step = dropped ? commitLayout(ended, frame, move.widgetId, move.origin, move.preview) : stay(ended)
+	// A live update can change both the rebased drop and where the tile returns on cancel.
+	const final = grid === null ? [] : shownLayoutOf(step.state, grid)
 	const position = Option.match(
 		Arr.findFirst(final, (candidate) => candidate.i === move.widgetId),
 		{ onNone: () => "its position", onSome: describePosition },
 	)
-	const gridAnnouncement = isCommit
+	const gridAnnouncement = dropped
 		? `${move.label} dropped at ${position}.`
 		: `Move cancelled. ${move.label} is back at ${position}.`
-	return commitLayout(
-		{ ...state, keyboardMove: null, gridAnnouncement },
-		frame,
-		move.widgetId,
-		move.origin,
-		final,
-	)
+	return { ...step, state: { ...step.state, gridAnnouncement } }
 }
 
 type GripKey = Readonly<{ widgetId: string; label: string; key: string; isShift: boolean }>
