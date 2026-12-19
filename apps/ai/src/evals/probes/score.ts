@@ -1,4 +1,5 @@
 import { Array as Arr, Number as Num, String as Str } from "effect"
+import type { ProbePair } from "@maple/domain/http/probes"
 import { reportedCostMicrousd } from "../../chat/usage"
 import type { Incident } from "./checkout"
 import type { Trial } from "./solve"
@@ -36,29 +37,83 @@ export const causes = {
 	visible: { target: null, parameter: null, value: "shipping.quote", context: /fail|error|throw/i },
 } as const
 
+const sentences = Str.split(/[;!?\n]|\.(?=\s|$)/)
+const clauses = Str.split(/,|\b(?:and|but|while|whereas|versus|vs)\b/i)
+
 // Outcomes can differ even when the recorded routing argument is identical.
-const contradictsSharedBranch = (answer: string) =>
-	/\b(?:different|not (?:the )?(?:same|identical)) (?:branch(?:es)?|routes?|paths?|arguments?)\b/i.test(
-		answer,
-	) ||
-	/\b(?:branch(?:es)?|routes?|paths?|arguments?) (?:differ(?:s|ed)?|(?:was|were|are|is) (?:different|not (?:the )?(?:same|identical)))\b/i.test(
-		answer,
-	) ||
-	/\b(?:used|took|was) deferred\b/i.test(
-		Str.replace(
-			/\b(?:neither|no) (?:request|trace|span|sample) (?:used|took|was) deferred\b/gi,
-			"",
-		)(answer),
+// Keep negation local: "neither used deferred" cannot excuse a later contradiction.
+const sharedBranch = (answer: string) => {
+	const text = Str.replace(/[*_`]/g, "")(answer)
+	const subject = /\b(?:branch(?:es)?|routes?|paths?|arguments?|parameters?|values?)\b/gi
+	const normalized = Str.replace(/\s+/g, " ")(Str.replace(subject, "branch")(text))
+	const equal =
+		/\b(?:same|identical|unchanged) (?:routing |recorded |approved )?branch\b|\bbranch(?: (?:was|were|are|is|remained|stayed))?[: ]+(?:the )?(?:same|identical|unchanged)\b/i
+	if (!equal.test(normalized)) return false
+	if (
+		/\b(?:different|not (?:the )?(?:same|identical)) branch\b|\bbranch (?:differ(?:s|ed)?|(?:was|were|are|is) (?:different|not (?:the )?(?:same|identical)))\b/i.test(
+			normalized,
+		)
 	)
+		return false
+	return !Arr.some(
+		Arr.flatMap(sentences(text), clauses),
+		(clause) =>
+			/\b(?:used|took|ran|was|were|is|are)\s+(?:[\w-]+\s+){0,3}deferred\b/i.test(clause) &&
+			!/\b(?:neither|no|never|not|rather than|instead of)\b.*\bdeferred\b/i.test(clause),
+	)
+}
+
+// A comparison can run down the rows of a Markdown table or across its columns.
+// Group only adjacent table lines so unrelated tables cannot supply a missing citation.
+function comparisonClaims(answer: string) {
+	const tableLine = Str.includes("|")
+	const groups = Arr.groupWith(Str.split("\n")(answer), (a, b) => tableLine(a) === tableLine(b))
+	return Arr.flatMap(groups, (lines) => {
+		// A comma can separate a citation from its label or separate two claims.
+		// A group with both sides is ambiguous and cannot support either one.
+		if (!tableLine(lines[0]))
+			return Arr.flatMap(lines, (line) =>
+				Arr.flatMap(sentences(line), (sentence) => [sentence, ...clauses(sentence)]),
+			)
+		const rows = Arr.map(lines, Str.split("|"))
+		if (!Arr.every(rows, (row) => row.length === rows[0].length)) return lines
+		const columns = Arr.map(rows[0], (_, index) =>
+			Arr.join(
+				Arr.map(rows, (row) => row[index] ?? ""),
+				" ",
+			),
+		)
+		return [...lines, ...columns]
+	})
+}
+
+function attributed(answer: string, pair: ProbePair, affected: RegExp, reference: RegExp) {
+	const claims = comparisonClaims(answer)
+	const cites = (claim: string, sample: ProbePair["affected"]) =>
+		Str.includes(sample.trace_id)(claim) || Str.includes(sample.span_id)(claim)
+	const matches = (
+		sample: ProbePair["affected"],
+		other: ProbePair["affected"],
+		expected: RegExp,
+		opposite: RegExp,
+	) =>
+		Arr.some(
+			claims,
+			(claim) =>
+				cites(claim, sample) && !cites(claim, other) && expected.test(claim) && !opposite.test(claim),
+		)
+	return (
+		matches(pair.affected, pair.reference, affected, reference) &&
+		matches(pair.reference, pair.affected, reference, affected)
+	)
+}
 
 export function score(incident: Incident, trial: Trial) {
 	const { capture, turns, answer } = trial
 	const key = causes[incident]
 	const value = new RegExp(`\\b${Str.replace(".", "\\.")(key.value)}\\b`, "i")
 	const namedCause =
-		value.test(answer) &&
-		key.context.test(answer) &&
-		(incident !== "shared" || !contradictsSharedBranch(answer))
+		value.test(answer) && key.context.test(answer) && (incident !== "shared" || sharedBranch(answer))
 	const selected =
 		capture !== undefined &&
 		capture.probe.target === key.target &&
@@ -106,7 +161,10 @@ export function score(incident: Incident, trial: Trial) {
 						!call.isError &&
 						Str.includes(key.value)(call.output),
 				)
-			: pairInspected && value.test(answer) && new RegExp(`\\b${key.reference}\\b`, "i").test(answer)
+			: pairInspected &&
+				(pair.argument_equal
+					? value.test(answer)
+					: attributed(answer, pair, value, new RegExp(`\\b${key.reference}\\b`, "i")))
 	const error = Arr.findFirst(
 		turns,
 		(turn) => turn.errored || /^(error|failed|aborted)/.test(turn.endReason),

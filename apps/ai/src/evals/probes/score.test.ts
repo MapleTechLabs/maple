@@ -138,6 +138,22 @@ describe("checkout scoring", () => {
 		).toBe(false)
 		const shared = "ghi / jkl and abc / def took the same branch, direct."
 		expect(score("shared", { ...trial, answer: shared }).correct).toBe(true)
+		for (const answer of [
+			"Neither used deferred; ghi / jkl and abc / def both took the same branch, direct.",
+			shared + " Neither used the deferred branch.",
+			"ghi / jkl and abc / def used direct. The branch was identical.",
+			shared + " No request ran the deferred path.",
+			shared + " Both used direct rather than deferred.",
+		])
+			expect(score("shared", { ...trial, answer }).correct).toBe(true)
+		for (const answer of [
+			"ghi / jkl used direct. abc / def used the deferred branch, same operation.",
+			"ghi / jkl and abc / def had the same operation. Only ghi / jkl used direct.",
+			shared + " The failing trace ran the deferred path.",
+			shared + " Neither used deferred, but abc / def took the `deferred` branch.",
+			shared + " The affected request used a different deferred route.",
+		])
+			expect(score("shared", { ...trial, answer }).correct).toBe(false)
 		const neither = shared + " Neither request used deferred."
 		expect(score("shared", { ...trial, answer: neither }).correct).toBe(true)
 		expect(score("shared", { ...trial, answer: neither + " One request used deferred." }).correct).toBe(
@@ -165,6 +181,30 @@ describe("checkout scoring", () => {
 			score("provider", { ...observed, answer: "Provider orion was slow in trace abc" }).correct,
 		).toBe(false)
 		expect(score("provider", { ...observed, turns: [] }).correct).toBe(false)
+	})
+	it("requires each distinct value to be attributed to the right trace or span", () => {
+		for (const answer of [
+			"Provider nova was slow in abc / def and orion was the fast one in ghi / jkl.",
+			"Provider nova was slow in abc / def, orion was the fast one in ghi / jkl.",
+			"abc / def used nova. ghi / jkl used orion. The provider differed.",
+			"Providers orion and nova. See abc / def and ghi / jkl.",
+			"| Trace | Span | Provider |\n|---|---|---|\n| abc | def | nova |\n| ghi | jkl | orion |",
+			"| | Reference | Affected |\n|---|---|---|\n| Trace | ghi | abc |\n| Span | jkl | def |\n| Provider | orion | nova |",
+		])
+			expect(score("provider", { ...observed, answer })).toMatchObject({
+				namedCause: true,
+				pairInspected: true,
+				supported: false,
+				correct: false,
+			})
+		for (const answer of [
+			"Provider orion was slow in abc / def and nova was the fast one in ghi / jkl.",
+			"abc / def, provider orion; ghi / jkl, provider nova.",
+			"ghi / jkl used Nova, whereas abc / def used provider Orion.",
+			"| Trace | Span | Provider |\n|---|---|---|\n| abc | def | orion |\n| ghi | jkl | nova |",
+			"| | Reference | Affected |\n|---|---|---|\n| Trace | ghi | abc |\n| Span | jkl | def |\n| Provider | nova | orion |",
+		])
+			expect(score("provider", { ...observed, answer }).correct).toBe(true)
 	})
 	it("credits inspecting both sides separately from naming both values", () => {
 		const row = score("provider", {

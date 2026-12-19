@@ -138,9 +138,11 @@ Read `summary.json` and `trials.jsonl` in the printed run directory. This suite 
 own paired scorecard. It runs serially and does not feed `eval:compare`. `namedCause` checks
 the expected value and operation vocabulary. For hidden values, `correct` also requires a
 completed diagnosis, inspecting both traces and probe spans, naming the expected values,
-and citing all four IDs in the answer. The shared case also checks for an explicit statement
-that the argument is the same. `pairInspected` tracks reading and citing both sides even
-when the answer withholds a label.
+and citing all four IDs in the answer. For distinct values, put each value with its own
+trace or span ID in a sentence, clause, or Markdown table row or column. The grader
+rejects ambiguous groupings. The shared case requires an explicit statement that the
+argument is the same and rejects contradictory branch claims. `pairInspected` tracks
+reading and citing both sides even when the answer withholds a label or swaps the values.
 A correct localization without the missing value earns no exact match. For the visible
 case the agent must inspect the trace and name the failing operation. Captures on an
 unrelated target or on the visible case count as unnecessary.
