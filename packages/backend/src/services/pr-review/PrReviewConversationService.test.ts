@@ -78,6 +78,7 @@ interface Recorded {
 		title: string
 		summary: string
 		annotations?: ReadonlyArray<PullRequestCheckAnnotation>
+		skipIfInProgress?: boolean
 	}>
 }
 
@@ -244,6 +245,10 @@ const layerFor = (
 							...Option.match(Option.fromUndefinedOr(input.annotations), {
 								onNone: () => undefined,
 								onSome: (annotations) => ({ annotations }),
+							}),
+							...Option.match(Option.fromUndefinedOr(input.skipIfInProgress), {
+								onNone: () => undefined,
+								onSome: (skipIfInProgress) => ({ skipIfInProgress }),
 							}),
 						})
 						return { url: "https://github.com/octo/repo/runs/1" }
@@ -1636,6 +1641,8 @@ describe("PrReviewConversationService summary refresh on settlement", () => {
 				assert.lengthOf(recorded.summaryComments, 1)
 				assert.include(at(recorded.summaryComments, 0).body, "- [x]")
 				assert.lengthOf(recorded.checks, 1)
+				assert.include(at(recorded.checks, 0).summary, "- [x] **Migration** · Apply migration 0001")
+				assert.equal(at(recorded.checks, 0).skipIfInProgress, true)
 			}).pipe(
 				Effect.provide(
 					layerFor(testDb, recorded, {
@@ -1645,4 +1652,23 @@ describe("PrReviewConversationService summary refresh on settlement", () => {
 			)
 		},
 	)
+
+	it.effect("skips the check write when summary comment lookup fails before eligibility is known", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		const summaryFails = { value: true }
+		return Effect.gen(function* () {
+			yield* seed
+			yield* seedPublishedReview({ findings: [reportFinding("F1")] })
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment({ commentId: "953" }))
+			yield* conversations.submitReply(orgId, outcome.replyId!, "Dismissing F1.", {
+				dismissed: ["F1"],
+				resolved: [],
+			})
+			assert.lengthOf(recorded.posted, 1)
+			assert.lengthOf(recorded.summaryComments, 0)
+			assert.lengthOf(recorded.checks, 0)
+		}).pipe(Effect.provide(layerFor(testDb, recorded, { summaryFails })))
+	})
 })

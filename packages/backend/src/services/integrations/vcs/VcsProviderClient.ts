@@ -494,6 +494,8 @@ export interface VcsProviderClient {
 			readonly title: string
 			readonly summary: string
 			readonly annotations?: ReadonlyArray<PullRequestCheckAnnotation>
+			/** Leave an active (`in_progress`/`queued`) run untouched rather than overwriting it. */
+			readonly skipIfInProgress?: boolean
 		},
 	) => Effect.Effect<
 		{ readonly url: string | null },

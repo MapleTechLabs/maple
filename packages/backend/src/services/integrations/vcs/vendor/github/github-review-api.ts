@@ -47,6 +47,8 @@ export interface GithubCheckRunInput {
 		readonly title: string
 		readonly message: string
 	}>
+	/** Leave an active (`in_progress`/`queued`) run untouched rather than overwriting it. */
+	readonly skipIfInProgress?: boolean
 }
 
 export interface GithubReviewInput {
@@ -106,10 +108,18 @@ export const makeReviewApi = ({
 				(cause) => new GithubAppError({ message: "Unexpected check run list payload", cause }),
 			),
 		)
-		const existing =
-			Option.getOrUndefined(
-				Arr.findFirst(ownCheckRunList.check_runs, (run) => run.status !== "completed"),
-			) ?? ownCheckRunList.check_runs[0]
+		const inProgress = Option.getOrUndefined(
+			Arr.findFirst(ownCheckRunList.check_runs, (run) => run.status !== "completed"),
+		)
+		if (input.skipIfInProgress === true && inProgress !== undefined) {
+			yield* Effect.annotateCurrentSpan({
+				"vcs.check_run.status": input.state.status,
+				"vcs.check_run.updated": false,
+				"vcs.check_run.skipped": "in_progress",
+			})
+			return { id: inProgress.id, html_url: null }
+		}
+		const existing = inProgress ?? ownCheckRunList.check_runs[0]
 		yield* Effect.annotateCurrentSpan({
 			"vcs.check_run.status": input.state.status,
 			"vcs.check_run.updated": existing !== undefined,

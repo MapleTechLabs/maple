@@ -421,6 +421,26 @@ describe("GithubProvider publishing a review", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("skips patching an in-progress reviewing check run when skipIfInProgress is set", () => {
+		const requests: Array<string> = []
+		const running = { id: 10, status: "in_progress", html_url: "https://github.com/octo/shop/runs/10" }
+		const layer = providerLayer([tokenResponse(), jsonResponse({ check_runs: [running] })], requests)
+		return Effect.gen(function* () {
+			const provider = yield* GithubProvider
+			const writtenCheck = yield* provider.writePullRequestCheck(INSTALLATION, REPO, {
+				name: "Maple / review",
+				headSha: "abc123",
+				state: { status: "completed", conclusion: "success" },
+				title: "Confidence 10/10 · No issues found",
+				summary: "Updated summary after reply settled findings.",
+				annotations: [],
+				skipIfInProgress: true,
+			})
+			assert.isNull(writtenCheck.url)
+			assert.lengthOf(requests, 2)
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("still posts the comment when the installation cannot write check runs", () => {
 		const requests: Array<string> = []
 		const layer = providerLayer(
