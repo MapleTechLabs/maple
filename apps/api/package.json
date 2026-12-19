@@ -19,6 +19,7 @@
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",
+		"@effect/platform-cloudflare": "catalog:effect",
 		"@maple-dev/effect-orm": "1.3.1",
 		"@maple/ai-model-catalog": "workspace:*",
 		"@maple/backend": "workspace:*",

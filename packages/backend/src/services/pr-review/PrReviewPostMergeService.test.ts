@@ -360,7 +360,7 @@ describe("post-merge workflow wakes", () => {
 			yield* seedDueReview
 			const service = yield* PrReviewPostMergeService
 			const other = asOrgId("org_other")
-			yield* TestClock.setTime(MERGED_AT - 6 * 60_000)
+			yield* TestClock.setTime(MERGED_AT - 66 * 60_000)
 			assert.deepStrictEqual(yield* service.upcoming(orgId), [])
 			yield* TestClock.setTime(MERGED_AT - 60_000)
 			assert.deepStrictEqual(yield* service.upcoming(other), [])

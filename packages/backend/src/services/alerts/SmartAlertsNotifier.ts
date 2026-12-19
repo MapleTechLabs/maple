@@ -88,6 +88,8 @@ export interface SmartAlertsNotifierApi {
 	readonly notifyPending: (
 		orgId: OrgId,
 	) => Effect.Effect<SmartAlertsNotifyResult, SmartAlertsShadowPersistenceError>
+	/** True when any enabled kind still has eligible unnotified or claimed decisions inside the window. */
+	readonly hasPending: (orgId: OrgId) => Effect.Effect<boolean, SmartAlertsShadowPersistenceError>
 }
 
 const makePersistenceError = makePersistenceErrorMapper(
@@ -491,7 +493,32 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 				} satisfies SmartAlertsNotifyResult
 			})
 
-			return { notifyPending } satisfies SmartAlertsNotifierApi
+			const hasPending = Effect.fn("SmartAlertsNotifier.hasPending")(function* (orgId: OrgId) {
+				const settings = yield* shadow.enabledSettings(orgId)
+				const kinds: Array<NotifiedKind> = [
+					...(settings.pageDestinationIds.length > 0 ? (["page", "update"] as const) : []),
+					...(settings.warningDestinationIds.length > 0 ? (["warn"] as const) : []),
+				]
+				if (!Arr.isReadonlyArrayNonEmpty(kinds)) return false
+				const now = yield* Clock.currentTimeMillis
+				const oldest = Num.subtract(now, SMART_ALERTS_NOTIFY_WINDOW_MS)
+				const rows = yield* dbExecute((db) =>
+					db.run(
+						PG.from(SmartAlertsShadowDecisions)
+							.select("orgId")
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.minute.gte(oldest),
+								$.decision.in_(...kinds),
+								PG.or($.notifiedAt.isNull(), $.notifyClaimedAt.isNotNull()),
+							])
+							.limit(1),
+					),
+				)
+				return rows.length > 0
+			})
+
+			return { notifyPending, hasPending } satisfies SmartAlertsNotifierApi
 		}),
 	},
 ) {

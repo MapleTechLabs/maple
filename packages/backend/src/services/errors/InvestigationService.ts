@@ -2,6 +2,7 @@ import type { Permission } from "@maple/domain/policy"
 // BOUNDARY: This module intentionally carries opaque values; callers decode them before domain use.
 import { randomUUID } from "node:crypto"
 import {
+	type AlertFlowRunId,
 	type AiTriageIncidentKind,
 	AiTriageResult,
 	InvestigationCreateRequest,
@@ -55,6 +56,7 @@ import {
 	sweepAbandonedInvestigations,
 } from "@maple/backend/services/errors/investigation-stale"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { transitionRow } from "@maple/backend/platform/transition-row"
 
@@ -848,7 +850,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 					// Wake any active alert flow run waiting on this investigation without waiting for its poll,
 					// and record a durable deferred completion so an in-flight tick suspending right now
 					// detects the unseen wake instead of overwriting `nextWakeAt` with its poll ceiling.
-					yield* dbExecute((db) =>
+					const wokenRunIds = yield* dbExecute((db) =>
 						Effect.gen(function* () {
 							const woken = yield* db.run(
 								PG.update(AlertFlowRuns)
@@ -860,26 +862,51 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 									])
 									.returning("id"),
 							)
-							if (Arr.isReadonlyArrayNonEmpty(woken)) {
+							const runIds = Arr.map(woken, (row) => row.id)
+							if (Arr.isReadonlyArrayNonEmpty(runIds)) {
 								yield* completeDeferredForActiveRuns(db, {
 									orgId,
-									runIds: Arr.map(woken, (row) => row.id),
+									runIds,
 									deferred: diagnosisReadyDeferred(id),
 									exit: Exit.succeed({ submittedAtMs: nowMs }),
 									nowMs,
 								})
 							}
-							return woken.length
+							return runIds
 						}),
 					).pipe(
-						Effect.tap((wokenCount) =>
-							Effect.annotateCurrentSpan({ "maple.alert_flow.woken_runs": wokenCount }),
+						Effect.tap((runIds) =>
+							Effect.annotateCurrentSpan({ "maple.alert_flow.woken_runs": runIds.length }),
 						),
-						Effect.ignore({
-							log: "Warn",
-							message: "Failed to wake alert flow runs for diagnosis",
-						}),
+						Effect.catchCause((cause) =>
+							Effect.logWarning("Failed to wake alert flow runs for diagnosis", cause).pipe(
+								Effect.as<ReadonlyArray<AlertFlowRunId>>([]),
+							),
+						),
 					)
+					if (Arr.isReadonlyArrayNonEmpty(wokenRunIds)) {
+						const alertingCluster = yield* Effect.serviceOption(AlertingClusterWake)
+						if (Option.isSome(alertingCluster)) {
+							yield* Effect.forEach(
+								wokenRunIds,
+								(runId) =>
+									alertingCluster.value
+										.trigger({
+											_tag: "AlertFlowRun",
+											orgId,
+											runId,
+											immediate: true,
+										})
+										.pipe(
+											Effect.ignore({
+												log: "Warn",
+												message: "Failed to wake AlertFlowRunEntity for diagnosis",
+											}),
+										),
+								{ concurrency: 4, discard: true },
+							)
+						}
+					}
 				}
 
 				// Deliberately does NOT meter. `request.inputTokens`/`outputTokens` are persisted onto

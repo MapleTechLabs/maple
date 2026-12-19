@@ -27,6 +27,7 @@ import {
 import type { MapleDb } from "@maple/db/client"
 import { DateTime, Context, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { makePersistenceError } from "./alert-persistence"
 import { acknowledgeDeliveryEventRow } from "./alert-delivery-rows"
@@ -263,6 +264,25 @@ export class AlertIncidentAckService extends Context.Service<
 				)
 				const row = Arr.head(updated)
 				if (Option.isSome(row)) {
+					if (acknowledged && row.value.flowRunId !== null) {
+						const alertingCluster = yield* Effect.serviceOption(AlertingClusterWake)
+						if (Option.isSome(alertingCluster)) {
+							yield* alertingCluster.value
+								.trigger({
+									_tag: "AlertFlowRun",
+									orgId,
+									runId: row.value.flowRunId,
+									immediate: true,
+								})
+								.pipe(
+									Effect.ignore({
+										log: "Warn",
+										message:
+											"Failed to wake AlertFlowRunEntity after incident acknowledgement",
+									}),
+								)
+						}
+					}
 					yield* Effect.annotateCurrentSpan("maple.alert.ack_changed", true)
 					return { incident: rowToIncidentDocument(row.value), changed: true }
 				}

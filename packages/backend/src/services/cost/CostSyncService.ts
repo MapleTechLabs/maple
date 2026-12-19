@@ -116,6 +116,20 @@ export interface CostSyncSummary {
 
 export interface CostSyncServiceApi {
 	readonly pollAllSources: Effect.Effect<CostSyncSummary, IntegrationsPersistenceError>
+	/**
+	 * Single-source step for the Effect Cluster `CostSourceEntity`. Claims and syncs up to
+	 * `MAX_STEPS_PER_CLAIM` steps, returning the exact next epoch ms to wake (or `null` when the
+	 * source is gone or disabled).
+	 */
+	readonly syncSourceById: (
+		orgId: OrgId,
+		sourceId: CostSourceId,
+	) => Effect.Effect<{ readonly nextAtMs: number | null }, IntegrationsPersistenceError>
+	/** Reconciles provider cost sources and returns every enabled source for Cluster seeding. */
+	readonly reconcileAndListActiveSources: Effect.Effect<
+		ReadonlyArray<{ readonly orgId: OrgId; readonly sourceId: CostSourceId }>,
+		IntegrationsPersistenceError
+	>
 }
 
 interface SourceOutcome {
@@ -734,7 +748,72 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				return yield* syncDue(due)
 			}).pipe(Effect.withSpan("CostSyncService.pollAllSources"))
 
-			return { pollAllSources } satisfies CostSyncServiceApi
+			const nextSourceWakeAt = (row: CostSourceRow, now: number): number => {
+				if (row.nextAttemptAt !== null && row.nextAttemptAt > now) return row.nextAttemptAt
+				const nextPlan = planCostSync(row, now)
+				if (nextPlan.mode !== "idle") {
+					return Num.sum(now, 30_000)
+				}
+				return row.lastSyncedAt === null
+					? Num.sum(now, HEAD_INTERVAL_MS)
+					: Num.ReducerMax.combine(
+							Num.sum(now, 60_000),
+							Num.sum(row.lastSyncedAt, HEAD_INTERVAL_MS),
+						)
+			}
+
+			const syncSourceById = Effect.fn("CostSyncService.syncSourceById")(function* (
+				orgId: OrgId,
+				sourceId: CostSourceId,
+			) {
+				const now = yield* Clock.currentTimeMillis
+				const [current] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(CostSources)
+							.select("id", "orgId", "consecutiveFailures", "enabled")
+							.where(($) => [$.id.eq(sourceId), $.orgId.eq(orgId)])
+							.limit(1),
+					),
+				)
+				if (current === undefined || !current.enabled) {
+					return { nextAtMs: null }
+				}
+				const claimed = yield* claim(
+					{ id: current.id, consecutiveFailures: current.consecutiveFailures },
+					now,
+				)
+				if (claimed !== null) {
+					yield* syncSource(claimed, now)
+				}
+				const afterNow = yield* Clock.currentTimeMillis
+				const [refreshed] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(CostSources)
+							.select()
+							.where(($) => [$.id.eq(sourceId), $.orgId.eq(orgId), $.enabled.eq(true)])
+							.limit(1),
+					),
+				)
+				return { nextAtMs: refreshed === undefined ? null : nextSourceWakeAt(refreshed, afterNow) }
+			})
+
+			const reconcileAndListActiveSources = Effect.gen(function* () {
+				const now = yield* Clock.currentTimeMillis
+				yield* reconcile(now)
+				return yield* dbExecute((db) =>
+					db.run(
+						PG.from(CostSources)
+							.select(($) => ({ orgId: $.orgId, sourceId: $.id }))
+							.where(($) => [$.enabled.eq(true)]),
+					),
+				)
+			}).pipe(Effect.withSpan("CostSyncService.reconcileAndListActiveSources"))
+
+			return {
+				pollAllSources,
+				syncSourceById,
+				reconcileAndListActiveSources,
+			} satisfies CostSyncServiceApi
 		}),
 	},
 ) {

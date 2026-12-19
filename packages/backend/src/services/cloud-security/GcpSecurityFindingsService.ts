@@ -83,6 +83,10 @@ const POLL_EVERY_MS = Num.multiply(Num.multiply(4, 60), 1000)
 export interface GcpSecurityFindingsServiceApi {
 	/** No-op unless `MAPLE_GCP_SERVICE_ACCOUNT_KEY` is set. */
 	readonly pollAll: Effect.Effect<GcpSecurityPollSummary, IntegrationsPersistenceError>
+	/** Single-connector poll for the Effect Cluster `IntegrationPollerEntity`. Returns `false` when gone/disabled. */
+	readonly pollConnectorById: (
+		connectorId: GcpConnectorRow["id"],
+	) => Effect.Effect<{ readonly active: boolean }, IntegrationsPersistenceError>
 }
 
 interface ConnectorPoll {
@@ -275,7 +279,33 @@ export class GcpSecurityFindingsService extends Context.Service<
 			Effect.withSpan("GcpSecurityFindingsService.pollAll"),
 		)
 
-		return { pollAll } satisfies GcpSecurityFindingsServiceApi
+		const pollConnectorById = Effect.fn("GcpSecurityFindingsService.pollConnectorById")(
+			function* (connectorId: GcpConnectorRow["id"]) {
+				if (Option.isNone(serviceAccountKey)) return { active: false }
+				const now = yield* Clock.currentTimeMillis
+				const [row] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(GcpConnectors)
+							.select()
+							.where(($) => [$.id.eq(connectorId), $.securityEnabled.eq(true)])
+							.limit(1),
+					),
+				)
+				if (row === undefined) return { active: false }
+				const signer = yield* importServiceAccountKey(serviceAccountKey.value)
+				const mapleToken = yield* fetchMapleAccessToken(httpClient, signer, now)
+				yield* pollConnector(row, mapleToken, now)
+				return { active: true }
+			},
+			Effect.catchTag("@maple/api/integrations/GcpApiError", (error) =>
+				Effect.logError("GCP security connector poll could not sign in").pipe(
+					Effect.annotateLogs({ error: error.message }),
+					Effect.as({ active: true }),
+				),
+			),
+		)
+
+		return { pollAll, pollConnectorById } satisfies GcpSecurityFindingsServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(

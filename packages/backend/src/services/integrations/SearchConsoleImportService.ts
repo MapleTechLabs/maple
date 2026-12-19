@@ -109,6 +109,16 @@ export interface SearchConsoleImportServiceApi {
 	readonly importOrg: (
 		orgId: OrgId,
 	) => Effect.Effect<SearchConsoleOrgImportSummary, IntegrationsPersistenceError>
+	/**
+	 * Single-site step for the Effect Cluster `SearchConsoleSiteEntity`. Claims and imports one
+	 * bounded chunk for `siteId`, returning the exact next epoch ms to wake (or `null` when the
+	 * site is disabled, deleted, or its Google grant is revoked).
+	 */
+	readonly importSiteById: (
+		orgId: OrgId,
+		siteId: SearchConsoleSiteId,
+		mode?: "tick" | "prime",
+	) => Effect.Effect<{ readonly nextAtMs: number | null }, IntegrationsPersistenceError>
 }
 
 interface SiteOutcome {
@@ -570,7 +580,100 @@ export class SearchConsoleImportService extends Context.Service<
 			return { ...summary, connected } satisfies SearchConsoleOrgImportSummary
 		})
 
-		return { pollAllSites, importOrg } satisfies SearchConsoleImportServiceApi
+		const nextSiteWakeAt = (
+			row: Pick<SearchConsoleSiteRow, "nextAttemptAt" | "watermarkDate" | "backfillDate" | "lastSyncedAt">,
+			now: number,
+		): number => {
+			if (row.nextAttemptAt !== null && row.nextAttemptAt > now) return row.nextAttemptAt
+			const nextPlan = planImport(
+				{
+					watermarkDate: row.watermarkDate,
+					backfillDate: row.backfillDate,
+					lastSyncedAt: row.lastSyncedAt,
+				},
+				now,
+				HEAD_INTERVAL_MS,
+			)
+			if (nextPlan.mode !== "idle") {
+				// Backfilling or head still behind: continue after a short cooperative pause.
+				return Num.sum(now, 30_000)
+			}
+			return row.lastSyncedAt === null
+				? Num.sum(now, HEAD_INTERVAL_MS)
+				: Num.ReducerMax.combine(Num.sum(now, 60_000), Num.sum(row.lastSyncedAt, HEAD_INTERVAL_MS))
+		}
+
+		const importSiteById = Effect.fn("SearchConsoleImportService.importSiteById")(function* (
+			orgId: OrgId,
+			siteId: SearchConsoleSiteId,
+			mode: ImportMode = "tick",
+		) {
+			const now = yield* Clock.currentTimeMillis
+			const [current] = yield* dbExecute((db) =>
+				db.run(
+					PG.from(SearchConsoleSites, "s")
+						.innerJoin(OAuthConnections, "c", (site, connection) =>
+							connection.id.eq(site.oauthConnectionId),
+						)
+						.select(($) => ({
+							id: $.id,
+							orgId: $.orgId,
+							consecutiveFailures: $.consecutiveFailures,
+							enabled: $.enabled,
+							revokedAt: $.c.revokedAt,
+							nextAttemptAt: $.nextAttemptAt,
+							watermarkDate: $.watermarkDate,
+							backfillDate: $.backfillDate,
+							lastSyncedAt: $.lastSyncedAt,
+						}))
+						.where(($) => [$.id.eq(siteId), $.orgId.eq(orgId)])
+						.limit(1),
+				),
+			)
+			if (current === undefined || !current.enabled || current.revokedAt !== null) {
+				return { nextAtMs: null }
+			}
+			if (mode === "tick" && current.nextAttemptAt !== null && current.nextAttemptAt > now) {
+				return { nextAtMs: current.nextAttemptAt }
+			}
+			const claimed = yield* claim(
+				{ id: current.id, consecutiveFailures: current.consecutiveFailures },
+				now,
+				mode,
+			)
+			if (claimed !== null) {
+				yield* importSite(claimed, now, mode)
+			}
+			const afterNow = yield* Clock.currentTimeMillis
+			const [refreshed] = yield* dbExecute((db) =>
+				db.run(
+					PG.from(SearchConsoleSites, "s")
+						.innerJoin(OAuthConnections, "c", (site, connection) =>
+							connection.id.eq(site.oauthConnectionId),
+						)
+						.select(($) => ({
+							nextAttemptAt: $.nextAttemptAt,
+							watermarkDate: $.watermarkDate,
+							backfillDate: $.backfillDate,
+							lastSyncedAt: $.lastSyncedAt,
+						}))
+						.where(($) => [
+							$.id.eq(siteId),
+							$.orgId.eq(orgId),
+							$.enabled.eq(true),
+							$.c.revokedAt.isNull(),
+						])
+						.limit(1),
+				),
+			)
+			return { nextAtMs: refreshed === undefined ? null : nextSiteWakeAt(refreshed, afterNow) }
+		})
+
+		return {
+			pollAllSites,
+			importOrg,
+			importSiteById,
+		} satisfies SearchConsoleImportServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(

@@ -49,8 +49,16 @@ export interface MapleUrls {
 	readonly status: string
 }
 
+export interface ClusterTriggerSecrets {
+	readonly alerting: Output.Output<Redacted.Redacted>
+	readonly pollers: Output.Output<Redacted.Redacted>
+	readonly orgEraser: Output.Output<Redacted.Redacted>
+}
+
 export interface MapleStackContext {
 	readonly shadowToken?: Output.Output<Redacted.Redacted>
+	/** Per-deploy minted secrets authenticating private Service Binding cluster wakes. */
+	readonly clusterTriggerSecrets?: ClusterTriggerSecrets
 	readonly stage: MapleStage
 	/** The instance this deploy belongs to; `us` unless the stage string says `-eu`. */
 	readonly region: MapleRegion
@@ -86,6 +94,21 @@ export class AiWorker extends Context.Service<AiWorker, Cloudflare.Worker>()("@m
 /** The deployed security-audit Worker, for api's binding that forwards `/api/security-audit/*` writes and settings (see {@link ApiWorker}). */
 export class SecurityAuditWorker extends Context.Service<SecurityAuditWorker, Cloudflare.Worker>()(
 	"@maple/infra/SecurityAuditWorker",
+) {}
+
+/** The deployed alerting Worker, for private service-binding cluster wakes from api and ai. */
+export class AlertingWorker extends Context.Service<AlertingWorker, Cloudflare.Worker>()(
+	"@maple/infra/AlertingWorker",
+) {}
+
+/** The deployed pollers Worker, for private service-binding cluster wakes from api. */
+export class PollersWorker extends Context.Service<PollersWorker, Cloudflare.Worker>()(
+	"@maple/infra/PollersWorker",
+) {}
+
+/** The deployed org-eraser Worker, for private service-binding cluster wakes from api. */
+export class OrgEraserWorker extends Context.Service<OrgEraserWorker, Cloudflare.Worker>()(
+	"@maple/infra/OrgEraserWorker",
 ) {}
 
 /**

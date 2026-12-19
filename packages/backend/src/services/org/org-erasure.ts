@@ -7,7 +7,7 @@ import type { OrgErasureKind } from "@maple/domain/org-erasure"
 import { WAREHOUSE_ERASURE_TARGETS, warehouseErasureRank } from "@maple/domain/tinybird/org-erasure-plan"
 import { RETENTION_PERIODS } from "@maple/domain/retention"
 import type { OrgId } from "@maple/primitives"
-import { Number as Num, Array as Arr, Clock, Duration, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Duration, Effect, Option, Order, Schema } from "effect"
 import {
 	ChatSessions,
 	type ObjectPrefixEraser,
@@ -349,88 +349,105 @@ const eraseTarget = (claim: Claim, database: DatabaseApi) => {
 }
 
 /**
- * The warehouse targets this tick may touch. Every job in flight is polled, whichever org it
- * belongs to. New jobs fill the free slots from a window of orgs with a target due, oldest due
- * first: of each, only due targets of its highest pending rank start, so rollups go before what
- * feeds them.
+ * Atomically calculates global warehouse capacity (`MAX_WAREHOUSE_JOBS`) and reserves due
+ * warehouse erasure rows inside a single transaction (`FOR UPDATE` in `id` order) before any
+ * outbound warehouse API calls run. Concurrent per-org entities therefore cannot over-subscribe
+ * global warehouse slots.
  */
-const warehouseRowsToRun = (database: DatabaseApi, now: number) =>
-	Effect.gen(function* () {
-		// Count every job in flight — both rows with a jobId and rows actively leased while awaiting
-		// their submission response — so concurrent ticks cannot exceed MAX_WAREHOUSE_JOBS, while
-		// only returning due, unleased in-flight rows for polling this tick.
-		const [inFlightCountRow] = yield* database.execute((db) =>
-			db.run(
-				PG.from(OrgErasures)
-					.select(() => ({ count: PG.count() }))
-					.where(($) => [
-						$.kind.eq("warehouse"),
-						PG.or($.jobId.isNotNull(), $.claimedUntil.gt(now)),
-					]),
-			),
-		)
-		const inFlightCount = Number(inFlightCountRow?.count ?? 0)
-		const dueInFlight = yield* database.execute((db) =>
-			db.run(
-				PG.from(OrgErasures)
-					.select()
-					.where(($) => [
-						$.kind.eq("warehouse"),
-						$.jobId.isNotNull(),
-						$.nextAttemptAt.lte(now),
-						PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
-					]),
-			),
-		)
-		const slots = Num.ReducerMax.combine(0, Num.subtract(MAX_WAREHOUSE_JOBS, inFlightCount))
-		if (slots === 0) return dueInFlight
-		const orgRows = yield* database.execute((db) =>
-			db.run(
-				PG.from(OrgErasures)
-					.select(($) => ({ orgId: $.orgId, firstDue: PG.min($.nextAttemptAt) }))
-					.where(($) => [
-						$.kind.eq("warehouse"),
-						$.nextAttemptAt.lte(now),
-						$.jobId.isNull(),
-						PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
-					])
-					.groupBy("orgId")
-					.orderBy(($) => [
-						[PG.min($.nextAttemptAt), "asc"],
-						[$.orgId, "asc"],
-					])
-					.limit(WAREHOUSE_ORGS),
-			),
-		)
-		if (orgRows.length === 0) return dueInFlight
-		const orgs = Arr.map(orgRows, (row) => row.orgId)
-		const pending = yield* database.execute((db) =>
-			db.run(
-				PG.from(OrgErasures)
-					.select()
-					.where(($) => [$.kind.eq("warehouse"), PG.inList($.orgId, orgs)]),
-			),
-		)
-		const topRank = (orgId: OrgId) =>
-			Arr.reduce(
-				Arr.filter(pending, (row) => row.orgId === orgId),
-				0,
-				(top, row) => Num.ReducerMax.combine(top, warehouseErasureRank(row.target)),
-			)
-		// In the window's order, so the oldest-due org starts first.
-		const fresh = Arr.flatMap(orgs, (orgId) =>
-			Arr.filter(
-				pending,
-				(row) =>
-					row.orgId === orgId &&
-					row.jobId === null &&
-					row.nextAttemptAt <= now &&
-					(row.claimedUntil === null || row.claimedUntil <= now) &&
-					warehouseErasureRank(row.target) === topRank(orgId),
-			),
-		)
-		return [...dueInFlight, ...Arr.take(fresh, slots)]
-	})
+const claimDueWarehouseRows = (database: DatabaseApi, now: number, orgId?: OrgId) =>
+	database.execute((db) =>
+		db.transaction(
+			Effect.gen(function* () {
+				const allRows = yield* db.run(
+					PG.from(OrgErasures)
+						.select()
+						.where(($) => [$.kind.eq("warehouse")])
+						.orderBy(($) => [[$.id, "asc"]])
+						.forUpdate(),
+				)
+				const inFlightCount = Arr.filter(
+					allRows,
+					(row) => row.jobId !== null || (row.claimedUntil !== null && row.claimedUntil > now),
+				).length
+				const dueInFlight = Arr.filter(
+					allRows,
+					(row) =>
+						row.jobId !== null &&
+						row.nextAttemptAt <= now &&
+						(row.claimedUntil === null || row.claimedUntil <= now),
+				)
+				const slots = Num.ReducerMax.combine(0, Num.subtract(MAX_WAREHOUSE_JOBS, inFlightCount))
+				let freshCandidates: ReadonlyArray<OrgErasureRow> = []
+				if (slots > 0) {
+					const eligibleFresh = Arr.filter(
+						allRows,
+						(row) =>
+							row.jobId === null &&
+							row.nextAttemptAt <= now &&
+							(row.claimedUntil === null || row.claimedUntil <= now),
+					)
+					const firstDueByOrg = new Map<OrgId, number>()
+					for (const row of eligibleFresh) {
+						const prev = firstDueByOrg.get(row.orgId)
+						if (prev === undefined || row.nextAttemptAt < prev) {
+							firstDueByOrg.set(row.orgId, row.nextAttemptAt)
+						}
+					}
+					const orgOrder = Order.combine(
+						Order.mapInput(Order.Number, (entry: readonly [OrgId, number]) => entry[1]),
+						Order.mapInput(Order.String, (entry: readonly [OrgId, number]) => entry[0]),
+					)
+					const orgs = Arr.take(
+						Arr.map(Arr.sort([...firstDueByOrg.entries()], orgOrder), ([id]) => id),
+						WAREHOUSE_ORGS,
+					)
+					const topRank = (candidateOrgId: OrgId) =>
+						Arr.reduce(
+							Arr.filter(allRows, (row) => row.orgId === candidateOrgId),
+							0,
+							(top, row) => Num.ReducerMax.combine(top, warehouseErasureRank(row.target)),
+						)
+					freshCandidates = Arr.take(
+						Arr.flatMap(orgs, (candidateOrgId) =>
+							Arr.filter(
+								eligibleFresh,
+								(row) =>
+									row.orgId === candidateOrgId &&
+									warehouseErasureRank(row.target) === topRank(candidateOrgId),
+							),
+						),
+						slots,
+					)
+				}
+				const selected = [...dueInFlight, ...freshCandidates]
+				const targetRows =
+					orgId === undefined ? selected : Arr.filter(selected, (row) => row.orgId === orgId)
+				const lease = Num.sum(now, ERASURE_LEASE_MS)
+				const maybeClaims = yield* Effect.forEach(targetRows, (row) =>
+					db
+						.run(
+							PG.update(OrgErasures)
+								.set({ claimedUntil: lease })
+								.where(($) => [
+									$.id.eq(row.id),
+									PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
+									$.attempts.eq(row.attempts),
+									$.pollFailures.eq(row.pollFailures),
+									row.jobId === null ? $.jobId.isNull() : $.jobId.eq(row.jobId),
+								])
+								.returning(($) => ({ id: $.id })),
+						)
+						.pipe(
+							Effect.map((updated) =>
+								updated.length > 0 ? Option.some<Claim>({ row, lease }) : Option.none<Claim>(),
+							),
+						),
+				)
+				const claims = Arr.getSomes(maybeClaims)
+				return { dueCount: targetRows.length, claims }
+			}),
+		),
+	)
 
 /** Erases one claimed row and records the outcome; false when the erase failed. */
 const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
@@ -520,6 +537,44 @@ const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
 	)
 }
 
+const drainDueRows = (database: DatabaseApi, now: number, orgId?: OrgId) =>
+	Effect.gen(function* () {
+		const others = yield* database.execute((db) =>
+			db.run(
+				PG.from(OrgErasures)
+					.select()
+					.where(($) => [
+						...(orgId === undefined ? [] : [$.orgId.eq(orgId)]),
+						$.nextAttemptAt.lte(now),
+						$.kind.neq("warehouse"),
+						PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
+					])
+					.orderBy(($) => [[$.nextAttemptAt, "asc"]])
+					.limit(DRAIN_BATCH),
+			),
+		)
+		const warehouse = yield* claimDueWarehouseRows(database, now, orgId)
+		const otherResults = yield* Effect.forEach(
+			others,
+			(row) =>
+				Effect.flatMap(claimRow(database, row, now), (claim) =>
+					Option.isNone(claim)
+						? Effect.succeed(Option.none<boolean>())
+						: Effect.asSome(eraseClaimed(claim.value, database, now)),
+				),
+			{ concurrency: SESSION_CONCURRENCY },
+		)
+		const warehouseResults = yield* Effect.forEach(
+			warehouse.claims,
+			(claim) => Effect.asSome(eraseClaimed(claim, database, now)),
+			{ concurrency: SESSION_CONCURRENCY },
+		)
+		return {
+			dueCount: Num.sum(others.length, warehouse.dueCount),
+			results: [...otherResults, ...warehouseResults],
+		}
+	})
+
 /**
  * One drain tick: erase every due target. A finished one loses its row; one with more to delete
  * is due again next tick; a failed erase keeps its error and backs off without stopping the tick.
@@ -527,38 +582,12 @@ const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
 export const runOrgErasures = Effect.gen(function* () {
 	const database = yield* Database
 	const now = yield* Clock.currentTimeMillis
-	// Warehouse targets apart: many wait on their order, and must not crowd the rest out.
-	const others = yield* database.execute((db) =>
-		db.run(
-			PG.from(OrgErasures)
-				.select()
-				.where(($) => [
-					$.nextAttemptAt.lte(now),
-					$.kind.neq("warehouse"),
-					PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
-				])
-				.orderBy(($) => [[$.nextAttemptAt, "asc"]])
-				.limit(DRAIN_BATCH),
-		),
-	)
-	const warehouse = yield* warehouseRowsToRun(database, now)
-	const due = [...others, ...warehouse]
-	const results = yield* Effect.forEach(
-		due,
-		(row) =>
-			Effect.flatMap(claimRow(database, row, now), (claim) =>
-				// Another tick holds the row, or changed it since this one read it.
-				Option.isNone(claim)
-					? Effect.succeed(Option.none<boolean>())
-					: Effect.asSome(eraseClaimed(claim.value, database, now)),
-			),
-		{ concurrency: SESSION_CONCURRENCY },
-	)
+	const { dueCount, results } = yield* drainDueRows(database, now)
 	const ran = Arr.getSomes(results)
 	const failed = Arr.filter(ran, (ok) => !ok).length
 	yield* Effect.annotateCurrentSpan({
-		"maple.org_erasure.due": due.length,
-		"maple.org_erasure.skipped": Num.subtract(due.length, ran.length),
+		"maple.org_erasure.due": dueCount,
+		"maple.org_erasure.skipped": Num.subtract(dueCount, ran.length),
 		"maple.org_erasure.failed": failed,
 	})
 }).pipe(
@@ -569,3 +598,74 @@ export const runOrgErasures = Effect.gen(function* () {
 	),
 	Effect.withSpan("OrgErasure.tick"),
 )
+
+/**
+ * Single-org step for the Effect Cluster `OrgErasureEntity`. Drains one bounded chunk of
+ * `orgId`'s pending erasure rows (still enforcing the global `MAX_WAREHOUSE_JOBS` cap in Postgres)
+ * and returns the exact next epoch ms to wake, or `null` once every target for `orgId` is gone.
+ */
+export const runOrgErasureStep = (orgId: OrgId) =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		const now = yield* Clock.currentTimeMillis
+		yield* drainDueRows(database, now, orgId)
+		const remaining = yield* database.execute((db) =>
+			db.run(
+				PG.from(OrgErasures)
+					.select("kind", "nextAttemptAt", "jobId")
+					.where(($) => [$.orgId.eq(orgId)]),
+			),
+		)
+		if (remaining.length === 0) return { nextAtMs: null }
+		const after = yield* Clock.currentTimeMillis
+		const minDue = Arr.reduce(remaining, Number.MAX_SAFE_INTEGER, (min, row) =>
+			Num.ReducerMin.combine(min, row.nextAttemptAt),
+		)
+		if (minDue > after) return { nextAtMs: minDue }
+		const hasOnlyWarehouse = Arr.every(remaining, (row) => row.kind === "warehouse")
+		// Poll async warehouse deletes every minute; R2 pagination / chat sessions step every 15s.
+		return { nextAtMs: Num.sum(after, hasOnlyWarehouse ? 60_000 : 15_000) }
+	}).pipe(Effect.withSpan("OrgErasure.step", { attributes: { "maple.org_id": orgId } }))
+
+const PENDING_ORGS_PAGE_SIZE = 200
+const PENDING_ORGS_MAX = 5_000
+
+const fetchPages = <Row, E>(
+	pageSize: number,
+	maxRows: number,
+	fetchPage: (offset: number, limit: number) => Effect.Effect<ReadonlyArray<Row>, E>,
+): Effect.Effect<ReadonlyArray<Row>, E> => {
+	const step = (offset: number, acc: ReadonlyArray<Row>): Effect.Effect<ReadonlyArray<Row>, E> =>
+		acc.length >= maxRows
+			? Effect.succeed(acc)
+			: fetchPage(offset, pageSize).pipe(
+					Effect.flatMap((page) => {
+						const next = [...acc, ...page]
+						return page.length < pageSize
+							? Effect.succeed(next)
+							: step(Num.sum(offset, page.length), next)
+					}),
+				)
+	return step(0, [])
+}
+
+/** Distinct org IDs with pending erasure rows, paginated so hourly Cluster seeding never starves orgs past 200. */
+export const listPendingErasureOrgs = Effect.gen(function* () {
+	const database = yield* Database
+	const rows = yield* fetchPages(PENDING_ORGS_PAGE_SIZE, PENDING_ORGS_MAX, (offset, limit) =>
+		database.execute((db) =>
+			db.run(
+				PG.from(OrgErasures)
+					.select(($) => ({ orgId: $.orgId, firstDue: PG.min($.nextAttemptAt) }))
+					.groupBy("orgId")
+					.orderBy(($) => [
+						[PG.min($.nextAttemptAt), "asc"],
+						[$.orgId, "asc"],
+					])
+					.limit(limit)
+					.offset(offset),
+			),
+		),
+	)
+	return Arr.map(rows, (row) => row.orgId)
+})

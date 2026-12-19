@@ -396,8 +396,9 @@ export class PrReviewPostMergeService extends Context.Service<
 				),
 			)
 
-		// Look one cron interval ahead. The indexed waiting row is also the outbox for
-		// late reviews and recovery, so a failed start cannot strand the review.
+		// Look slightly past one hourly reconcile interval ahead so late submissions without a direct
+		// wake (e.g. from the AI Worker) are picked up on the next reconcile, while overdue rows are
+		// directly repaired by `runTick`.
 		const upcoming = Effect.fn("PrReviewPostMergeService.upcoming")(function* (orgId?: OrgId) {
 			const now = yield* DateTime.now
 			const rows = yield* database.execute((db) =>
@@ -408,7 +409,7 @@ export class PrReviewPostMergeService extends Context.Service<
 							...(orgId === undefined ? [] : [$.orgId.eq(orgId)]),
 							$.postMergeStatus.eq("waiting"),
 							$.postMergeAfter.gt(toMs(now)),
-							$.postMergeAfter.lte(toMs(DateTime.addDuration(now, Duration.minutes(5)))),
+							$.postMergeAfter.lte(toMs(DateTime.addDuration(now, Duration.minutes(65)))),
 						])
 						.orderBy(["postMergeAfter", "asc"])
 						.limit(TICK_LIMIT),

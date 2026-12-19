@@ -6,7 +6,7 @@ import {
 	PrReviewId,
 	type PrReviewSkipReason,
 	type PrReviewStatus,
-	type PullRequestEventJob,
+	PullRequestEventJob,
 	type VcsRepo,
 	type VcsRepositoryId,
 } from "@maple/domain/http"
@@ -26,6 +26,7 @@ import {
 	Number as Num,
 } from "effect"
 import { ChatSessions } from "@maple/backend/platform/bindings"
+import { ApiClusterWake } from "@maple/backend/platform/cluster-wake"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import type { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import type { makeRepoUpstream } from "./repo-upstream"
@@ -82,6 +83,7 @@ const DAY_MS = 86_400_000
 const utcDayStart = (nowMs: number): number => Num.subtract(nowMs, Num.remainder(nowMs, DAY_MS))
 
 const newReviewId = (): PrReviewId => Schema.decodeSync(PrReviewId)(randomUUID())
+const encodePullRequestEventJobJson = Schema.encodeSync(Schema.fromJsonString(PullRequestEventJob))
 
 export const makeReviewAdmission = (options: {
 	readonly dbExecute: ReviewDbExecute
@@ -356,6 +358,17 @@ export const makeReviewAdmission = (options: {
 				// Off, the agent reads what a public repository's would.
 				mapleTools: config.mapleToolAccess !== false,
 			})
+			// Claim the row as `running` before starting the turn so a concurrent PR close
+			// (which cancels only `queued` rows) cannot mark an in-flight kickoff `superseded`.
+			const claimedStart = yield* updateWhere(orgId, reviewId, ["queued"], {
+				status: "running",
+				startedAt: nowMs,
+				updatedAt: nowMs,
+			})
+			if (!claimedStart) {
+				yield* annotate("skipped", { "maple.pr_review.skip_reason": "superseded" })
+				return skip("superseded")
+			}
 			// Before the turn, so a fast turn's finished summary is never overwritten by this notice.
 			yield* postReviewStatus(orgId, reviewId, repo, job.number, { kind: "reviewing", headSha })
 			const claimed = yield* Effect.exit(
@@ -394,13 +407,6 @@ export const makeReviewAdmission = (options: {
 				yield* annotate("failed")
 				return { reviewId, outcome: "failed" as const }
 			}
-			// Only from `queued`: the turn runs asynchronously and may already have finished (or
-			// been superseded) by the time `beginTurn` returns.
-			yield* updateWhere(orgId, reviewId, ["queued"], {
-				status: "running",
-				startedAt: nowMs,
-				updatedAt: nowMs,
-			})
 			yield* annotate("started", { "maple.pr_review.superseded": superseded })
 			return { reviewId, outcome: "started" as const }
 		})
@@ -428,6 +434,41 @@ export const makeReviewAdmission = (options: {
 					.pipe(Effect.mapError(toPersistence))
 				if (Option.isSome(closedRepo)) {
 					const nowMs = yield* Clock.currentTimeMillis
+					// Durably cancel any queued (debounced, not yet started) reviews for this PR so a
+					// delayed FlushPush still skips even if the debounce Durable Object moved or evicted.
+					yield* dbExecute((db) =>
+						db.run(
+							PG.update(PrReviews)
+								.set({
+									status: "skipped",
+									skipReason: "superseded",
+									finishedAt: nowMs,
+									updatedAt: nowMs,
+								})
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.repositoryId.eq(closedRepo.value.id),
+									$.number.eq(job.number),
+									$.status.eq("queued"),
+								]),
+						),
+					)
+					const apiCluster = yield* Effect.serviceOption(ApiClusterWake)
+					if (Option.isSome(apiCluster)) {
+						yield* apiCluster.value
+							.trigger({
+								_tag: "PrReviewPushCancel",
+								orgId,
+								repositoryId: closedRepo.value.id,
+								prNumber: job.number,
+							})
+							.pipe(
+								Effect.ignore({
+									log: "Warn",
+									message: "Failed to cancel pending PrReviewDebounceEntity on PR close",
+								}),
+							)
+					}
 					if (job.merged) {
 						// Stamped on every review of the pull request, for time to merge.
 						const repositoryId = closedRepo.value.id
@@ -569,7 +610,8 @@ export const makeReviewAdmission = (options: {
 				})
 			}
 			const nowMs = yield* Clock.currentTimeMillis
-			// The delayed copy of a push: start the row it queued, unless a later push replaced it.
+			// The delayed copy of a push: start the row it queued (or retry a failed kickoff for
+			// the same head), unless a later push or close replaced it.
 			if (job.deferredReview === true) {
 				const queued = yield* dbExecute((db) =>
 					db.run(
@@ -585,14 +627,60 @@ export const makeReviewAdmission = (options: {
 							.limit(1),
 					),
 				)
-				const row = queued[0]
-				if (row === undefined) {
+				let reviewId = queued[0]?.id
+				if (reviewId === undefined) {
+					// If an earlier deferred kickoff failed at `beginTurn`, the row sits in `failed`
+					// with `START_FAILED_ERROR`. Reclaim it only if no newer review exists for this PR.
+					const [failedRow] = yield* dbExecute((db) =>
+						db.run(
+							PG.from(PrReviews)
+								.select("id", "createdAt")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.repositoryId.eq(repo.id),
+									$.number.eq(job.number),
+									$.headSha.eq(headSha),
+									$.status.eq("failed"),
+									$.error.eq(START_FAILED_ERROR),
+								])
+								.limit(1),
+						),
+					)
+					if (failedRow !== undefined) {
+						const newer = yield* dbExecute((db) =>
+							db.run(
+								PG.from(PrReviews)
+									.select("id")
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.repositoryId.eq(repo.id),
+										$.number.eq(job.number),
+										$.headSha.neq(headSha),
+										$.createdAt.gte(failedRow.createdAt),
+									])
+									.limit(1),
+							),
+						)
+						if (newer.length === 0) {
+							reviewId = yield* reclaimFailed(
+								orgId,
+								repo.id,
+								job.number,
+								headSha,
+								job.baseSha ?? null,
+								nowMs,
+								["failed"],
+							)
+						}
+					}
+				}
+				if (reviewId === undefined) {
 					yield* annotate("skipped", { "maple.pr_review.skip_reason": "superseded" })
 					return skip("superseded")
 				}
 				return yield* start({
 					orgId,
-					reviewId: row.id,
+					reviewId,
 					repo,
 					job,
 					headSha,
@@ -714,19 +802,38 @@ export const makeReviewAdmission = (options: {
 				),
 			)
 			if (inserted.length > 0) {
-				if (job.action === "synchronize" && syncQueue !== undefined && !requested) {
-					const deferred = yield* syncQueue
-						.send(
-							{ ...job, deferredReview: true },
-							{ delaySeconds: PR_REVIEW_PUSH_DEBOUNCE_SECONDS },
-						)
-						.pipe(
-							Effect.as(true),
-							Effect.orElseSucceed(() => false),
-						)
-					if (deferred) {
-						yield* annotate("deferred", { "maple.pr_review.id": reviewId })
-						return { reviewId, outcome: "deferred" as const }
+				if (job.action === "synchronize" && !requested) {
+					const apiCluster = yield* Effect.serviceOption(ApiClusterWake)
+					if (Option.isSome(apiCluster)) {
+						const dueAt = Num.sum(nowMs, Num.multiply(PR_REVIEW_PUSH_DEBOUNCE_SECONDS, 1000))
+						const deferred = yield* apiCluster.value.trigger({
+							_tag: "PrReviewPushDebounce",
+							orgId,
+							repositoryId: repo.id,
+							prNumber: job.number,
+							headSha,
+							dueAt,
+							jobJson: encodePullRequestEventJobJson({ ...job, deferredReview: true }),
+						})
+						if (deferred) {
+							yield* annotate("deferred", { "maple.pr_review.id": reviewId })
+							return { reviewId, outcome: "deferred" as const }
+						}
+					}
+					if (syncQueue !== undefined) {
+						const deferred = yield* syncQueue
+							.send(
+								{ ...job, deferredReview: true },
+								{ delaySeconds: PR_REVIEW_PUSH_DEBOUNCE_SECONDS },
+							)
+							.pipe(
+								Effect.as(true),
+								Effect.orElseSucceed(() => false),
+							)
+						if (deferred) {
+							yield* annotate("deferred", { "maple.pr_review.id": reviewId })
+							return { reviewId, outcome: "deferred" as const }
+						}
 					}
 				}
 				return yield* start({ orgId, reviewId, repo, job, headSha, superseded, nowMs, config })
@@ -817,5 +924,33 @@ export const makeReviewAdmission = (options: {
 				),
 			)
 
-		return { onPullRequestEvent, onCiApproved, reviewNow }
+		const settleExhaustedDeferredReview: PrReviewServiceApi["settleExhaustedDeferredReview"] = (
+			orgId,
+			repositoryId,
+			prNumber,
+			headSha,
+		) =>
+			Effect.gen(function* () {
+				const nowMs = yield* Clock.currentTimeMillis
+				yield* dbExecute((db) =>
+					db.run(
+						PG.update(PrReviews)
+							.set({
+								status: "failed",
+								error: START_FAILED_ERROR,
+								finishedAt: nowMs,
+								updatedAt: nowMs,
+							})
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.repositoryId.eq(repositoryId),
+								$.number.eq(prNumber),
+								$.headSha.eq(headSha),
+								$.status.eq("queued"),
+							]),
+					),
+				)
+			})
+
+		return { onPullRequestEvent, onCiApproved, reviewNow, settleExhaustedDeferredReview }
 	})
