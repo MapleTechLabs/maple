@@ -12,10 +12,10 @@
 	},
 	"dependencies": {
 		"@lezer/common": "1.5.7",
-		"@lezer/lr": "1.4.13",
-		"@prometheus-io/lezer-promql": "0.316.0",
+		"@lezer/lr": "1.4.14",
+		"@prometheus-io/lezer-promql": "0.317.0",
 		"effect": "catalog:effect",
-		"re2js": "2.10.0"
+		"re2js": "2.11.0"
 	},
 	"devDependencies": {
 		"@maple/oracle": "workspace:*",

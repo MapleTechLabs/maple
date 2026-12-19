@@ -140,7 +140,7 @@ export const createMapleElectric = ({
 
 			// Public: the caller is a Worker with no route into the VPC; ELECTRIC_SECRET guards it.
 			// `port` is the container port; the listener goes to 443 once `certificateArn` is set.
-			public: true,
+			loadBalancer: true,
 			port: ELECTRIC_PORT,
 			healthCheckPath: "/v1/health",
 			certificateArn: issuedCertificateArn,

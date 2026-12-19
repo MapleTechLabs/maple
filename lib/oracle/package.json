@@ -14,7 +14,7 @@
 		"typecheck": "tsrs --noEmit"
 	},
 	"dependencies": {
-		"@anomaly/tear": "0.3.1",
+		"@anomaly/tear": "0.4.0",
 		"@effect/vitest": "catalog:effect",
 		"effect": "catalog:effect"
 	},

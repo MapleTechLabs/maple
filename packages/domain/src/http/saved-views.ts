@@ -91,7 +91,7 @@ export class SavedViewForbiddenError extends HttpTaggedError<SavedViewForbiddenE
 /** The caller already has a view with this name in this explorer. */
 export class SavedViewNameTakenError extends HttpTaggedError<SavedViewNameTakenError>()(
 	"@maple/http/saved-views/SavedViewNameTakenError",
-	{ message: Schema.String, name: Schema.String },
+	{ message: Schema.String, viewName: Schema.String },
 	{
 		status: 409,
 		code: "saved_view_name_taken",
