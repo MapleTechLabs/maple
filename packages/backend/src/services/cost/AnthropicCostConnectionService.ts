@@ -5,16 +5,17 @@ import {
 	ANTHROPIC_COST_KEY_MAX_LENGTH,
 	CostConnectionPersistenceError,
 	CostConnectionValidationError,
-	type OrgId,
-	type UserId,
 } from "@maple/domain/http"
-import { Clock, Context, Duration, Effect, Layer, Redacted, String as Str } from "effect"
+import { Clock, Context, Effect, Layer, type Redacted } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
-import { CostConnectionStore, refused, toPersistenceError } from "./CostConnectionStore"
+import {
+	CostConnectionStore,
+	type CostConnectionServiceApi,
+	makeCostConnectionMethods,
+	refused,
+} from "./CostConnectionStore"
 import * as AnthropicCost from "./providers/anthropic/anthropic-cost-api"
 import { addDays, utcToday } from "./sync-plan"
-
-const VALIDATE_TIMEOUT = Duration.seconds(20)
 
 const UNCHECKED = "Could not check this key with Anthropic. Try again."
 
@@ -40,18 +41,7 @@ const toKeyError =
 const couldBeAdminKey = (key: string): boolean =>
 	key.length <= ANTHROPIC_COST_KEY_MAX_LENGTH && /^sk-ant-admin[\x21-\x7e]+$/.test(key)
 
-export interface AnthropicCostConnectionServiceApi {
-	/** Saves the key and answers the Anthropic organization it reads. */
-	readonly set: (
-		orgId: OrgId,
-		userId: UserId,
-		apiKey: string,
-	) => Effect.Effect<
-		{ readonly accountId: string; readonly accountLabel: string },
-		CostConnectionPersistenceError | CostConnectionValidationError
-	>
-	readonly remove: (orgId: OrgId) => Effect.Effect<void, CostConnectionPersistenceError>
-}
+export type AnthropicCostConnectionServiceApi = CostConnectionServiceApi
 
 export class AnthropicCostConnectionService extends Context.Service<
 	AnthropicCostConnectionService,
@@ -77,45 +67,18 @@ export class AnthropicCostConnectionService extends Context.Service<
 			},
 		)
 
-		const set = Effect.fn("AnthropicCostConnectionService.set")(function* (
-			orgId: OrgId,
-			userId: UserId,
-			rawKey: string,
-		) {
-			yield* Effect.annotateCurrentSpan({ orgId })
-			const apiKey = Str.trim(rawKey)
-			if (!couldBeAdminKey(apiKey)) {
-				return yield* refused("That is not an Anthropic Admin API key. They start with sk-ant-admin.")
-			}
-			const secret = Redacted.make(apiKey)
-			const account = yield* validateWithAnthropic(secret).pipe(
-				Effect.timeoutOrElse({
-					duration: VALIDATE_TIMEOUT,
-					orElse: () =>
-						Effect.fail(
-							new CostConnectionPersistenceError({
-								message: "Could not reach Anthropic to check this key. Try again.",
-							}),
-						),
-				}),
-			)
-			const saved = yield* connections
-				.save({ orgId, userId, provider: "anthropic", secret, ...account })
-				.pipe(Effect.mapError(toPersistenceError))
-			if (saved === "other_account") {
-				return yield* refused(
-					"This key belongs to another Anthropic organization than the source does. Remove the source first to switch organizations.",
-				)
-			}
-			return account
+		return makeCostConnectionMethods({
+			connections,
+			provider: "anthropic",
+			serviceName: "AnthropicCostConnectionService",
+			isValidCredential: couldBeAdminKey,
+			invalidCredentialMessage:
+				"That is not an Anthropic Admin API key. They start with sk-ant-admin.",
+			validate: (secret) => validateWithAnthropic(secret),
+			timeoutMessage: "Could not reach Anthropic to check this key. Try again.",
+			otherAccountMessage:
+				"This key belongs to another Anthropic organization than the source does. Remove the source first to switch organizations.",
 		})
-
-		const remove = Effect.fn("AnthropicCostConnectionService.remove")(function* (orgId: OrgId) {
-			yield* Effect.annotateCurrentSpan({ orgId })
-			yield* connections.remove(orgId, "anthropic").pipe(Effect.mapError(toPersistenceError))
-		})
-
-		return { set, remove } satisfies AnthropicCostConnectionServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(

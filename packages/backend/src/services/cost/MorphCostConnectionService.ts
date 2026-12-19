@@ -6,26 +6,20 @@ import {
 	CostConnectionValidationError,
 	MORPH_COST_KEY_MAX_LENGTH,
 	type OrgId,
-	type UserId,
 } from "@maple/domain/http"
-import {
-	Number as Num,
-	Clock,
-	Context,
-	Duration,
-	Effect,
-	Layer,
-	Option,
-	Redacted,
-	Array as Arr,
-	String as Str,
-} from "effect"
+import { Array as Arr, Clock, Context, Effect, Layer, Number as Num, Option, Redacted } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
-import { CostConnectionStore, refused, toPersistenceError } from "./CostConnectionStore"
+import {
+	COST_CREDENTIAL_VALIDATE_TIMEOUT,
+	CostConnectionStore,
+	type CostConnectionServiceApi,
+	makeCostConnectionMethods,
+	refused,
+	toPersistenceError,
+} from "./CostConnectionStore"
 import * as MorphUsage from "./providers/morph/morph-usage-api"
 import { addDays, utcToday } from "./sync-plan"
 
-const VALIDATE_TIMEOUT = Duration.seconds(20)
 /** Closed days two keys must agree on to count as one account. */
 const FINGERPRINT_DAYS = 30
 /** Morph names no account, only its kind: a key's account is told apart by its usage. */
@@ -56,18 +50,7 @@ const fingerprint = (usage: MorphUsage.AccountUsage): string =>
 const couldBeKey = (key: string): boolean =>
 	key.length <= MORPH_COST_KEY_MAX_LENGTH && /^sk-[\x21-\x7e]+$/.test(key)
 
-export interface MorphCostConnectionServiceApi {
-	/** Saves the key and answers the Morph account it reads. */
-	readonly set: (
-		orgId: OrgId,
-		userId: UserId,
-		apiKey: string,
-	) => Effect.Effect<
-		{ readonly accountId: string; readonly accountLabel: string },
-		CostConnectionPersistenceError | CostConnectionValidationError
-	>
-	readonly remove: (orgId: OrgId) => Effect.Effect<void, CostConnectionPersistenceError>
-}
+export type MorphCostConnectionServiceApi = CostConnectionServiceApi
 
 export class MorphCostConnectionService extends Context.Service<
 	MorphCostConnectionService,
@@ -101,7 +84,7 @@ export class MorphCostConnectionService extends Context.Service<
 			const read = (key: Redacted.Redacted) =>
 				MorphUsage.getUsage(httpClient, key, range).pipe(
 					Effect.timeoutOrElse({
-						duration: VALIDATE_TIMEOUT,
+						duration: COST_CREDENTIAL_VALIDATE_TIMEOUT,
 						orElse: () =>
 							Effect.fail(
 								new MorphUsage.MorphUsageError({
@@ -126,43 +109,26 @@ export class MorphCostConnectionService extends Context.Service<
 			}
 		})
 
-		const set = Effect.fn("MorphCostConnectionService.set")(function* (
-			orgId: OrgId,
-			userId: UserId,
-			rawKey: string,
-		) {
-			yield* Effect.annotateCurrentSpan({ orgId })
-			const apiKey = Str.trim(rawKey)
-			if (!couldBeKey(apiKey)) {
-				return yield* refused("That is not a Morph API key. They start with sk-.")
-			}
-			const secret = Redacted.make(apiKey)
-			const usage = yield* MorphUsage.getUsage(httpClient, secret).pipe(
-				Effect.mapError(toKeyError),
-				Effect.timeoutOrElse({ duration: VALIDATE_TIMEOUT, orElse: unreachable }),
-			)
-			yield* Effect.annotateCurrentSpan("maple.cost.morph.account", usage.account)
-			yield* sameAccount(orgId, secret, usage.account)
-			const account = { accountId: usage.account, accountLabel: ACCOUNT_LABELS[usage.account] }
-			const saved = yield* connections
-				.save({ orgId, userId, provider: "morph", secret, ...account })
-				.pipe(Effect.mapError(toPersistenceError))
-			if (saved === "other_account") {
-				return yield* refused(
-					usage.account === "personal"
-						? "This is a personal key, and the source reads a Morph organization. Use one of the organization's keys, or remove the source first."
-						: "This is an organization key, and the source reads a personal Morph account. Use a key of that account, or remove the source first.",
+		return makeCostConnectionMethods({
+			connections,
+			provider: "morph",
+			serviceName: "MorphCostConnectionService",
+			isValidCredential: couldBeKey,
+			invalidCredentialMessage: "That is not a Morph API key. They start with sk-.",
+			validate: Effect.fnUntraced(function* (secret: Redacted.Redacted, orgId: OrgId) {
+				const usage = yield* MorphUsage.getUsage(httpClient, secret).pipe(
+					Effect.mapError(toKeyError),
+					Effect.timeoutOrElse({ duration: COST_CREDENTIAL_VALIDATE_TIMEOUT, orElse: unreachable }),
 				)
-			}
-			return account
+				yield* Effect.annotateCurrentSpan("maple.cost.morph.account", usage.account)
+				yield* sameAccount(orgId, secret, usage.account)
+				return { accountId: usage.account, accountLabel: ACCOUNT_LABELS[usage.account] }
+			}),
+			otherAccountMessage: (accountId) =>
+				accountId === "personal"
+					? "This is a personal key, and the source reads a Morph organization. Use one of the organization's keys, or remove the source first."
+					: "This is an organization key, and the source reads a personal Morph account. Use a key of that account, or remove the source first.",
 		})
-
-		const remove = Effect.fn("MorphCostConnectionService.remove")(function* (orgId: OrgId) {
-			yield* Effect.annotateCurrentSpan({ orgId })
-			yield* connections.remove(orgId, "morph").pipe(Effect.mapError(toPersistenceError))
-		})
-
-		return { set, remove } satisfies MorphCostConnectionServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(

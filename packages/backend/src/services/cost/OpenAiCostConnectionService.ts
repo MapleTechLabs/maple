@@ -4,17 +4,19 @@ import {
 	CostConnectionPersistenceError,
 	CostConnectionValidationError,
 	OPENAI_COST_KEY_MAX_LENGTH,
-	type OrgId,
-	type UserId,
 } from "@maple/domain/http"
-import { Clock, Context, Duration, Effect, Layer, Redacted, Array as Arr, String as Str } from "effect"
+import { Array as Arr, Clock, Context, Effect, Layer, type Redacted } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
-import { CostConnectionStore, refused, toPersistenceError } from "./CostConnectionStore"
+import {
+	CostConnectionStore,
+	type CostConnectionServiceApi,
+	makeCostConnectionMethods,
+	refused,
+} from "./CostConnectionStore"
 import * as OpenAiCosts from "./providers/openai/openai-costs-api"
 import { MAX_PULL_PAGES, unixDayStart } from "./providers/openai/OpenAiCostProvider"
 import { addDays, utcToday } from "./sync-plan"
 
-const VALIDATE_TIMEOUT = Duration.seconds(20)
 /** Days of spend the check reads for the key's organization: one page of daily buckets. */
 const VALIDATE_DAYS = 180
 
@@ -35,18 +37,7 @@ const toKeyError = (
 const couldBeKey = (key: string): boolean =>
 	key.length <= OPENAI_COST_KEY_MAX_LENGTH && /^sk-admin-[\x21-\x7e]+$/.test(key)
 
-export interface OpenAiCostConnectionServiceApi {
-	/** Saves the key and answers the OpenAI organization it reads. */
-	readonly set: (
-		orgId: OrgId,
-		userId: UserId,
-		apiKey: string,
-	) => Effect.Effect<
-		{ readonly accountId: string; readonly accountLabel: string },
-		CostConnectionPersistenceError | CostConnectionValidationError
-	>
-	readonly remove: (orgId: OrgId) => Effect.Effect<void, CostConnectionPersistenceError>
-}
+export type OpenAiCostConnectionServiceApi = CostConnectionServiceApi
 
 export class OpenAiCostConnectionService extends Context.Service<
 	OpenAiCostConnectionService,
@@ -109,45 +100,17 @@ export class OpenAiCostConnectionService extends Context.Service<
 			return { accountId: organization, accountLabel: organization }
 		})
 
-		const set = Effect.fn("OpenAiCostConnectionService.set")(function* (
-			orgId: OrgId,
-			userId: UserId,
-			rawKey: string,
-		) {
-			yield* Effect.annotateCurrentSpan({ orgId })
-			const apiKey = Str.trim(rawKey)
-			if (!couldBeKey(apiKey)) {
-				return yield* refused("That is not an OpenAI Admin API key. They start with sk-admin-.")
-			}
-			const secret = Redacted.make(apiKey)
-			const account = yield* validateWithOpenAi(secret).pipe(
-				Effect.timeoutOrElse({
-					duration: VALIDATE_TIMEOUT,
-					orElse: () =>
-						Effect.fail(
-							new CostConnectionPersistenceError({
-								message: "Could not reach OpenAI to check this key. Try again.",
-							}),
-						),
-				}),
-			)
-			const saved = yield* connections
-				.save({ orgId, userId, provider: "openai", secret, ...account })
-				.pipe(Effect.mapError(toPersistenceError))
-			if (saved === "other_account") {
-				return yield* refused(
-					"This key belongs to another OpenAI organization than the source does. Remove the source first to switch organizations.",
-				)
-			}
-			return account
+		return makeCostConnectionMethods({
+			connections,
+			provider: "openai",
+			serviceName: "OpenAiCostConnectionService",
+			isValidCredential: couldBeKey,
+			invalidCredentialMessage: "That is not an OpenAI Admin API key. They start with sk-admin-.",
+			validate: (secret) => validateWithOpenAi(secret),
+			timeoutMessage: "Could not reach OpenAI to check this key. Try again.",
+			otherAccountMessage:
+				"This key belongs to another OpenAI organization than the source does. Remove the source first to switch organizations.",
 		})
-
-		const remove = Effect.fn("OpenAiCostConnectionService.remove")(function* (orgId: OrgId) {
-			yield* Effect.annotateCurrentSpan({ orgId })
-			yield* connections.remove(orgId, "openai").pipe(Effect.mapError(toPersistenceError))
-		})
-
-		return { set, remove } satisfies OpenAiCostConnectionServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(

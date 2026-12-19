@@ -13,6 +13,7 @@ import {
 	IntegrationsUpstreamError,
 	IntegrationsValidationError,
 	type OrgId,
+	type UserId,
 } from "@maple/domain/http"
 import type { PullSourcePlatform, SourceId } from "@maple/primitives"
 import type { MapleDb } from "@maple/db/client"
@@ -30,7 +31,7 @@ import {
 } from "@maple/backend/services/integrations/integration-sources"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import type { EnvApi } from "@maple/backend/platform/Env"
-import { makeOAuthStateStore, type OAuthFlowInitiator } from "./oauth-state"
+import { makeOAuthStateStore, newOAuthState, type OAuthFlowInitiator } from "./oauth-state"
 
 export const OAUTH_REFRESH_LEEWAY_MS = 60_000
 
@@ -110,6 +111,29 @@ export interface OAuthTokenEndpointConfig {
 	readonly clientAuthentication?: "client_secret_post" | "client_secret_basic"
 	/** A non-RFC status the provider answers for an unknown or rotated-away refresh token (Supabase: 404). */
 	readonly deadRefreshTokenStatus?: number
+}
+
+export interface BeginAuthorizationInput {
+	readonly orgId: OrgId
+	readonly userId: UserId
+	readonly callbackUrl: string
+	readonly returnTo?: string | undefined
+	readonly authorizeUrl: string
+	readonly clientId: string
+	readonly scope?: string | undefined
+	readonly pkce?: boolean | undefined
+	readonly extraParams?: Readonly<Record<string, string>> | undefined
+}
+
+export interface SealAndUpsertTokensInput {
+	readonly orgId: OrgId
+	readonly tokens: OAuthTokenResponse
+	readonly externalUserId: string
+	readonly externalUserEmail: string | null
+	readonly externalAccountName: string | null
+	readonly grantedAccountsJson?: string | null
+	readonly connectedByUserId: UserId
+	readonly scope: string
 }
 
 /** Client credentials for a token-endpoint call: body params plus any Authorization header. */
@@ -794,6 +818,60 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 				)
 			})
 
+		/** Generates state (and optional PKCE verifier), persists it, and returns the authorize redirect URL. */
+		const beginAuthorization = Effect.fnUntraced(function* (input: BeginAuthorizationInput) {
+			const state = yield* newOAuthState
+			const codeVerifier = input.pkce === true ? generateCodeVerifier() : undefined
+			yield* saveState(
+				state,
+				{ orgId: input.orgId, userId: input.userId },
+				{
+					redirectUri: input.callbackUrl,
+					returnTo: input.returnTo ?? null,
+					...(Option.match(Option.fromUndefinedOr(codeVerifier), { onNone: () => undefined, onSome: (codeVerifier) => ({ codeVerifier }) })),
+				},
+			)
+			const params = new URLSearchParams({
+				client_id: input.clientId,
+				redirect_uri: input.callbackUrl,
+				response_type: "code",
+				...(Option.match(Option.fromUndefinedOr(input.scope), { onNone: () => undefined, onSome: (scope) => ({ scope }) })),
+				state,
+				...(Option.match(Option.fromUndefinedOr(codeVerifier), { onNone: () => undefined, onSome: (codeVerifier) => ({ code_challenge: deriveCodeChallenge(codeVerifier), code_challenge_method: "S256" }) })),
+				...input.extraParams,
+			})
+			return { redirectUrl: `${input.authorizeUrl}?${params.toString()}`, state }
+		})
+
+		/** Seals exchanged access/refresh tokens, computes `expiresAt`, and upserts the org's connection row. */
+		const sealAndUpsertTokens = Effect.fnUntraced(function* (input: SealAndUpsertTokensInput) {
+			const accessEnc = yield* sealAccessToken(input.orgId, input.tokens.access_token)
+			const refreshEnc =
+				input.tokens.refresh_token !== undefined
+					? yield* sealRefreshToken(input.orgId, input.tokens.refresh_token)
+					: null
+			const currentTime = yield* Clock.currentTimeMillis
+			const expiresAt =
+				input.tokens.expires_in !== undefined
+					? Num.sum(currentTime, Num.multiply(input.tokens.expires_in, 1000))
+					: null
+			yield* upsertConnection(input.orgId, currentTime, {
+				externalUserId: input.externalUserId,
+				externalUserEmail: input.externalUserEmail,
+				externalAccountName: input.externalAccountName,
+				...(Option.match(Option.fromUndefinedOr(input.grantedAccountsJson), { onNone: () => undefined, onSome: (grantedAccountsJson) => ({ grantedAccountsJson }) })),
+				connectedByUserId: input.connectedByUserId,
+				scope: input.scope,
+				accessTokenCiphertext: accessEnc.ciphertext,
+				accessTokenIv: accessEnc.iv,
+				accessTokenTag: accessEnc.tag,
+				refreshTokenCiphertext: refreshEnc?.ciphertext ?? null,
+				refreshTokenIv: refreshEnc?.iv ?? null,
+				refreshTokenTag: refreshEnc?.tag ?? null,
+				expiresAt,
+			})
+		})
+
 		return {
 			toPersistenceError,
 			dbExecute,
@@ -802,10 +880,12 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 			openAccessToken,
 			openRefreshToken,
 			saveState,
+			beginAuthorization,
 			consumeStateRow,
 			loadConnection,
 			requireConnection,
 			upsertConnection,
+			sealAndUpsertTokens,
 			deleteConnection,
 			markConnectionRevoked,
 			markRejectedTokenRevoked,

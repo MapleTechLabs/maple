@@ -3,9 +3,8 @@
  * the database and the warehouse. The fire hands its tick to this Worker's own fetch handler
  * over a self service binding instead, and that invocation is placed.
  */
-import { authorizeWebSelfHop, dispatchSelfHop, readBoundedFailureBody } from "@maple/infra/self-hop"
-import { Number as Num, Effect, Schema } from "effect"
-import { HttpClientRequest } from "effect/http"
+import { authorizePlacedTick, dispatchPlacedTick } from "@maple/infra/self-hop"
+import { Effect, Number as Num, Schema, Option } from "effect"
 import { clampDeadlineMs, isLaneOf, type PollerTickLane } from "./schedule.ts"
 
 /** The service binding to this Worker itself, declared in the Worker's props. */
@@ -63,63 +62,35 @@ export const dispatchPollerTick = Effect.fn("pollers.dispatch_tick")(function* (
 	env: Record<string, unknown>,
 	timeoutMs?: number,
 ) {
-	yield* Effect.annotateCurrentSpan("maple.pollers.lane", lane)
-	const baseRequest = HttpClientRequest.post(TICK_URL).pipe(
-		HttpClientRequest.setUrlParam("cron", cron),
-		HttpClientRequest.setUrlParam("lane", lane),
-	)
-	const request =
-		timeoutMs === undefined
-			? baseRequest
-			: HttpClientRequest.setUrlParam(
-					baseRequest,
-					"timeoutMs",
-					String(Num.ReducerMax.combine(0, Math.floor(timeoutMs))),
-				)
-	const response = yield* dispatchSelfHop({
+	yield* dispatchPlacedTick({
 		env,
 		bindingName: SELF_BINDING,
 		secretName: POLLERS_HOP_SECRET,
-		request,
-		refusedStatuses: [401, 404],
+		tickUrl: TICK_URL,
+		spanPrefix: "pollers",
+		tickLabel: "poller tick",
+		cron,
+		lane,
+		...(Option.match(Option.fromUndefinedOr(timeoutMs), { onNone: () => undefined, onSome: (timeoutMs) => ({ extraParams: { timeoutMs: String(Num.ReducerMax.combine(0, Math.floor(timeoutMs))) } }) })),
 	}).pipe(
 		Effect.catchTags({
 			"@maple/infra/SelfHopUnavailable": (error) =>
 				Effect.fail(
-					new PollerTickDispatchUnavailable({
-						message: error.message,
-						reason: error.reason,
-					}),
+					new PollerTickDispatchUnavailable({ message: error.message, reason: error.reason }),
 				),
-			"@maple/infra/SelfHopTransportError": (error) =>
+			"@maple/infra/SelfHopTickError": (error) =>
 				Effect.fail(
 					new PollerTickDispatchError({
-						message: "Placed poller tick request failed",
-						failure: error.failure,
-						...(error.cause === undefined ? undefined : { cause: error.cause }),
+						message: error.message,
+						...(Option.match(Option.fromUndefinedOr(error.status), { onNone: () => undefined, onSome: (status) => ({ status }) })),
+						...(Option.match(Option.fromUndefinedOr(error.ray), { onNone: () => undefined, onSome: (ray) => ({ ray }) })),
+						...(Option.match(Option.fromUndefinedOr(error.body), { onNone: () => undefined, onSome: (body) => ({ body }) })),
+						...(Option.match(Option.fromUndefinedOr(error.failure), { onNone: () => undefined, onSome: (failure) => ({ failure }) })),
+						...(Option.match(Option.fromUndefinedOr(error.cause), { onNone: () => undefined, onSome: (cause) => ({ cause }) })),
 					}),
 				),
 		}),
-		Effect.tapError((error) =>
-			error._tag === "@maple/pollers/errors/PollerTickDispatchError"
-				? Effect.annotateCurrentSpan("maple.pollers.tick_failure", error.failure ?? error.message)
-				: Effect.void,
-		),
 	)
-	if (response.status === 204) return
-	const ray = response.headers["cf-ray"]
-	const body = yield* readBoundedFailureBody(response)
-	yield* Effect.annotateCurrentSpan({
-		"http.response.status_code": response.status,
-		...(ray === undefined ? undefined : { "maple.pollers.tick_ray": ray }),
-		...(body === "" ? undefined : { "maple.pollers.tick_body": body }),
-	})
-	return yield* new PollerTickDispatchError({
-		message: `Placed poller tick answered ${response.status}`,
-		status: response.status,
-		...(ray === undefined ? undefined : { ray }),
-		...(body === "" ? undefined : { body }),
-	})
 })
 
 export interface PlacedPollerTick {
@@ -140,22 +111,16 @@ export const authorizePollerTickRequest = Effect.fnUntraced(function* (
 	request: Request,
 	env: Record<string, unknown>,
 ) {
-	yield* authorizeWebSelfHop(request, {
+	const { cron, lane, url } = yield* authorizePlacedTick(request, {
 		env,
 		secretName: POLLERS_HOP_SECRET,
-		expectedMethod: "POST",
 		expectedPath: TICK_PATH,
+		isLaneOf,
 	}).pipe(
 		Effect.mapError(
 			(error) => new PollerTickRequestRefused({ message: error.message, status: error.status }),
 		),
 	)
-	const url = new URL(request.url)
-	const cron = url.searchParams.get("cron")
-	const lane = url.searchParams.get("lane")
-	if (cron === null || lane === null || !isLaneOf(cron, lane)) {
-		return yield* new PollerTickRequestRefused({ message: "Unknown cron or lane", status: 400 })
-	}
 	const parsedTimeout = parseOptionalTimeoutMs(url.searchParams.get("timeoutMs"))
 	if (parsedTimeout === null) {
 		return yield* new PollerTickRequestRefused({ message: "Invalid timeoutMs", status: 400 })
@@ -163,6 +128,6 @@ export const authorizePollerTickRequest = Effect.fnUntraced(function* (
 	return {
 		cron,
 		lane,
-		...(parsedTimeout === undefined ? undefined : { timeoutMs: clampDeadlineMs(cron, parsedTimeout) }),
+		...(Option.match(Option.fromUndefinedOr(parsedTimeout), { onNone: () => undefined, onSome: (parsedTimeout) => ({ timeoutMs: clampDeadlineMs(cron, parsedTimeout) }) })),
 	} satisfies PlacedPollerTick
 })

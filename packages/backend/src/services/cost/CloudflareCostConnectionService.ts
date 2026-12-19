@@ -5,17 +5,18 @@ import {
 	CLOUDFLARE_COST_TOKEN_MAX_LENGTH,
 	CostConnectionPersistenceError,
 	CostConnectionValidationError,
-	type OrgId,
-	type UserId,
 } from "@maple/domain/http"
-import { Clock, Context, Duration, Effect, Layer, Redacted, Array as Arr, String as Str } from "effect"
+import { Array as Arr, Clock, Context, Effect, Layer, type Redacted } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
-import { CostConnectionStore, refused, toPersistenceError } from "./CostConnectionStore"
+import {
+	CostConnectionStore,
+	type CostConnectionServiceApi,
+	makeCostConnectionMethods,
+	refused,
+} from "./CostConnectionStore"
 import * as CloudflareBilling from "./providers/cloudflare/cloudflare-billing-api"
 import { readsBeyondBilling } from "./providers/cloudflare/cloudflare-token-probes"
 import { addDays, utcToday } from "./sync-plan"
-
-const VALIDATE_TIMEOUT = Duration.seconds(20)
 
 const NO_BILLING_ACCESS =
 	"This token cannot read the account's billing. Create a custom token with the Billing: Read permission."
@@ -44,18 +45,7 @@ const toTokenError =
 const couldBeToken = (token: string): boolean =>
 	token.length <= CLOUDFLARE_COST_TOKEN_MAX_LENGTH && /^[\x21-\x7e]+$/.test(token)
 
-export interface CloudflareCostConnectionServiceApi {
-	/** Saves the token and answers the Cloudflare account it reads. */
-	readonly set: (
-		orgId: OrgId,
-		userId: UserId,
-		apiToken: string,
-	) => Effect.Effect<
-		{ readonly accountId: string; readonly accountLabel: string },
-		CostConnectionPersistenceError | CostConnectionValidationError
-	>
-	readonly remove: (orgId: OrgId) => Effect.Effect<void, CostConnectionPersistenceError>
-}
+export type CloudflareCostConnectionServiceApi = CostConnectionServiceApi
 
 export class CloudflareCostConnectionService extends Context.Service<
 	CloudflareCostConnectionService,
@@ -118,45 +108,17 @@ export class CloudflareCostConnectionService extends Context.Service<
 			},
 		)
 
-		const set = Effect.fn("CloudflareCostConnectionService.set")(function* (
-			orgId: OrgId,
-			userId: UserId,
-			rawToken: string,
-		) {
-			yield* Effect.annotateCurrentSpan({ orgId })
-			const apiToken = Str.trim(rawToken)
-			if (!couldBeToken(apiToken)) {
-				return yield* refused("That is not a Cloudflare API token.")
-			}
-			const secret = Redacted.make(apiToken)
-			const account = yield* validateWithCloudflare(secret).pipe(
-				Effect.timeoutOrElse({
-					duration: VALIDATE_TIMEOUT,
-					orElse: () =>
-						Effect.fail(
-							new CostConnectionPersistenceError({
-								message: "Could not reach Cloudflare to check this token. Try again.",
-							}),
-						),
-				}),
-			)
-			const saved = yield* connections
-				.save({ orgId, userId, provider: "cloudflare", secret, ...account })
-				.pipe(Effect.mapError(toPersistenceError))
-			if (saved === "other_account") {
-				return yield* refused(
-					"This token reads another Cloudflare account than the source does. Remove the source first to switch accounts.",
-				)
-			}
-			return account
+		return makeCostConnectionMethods({
+			connections,
+			provider: "cloudflare",
+			serviceName: "CloudflareCostConnectionService",
+			isValidCredential: couldBeToken,
+			invalidCredentialMessage: "That is not a Cloudflare API token.",
+			validate: (secret) => validateWithCloudflare(secret),
+			timeoutMessage: "Could not reach Cloudflare to check this token. Try again.",
+			otherAccountMessage:
+				"This token reads another Cloudflare account than the source does. Remove the source first to switch accounts.",
 		})
-
-		const remove = Effect.fn("CloudflareCostConnectionService.remove")(function* (orgId: OrgId) {
-			yield* Effect.annotateCurrentSpan({ orgId })
-			yield* connections.remove(orgId, "cloudflare").pipe(Effect.mapError(toPersistenceError))
-		})
-
-		return { set, remove } satisfies CloudflareCostConnectionServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(
