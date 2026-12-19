@@ -12,12 +12,10 @@ import { listPendingErasureOrgs, runOrgErasureStep } from "@maple/backend/servic
 import { WarehouseDeleteClient } from "@maple/backend/services/warehouse/WarehouseDeleteClient"
 import { WarehouseDeleteToken } from "@maple/infra/secrets"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
-import { OrgId } from "@maple/primitives"
-import { Effect, Layer, Option, Schema } from "effect"
+import type { OrgId } from "@maple/primitives"
+import { Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { prefixEraser } from "./replay-eraser.ts"
-
-const decodeOrgId = Schema.decodeUnknownOption(OrgId)
 
 const erasurePorts = (
 	env: Record<string, unknown>,
@@ -45,15 +43,12 @@ export const runOrgStep = (
 	chatSessions: ChatSessionNamespace,
 	replayBlobs: Cloudflare.R2.ReadWriteBucketClient,
 	sourceMaps: Cloudflare.R2.ReadWriteBucketClient,
-	orgIdRaw: string,
-) => {
-	const orgId = decodeOrgId(orgIdRaw)
-	if (Option.isNone(orgId)) return Effect.succeed({ nextAtMs: null })
-	return withPgConnectionScope(runOrgErasureStep(orgId.value)).pipe(
+	orgId: OrgId,
+) =>
+	withPgConnectionScope(runOrgErasureStep(orgId)).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- workflow activity boundary
 		Effect.provide(erasurePorts(env, chatSessions, replayBlobs, sourceMaps)),
 	)
-}
 
 export const listPendingOrgs = (
 	env: Record<string, unknown>,

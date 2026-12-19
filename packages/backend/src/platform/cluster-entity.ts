@@ -1,9 +1,8 @@
 /**
  * Shared Effect Cluster primitives for self-scheduling Durable Object entities:
- *   - `ScheduledWakePayload` / `ImmediateWakePayload` (persisted `DeliverAt` + bucketed `PrimaryKey`)
  *   - `nextDistinctWake` (guarantees self-scheduled follow-ups never collide with the running slot)
  *   - `enqueueWithRetry` (bounded exponential retry returning acceptance boolean)
- *   - `makeScheduledEntity` (entity + serialized `toLayer` + `dispatch` / `dispatchNow`)
+ *   - `makeScheduledEntity` (typed, schema-validated entity + serialized `toLayer` + `dispatch` / `dispatchNow`)
  */
 import { Cause, Clock, DateTime, Effect, Number as Num, PrimaryKey, Schedule, Schema } from "effect"
 import { ClusterSchema, DeliverAt, Entity } from "effect/cluster"
@@ -62,55 +61,56 @@ export const enqueueWithRetry = <E, R>(
 		),
 	)
 
-export class ScheduledWakePayload extends Schema.Class<ScheduledWakePayload>("ScheduledWakePayload")({
-	args: Schema.Array(Schema.String),
-	dueAt: Schema.Int,
-	slot: Schema.String,
-}) {
-	[PrimaryKey.symbol]() {
-		return `wake:${this.slot}`
-	}
-	[DeliverAt.symbol]() {
-		return DateTime.makeUnsafe(this.dueAt)
-	}
-}
-
-export class ImmediateWakePayload extends Schema.Class<ImmediateWakePayload>("ImmediateWakePayload")({
-	args: Schema.Array(Schema.String),
-	slot: Schema.String,
-}) {
-	[PrimaryKey.symbol]() {
-		return `now:${this.slot}`
-	}
-}
-
-export interface ScheduledEntityOptions {
+export interface ScheduledEntityOptions<A> {
 	readonly minRescheduleMs: number
 	readonly defaultWindowMs: number
 	readonly immediateWindowMs?: number
-	readonly windowForArgs?: (args: ReadonlyArray<string>) => number
-	readonly followUpArgs?: (args: ReadonlyArray<string>) => ReadonlyArray<string>
+	readonly windowForData?: (data: A) => number
+	readonly followUpData?: (data: A) => A
 }
 
 /**
- * Builds a serialized (`concurrency: 1`) self-scheduling Effect Cluster entity with persisted
- * `Wake` (`DeliverAt`) and immediate `WakeNow` RPCs, deduplicated by bucketed `PrimaryKey`.
+ * Builds a serialized (`concurrency: 1`) self-scheduling Effect Cluster entity with schema-typed
+ * persisted `Wake` (`DeliverAt`) and immediate `WakeNow` RPCs, deduplicated by bucketed `PrimaryKey`.
  */
-export const makeScheduledEntity = <const Name extends string>(
+export const makeScheduledEntity = <const Name extends string, A, I>(
 	name: Name,
-	options: ScheduledEntityOptions,
+	dataSchema: Schema.Codec<A, I>,
+	options: ScheduledEntityOptions<A>,
 ) => {
+	class ScheduledWakePayload extends Schema.Class<ScheduledWakePayload>(`${name}WakePayload`)({
+		data: dataSchema,
+		dueAt: Schema.Int,
+		slot: Schema.String,
+	}) {
+		[PrimaryKey.symbol]() {
+			return `wake:${this.slot}`
+		}
+		[DeliverAt.symbol]() {
+			return DateTime.makeUnsafe(this.dueAt)
+		}
+	}
+
+	class ImmediateWakePayload extends Schema.Class<ImmediateWakePayload>(`${name}WakeNowPayload`)({
+		data: dataSchema,
+		slot: Schema.String,
+	}) {
+		[PrimaryKey.symbol]() {
+			return `now:${this.slot}`
+		}
+	}
+
 	const entity = Entity.make(name, [
 		Rpc.make("Wake", { payload: ScheduledWakePayload }).annotate(ClusterSchema.Persisted, true),
 		Rpc.make("WakeNow", { payload: ImmediateWakePayload }).annotate(ClusterSchema.Persisted, true),
 	])
 
-	const windowOf = (args: ReadonlyArray<string>) =>
-		options.windowForArgs ? options.windowForArgs(args) : options.defaultWindowMs
+	const windowOf = (data: A) =>
+		options.windowForData ? options.windowForData(data) : options.defaultWindowMs
 
 	const toLayer = (
 		run: (
-			args: ReadonlyArray<string>,
+			data: A,
 			mode: "scheduled" | "immediate",
 		) => Effect.Effect<{ readonly nextAtMs: number | null }>,
 	) =>
@@ -119,41 +119,41 @@ export const makeScheduledEntity = <const Name extends string>(
 				const makeClient = yield* entity.client
 				const scheduleNext = (
 					entityId: string,
-					args: ReadonlyArray<string>,
+					data: A,
 					nextAtMs: number | null,
 					currentSlot?: string,
 				) =>
 					Effect.gen(function* () {
 						if (nextAtMs === null) return
 						const now = yield* Clock.currentTimeMillis
-						const nextArgs = options.followUpArgs ? options.followUpArgs(args) : args
+						const nextData = options.followUpData ? options.followUpData(data) : data
 						const { dueAt, slot } = nextDistinctWake(
 							now,
 							nextAtMs,
 							options.minRescheduleMs,
-							windowOf(nextArgs),
+							windowOf(nextData),
 							currentSlot,
 						)
 						yield* enqueueWithRetry(
 							`${name}.Wake`,
 							{ entityId, dueAt },
 							makeClient(entityId).Wake(
-								new ScheduledWakePayload({ args: [...nextArgs], dueAt, slot }),
+								new ScheduledWakePayload({ data: nextData, dueAt, slot }),
 								{ discard: true },
 							),
 						)
 					})
 				return entity.of({
 					Wake: ({ address, payload }) =>
-						run(payload.args, "scheduled").pipe(
+						run(payload.data, "scheduled").pipe(
 							Effect.flatMap(({ nextAtMs }) =>
-								scheduleNext(address.entityId, payload.args, nextAtMs, payload.slot),
+								scheduleNext(address.entityId, payload.data, nextAtMs, payload.slot),
 							),
 						),
 					WakeNow: ({ address, payload }) =>
-						run(payload.args, "immediate").pipe(
+						run(payload.data, "immediate").pipe(
 							Effect.flatMap(({ nextAtMs }) =>
-								scheduleNext(address.entityId, payload.args, nextAtMs),
+								scheduleNext(address.entityId, payload.data, nextAtMs),
 							),
 						),
 				})
@@ -161,7 +161,7 @@ export const makeScheduledEntity = <const Name extends string>(
 			{ concurrency: 1, disableFatalDefects: true },
 		)
 
-	const dispatch = (entityId: string, args: ReadonlyArray<string>, dueAtMs?: number) =>
+	const dispatch = (entityId: string, data: A, dueAtMs?: number) =>
 		Effect.gen(function* () {
 			const now = yield* Clock.currentTimeMillis
 			const dueAt = Math.floor(dueAtMs ?? now)
@@ -171,16 +171,16 @@ export const makeScheduledEntity = <const Name extends string>(
 				{ entityId, dueAt },
 				makeClient(entityId).Wake(
 					new ScheduledWakePayload({
-						args: [...args],
+						data,
 						dueAt,
-						slot: slotFor(dueAt, windowOf(args)),
+						slot: slotFor(dueAt, windowOf(data)),
 					}),
 					{ discard: true },
 				),
 			)
 		})
 
-	const dispatchNow = (entityId: string, args: ReadonlyArray<string>) =>
+	const dispatchNow = (entityId: string, data: A) =>
 		Effect.gen(function* () {
 			const now = yield* Clock.currentTimeMillis
 			const makeClient = yield* entity.client
@@ -189,7 +189,7 @@ export const makeScheduledEntity = <const Name extends string>(
 				{ entityId },
 				makeClient(entityId).WakeNow(
 					new ImmediateWakePayload({
-						args: [...args],
+						data,
 						slot: slotFor(now, options.immediateWindowMs ?? options.defaultWindowMs),
 					}),
 					{ discard: true },

@@ -19,38 +19,58 @@ import {
 	SmartAlertsShadowDecisions,
 	StatusPageCustomDomains,
 } from "@maple/db/tables"
+import {
+	AlertDestinationId,
+	AlertFlowRunId,
+	ErrorIssueVerificationId,
+	IssueEscalationId,
+	OrgId,
+	StatusPageId,
+} from "@maple/primitives"
 import { makeScheduledEntity } from "@maple/backend/platform/cluster-entity"
 import type { AlertingClusterTrigger } from "@maple/backend/platform/cluster-wake"
-import { Array as Arr, Clock, Effect, Layer, Number as Num } from "effect"
+import { Array as Arr, Clock, Effect, Layer, Number as Num, Schema } from "effect"
 
-const fixVerification = makeScheduledEntity("FixVerification", {
-	minRescheduleMs: 10_000,
-	defaultWindowMs: 30_000,
-})
-const customDomain = makeScheduledEntity("StatusPageCustomDomain", {
-	minRescheduleMs: 10_000,
-	defaultWindowMs: 30_000,
-	immediateWindowMs: 10_000,
-	followUpArgs: ([orgId = "", pageId = "", hostname = ""]) => [orgId, pageId, hostname, "0"],
-})
-const alertFlowRun = makeScheduledEntity("AlertFlowRun", {
+const fixVerification = makeScheduledEntity(
+	"FixVerification",
+	Schema.Struct({ orgId: OrgId, verificationId: ErrorIssueVerificationId }),
+	{ minRescheduleMs: 10_000, defaultWindowMs: 30_000 },
+)
+const customDomain = makeScheduledEntity(
+	"StatusPageCustomDomain",
+	Schema.Struct({
+		orgId: OrgId,
+		pageId: StatusPageId,
+		hostname: Schema.String,
+		revalidate: Schema.Boolean,
+	}),
+	{
+		minRescheduleMs: 10_000,
+		defaultWindowMs: 30_000,
+		immediateWindowMs: 10_000,
+		followUpData: (data) => ({ ...data, revalidate: false }),
+	},
+)
+const alertFlowRun = makeScheduledEntity(
+	"AlertFlowRun",
+	Schema.Struct({ orgId: OrgId, runId: AlertFlowRunId }),
+	{ minRescheduleMs: 10_000, defaultWindowMs: 5_000, immediateWindowMs: 2_000 },
+)
+const alertDelivery = makeScheduledEntity(
+	"AlertDeliveryDestination",
+	Schema.Struct({ orgId: OrgId, destinationId: AlertDestinationId }),
+	{ minRescheduleMs: 10_000, defaultWindowMs: 5_000 },
+)
+const alertMember = makeScheduledEntity("AlertMemberDelivery", Schema.Struct({ orgId: OrgId }), {
 	minRescheduleMs: 10_000,
 	defaultWindowMs: 5_000,
-	immediateWindowMs: 2_000,
 })
-const alertDelivery = makeScheduledEntity("AlertDeliveryDestination", {
-	minRescheduleMs: 10_000,
-	defaultWindowMs: 5_000,
-})
-const alertMember = makeScheduledEntity("AlertMemberDelivery", {
-	minRescheduleMs: 10_000,
-	defaultWindowMs: 5_000,
-})
-const issueEscalation = makeScheduledEntity("IssueEscalation", {
-	minRescheduleMs: 10_000,
-	defaultWindowMs: 10_000,
-})
-const smartAlerts = makeScheduledEntity("SmartAlertsDelivery", {
+const issueEscalation = makeScheduledEntity(
+	"IssueEscalation",
+	Schema.Struct({ orgId: OrgId, escalationId: IssueEscalationId }),
+	{ minRescheduleMs: 10_000, defaultWindowMs: 10_000 },
+)
+const smartAlerts = makeScheduledEntity("SmartAlertsDelivery", Schema.Struct({ orgId: OrgId }), {
 	minRescheduleMs: 10_000,
 	defaultWindowMs: 15_000,
 })
@@ -67,51 +87,45 @@ export const ALERTING_CLUSTER_ENTITIES = [
 
 export const makeAlertingClusterLayers = (handlers: {
 	readonly fixVerification: (
-		orgId: string,
-		verificationId: string,
+		orgId: OrgId,
+		verificationId: ErrorIssueVerificationId,
 	) => Effect.Effect<{ readonly nextAtMs: number | null }>
 	readonly customDomain: (input: {
-		readonly orgId: string
-		readonly pageId: string
+		readonly orgId: OrgId
+		readonly pageId: StatusPageId
 		readonly hostname: string
 		readonly revalidate: boolean
 	}) => Effect.Effect<{ readonly nextAtMs: number | null }>
 	readonly alertFlowRun: (
-		orgId: string,
-		runId: string,
+		orgId: OrgId,
+		runId: AlertFlowRunId,
 		options?: { readonly force?: boolean },
 	) => Effect.Effect<{ readonly nextWakeAt: number | null }>
 	readonly alertDelivery: (
-		orgId: string,
-		destinationId: string,
+		orgId: OrgId,
+		destinationId: AlertDestinationId,
 	) => Effect.Effect<{ readonly nextAtMs: number | null }>
-	readonly alertMemberDelivery: (orgId: string) => Effect.Effect<{ readonly nextAtMs: number | null }>
+	readonly alertMemberDelivery: (orgId: OrgId) => Effect.Effect<{ readonly nextAtMs: number | null }>
 	readonly issueEscalation: (
-		orgId: string,
-		escalationId: string,
+		orgId: OrgId,
+		escalationId: IssueEscalationId,
 	) => Effect.Effect<{ readonly nextAtMs: number | null }>
-	readonly smartAlerts: (orgId: string) => Effect.Effect<{ readonly nextAtMs: number | null }>
+	readonly smartAlerts: (orgId: OrgId) => Effect.Effect<{ readonly nextAtMs: number | null }>
 }) =>
 	Layer.mergeAll(
-		fixVerification.toLayer(([orgId = "", verificationId = ""]) =>
+		fixVerification.toLayer(({ orgId, verificationId }) =>
 			handlers.fixVerification(orgId, verificationId),
 		),
-		customDomain.toLayer(([orgId = "", pageId = "", hostname = "", revalidate = "0"]) =>
-			handlers.customDomain({ orgId, pageId, hostname, revalidate: revalidate === "1" }),
-		),
-		alertFlowRun.toLayer(([orgId = "", runId = ""], mode) =>
+		customDomain.toLayer((input) => handlers.customDomain(input)),
+		alertFlowRun.toLayer(({ orgId, runId }, mode) =>
 			handlers
 				.alertFlowRun(orgId, runId, { force: mode === "immediate" })
 				.pipe(Effect.map(({ nextWakeAt }) => ({ nextAtMs: nextWakeAt }))),
 		),
-		alertDelivery.toLayer(([orgId = "", destinationId = ""]) =>
-			handlers.alertDelivery(orgId, destinationId),
-		),
-		alertMember.toLayer(([orgId = ""]) => handlers.alertMemberDelivery(orgId)),
-		issueEscalation.toLayer(([orgId = "", escalationId = ""]) =>
-			handlers.issueEscalation(orgId, escalationId),
-		),
-		smartAlerts.toLayer(([orgId = ""]) => handlers.smartAlerts(orgId)),
+		alertDelivery.toLayer(({ orgId, destinationId }) => handlers.alertDelivery(orgId, destinationId)),
+		alertMember.toLayer(({ orgId }) => handlers.alertMemberDelivery(orgId)),
+		issueEscalation.toLayer(({ orgId, escalationId }) => handlers.issueEscalation(orgId, escalationId)),
+		smartAlerts.toLayer(({ orgId }) => handlers.smartAlerts(orgId)),
 	)
 
 /** Dispatches an `AlertingClusterTrigger` directly to local `Sharding`, returning whether enqueue succeeded. */
@@ -122,44 +136,52 @@ export const dispatchAlertingClusterTrigger = (trigger: AlertingClusterTrigger) 
 			case "FixVerification":
 				return yield* fixVerification.dispatch(
 					`${trigger.orgId}:${trigger.verificationId}`,
-					[trigger.orgId, trigger.verificationId],
+					{ orgId: trigger.orgId, verificationId: trigger.verificationId },
 					Num.ReducerMax.combine(now, trigger.verifyAfter),
 				)
 			case "CustomDomain": {
 				const entityId = `${trigger.orgId}:${trigger.pageId}:${trigger.hostname}`
-				const args = [
-					trigger.orgId,
-					trigger.pageId,
-					trigger.hostname,
-					trigger.revalidate === true ? "1" : "0",
-				]
+				const data = {
+					orgId: trigger.orgId,
+					pageId: trigger.pageId,
+					hostname: trigger.hostname,
+					revalidate: trigger.revalidate === true,
+				}
 				return trigger.immediate === true
-					? yield* customDomain.dispatchNow(entityId, args)
-					: yield* customDomain.dispatch(entityId, args, trigger.dueAt ?? now)
+					? yield* customDomain.dispatchNow(entityId, data)
+					: yield* customDomain.dispatch(entityId, data, trigger.dueAt ?? now)
 			}
 			case "AlertFlowRun": {
 				const entityId = `${trigger.orgId}:${trigger.runId}`
-				const args = [trigger.orgId, trigger.runId]
+				const data = { orgId: trigger.orgId, runId: trigger.runId }
 				return trigger.immediate === true
-					? yield* alertFlowRun.dispatchNow(entityId, args)
-					: yield* alertFlowRun.dispatch(entityId, args, trigger.wakeAt ?? now)
+					? yield* alertFlowRun.dispatchNow(entityId, data)
+					: yield* alertFlowRun.dispatch(entityId, data, trigger.wakeAt ?? now)
 			}
 			case "AlertDeliveryDestination":
 				return yield* alertDelivery.dispatch(
 					`${trigger.orgId}:${trigger.destinationId}`,
-					[trigger.orgId, trigger.destinationId],
+					{ orgId: trigger.orgId, destinationId: trigger.destinationId },
 					trigger.dueAt ?? now,
 				)
 			case "AlertMemberNotifications":
-				return yield* alertMember.dispatch(trigger.orgId, [trigger.orgId], trigger.dueAt ?? now)
+				return yield* alertMember.dispatch(
+					trigger.orgId,
+					{ orgId: trigger.orgId },
+					trigger.dueAt ?? now,
+				)
 			case "IssueEscalation":
 				return yield* issueEscalation.dispatch(
 					`${trigger.orgId}:${trigger.escalationId}`,
-					[trigger.orgId, trigger.escalationId],
+					{ orgId: trigger.orgId, escalationId: trigger.escalationId },
 					trigger.dueAt ?? now,
 				)
 			case "SmartAlertsNotify":
-				return yield* smartAlerts.dispatch(trigger.orgId, [trigger.orgId], trigger.dueAt ?? now)
+				return yield* smartAlerts.dispatch(
+					trigger.orgId,
+					{ orgId: trigger.orgId },
+					trigger.dueAt ?? now,
+				)
 		}
 	})
 

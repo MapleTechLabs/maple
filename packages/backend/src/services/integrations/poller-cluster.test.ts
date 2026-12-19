@@ -1,13 +1,21 @@
 import { assert, describe, it } from "@effect/vitest"
+import { CostSourceId, GcpConnectorId, OrgId, SearchConsoleSiteId } from "@maple/primitives"
 import { Effect, Layer } from "effect"
 import { TestRunner } from "effect/cluster"
 import { TestClock } from "effect/testing"
 import { WorkflowEngine } from "effect/workflow"
+import { integrationPollerTargetId } from "@maple/backend/platform/cluster-wake"
 import { dispatchPollersClusterTrigger, makePollersClusterLayers } from "./poller-cluster"
+
+const ORG_1 = OrgId.make("org_1")
+const ORG_2 = OrgId.make("org_2")
+const SITE_1 = SearchConsoleSiteId.make("00000000-0000-4000-8000-000000000001")
+const SRC_1 = CostSourceId.make("00000000-0000-4000-8000-000000000002")
+const CONN_1 = GcpConnectorId.make("00000000-0000-4000-8000-000000000003")
 
 describe("poller-cluster entities", () => {
 	it.effect("runs Search Console Poll + Prime on one serialized entity and stops when disabled", () => {
-		const calls: Array<{ orgId: string; siteId: string; mode: "tick" | "prime" }> = []
+		const calls: Array<{ orgId: OrgId; siteId: SearchConsoleSiteId; mode: "tick" | "prime" }> = []
 		const layer = makePollersClusterLayers({
 			searchConsole: (orgId, siteId, mode) =>
 				Effect.sync(() => {
@@ -22,17 +30,17 @@ describe("poller-cluster entities", () => {
 		return Effect.gen(function* () {
 			yield* dispatchPollersClusterTrigger({
 				_tag: "SearchConsoleSite",
-				orgId: "org_1",
-				siteId: "site_1",
+				orgId: ORG_1,
+				siteId: SITE_1,
 				dueAt: 0,
 			})
 			yield* TestClock.adjust("1 second")
-			assert.deepStrictEqual(calls, [{ orgId: "org_1", siteId: "site_1", mode: "tick" }])
+			assert.deepStrictEqual(calls, [{ orgId: ORG_1, siteId: SITE_1, mode: "tick" }])
 
 			yield* TestClock.adjust("35 seconds")
 			assert.deepStrictEqual(calls, [
-				{ orgId: "org_1", siteId: "site_1", mode: "tick" },
-				{ orgId: "org_1", siteId: "site_1", mode: "tick" },
+				{ orgId: ORG_1, siteId: SITE_1, mode: "tick" },
+				{ orgId: ORG_1, siteId: SITE_1, mode: "tick" },
 			])
 
 			// After returning null, advancing further triggers no more polls.
@@ -42,12 +50,12 @@ describe("poller-cluster entities", () => {
 			// Manual Prime runs on the same entity.
 			yield* dispatchPollersClusterTrigger({
 				_tag: "SearchConsoleSite",
-				orgId: "org_1",
-				siteId: "site_1",
+				orgId: ORG_1,
+				siteId: SITE_1,
 				prime: true,
 			})
 			yield* TestClock.adjust("1 second")
-			assert.deepStrictEqual(calls[2], { orgId: "org_1", siteId: "site_1", mode: "prime" })
+			assert.deepStrictEqual(calls[2], { orgId: ORG_1, siteId: SITE_1, mode: "prime" })
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -67,18 +75,18 @@ describe("poller-cluster entities", () => {
 			// Two identical seeds in the same slot coalesce to one execution.
 			yield* dispatchPollersClusterTrigger({
 				_tag: "CostSource",
-				orgId: "org_1",
-				sourceId: "src_1",
+				orgId: ORG_1,
+				sourceId: SRC_1,
 				dueAt: 0,
 			})
 			yield* dispatchPollersClusterTrigger({
 				_tag: "CostSource",
-				orgId: "org_1",
-				sourceId: "src_1",
+				orgId: ORG_1,
+				sourceId: SRC_1,
 				dueAt: 0,
 			})
 			yield* TestClock.adjust("1 second")
-			assert.deepStrictEqual(calls, ["org_1:src_1"])
+			assert.deepStrictEqual(calls, [`${ORG_1}:${SRC_1}`])
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -87,9 +95,9 @@ describe("poller-cluster entities", () => {
 		const layer = makePollersClusterLayers({
 			searchConsole: () => Effect.succeed({ nextAtMs: null }),
 			costSource: () => Effect.succeed({ nextAtMs: null }),
-			integration: ({ kind, targetId }) =>
+			integration: (target) =>
 				Effect.sync(() => {
-					calls.push(`${kind}:${targetId}`)
+					calls.push(`${target.kind}:${integrationPollerTargetId(target)}`)
 					return { nextAtMs: null }
 				}),
 		}).pipe(Layer.provideMerge(TestRunner.layer), Layer.provideMerge(WorkflowEngine.layerMemory))
@@ -97,20 +105,16 @@ describe("poller-cluster entities", () => {
 		return Effect.gen(function* () {
 			yield* dispatchPollersClusterTrigger({
 				_tag: "IntegrationPoller",
-				kind: "gcp_security",
-				targetId: "conn_1",
-				orgId: "org_1",
+				target: { kind: "gcp_security", orgId: ORG_1, connectorId: CONN_1 },
 				dueAt: 0,
 			})
 			yield* dispatchPollersClusterTrigger({
 				_tag: "IntegrationPoller",
-				kind: "supabase_logs",
-				targetId: "org_2",
-				orgId: "org_2",
+				target: { kind: "supabase_logs", orgId: ORG_2 },
 				immediate: true,
 			})
 			yield* TestClock.adjust("1 second")
-			assert.sameMembers(calls, ["gcp_security:conn_1", "supabase_logs:org_2"])
+			assert.sameMembers(calls, [`gcp_security:${CONN_1}`, `supabase_logs:${ORG_2}`])
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -133,17 +137,13 @@ describe("poller-cluster entities", () => {
 			return Effect.gen(function* () {
 				yield* dispatchPollersClusterTrigger({
 					_tag: "IntegrationPoller",
-					kind: "railway_metrics",
-					targetId: "org_1",
-					orgId: "org_1",
+					target: { kind: "railway_metrics", orgId: ORG_1 },
 					dueAt: 0,
 				})
 				// Reconcile seed 2 minutes into the same 5-minute slot coalesces with the active wake.
 				yield* dispatchPollersClusterTrigger({
 					_tag: "IntegrationPoller",
-					kind: "railway_metrics",
-					targetId: "org_1",
-					orgId: "org_1",
+					target: { kind: "railway_metrics", orgId: ORG_1 },
 					dueAt: 120_000,
 				})
 				yield* TestClock.adjust("1 second")

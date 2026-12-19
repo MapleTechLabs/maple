@@ -20,10 +20,16 @@ import {
 	SupabaseConnections,
 	VercelConnections,
 } from "@maple/db/tables"
+import { CostSourceId, OrgId, SearchConsoleSiteId } from "@maple/primitives"
 import { enqueueWithRetry, makeScheduledEntity } from "@maple/backend/platform/cluster-entity"
-import { IntegrationPollerKind, type PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
-import { PostMergeWake, PostMergeWorkflow } from "@maple/backend/services/pr-review/post-merge-workflow"
-import { Array as Arr, Clock, Effect, Layer, Number as Num, Option, Schema } from "effect"
+import {
+	type IntegrationPollerKind,
+	IntegrationPollerTarget,
+	integrationPollerTargetId,
+	type PollersClusterTrigger,
+} from "@maple/backend/platform/cluster-wake"
+import { PostMergeWorkflow } from "@maple/backend/services/pr-review/post-merge-workflow"
+import { Array as Arr, Clock, Effect, Layer, Number as Num, Schema } from "effect"
 
 const MINUTE_MS = 60_000
 
@@ -44,30 +50,23 @@ export const INTEGRATION_POLLER_CADENCE_MS = {
 	aws_connections: Num.multiply(55, MINUTE_MS),
 } satisfies Record<IntegrationPollerKind, number>
 
-const decodePollerKind = Schema.decodeUnknownOption(IntegrationPollerKind)
-
-const cadenceForKind = (rawKind: string | undefined): number =>
-	Option.match(decodePollerKind(rawKind), {
-		onNone: () => MINUTE_MS,
-		onSome: (kind) => INTEGRATION_POLLER_CADENCE_MS[kind],
-	})
-
-const searchConsole = makeScheduledEntity("SearchConsoleSite", {
-	minRescheduleMs: 15_000,
-	defaultWindowMs: 15_000,
-	immediateWindowMs: 15_000,
-})
-const costSource = makeScheduledEntity("CostSource", {
-	minRescheduleMs: 15_000,
-	defaultWindowMs: 15_000,
-})
-const integrationPoller = makeScheduledEntity("IntegrationPoller", {
+const searchConsole = makeScheduledEntity(
+	"SearchConsoleSite",
+	Schema.Struct({ orgId: OrgId, siteId: SearchConsoleSiteId }),
+	{ minRescheduleMs: 15_000, defaultWindowMs: 15_000, immediateWindowMs: 15_000 },
+)
+const costSource = makeScheduledEntity(
+	"CostSource",
+	Schema.Struct({ orgId: OrgId, sourceId: CostSourceId }),
+	{ minRescheduleMs: 15_000, defaultWindowMs: 15_000 },
+)
+const integrationPoller = makeScheduledEntity("IntegrationPoller", IntegrationPollerTarget, {
 	minRescheduleMs: 15_000,
 	defaultWindowMs: MINUTE_MS,
 	immediateWindowMs: 15_000,
 	// Snap scheduled wakes to the poller's full cadence window so hourly reconcile coalesces
 	// with an active recurring chain instead of spawning a second parallel chain.
-	windowForArgs: ([kind]) => cadenceForKind(kind),
+	windowForData: (target) => INTEGRATION_POLLER_CADENCE_MS[target.kind],
 })
 
 export const POLLERS_CLUSTER_ENTITIES = [
@@ -78,36 +77,24 @@ export const POLLERS_CLUSTER_ENTITIES = [
 
 export const makePollersClusterLayers = (handlers: {
 	readonly searchConsole: (
-		orgId: string,
-		siteId: string,
+		orgId: OrgId,
+		siteId: SearchConsoleSiteId,
 		mode: "tick" | "prime",
 	) => Effect.Effect<{ readonly nextAtMs: number | null }>
 	readonly costSource: (
-		orgId: string,
-		sourceId: string,
+		orgId: OrgId,
+		sourceId: CostSourceId,
 	) => Effect.Effect<{ readonly nextAtMs: number | null }>
-	readonly integration: (input: {
-		readonly kind: IntegrationPollerKind
-		readonly targetId: string
-		readonly orgId?: string | undefined
-	}) => Effect.Effect<{ readonly nextAtMs: number | null }>
+	readonly integration: (
+		target: IntegrationPollerTarget,
+	) => Effect.Effect<{ readonly nextAtMs: number | null }>
 }) =>
 	Layer.mergeAll(
-		searchConsole.toLayer(([orgId = "", siteId = ""], mode) =>
+		searchConsole.toLayer(({ orgId, siteId }, mode) =>
 			handlers.searchConsole(orgId, siteId, mode === "immediate" ? "prime" : "tick"),
 		),
-		costSource.toLayer(([orgId = "", sourceId = ""]) => handlers.costSource(orgId, sourceId)),
-		integrationPoller.toLayer(([rawKind = "", targetId = "", orgId = ""]) =>
-			Option.match(decodePollerKind(rawKind), {
-				onNone: () => Effect.succeed({ nextAtMs: null }),
-				onSome: (kind) =>
-					handlers.integration({
-						kind,
-						targetId,
-						...(orgId === "" ? undefined : { orgId }),
-					}),
-			}),
-		),
+		costSource.toLayer(({ orgId, sourceId }) => handlers.costSource(orgId, sourceId)),
+		integrationPoller.toLayer((target) => handlers.integration(target)),
 	)
 
 /** Dispatches a `PollersClusterTrigger` directly to local `Sharding` / `WorkflowEngine`, returning acceptance. */
@@ -117,39 +104,38 @@ export const dispatchPollersClusterTrigger = (trigger: PollersClusterTrigger) =>
 		switch (trigger._tag) {
 			case "SearchConsoleSite": {
 				const entityId = `${trigger.orgId}:${trigger.siteId}`
-				const args = [trigger.orgId, trigger.siteId]
+				const data = { orgId: trigger.orgId, siteId: trigger.siteId }
 				return trigger.prime === true
-					? yield* searchConsole.dispatchNow(entityId, args)
-					: yield* searchConsole.dispatch(entityId, args, trigger.dueAt ?? now)
+					? yield* searchConsole.dispatchNow(entityId, data)
+					: yield* searchConsole.dispatch(entityId, data, trigger.dueAt ?? now)
 			}
 			case "CostSource":
 				return yield* costSource.dispatch(
 					`${trigger.orgId}:${trigger.sourceId}`,
-					[trigger.orgId, trigger.sourceId],
+					{ orgId: trigger.orgId, sourceId: trigger.sourceId },
 					trigger.dueAt ?? now,
 				)
 			case "IntegrationPoller": {
-				const entityId = `${trigger.kind}:${trigger.targetId}`
-				const args = [trigger.kind, trigger.targetId, trigger.orgId ?? ""]
+				const entityId = `${trigger.target.kind}:${integrationPollerTargetId(trigger.target)}`
 				return trigger.immediate === true
-					? yield* integrationPoller.dispatchNow(entityId, args)
-					: yield* integrationPoller.dispatch(entityId, args, trigger.dueAt ?? now)
+					? yield* integrationPoller.dispatchNow(entityId, trigger.target)
+					: yield* integrationPoller.dispatch(entityId, trigger.target, trigger.dueAt ?? now)
 			}
-			case "PostMergeReview": {
-				const decoded = Schema.decodeOption(PostMergeWake)({
-					orgId: trigger.orgId,
-					reviewId: trigger.reviewId,
-					commentAttempt: trigger.commentAttempt,
-					dueAt: trigger.dueAt,
-					mode: "active",
-				})
-				if (Option.isNone(decoded)) return false
+			case "PostMergeReview":
 				return yield* enqueueWithRetry(
 					"PostMergeWorkflow.execute",
 					{ orgId: trigger.orgId, reviewId: trigger.reviewId },
-					PostMergeWorkflow.execute(decoded.value, { discard: true }).pipe(Effect.asVoid),
+					PostMergeWorkflow.execute(
+						{
+							orgId: trigger.orgId,
+							reviewId: trigger.reviewId,
+							commentAttempt: trigger.commentAttempt,
+							dueAt: trigger.dueAt,
+							mode: "active",
+						},
+						{ discard: true },
+					).pipe(Effect.asVoid),
 				)
-			}
 		}
 	})
 
@@ -200,15 +186,9 @@ export const listIntegrationSeedTriggers = (db: MapleDb, nowMs: number) =>
 			),
 		])
 
-		const poller = (
-			kind: IntegrationPollerKind,
-			targetId: string,
-			orgId: string,
-		): PollersClusterTrigger => ({
+		const poller = (target: IntegrationPollerTarget): PollersClusterTrigger => ({
 			_tag: "IntegrationPoller",
-			kind,
-			targetId,
-			orgId,
+			target,
 			dueAt: nowMs,
 		})
 
@@ -225,26 +205,32 @@ export const listIntegrationSeedTriggers = (db: MapleDb, nowMs: number) =>
 				sourceId: c.sourceId,
 				dueAt: nowMs,
 			})),
-			Arr.map(cfOrgs, (r) => poller("cloudflare_analytics", r.orgId, r.orgId)),
+			Arr.map(cfOrgs, (r) => poller({ kind: "cloudflare_analytics", orgId: r.orgId })),
 			Arr.flatMap(gcpConnectors, (r) => [
-				...(r.metricsEnabled ? [poller("gcp_metrics", r.id, r.orgId)] : []),
-				...(r.securityEnabled ? [poller("gcp_security", r.id, r.orgId)] : []),
+				...(r.metricsEnabled
+					? [poller({ kind: "gcp_metrics", orgId: r.orgId, connectorId: r.id })]
+					: []),
+				...(r.securityEnabled
+					? [poller({ kind: "gcp_security", orgId: r.orgId, connectorId: r.id })]
+					: []),
 			]),
-			Arr.map(psOrgs, (r) => poller("planetscale", r.orgId, r.orgId)),
-			Arr.map(railwayOrgs, (r) => poller("railway_metrics", r.orgId, r.orgId)),
-			Arr.map(vercelOrgs, (r) => poller("vercel", r.orgId, r.orgId)),
+			Arr.map(psOrgs, (r) => poller({ kind: "planetscale", orgId: r.orgId })),
+			Arr.map(railwayOrgs, (r) => poller({ kind: "railway_metrics", orgId: r.orgId })),
+			Arr.map(vercelOrgs, (r) => poller({ kind: "vercel", orgId: r.orgId })),
 			Arr.flatMap(supabaseOrgs, (r) => [
-				poller("supabase_logs", r.orgId, r.orgId),
-				poller("supabase_insights", r.orgId, r.orgId),
-				poller("supabase_discovery", r.orgId, r.orgId),
+				poller({ kind: "supabase_logs", orgId: r.orgId }),
+				poller({ kind: "supabase_insights", orgId: r.orgId }),
+				poller({ kind: "supabase_discovery", orgId: r.orgId }),
 			]),
 			Arr.flatMap(awsConns, (r) => [
-				poller("aws_connections", r.id, r.orgId),
-				...(r.grantedModules !== null ? [poller("aws_security", r.id, r.orgId)] : []),
+				poller({ kind: "aws_connections", orgId: r.orgId, connectionId: r.id }),
+				...(r.grantedModules !== null
+					? [poller({ kind: "aws_security", orgId: r.orgId, connectionId: r.id })]
+					: []),
 			]),
 			Arr.flatMap(fleetConns, (r) => [
-				poller("fleet", r.id, r.orgId),
-				poller("fleet_findings", r.id, r.orgId),
+				poller({ kind: "fleet", orgId: r.orgId, connectionId: r.id }),
+				poller({ kind: "fleet_findings", orgId: r.orgId, connectionId: r.id }),
 			]),
 		])
 	})

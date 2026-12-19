@@ -6,6 +6,8 @@
  * runs without a Cluster remain zero-dependency, while deployed Workers wire them either directly
  * into their local `AlchemyCloudflareCluster` or across private Cloudflare Service Bindings.
  */
+import { PrReviewId } from "@maple/domain/http/pr-review"
+import { VcsProviderId, VcsRepositoryId } from "@maple/domain/vcs"
 import {
 	ALERTING_CLUSTER_BINDING,
 	ALERTING_CLUSTER_SECRET,
@@ -15,9 +17,34 @@ import {
 	POLLERS_CLUSTER_BINDING,
 	POLLERS_CLUSTER_SECRET,
 } from "@maple/infra/cloudflare"
+import {
+	AlertDestinationId,
+	AlertFlowRunId,
+	AwsConnectionId,
+	CostSourceId,
+	ErrorIssueVerificationId,
+	GcpConnectorId,
+	IssueEscalationId,
+	OrgId,
+	SearchConsoleSiteId,
+	StatusPageId,
+} from "@maple/primitives"
 import { Context, Effect, Layer, Schema } from "effect"
 
 // ── Pollers cluster triggers ─────────────────────────────────────────────────────────────────
+
+export const OrgPollerKind = Schema.Literals([
+	"supabase_logs",
+	"supabase_insights",
+	"supabase_discovery",
+	"cloudflare_analytics",
+	"planetscale",
+	"railway_metrics",
+	"vercel",
+])
+export const GcpPollerKind = Schema.Literals(["gcp_metrics", "gcp_security"])
+export const AwsPollerKind = Schema.Literals(["aws_security", "aws_connections"])
+export const FleetPollerKind = Schema.Literals(["fleet", "fleet_findings"])
 
 export const IntegrationPollerKind = Schema.Literals([
 	"supabase_logs",
@@ -36,28 +63,49 @@ export const IntegrationPollerKind = Schema.Literals([
 ])
 export type IntegrationPollerKind = typeof IntegrationPollerKind.Type
 
+export const IntegrationPollerTarget = Schema.Union([
+	Schema.Struct({ kind: OrgPollerKind, orgId: OrgId }),
+	Schema.Struct({ kind: GcpPollerKind, orgId: OrgId, connectorId: GcpConnectorId }),
+	Schema.Struct({ kind: AwsPollerKind, orgId: OrgId, connectionId: AwsConnectionId }),
+	Schema.Struct({ kind: FleetPollerKind, orgId: OrgId, connectionId: Schema.String }),
+])
+export type IntegrationPollerTarget = typeof IntegrationPollerTarget.Type
+
+export const integrationPollerTargetId = (target: IntegrationPollerTarget): string => {
+	switch (target.kind) {
+		case "gcp_metrics":
+		case "gcp_security":
+			return target.connectorId
+		case "aws_security":
+		case "aws_connections":
+		case "fleet":
+		case "fleet_findings":
+			return target.connectionId
+		default:
+			return target.orgId
+	}
+}
+
 export const PollersClusterTrigger = Schema.Union([
 	Schema.TaggedStruct("SearchConsoleSite", {
-		orgId: Schema.String,
-		siteId: Schema.String,
+		orgId: OrgId,
+		siteId: SearchConsoleSiteId,
 		prime: Schema.optional(Schema.Boolean),
 		dueAt: Schema.optional(Schema.Int),
 	}),
 	Schema.TaggedStruct("CostSource", {
-		orgId: Schema.String,
-		sourceId: Schema.String,
+		orgId: OrgId,
+		sourceId: CostSourceId,
 		dueAt: Schema.optional(Schema.Int),
 	}),
 	Schema.TaggedStruct("IntegrationPoller", {
-		kind: IntegrationPollerKind,
-		targetId: Schema.String,
-		orgId: Schema.optional(Schema.String),
+		target: IntegrationPollerTarget,
 		immediate: Schema.optional(Schema.Boolean),
 		dueAt: Schema.optional(Schema.Int),
 	}),
 	Schema.TaggedStruct("PostMergeReview", {
-		orgId: Schema.String,
-		reviewId: Schema.String,
+		orgId: OrgId,
+		reviewId: PrReviewId,
 		commentAttempt: Schema.Int,
 		dueAt: Schema.Int,
 	}),
@@ -89,41 +137,41 @@ export const layerPollersClusterWakeFromEnv = (env: Record<string, unknown>) =>
 
 export const AlertingClusterTrigger = Schema.Union([
 	Schema.TaggedStruct("FixVerification", {
-		orgId: Schema.String,
-		verificationId: Schema.String,
+		orgId: OrgId,
+		verificationId: ErrorIssueVerificationId,
 		attempt: Schema.Int,
 		verifyAfter: Schema.Int,
 	}),
 	Schema.TaggedStruct("CustomDomain", {
-		orgId: Schema.String,
-		pageId: Schema.String,
+		orgId: OrgId,
+		pageId: StatusPageId,
 		hostname: Schema.String,
 		immediate: Schema.optional(Schema.Boolean),
 		revalidate: Schema.optional(Schema.Boolean),
 		dueAt: Schema.optional(Schema.Int),
 	}),
 	Schema.TaggedStruct("AlertFlowRun", {
-		orgId: Schema.String,
-		runId: Schema.String,
+		orgId: OrgId,
+		runId: AlertFlowRunId,
 		wakeAt: Schema.optional(Schema.Int),
 		immediate: Schema.optional(Schema.Boolean),
 	}),
 	Schema.TaggedStruct("AlertDeliveryDestination", {
-		orgId: Schema.String,
-		destinationId: Schema.String,
+		orgId: OrgId,
+		destinationId: AlertDestinationId,
 		dueAt: Schema.optional(Schema.Int),
 	}),
 	Schema.TaggedStruct("AlertMemberNotifications", {
-		orgId: Schema.String,
+		orgId: OrgId,
 		dueAt: Schema.optional(Schema.Int),
 	}),
 	Schema.TaggedStruct("IssueEscalation", {
-		orgId: Schema.String,
-		escalationId: Schema.String,
+		orgId: OrgId,
+		escalationId: IssueEscalationId,
 		dueAt: Schema.optional(Schema.Int),
 	}),
 	Schema.TaggedStruct("SmartAlertsNotify", {
-		orgId: Schema.String,
+		orgId: OrgId,
 		dueAt: Schema.optional(Schema.Int),
 	}),
 ])
@@ -153,7 +201,7 @@ export const layerAlertingClusterWakeFromEnv = (env: Record<string, unknown>) =>
 // ── Org-eraser cluster triggers ──────────────────────────────────────────────────────────────
 
 export const OrgEraserClusterTrigger = Schema.TaggedStruct("OrgErasure", {
-	orgId: Schema.String,
+	orgId: OrgId,
 })
 export type OrgEraserClusterTrigger = typeof OrgEraserClusterTrigger.Type
 
@@ -182,20 +230,21 @@ export const layerOrgEraserClusterWakeFromEnv = (env: Record<string, unknown>) =
 
 export const ApiClusterTrigger = Schema.Union([
 	Schema.TaggedStruct("PrReviewPushDebounce", {
-		orgId: Schema.String,
-		repositoryId: Schema.String,
+		orgId: OrgId,
+		repositoryId: VcsRepositoryId,
 		prNumber: Schema.Int,
 		headSha: Schema.String,
 		dueAt: Schema.Int,
 		jobJson: Schema.String,
 	}),
 	Schema.TaggedStruct("PrReviewPushCancel", {
-		orgId: Schema.String,
-		repositoryId: Schema.String,
+		orgId: OrgId,
+		repositoryId: VcsRepositoryId,
 		prNumber: Schema.Int,
 	}),
 	Schema.TaggedStruct("VcsBackfill", {
-		orgId: Schema.String,
+		provider: VcsProviderId,
+		orgId: Schema.optional(OrgId),
 		externalInstallationId: Schema.String,
 		externalRepoId: Schema.String,
 		branch: Schema.optional(Schema.String),

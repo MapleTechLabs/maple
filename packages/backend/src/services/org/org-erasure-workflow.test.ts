@@ -1,12 +1,16 @@
 import { assert, describe, it } from "@effect/vitest"
+import { OrgId } from "@maple/primitives"
 import { Clock, Effect, Layer, Number as Num } from "effect"
 import { TestRunner } from "effect/cluster"
 import { TestClock } from "effect/testing"
 import { dispatchOrgErasureTrigger, makeOrgErasureEntityLayer } from "./org-erasure-workflow"
 
+const ORG_DELETED = OrgId.make("org_deleted")
+const ORG_LARGE = OrgId.make("org_large")
+
 describe("OrgErasureEntity", () => {
 	it.effect("drains an org across multiple scheduled steps and stops when done", () => {
-		const seen: Array<string> = []
+		const seen: Array<OrgId> = []
 		const layer = makeOrgErasureEntityLayer((orgId) =>
 			Clock.currentTimeMillis.pipe(
 				Effect.map((now) => {
@@ -17,9 +21,9 @@ describe("OrgErasureEntity", () => {
 		).pipe(Layer.provideMerge(TestRunner.layer))
 
 		return Effect.gen(function* () {
-			yield* dispatchOrgErasureTrigger("org_deleted")
+			yield* dispatchOrgErasureTrigger(ORG_DELETED)
 			// Duplicate wake in the same 15s slot coalesces onto the single serialized entity.
-			yield* dispatchOrgErasureTrigger("org_deleted")
+			yield* dispatchOrgErasureTrigger(ORG_DELETED)
 			yield* TestClock.adjust("1 second")
 			assert.strictEqual(seen.length, 1)
 
@@ -34,7 +38,7 @@ describe("OrgErasureEntity", () => {
 			assert.strictEqual(seen.length, 3)
 
 			// Re-seeding later (e.g. from hourly reconcile if rows remained) runs again without getting stuck.
-			yield* dispatchOrgErasureTrigger("org_deleted")
+			yield* dispatchOrgErasureTrigger(ORG_DELETED)
 			yield* TestClock.adjust("1 second")
 			assert.strictEqual(seen.length, 4)
 		}).pipe(Effect.provide(layer))
@@ -53,7 +57,7 @@ describe("OrgErasureEntity", () => {
 		).pipe(Layer.provideMerge(TestRunner.layer))
 
 		return Effect.gen(function* () {
-			yield* dispatchOrgErasureTrigger("org_large")
+			yield* dispatchOrgErasureTrigger(ORG_LARGE)
 			yield* TestClock.adjust("1 second")
 			for (let i = 1; i < targetSteps; i = Num.increment(i)) {
 				yield* TestClock.adjust("20 seconds")

@@ -52,14 +52,14 @@ import {
 	INTEGRATION_POLLER_CADENCE_MS,
 	listIntegrationSeedTriggers,
 } from "@maple/backend/services/integrations/poller-cluster"
-import type { IntegrationPollerKind, PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
+import type { IntegrationPollerTarget, PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
 import { makeScheduledTicks } from "@maple/backend/platform/scheduled-tick"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
 import { EmailSender, type EmailSenderClient, type MapleDbConnection } from "@maple/backend/platform/bindings"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { AwsConnectionId, CostSourceId, GcpConnectorId, OrgId, SearchConsoleSiteId } from "@maple/primitives"
+import type { CostSourceId, OrgId, SearchConsoleSiteId } from "@maple/primitives"
 import {
 	Array as Arr,
 	Cause,
@@ -70,7 +70,6 @@ import {
 	Number as Num,
 	Option,
 	Record as Rec,
-	Schema,
 	String as Str,
 } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -318,12 +317,6 @@ export const selectLaneProgram = <R>(
 
 // ── Single-target Effect Cluster handlers (each owns its own DB pool scope) ──────────────────
 
-const decodeOrgId = Schema.decodeUnknownOption(OrgId)
-const decodeSiteId = Schema.decodeUnknownOption(SearchConsoleSiteId)
-const decodeCostSourceId = Schema.decodeUnknownOption(CostSourceId)
-const decodeGcpConnectorId = Schema.decodeUnknownOption(GcpConnectorId)
-const decodeAwsConnectionId = Schema.decodeUnknownOption(AwsConnectionId)
-
 type PollersBaseServices = Layer.Success<ReturnType<typeof baseLayer>["base"]>
 
 const runWake = <R, A, E, LE>(
@@ -349,25 +342,18 @@ export const runPostMergeWake = (env: PollersWorkerEnv, wake: PostMergeWake) =>
 
 export const runSearchConsoleWake = (
 	env: PollersWorkerEnv,
-	orgIdRaw: string,
-	siteIdRaw: string,
+	orgId: OrgId,
+	siteId: SearchConsoleSiteId,
 	mode: "tick" | "prime",
-) => {
-	const orgId = decodeOrgId(orgIdRaw)
-	const siteId = decodeSiteId(siteIdRaw)
-	if (Option.isNone(orgId) || Option.isNone(siteId)) return Effect.succeed({ nextAtMs: null })
-	return runWake(
+) =>
+	runWake(
 		env,
 		SearchConsoleImportService.layer.pipe(Layer.provide(SearchConsoleClientSecret.layer)),
-		SearchConsoleImportService.use((service) => service.importSiteById(orgId.value, siteId.value, mode)),
+		SearchConsoleImportService.use((service) => service.importSiteById(orgId, siteId, mode)),
 	)
-}
 
-export const runCostSourceWake = (env: PollersWorkerEnv, orgIdRaw: string, sourceIdRaw: string) => {
-	const orgId = decodeOrgId(orgIdRaw)
-	const sourceId = decodeCostSourceId(sourceIdRaw)
-	if (Option.isNone(orgId) || Option.isNone(sourceId)) return Effect.succeed({ nextAtMs: null })
-	return runWake(
+export const runCostSourceWake = (env: PollersWorkerEnv, orgId: OrgId, sourceId: CostSourceId) =>
+	runWake(
 		env,
 		CostSyncService.layer.pipe(
 			Layer.provide(
@@ -378,9 +364,8 @@ export const runCostSourceWake = (env: PollersWorkerEnv, orgIdRaw: string, sourc
 				),
 			),
 		),
-		CostSyncService.use((service) => service.syncSourceById(orgId.value, sourceId.value)),
+		CostSyncService.use((service) => service.syncSourceById(orgId, sourceId)),
 	)
-}
 
 const TERMINAL_INTEGRATION_SKIPS: ReadonlySet<string> = new Set([
 	"not connected",
@@ -412,55 +397,42 @@ export const isActivePollSummary = (summary: { readonly skipped: string | null }
 }
 
 /** Runs one single-target poll for any of the 13 leased integration pollers, returning next wake ms. */
-export const runIntegrationWake = (
-	env: PollersWorkerEnv,
-	input: {
-		readonly kind: IntegrationPollerKind
-		readonly targetId: string
-		readonly orgId?: string | undefined
-	},
-) =>
+export const runIntegrationWake = (env: PollersWorkerEnv, target: IntegrationPollerTarget) =>
 	Effect.gen(function* () {
 		const nextAfter = (active: boolean): Effect.Effect<{ readonly nextAtMs: number | null }> =>
 			active
 				? Clock.currentTimeMillis.pipe(
 						Effect.map((now) => ({
-							nextAtMs: Num.sum(now, INTEGRATION_POLLER_CADENCE_MS[input.kind]),
+							nextAtMs: Num.sum(now, INTEGRATION_POLLER_CADENCE_MS[target.kind]),
 						})),
 					)
 				: Effect.succeed({ nextAtMs: null })
 
 		const runOrgSummary = <R, E, LE>(
+			orgId: OrgId,
 			layer: Layer.Layer<R, LE, PollersBaseServices>,
 			poll: (orgId: OrgId) => Effect.Effect<{ readonly skipped: string | null }, E, R>,
-		) => {
-			const orgId = decodeOrgId(input.targetId)
-			if (Option.isNone(orgId)) return Effect.succeed({ nextAtMs: null })
-			return runWake(
+		) =>
+			runWake(
 				env,
 				layer,
-				poll(orgId.value).pipe(Effect.flatMap((summary) => nextAfter(isActivePollSummary(summary)))),
+				poll(orgId).pipe(Effect.flatMap((summary) => nextAfter(isActivePollSummary(summary)))),
 			)
-		}
 
-		switch (input.kind) {
+		switch (target.kind) {
 			case "cloudflare_analytics":
 				return yield* runOrgSummary(
+					target.orgId,
 					CloudflareAnalyticsService.layer.pipe(Layer.provide(CloudflareOAuthClientSecret.layer)),
 					(orgId) => CloudflareAnalyticsService.use((s) => s.pollOrg(orgId)),
 				)
-			case "gcp_metrics": {
-				const connectorId = decodeGcpConnectorId(input.targetId)
-				if (Option.isNone(connectorId)) return { nextAtMs: null }
+			case "gcp_metrics":
 				return yield* runWake(
 					env,
 					GcpMetricsService.layer.pipe(Layer.provide(GcpServiceAccountKey.layer)),
-					GcpMetricsService.use((s) => s.pollConnectorById(connectorId.value)),
+					GcpMetricsService.use((s) => s.pollConnectorById(target.connectorId)),
 				)
-			}
-			case "planetscale": {
-				const orgId = decodeOrgId(input.targetId)
-				if (Option.isNone(orgId)) return { nextAtMs: null }
+			case "planetscale":
 				return yield* runWake(
 					env,
 					Layer.mergeAll(PlanetScaleService.layer, PlanetScaleMetricsService.layer).pipe(
@@ -469,7 +441,7 @@ export const runIntegrationWake = (
 					Effect.gen(function* () {
 						const ps = yield* PlanetScaleService
 						const metrics = yield* PlanetScaleMetricsService
-						const inv = yield* ps.pollOrgById(orgId.value).pipe(
+						const inv = yield* ps.pollOrgById(target.orgId).pipe(
 							Effect.catchCause((cause) =>
 								Cause.hasInterruptsOnly(cause)
 									? Effect.interrupt
@@ -477,7 +449,7 @@ export const runIntegrationWake = (
 											"PlanetScale inventory poll failed; continuing metrics poll",
 										).pipe(
 											Effect.annotateLogs({
-												orgId: orgId.value,
+												orgId: target.orgId,
 												cause: summarizeCause(cause),
 											}),
 											Effect.as({ active: true }),
@@ -485,77 +457,70 @@ export const runIntegrationWake = (
 							),
 						)
 						if (!inv.active) return { nextAtMs: null }
-						yield* metrics.pollOrgById(orgId.value)
+						yield* metrics.pollOrgById(target.orgId)
 						return yield* nextAfter(true)
 					}),
 				)
-			}
 			case "railway_metrics":
-				return yield* runOrgSummary(RailwayMetricsService.layer, (orgId) =>
+				return yield* runOrgSummary(target.orgId, RailwayMetricsService.layer, (orgId) =>
 					RailwayMetricsService.use((s) => s.pollOrg(orgId)),
 				)
 			case "vercel":
-				return yield* runOrgSummary(VercelIntegrationService.layer, (orgId) =>
+				return yield* runOrgSummary(target.orgId, VercelIntegrationService.layer, (orgId) =>
 					VercelIntegrationService.use((s) => s.pollOrg(orgId)),
 				)
 			case "supabase_logs":
 				return yield* runOrgSummary(
+					target.orgId,
 					SupabaseLogsService.layer.pipe(Layer.provide(SupabaseOAuthClientSecret.layer)),
 					(orgId) => SupabaseLogsService.use((s) => s.pollOrg(orgId)),
 				)
 			case "supabase_insights":
 				return yield* runOrgSummary(
+					target.orgId,
 					SupabaseInsightsService.layer.pipe(Layer.provide(SupabaseOAuthClientSecret.layer)),
 					(orgId) => SupabaseInsightsService.use((s) => s.pollOrg(orgId)),
 				)
 			case "supabase_discovery":
 				return yield* runOrgSummary(
+					target.orgId,
 					SupabaseConnectionService.layer.pipe(Layer.provide(SupabaseOAuthClientSecret.layer)),
 					(orgId) => SupabaseConnectionService.use((s) => s.discoverOrg(orgId)),
 				)
-			case "aws_security": {
-				const connectionId = decodeAwsConnectionId(input.targetId)
-				if (Option.isNone(connectionId)) return { nextAtMs: null }
+			case "aws_security":
 				return yield* runWake(
 					env,
 					AwsSecurityFindingsService.layer,
-					AwsSecurityFindingsService.use((s) => s.pollConnectionById(connectionId.value)).pipe(
+					AwsSecurityFindingsService.use((s) => s.pollConnectionById(target.connectionId)).pipe(
 						Effect.flatMap(({ active }) => nextAfter(active)),
 					),
 				)
-			}
-			case "gcp_security": {
-				const connectorId = decodeGcpConnectorId(input.targetId)
-				if (Option.isNone(connectorId)) return { nextAtMs: null }
+			case "gcp_security":
 				return yield* runWake(
 					env,
 					GcpSecurityFindingsService.layer.pipe(Layer.provide(GcpServiceAccountKey.layer)),
-					GcpSecurityFindingsService.use((s) => s.pollConnectorById(connectorId.value)).pipe(
+					GcpSecurityFindingsService.use((s) => s.pollConnectorById(target.connectorId)).pipe(
 						Effect.flatMap(({ active }) => nextAfter(active)),
 					),
 				)
-			}
 			case "fleet":
 				return yield* runWake(
 					env,
 					FleetAuditService.layer,
-					FleetAuditService.use((s) => s.pollConnectionById(input.targetId)),
+					FleetAuditService.use((s) => s.pollConnectionById(target.connectionId)),
 				)
 			case "fleet_findings":
 				return yield* runWake(
 					env,
 					FleetFindingsService.layer,
-					FleetFindingsService.use((s) => s.syncConnectionById(input.targetId)),
+					FleetFindingsService.use((s) => s.syncConnectionById(target.connectionId)),
 				)
-			case "aws_connections": {
-				const connectionId = decodeAwsConnectionId(input.targetId)
-				if (Option.isNone(connectionId)) return { nextAtMs: null }
+			case "aws_connections":
 				return yield* runWake(
 					env,
 					AwsConnectionService.layer,
-					AwsConnectionService.use((s) => s.checkConnectionById(connectionId.value)),
+					AwsConnectionService.use((s) => s.checkConnectionById(target.connectionId)),
 				)
-			}
 		}
 	})
 

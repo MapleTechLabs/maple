@@ -59,7 +59,7 @@ import {
 } from "@maple/backend/services/sourcemaps/StackSymbolicator"
 import { type ChatSessionNamespace, chatSessionsLayerIfBound } from "@maple/backend/platform/chat-sessions"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import {
+import type {
 	AlertDestinationId,
 	AlertFlowRunId,
 	ErrorIssueVerificationId,
@@ -67,7 +67,7 @@ import {
 	OrgId,
 	StatusPageId,
 } from "@maple/primitives"
-import { Cause, Clock, Effect, Layer, Number as Num, Option, Record as Rec, Schema } from "effect"
+import { Cause, Clock, Effect, Layer, Number as Num, Option, Record as Rec } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { isLaneOf, scheduleFor, type TickLane } from "./schedule.ts"
 import type { AlertingWorkerEnv } from "./worker.ts"
@@ -421,13 +421,6 @@ export const selectLaneProgram = <R>(
 
 // ── Single-target Effect Cluster handlers (each owns its own DB pool scope) ──────────────────
 
-const decodeOrgId = Schema.decodeUnknownOption(OrgId)
-const decodeVerificationId = Schema.decodeUnknownOption(ErrorIssueVerificationId)
-const decodeStatusPageId = Schema.decodeUnknownOption(StatusPageId)
-const decodeFlowRunId = Schema.decodeUnknownOption(AlertFlowRunId)
-const decodeDestinationId = Schema.decodeUnknownOption(AlertDestinationId)
-const decodeEscalationId = Schema.decodeUnknownOption(IssueEscalationId)
-
 export interface AlertingClusterEnvDeps {
 	readonly env: AlertingWorkerEnv
 	readonly email: Option.Option<EmailSenderClient>
@@ -453,43 +446,35 @@ const runWake = <R, A, E, LE>(
 
 export const runFixVerificationWake = (
 	deps: AlertingClusterEnvDeps,
-	orgIdRaw: string,
-	verificationIdRaw: string,
-) => {
-	const orgId = decodeOrgId(orgIdRaw)
-	const verificationId = decodeVerificationId(verificationIdRaw)
-	if (Option.isNone(orgId) || Option.isNone(verificationId)) return Effect.succeed({ nextAtMs: null })
-	return runWake(
+	orgId: OrgId,
+	verificationId: ErrorIssueVerificationId,
+) =>
+	runWake(
 		deps,
 		FixVerificationTickService.layer.pipe(
 			Layer.provide(Layer.mergeAll(LinearOAuthClientSecret.layer, GithubAppSecretsLive)),
 		),
 		withManagedReadCircuit(
-			FixVerificationTickService.use((service) => service.verifyOne(orgId.value, verificationId.value)),
+			FixVerificationTickService.use((service) => service.verifyOne(orgId, verificationId)),
 		),
 	)
-}
 
 export const runCustomDomainWake = (
 	deps: AlertingClusterEnvDeps,
 	input: {
-		readonly orgId: string
-		readonly pageId: string
+		readonly orgId: OrgId
+		readonly pageId: StatusPageId
 		readonly hostname: string
 		readonly revalidate: boolean
 	},
-) => {
-	const orgId = decodeOrgId(input.orgId)
-	const pageId = decodeStatusPageId(input.pageId)
-	if (Option.isNone(orgId) || Option.isNone(pageId)) return Effect.succeed({ nextAtMs: null })
-	return runWake(
+) =>
+	runWake(
 		deps,
 		StatusPageCustomDomainsService.layer.pipe(Layer.provide(StatusDomainsApiToken.layer)),
 		StatusPageCustomDomainsService.use((service) =>
-			service.pollOne(orgId.value, pageId.value, input.hostname, { revalidate: input.revalidate }),
+			service.pollOne(input.orgId, input.pageId, input.hostname, { revalidate: input.revalidate }),
 		),
 	)
-}
 
 export const layerAlertFlowWake = (deps: AlertingClusterEnvDeps) => {
 	const { dbConnection, base } = baseLayer(deps.env, deps.email, deps.chatSessions, deps.clusterWake)
@@ -508,76 +493,57 @@ export const layerAlertFlowWake = (deps: AlertingClusterEnvDeps) => {
 
 export const runAlertFlowWake = (
 	deps: AlertingClusterEnvDeps,
-	orgIdRaw: string,
-	runIdRaw: string,
+	orgId: OrgId,
+	runId: AlertFlowRunId,
 	options?: { readonly force?: boolean },
-) => {
-	const orgId = decodeOrgId(orgIdRaw)
-	const runId = decodeFlowRunId(runIdRaw)
-	if (Option.isNone(orgId) || Option.isNone(runId)) return Effect.succeed({ nextWakeAt: null })
-	return withPgConnectionScope(
-		withManagedReadCircuit(
-			AlertFlowRunner.use((runner) => runner.advanceById(orgId.value, runId.value, options)),
-		),
+) =>
+	withPgConnectionScope(
+		withManagedReadCircuit(AlertFlowRunner.use((runner) => runner.advanceById(orgId, runId, options))),
 	).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
 		Effect.provide(layerAlertFlowWake(deps)),
 	)
-}
 
 export const runAlertDeliveryWake = (
 	deps: AlertingClusterEnvDeps,
-	orgIdRaw: string,
-	destinationIdRaw: string,
-) => {
-	const orgId = decodeOrgId(orgIdRaw)
-	const destinationId = decodeDestinationId(destinationIdRaw)
-	if (Option.isNone(orgId) || Option.isNone(destinationId)) return Effect.succeed({ nextAtMs: null })
-	return runWake(
+	orgId: OrgId,
+	destinationId: AlertDestinationId,
+) =>
+	runWake(
 		deps,
 		Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
 			Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
 		),
-		AlertsService.use((alerts) => alerts.drainDestination(orgId.value, destinationId.value)),
+		AlertsService.use((alerts) => alerts.drainDestination(orgId, destinationId)),
 	)
-}
 
-export const runAlertMemberDeliveryWake = (deps: AlertingClusterEnvDeps, orgIdRaw: string) => {
-	const orgId = decodeOrgId(orgIdRaw)
-	if (Option.isNone(orgId)) return Effect.succeed({ nextAtMs: null })
-	return runWake(
+export const runAlertMemberDeliveryWake = (deps: AlertingClusterEnvDeps, orgId: OrgId) =>
+	runWake(
 		deps,
 		AlertMemberNotifier.layer.pipe(Layer.provide(ApnsPrivateKey.layer)),
-		AlertMemberNotifier.use((notifier) => notifier.drainForOrg(orgId.value)),
+		AlertMemberNotifier.use((notifier) => notifier.drainForOrg(orgId)),
 	)
-}
 
 export const runIssueEscalationWake = (
 	deps: AlertingClusterEnvDeps,
-	orgIdRaw: string,
-	escalationIdRaw: string,
-) => {
-	const orgId = decodeOrgId(orgIdRaw)
-	const escalationId = decodeEscalationId(escalationIdRaw)
-	if (Option.isNone(orgId) || Option.isNone(escalationId)) return Effect.succeed({ nextAtMs: null })
-	return runWake(
+	orgId: OrgId,
+	escalationId: IssueEscalationId,
+) =>
+	runWake(
 		deps,
 		EscalationService.layer.pipe(Layer.provide(LinearOAuthClientSecret.layer)),
-		EscalationService.use((escalations) => escalations.processById(orgId.value, escalationId.value)),
+		EscalationService.use((escalations) => escalations.processById(orgId, escalationId)),
 	)
-}
 
-export const runSmartAlertsWake = (deps: AlertingClusterEnvDeps, orgIdRaw: string) => {
-	const orgId = decodeOrgId(orgIdRaw)
-	if (Option.isNone(orgId)) return Effect.succeed({ nextAtMs: null })
-	return runWake(
+export const runSmartAlertsWake = (deps: AlertingClusterEnvDeps, orgId: OrgId) =>
+	runWake(
 		deps,
 		SmartAlertsNotifier.layer.pipe(
 			Layer.provide(Layer.mergeAll(SmartAlertsShadowService.layer, LinearOAuthClientSecret.layer)),
 		),
 		SmartAlertsNotifier.use((notifier) =>
 			notifier
-				.notifyPending(orgId.value)
+				.notifyPending(orgId)
 				.pipe(
 					Effect.flatMap((result): Effect.Effect<{ readonly nextAtMs: number | null }> =>
 						result.failed > 0
@@ -589,7 +555,6 @@ export const runSmartAlertsWake = (deps: AlertingClusterEnvDeps, orgIdRaw: strin
 				),
 		),
 	)
-}
 
 export type SeedAlertingCluster = (triggers: ReadonlyArray<AlertingClusterTrigger>) => Effect.Effect<void>
 

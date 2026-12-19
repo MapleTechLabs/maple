@@ -1,4 +1,5 @@
 import { VcsQueueError, VcsSyncJob } from "@maple/domain/http"
+import { OrgId } from "@maple/primitives"
 import { Number as Num, Clock, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import {
 	RepoScanQueueProducer,
@@ -129,9 +130,15 @@ export class VcsSyncQueue extends Context.Service<VcsSyncQueue, VcsSyncQueueApi>
 							: Num.sum(now, Num.multiply(clampQueueDelaySeconds(delaySeconds), 1000))
 					const externalRepoId = "externalRepoId" in job ? job.externalRepoId : "installation"
 					const branch = "branch" in job && typeof job.branch === "string" ? job.branch : undefined
+					const orgId =
+						"orgId" in job ? Schema.decodeUnknownOption(OrgId)(job.orgId) : Option.none<OrgId>()
 					return yield* apiCluster.value.trigger({
 						_tag: "VcsBackfill",
-						orgId: "orgId" in job && typeof job.orgId === "string" ? job.orgId : job.provider,
+						provider: job.provider,
+						...Option.match(orgId, {
+							onNone: () => undefined,
+							onSome: (value) => ({ orgId: value }),
+						}),
 						externalInstallationId: job.externalInstallationId,
 						externalRepoId,
 						...Option.match(Option.fromUndefinedOr(branch), {

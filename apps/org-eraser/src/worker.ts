@@ -29,6 +29,7 @@ import {
 	makeOrgErasureEntityLayer,
 	OrgErasureEntity,
 } from "@maple/backend/services/org/org-erasure-workflow"
+import type { OrgId } from "@maple/primitives"
 import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCloudflareCluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
@@ -119,7 +120,7 @@ export default class OrgEraser extends Cloudflare.Worker<OrgEraser>()(
 			),
 		})
 
-		const enqueueOrgErasure = (orgId: string, source: "reconcile" | "trigger") =>
+		const enqueueOrgErasure = (orgId: OrgId, source: "reconcile" | "trigger") =>
 			cluster.provide(dispatchOrgErasureTrigger(orgId)).pipe(
 				Effect.withSpan("org_eraser.cluster.enqueue", {
 					attributes: { "maple.org_id": orgId, "maple.org_erasure.source": source },

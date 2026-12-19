@@ -1,8 +1,23 @@
 import { assert, describe, it } from "@effect/vitest"
+import {
+	AlertDestinationId,
+	AlertFlowRunId,
+	ErrorIssueVerificationId,
+	IssueEscalationId,
+	OrgId,
+	StatusPageId,
+} from "@maple/primitives"
 import { Clock, Effect, Layer, Number as Num } from "effect"
 import { TestRunner } from "effect/cluster"
 import { TestClock } from "effect/testing"
 import { dispatchAlertingClusterTrigger, makeAlertingClusterLayers } from "./alerting-cluster"
+
+const ORG_1 = OrgId.make("org_1")
+const VER_1 = ErrorIssueVerificationId.make("00000000-0000-4000-8000-000000000001")
+const PAGE_1 = StatusPageId.make("00000000-0000-4000-8000-000000000002")
+const RUN_1 = AlertFlowRunId.make("00000000-0000-4000-8000-000000000003")
+const DEST_1 = AlertDestinationId.make("00000000-0000-4000-8000-000000000004")
+const ESC_1 = IssueEscalationId.make("00000000-0000-4000-8000-000000000005")
 
 describe("alerting-cluster entities", () => {
 	it.effect(
@@ -29,8 +44,8 @@ describe("alerting-cluster entities", () => {
 			return Effect.gen(function* () {
 				yield* dispatchAlertingClusterTrigger({
 					_tag: "FixVerification",
-					orgId: "org_1",
-					verificationId: "ver_1",
+					orgId: ORG_1,
+					verificationId: VER_1,
 					attempt: 0,
 					verifyAfter: 60_000,
 				})
@@ -38,7 +53,7 @@ describe("alerting-cluster entities", () => {
 				assert.deepStrictEqual(calls, [])
 
 				yield* TestClock.adjust("2 seconds")
-				assert.deepStrictEqual(calls, ["org_1:ver_1"])
+				assert.deepStrictEqual(calls, [`${ORG_1}:${VER_1}`])
 
 				for (let i = 1; i < targetSteps; i = Num.increment(i)) {
 					yield* TestClock.adjust("65 seconds")
@@ -93,45 +108,45 @@ describe("alerting-cluster entities", () => {
 			return Effect.gen(function* () {
 				yield* dispatchAlertingClusterTrigger({
 					_tag: "CustomDomain",
-					orgId: "org_1",
-					pageId: "page_1",
+					orgId: ORG_1,
+					pageId: PAGE_1,
 					hostname: "status.example.com",
 					immediate: true,
 					revalidate: true,
 				})
 				yield* dispatchAlertingClusterTrigger({
 					_tag: "AlertFlowRun",
-					orgId: "org_1",
-					runId: "run_1",
+					orgId: ORG_1,
+					runId: RUN_1,
 					immediate: true,
 				})
 				yield* dispatchAlertingClusterTrigger({
 					_tag: "AlertDeliveryDestination",
-					orgId: "org_1",
-					destinationId: "dest_1",
+					orgId: ORG_1,
+					destinationId: DEST_1,
 				})
 				yield* dispatchAlertingClusterTrigger({
 					_tag: "AlertMemberNotifications",
-					orgId: "org_1",
+					orgId: ORG_1,
 				})
 				yield* dispatchAlertingClusterTrigger({
 					_tag: "IssueEscalation",
-					orgId: "org_1",
-					escalationId: "esc_1",
+					orgId: ORG_1,
+					escalationId: ESC_1,
 				})
 				yield* dispatchAlertingClusterTrigger({
 					_tag: "SmartAlertsNotify",
-					orgId: "org_1",
+					orgId: ORG_1,
 				})
 
 				yield* TestClock.adjust("1 second")
 				assert.sameMembers(seen, [
-					"domain:org_1:page_1:status.example.com:true",
-					"flow:org_1:run_1:force=true",
-					"delivery:org_1:dest_1",
-					"member:org_1",
-					"escalation:org_1:esc_1",
-					"smart:org_1",
+					`domain:${ORG_1}:${PAGE_1}:status.example.com:true`,
+					`flow:${ORG_1}:${RUN_1}:force=true`,
+					`delivery:${ORG_1}:${DEST_1}`,
+					`member:${ORG_1}`,
+					`escalation:${ORG_1}:${ESC_1}`,
+					`smart:${ORG_1}`,
 				])
 			}).pipe(Effect.provide(layer))
 		},

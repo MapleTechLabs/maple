@@ -1,8 +1,13 @@
 import { assert, describe, it } from "@effect/vitest"
+import { VcsRepositoryId } from "@maple/domain/vcs"
+import { OrgId } from "@maple/primitives"
 import { Array as Arr, Effect, Layer, Number as Num } from "effect"
 import { TestRunner } from "effect/cluster"
 import { TestClock } from "effect/testing"
 import { dispatchApiClusterTrigger, makeApiClusterLayers } from "./api-cluster"
+
+const ORG_1 = OrgId.make("org_1")
+const REPO_1 = VcsRepositoryId.make("00000000-0000-4000-8000-000000000010")
 
 describe("api-cluster entities", () => {
 	it.effect("coalesces rapid PR pushes and runs only the latest head after the debounce window", () => {
@@ -19,8 +24,8 @@ describe("api-cluster entities", () => {
 		return Effect.gen(function* () {
 			const first = yield* dispatchApiClusterTrigger({
 				_tag: "PrReviewPushDebounce",
-				orgId: "org_1",
-				repositoryId: "repo_1",
+				orgId: ORG_1,
+				repositoryId: REPO_1,
 				prNumber: 42,
 				headSha: "sha_1",
 				dueAt: 90_000,
@@ -31,8 +36,8 @@ describe("api-cluster entities", () => {
 			// Second push supersedes sha_1 before its 90s timer elapses.
 			const second = yield* dispatchApiClusterTrigger({
 				_tag: "PrReviewPushDebounce",
-				orgId: "org_1",
-				repositoryId: "repo_1",
+				orgId: ORG_1,
+				repositoryId: REPO_1,
 				prNumber: 42,
 				headSha: "sha_2",
 				dueAt: 120_000,
@@ -65,8 +70,8 @@ describe("api-cluster entities", () => {
 			const jobJson = JSON.stringify({ headSha: "sha_retry" })
 			yield* dispatchApiClusterTrigger({
 				_tag: "PrReviewPushDebounce",
-				orgId: "org_1",
-				repositoryId: "repo_1",
+				orgId: ORG_1,
+				repositoryId: REPO_1,
 				prNumber: 77,
 				headSha: "sha_retry",
 				dueAt: 90_000,
@@ -103,7 +108,8 @@ describe("api-cluster entities", () => {
 				// Both jobs share repo + branch + the exact same 10s slot; distinct hashes must prevent coalescing.
 				yield* dispatchApiClusterTrigger({
 					_tag: "VcsBackfill",
-					orgId: "org_1",
+					provider: "github",
+					orgId: ORG_1,
 					externalInstallationId: "inst_1",
 					externalRepoId: "repo_1",
 					branch: "main",
@@ -112,7 +118,8 @@ describe("api-cluster entities", () => {
 				})
 				yield* dispatchApiClusterTrigger({
 					_tag: "VcsBackfill",
-					orgId: "org_1",
+					provider: "github",
+					orgId: ORG_1,
 					externalInstallationId: "inst_1",
 					externalRepoId: "repo_1",
 					branch: "main",
@@ -146,7 +153,8 @@ describe("api-cluster entities", () => {
 		return Effect.gen(function* () {
 			yield* dispatchApiClusterTrigger({
 				_tag: "VcsBackfill",
-				orgId: "org_1",
+				provider: "github",
+				orgId: ORG_1,
 				externalInstallationId: "inst_1",
 				externalRepoId: "repo_err",
 				branch: "main",

@@ -3,14 +3,15 @@
  *   - `PrReviewDebounceEntity` (`${orgId}:${repositoryId}:${prNumber}`): coalesces bursts of
  *     `synchronize` pushes across the 90-second debounce window before starting a review, and
  *     re-schedules failed deferred reviews cleanly.
- *   - `VcsBackfillEntity` (`${orgId}:${externalInstallationId}:${externalRepoId}`): serializes
+ *   - `VcsBackfillEntity` (`${scope}:${externalInstallationId}:${externalRepoId}`): serializes
  *     commit/branch backfills and rate-limited continuations per repository without coalescing
  *     distinct jobs into the same time slot.
  */
+import { VcsProviderId, VcsRepositoryId } from "@maple/domain/vcs"
+import { OrgId } from "@maple/primitives"
+import { enqueueWithRetry, slotFor } from "@maple/backend/platform/cluster-entity"
 import type { ApiClusterTrigger } from "@maple/backend/platform/cluster-wake"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import {
-	Cause,
 	Clock,
 	DateTime,
 	Effect,
@@ -19,7 +20,6 @@ import {
 	Option,
 	PrimaryKey,
 	Ref,
-	Schedule,
 	Schema,
 	String as Str,
 } from "effect"
@@ -28,9 +28,6 @@ import { Rpc } from "effect/rpc"
 
 const MAX_DEFERRED_REVIEW_RETRIES = 5
 const MAX_BACKFILL_ERROR_RETRIES = 10
-
-const slotFor = (dueAtMs: number, windowMs: number): string =>
-	String(Math.floor(Num.divideUnsafe(dueAtMs, Num.ReducerMax.combine(1_000, windowMs))))
 
 /** Fast deterministic FNV-1a 32-bit hex digest so distinct backfill payloads never collide in a slot. */
 const hashJobJson = (input: string): string => {
@@ -42,33 +39,13 @@ const hashJobJson = (input: string): string => {
 	return Str.padStart(8, "0")((hash >>> 0).toString(16))
 }
 
-const enqueueRetryOptions = { schedule: Schedule.exponential("200 millis"), times: 2 }
-
-const enqueueWithRetry = <E, R>(
-	label: string,
-	attributes: Record<string, string | number>,
-	rpc: Effect.Effect<void, E, R>,
-): Effect.Effect<boolean, never, R> =>
-	rpc.pipe(
-		Effect.retry(enqueueRetryOptions),
-		Effect.as(true),
-		Effect.catchCause((cause) =>
-			Cause.hasInterruptsOnly(cause)
-				? Effect.interrupt
-				: Effect.logWarning(`[ApiCluster] Failed to enqueue ${label}`).pipe(
-						Effect.annotateLogs({ ...attributes, cause: summarizeCause(cause) }),
-						Effect.as(false),
-					),
-		),
-	)
-
 // ── 1. PR Review Push Debounce Entity ────────────────────────────────────────────────────────
 
 export class PrReviewSchedulePushPayload extends Schema.Class<PrReviewSchedulePushPayload>(
 	"PrReviewSchedulePushPayload",
 )({
-	orgId: Schema.String,
-	repositoryId: Schema.String,
+	orgId: OrgId,
+	repositoryId: VcsRepositoryId,
 	prNumber: Schema.Int,
 	headSha: Schema.String,
 	dueAt: Schema.Int,
@@ -82,8 +59,8 @@ export class PrReviewSchedulePushPayload extends Schema.Class<PrReviewSchedulePu
 export class PrReviewFlushPushPayload extends Schema.Class<PrReviewFlushPushPayload>(
 	"PrReviewFlushPushPayload",
 )({
-	orgId: Schema.String,
-	repositoryId: Schema.String,
+	orgId: OrgId,
+	repositoryId: VcsRepositoryId,
 	prNumber: Schema.Int,
 	headSha: Schema.String,
 	dueAt: Schema.Int,
@@ -101,8 +78,8 @@ export class PrReviewFlushPushPayload extends Schema.Class<PrReviewFlushPushPayl
 export class PrReviewCancelDebouncePayload extends Schema.Class<PrReviewCancelDebouncePayload>(
 	"PrReviewCancelDebouncePayload",
 )({
-	orgId: Schema.String,
-	repositoryId: Schema.String,
+	orgId: OrgId,
+	repositoryId: VcsRepositoryId,
 	prNumber: Schema.Int,
 }) {}
 
@@ -115,7 +92,7 @@ export const PrReviewDebounceEntity = Entity.make("PrReviewDebounce", [
 	Rpc.make("Cancel", { payload: PrReviewCancelDebouncePayload }).annotate(ClusterSchema.Persisted, true),
 ])
 
-export const prReviewDebounceEntityId = (orgId: string, repositoryId: string, prNumber: number) =>
+export const prReviewDebounceEntityId = (orgId: OrgId, repositoryId: VcsRepositoryId, prNumber: number) =>
 	`${orgId}:${repositoryId}:${prNumber}`
 
 export const makePrReviewDebounceEntityLayer = (
@@ -213,7 +190,8 @@ export const makePrReviewDebounceEntityLayer = (
 // ── 2. VCS Backfill Entity ───────────────────────────────────────────────────────────────────
 
 export class VcsBackfillRunPayload extends Schema.Class<VcsBackfillRunPayload>("VcsBackfillRunPayload")({
-	orgId: Schema.String,
+	provider: VcsProviderId,
+	orgId: Schema.optional(OrgId),
 	externalInstallationId: Schema.String,
 	externalRepoId: Schema.String,
 	branch: Schema.optional(Schema.String),
@@ -235,8 +213,12 @@ export const VcsBackfillEntity = Entity.make("VcsBackfill", [
 	Rpc.make("RunJob", { payload: VcsBackfillRunPayload }).annotate(ClusterSchema.Persisted, true),
 ])
 
-export const vcsBackfillEntityId = (orgId: string, externalInstallationId: string, externalRepoId: string) =>
-	`${orgId}:${externalInstallationId}:${externalRepoId}`
+export const vcsBackfillEntityId = (
+	provider: VcsProviderId,
+	orgId: OrgId | undefined,
+	externalInstallationId: string,
+	externalRepoId: string,
+) => `${orgId ?? provider}:${externalInstallationId}:${externalRepoId}`
 
 export interface VcsClusterJobResult {
 	readonly retryAfterMs: number | null
@@ -263,7 +245,11 @@ export const makeVcsBackfillEntityLayer = (
 									"[ApiCluster] Dropping VCS backfill job after max error retries",
 								).pipe(
 									Effect.annotateLogs({
-										orgId: payload.orgId,
+										provider: payload.provider,
+										...Option.match(Option.fromUndefinedOr(payload.orgId), {
+											onNone: () => undefined,
+											onSome: (orgId) => ({ orgId }),
+										}),
 										externalRepoId: payload.externalRepoId,
 										jobHash: payload.jobHash,
 										errorAttempts: nextErrorAttempts,
@@ -278,6 +264,7 @@ export const makeVcsBackfillEntityLayer = (
 									)
 									const client = makeClient(
 										vcsBackfillEntityId(
+											payload.provider,
 											payload.orgId,
 											payload.externalInstallationId,
 											payload.externalRepoId,
@@ -286,14 +273,22 @@ export const makeVcsBackfillEntityLayer = (
 									return enqueueWithRetry(
 										"VcsBackfill.RunJob.retry",
 										{
-											orgId: payload.orgId,
+											provider: payload.provider,
+											...Option.match(Option.fromUndefinedOr(payload.orgId), {
+												onNone: () => undefined,
+												onSome: (orgId) => ({ orgId }),
+											}),
 											externalRepoId: payload.externalRepoId,
 											jobHash: payload.jobHash,
 											dueAt,
 										},
 										client.RunJob(
 											new VcsBackfillRunPayload({
-												orgId: payload.orgId,
+												provider: payload.provider,
+												...Option.match(Option.fromUndefinedOr(payload.orgId), {
+													onNone: () => undefined,
+													onSome: (orgId) => ({ orgId }),
+												}),
 												externalInstallationId: payload.externalInstallationId,
 												externalRepoId: payload.externalRepoId,
 												...Option.match(Option.fromUndefinedOr(payload.branch), {
@@ -390,20 +385,29 @@ export const dispatchApiClusterTrigger = (trigger: ApiClusterTrigger) =>
 				return yield* enqueueWithRetry(
 					"VcsBackfill.RunJob",
 					{
-						orgId: trigger.orgId,
+						provider: trigger.provider,
+						...Option.match(Option.fromUndefinedOr(trigger.orgId), {
+							onNone: () => undefined,
+							onSome: (orgId) => ({ orgId }),
+						}),
 						externalRepoId: trigger.externalRepoId,
 						jobHash,
 						dueAt,
 					},
 					makeClient(
 						vcsBackfillEntityId(
+							trigger.provider,
 							trigger.orgId,
 							trigger.externalInstallationId,
 							trigger.externalRepoId,
 						),
 					).RunJob(
 						new VcsBackfillRunPayload({
-							orgId: trigger.orgId,
+							provider: trigger.provider,
+							...Option.match(Option.fromUndefinedOr(trigger.orgId), {
+								onNone: () => undefined,
+								onSome: (orgId) => ({ orgId }),
+							}),
 							externalInstallationId: trigger.externalInstallationId,
 							externalRepoId: trigger.externalRepoId,
 							...Option.match(Option.fromUndefinedOr(trigger.branch), {

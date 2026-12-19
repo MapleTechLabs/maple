@@ -22,7 +22,7 @@ import { WORKER_PURE_OPTIONS, WORKER_SOURCE_MAP_OUTPUT } from "@maple/infra/work
 import { isolateColoCache, lookupColo } from "@maple/infra/worker-colo"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { eventTelemetry, WorkerTelemetry } from "@maple/infra/worker-telemetry"
-import { PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
+import { integrationPollerTargetId, PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { bindEmailSender } from "@maple/backend/platform/email-sender"
 import { CHAT_ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/chat-platform/anticipated"
@@ -233,21 +233,18 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 						runCostSourceWake(environment, orgId, sourceId),
 					),
 				),
-			integration: (input) =>
+			integration: (target) =>
 				withEntityBoundary(
-					`pollers.cluster.${input.kind}`,
+					`pollers.cluster.${target.kind}`,
 					{
-						"maple.pollers.kind": input.kind,
-						"maple.pollers.target_id": input.targetId,
-						...Option.match(Option.fromUndefinedOr(input.orgId), {
-							onNone: () => undefined,
-							onSome: (orgId) => ({ "maple.org_id": orgId }),
-						}),
+						"maple.pollers.kind": target.kind,
+						"maple.pollers.target_id": integrationPollerTargetId(target),
+						"maple.org_id": target.orgId,
 					},
 					{ nextAtMs: null },
-					retryNextAt(INTEGRATION_POLLER_CADENCE_MS[input.kind]),
+					retryNextAt(INTEGRATION_POLLER_CADENCE_MS[target.kind]),
 					Effect.flatMap(scheduled, ({ runIntegrationWake }) =>
-						runIntegrationWake(environment, input),
+						runIntegrationWake(environment, target),
 					),
 				),
 		})
