@@ -60,7 +60,19 @@ import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-sco
 import { EmailSender, type EmailSenderClient, type MapleDbConnection } from "@maple/backend/platform/bindings"
 import { envPorts } from "@maple/backend/platform/env-ports"
 import { AwsConnectionId, CostSourceId, GcpConnectorId, OrgId, SearchConsoleSiteId } from "@maple/primitives"
-import { Cause, Clock, Duration, Effect, Layer, Number as Num, Option, Record as Rec, Schema } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Clock,
+	Duration,
+	Effect,
+	Layer,
+	Number as Num,
+	Option,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import { FetchHttpClient } from "effect/http"
 import { clampDeadlineMs, isLaneOf, scheduleFor, type PollerTickLane } from "./schedule.ts"
 import type { PollersWorkerEnv } from "./worker.ts"
@@ -312,19 +324,28 @@ const decodeCostSourceId = Schema.decodeUnknownOption(CostSourceId)
 const decodeGcpConnectorId = Schema.decodeUnknownOption(GcpConnectorId)
 const decodeAwsConnectionId = Schema.decodeUnknownOption(AwsConnectionId)
 
-/** Each alarm gets its own database pool and releases it before the workflow sleeps. */
-export const runPostMergeWake = (env: PollersWorkerEnv, wake: PostMergeWake) => {
+type PollersBaseServices = Layer.Success<ReturnType<typeof baseLayer>["base"]>
+
+const runWake = <R, A, E, LE>(
+	env: PollersWorkerEnv,
+	serviceLayer: Layer.Layer<R, LE, PollersBaseServices>,
+	effect: Effect.Effect<A, E, R>,
+) => {
 	const { dbConnection, base } = baseLayer(env)
-	const layer = PrReviewPostMergeService.layer.pipe(
-		Layer.provide(GithubAppSecretsLive),
-		Layer.provide(base),
-		Layer.provideMerge(dbConnection),
-	)
-	return withPgConnectionScope(PrReviewPostMergeService.use((service) => service.wake(wake))).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- alarm invocation boundary
+	const layer = serviceLayer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection))
+	return withPgConnectionScope(effect).pipe(
+		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity/alarm invocation boundary
 		Effect.provide(layer),
 	)
 }
+
+/** Each alarm gets its own database pool and releases it before the workflow sleeps. */
+export const runPostMergeWake = (env: PollersWorkerEnv, wake: PostMergeWake) =>
+	runWake(
+		env,
+		PrReviewPostMergeService.layer.pipe(Layer.provide(GithubAppSecretsLive)),
+		PrReviewPostMergeService.use((service) => service.wake(wake)),
+	)
 
 export const runSearchConsoleWake = (
 	env: PollersWorkerEnv,
@@ -335,17 +356,10 @@ export const runSearchConsoleWake = (
 	const orgId = decodeOrgId(orgIdRaw)
 	const siteId = decodeSiteId(siteIdRaw)
 	if (Option.isNone(orgId) || Option.isNone(siteId)) return Effect.succeed({ nextAtMs: null })
-	const { dbConnection, base } = baseLayer(env)
-	const layer = SearchConsoleImportService.layer.pipe(
-		Layer.provide(SearchConsoleClientSecret.layer),
-		Layer.provide(base),
-		Layer.provideMerge(dbConnection),
-	)
-	return withPgConnectionScope(
+	return runWake(
+		env,
+		SearchConsoleImportService.layer.pipe(Layer.provide(SearchConsoleClientSecret.layer)),
 		SearchConsoleImportService.use((service) => service.importSiteById(orgId.value, siteId.value, mode)),
-	).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-		Effect.provide(layer),
 	)
 }
 
@@ -353,23 +367,18 @@ export const runCostSourceWake = (env: PollersWorkerEnv, orgIdRaw: string, sourc
 	const orgId = decodeOrgId(orgIdRaw)
 	const sourceId = decodeCostSourceId(sourceIdRaw)
 	if (Option.isNone(orgId) || Option.isNone(sourceId)) return Effect.succeed({ nextAtMs: null })
-	const { dbConnection, base } = baseLayer(env)
-	const layer = CostSyncService.layer.pipe(
-		Layer.provide(
-			Layer.mergeAll(
-				GcpServiceAccountKey.layer,
-				GithubAppSecretsLive,
-				PlanetScaleOAuthClientSecret.layer,
+	return runWake(
+		env,
+		CostSyncService.layer.pipe(
+			Layer.provide(
+				Layer.mergeAll(
+					GcpServiceAccountKey.layer,
+					GithubAppSecretsLive,
+					PlanetScaleOAuthClientSecret.layer,
+				),
 			),
 		),
-		Layer.provide(base),
-		Layer.provideMerge(dbConnection),
-	)
-	return withPgConnectionScope(
 		CostSyncService.use((service) => service.syncSourceById(orgId.value, sourceId.value)),
-	).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-		Effect.provide(layer),
 	)
 }
 
@@ -384,12 +393,23 @@ const TERMINAL_INTEGRATION_SKIPS: ReadonlySet<string> = new Set([
 	"missing analytics scopes",
 ])
 
+const isTerminalSkipSegment = (segment: string): boolean => {
+	const trimmed = Str.trim(segment)
+	if (TERMINAL_INTEGRATION_SKIPS.has(trimmed)) return true
+	const colonIdx = Str.lastIndexOf(": ")(trimmed)
+	if (Option.isNone(colonIdx)) return false
+	return TERMINAL_INTEGRATION_SKIPS.has(Str.trim(Str.slice(Num.sum(colonIdx.value, 2))(trimmed)))
+}
+
 /**
- * Returns `false` when an integration poll summary reports that the org's connection is gone,
- * revoked, paused, or disabled so the cluster entity stops re-arming its wake chain.
+ * Returns `false` when an integration poll summary reports that every target account/connection
+ * is gone, revoked, paused, or disabled so the cluster entity stops re-arming its wake chain.
  */
-export const isActivePollSummary = (summary: { readonly skipped: string | null }): boolean =>
-	summary.skipped === null || !TERMINAL_INTEGRATION_SKIPS.has(summary.skipped)
+export const isActivePollSummary = (summary: { readonly skipped: string | null }): boolean => {
+	if (summary.skipped === null) return true
+	const segments = Arr.filter(Str.split("; ")(summary.skipped), (s) => Str.trim(s).length > 0)
+	return segments.length === 0 || !Arr.every(segments, isTerminalSkipSegment)
+}
 
 /** Runs one single-target poll for any of the 13 leased integration pollers, returning next wake ms. */
 export const runIntegrationWake = (
@@ -401,7 +421,6 @@ export const runIntegrationWake = (
 	},
 ) =>
 	Effect.gen(function* () {
-		const { dbConnection, base } = baseLayer(env)
 		const nextAfter = (active: boolean): Effect.Effect<{ readonly nextAtMs: number | null }> =>
 			active
 				? Clock.currentTimeMillis.pipe(
@@ -411,213 +430,130 @@ export const runIntegrationWake = (
 					)
 				: Effect.succeed({ nextAtMs: null })
 
+		const runOrgSummary = <R, E, LE>(
+			layer: Layer.Layer<R, LE, PollersBaseServices>,
+			poll: (orgId: OrgId) => Effect.Effect<{ readonly skipped: string | null }, E, R>,
+		) => {
+			const orgId = decodeOrgId(input.targetId)
+			if (Option.isNone(orgId)) return Effect.succeed({ nextAtMs: null })
+			return runWake(
+				env,
+				layer,
+				poll(orgId.value).pipe(Effect.flatMap((summary) => nextAfter(isActivePollSummary(summary)))),
+			)
+		}
+
 		switch (input.kind) {
-			case "cloudflare_analytics": {
-				const orgId = decodeOrgId(input.targetId)
-				if (Option.isNone(orgId)) return { nextAtMs: null }
-				const layer = CloudflareAnalyticsService.layer.pipe(
-					Layer.provide(CloudflareOAuthClientSecret.layer),
-					Layer.provide(base),
-					Layer.provideMerge(dbConnection),
+			case "cloudflare_analytics":
+				return yield* runOrgSummary(
+					CloudflareAnalyticsService.layer.pipe(Layer.provide(CloudflareOAuthClientSecret.layer)),
+					(orgId) => CloudflareAnalyticsService.use((s) => s.pollOrg(orgId)),
 				)
-				return yield* withPgConnectionScope(
-					CloudflareAnalyticsService.use((service) => service.pollOrg(orgId.value)).pipe(
-						Effect.flatMap((summary) => nextAfter(isActivePollSummary(summary))),
-					),
-				).pipe(
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-					Effect.provide(layer),
-				)
-			}
 			case "gcp_metrics": {
 				const connectorId = decodeGcpConnectorId(input.targetId)
 				if (Option.isNone(connectorId)) return { nextAtMs: null }
-				const layer = GcpMetricsService.layer.pipe(
-					Layer.provide(GcpServiceAccountKey.layer),
-					Layer.provide(base),
-					Layer.provideMerge(dbConnection),
-				)
-				return yield* withPgConnectionScope(
-					GcpMetricsService.use((service) => service.pollConnectorById(connectorId.value)),
-				).pipe(
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-					Effect.provide(layer),
+				return yield* runWake(
+					env,
+					GcpMetricsService.layer.pipe(Layer.provide(GcpServiceAccountKey.layer)),
+					GcpMetricsService.use((s) => s.pollConnectorById(connectorId.value)),
 				)
 			}
 			case "planetscale": {
 				const orgId = decodeOrgId(input.targetId)
 				if (Option.isNone(orgId)) return { nextAtMs: null }
-				const layer = Layer.mergeAll(PlanetScaleService.layer, PlanetScaleMetricsService.layer).pipe(
-					Layer.provide(PlanetScaleOAuthClientSecret.layer),
-					Layer.provide(base),
-					Layer.provideMerge(dbConnection),
-				)
-				return yield* withPgConnectionScope(
+				return yield* runWake(
+					env,
+					Layer.mergeAll(PlanetScaleService.layer, PlanetScaleMetricsService.layer).pipe(
+						Layer.provide(PlanetScaleOAuthClientSecret.layer),
+					),
 					Effect.gen(function* () {
 						const ps = yield* PlanetScaleService
 						const metrics = yield* PlanetScaleMetricsService
-						const inv = yield* ps.pollOrgById(orgId.value)
+						const inv = yield* ps.pollOrgById(orgId.value).pipe(
+							Effect.catchCause((cause) =>
+								Cause.hasInterruptsOnly(cause)
+									? Effect.interrupt
+									: Effect.logWarning(
+											"PlanetScale inventory poll failed; continuing metrics poll",
+										).pipe(
+											Effect.annotateLogs({
+												orgId: orgId.value,
+												cause: summarizeCause(cause),
+											}),
+											Effect.as({ active: true }),
+										),
+							),
+						)
 						if (!inv.active) return { nextAtMs: null }
 						yield* metrics.pollOrgById(orgId.value)
 						return yield* nextAfter(true)
 					}),
-				).pipe(
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-					Effect.provide(layer),
 				)
 			}
-			case "railway_metrics": {
-				const orgId = decodeOrgId(input.targetId)
-				if (Option.isNone(orgId)) return { nextAtMs: null }
-				const layer = RailwayMetricsService.layer.pipe(
-					Layer.provide(base),
-					Layer.provideMerge(dbConnection),
+			case "railway_metrics":
+				return yield* runOrgSummary(RailwayMetricsService.layer, (orgId) =>
+					RailwayMetricsService.use((s) => s.pollOrg(orgId)),
 				)
-				return yield* withPgConnectionScope(
-					RailwayMetricsService.use((service) => service.pollOrg(orgId.value)).pipe(
-						Effect.flatMap((summary) => nextAfter(isActivePollSummary(summary))),
-					),
-				).pipe(
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-					Effect.provide(layer),
+			case "vercel":
+				return yield* runOrgSummary(VercelIntegrationService.layer, (orgId) =>
+					VercelIntegrationService.use((s) => s.pollOrg(orgId)),
 				)
-			}
-			case "vercel": {
-				const orgId = decodeOrgId(input.targetId)
-				if (Option.isNone(orgId)) return { nextAtMs: null }
-				const layer = VercelIntegrationService.layer.pipe(
-					Layer.provide(base),
-					Layer.provideMerge(dbConnection),
+			case "supabase_logs":
+				return yield* runOrgSummary(
+					SupabaseLogsService.layer.pipe(Layer.provide(SupabaseOAuthClientSecret.layer)),
+					(orgId) => SupabaseLogsService.use((s) => s.pollOrg(orgId)),
 				)
-				return yield* withPgConnectionScope(
-					VercelIntegrationService.use((service) => service.pollOrg(orgId.value)).pipe(
-						Effect.flatMap((summary) => nextAfter(isActivePollSummary(summary))),
-					),
-				).pipe(
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-					Effect.provide(layer),
+			case "supabase_insights":
+				return yield* runOrgSummary(
+					SupabaseInsightsService.layer.pipe(Layer.provide(SupabaseOAuthClientSecret.layer)),
+					(orgId) => SupabaseInsightsService.use((s) => s.pollOrg(orgId)),
 				)
-			}
-			case "supabase_logs": {
-				const orgId = decodeOrgId(input.targetId)
-				if (Option.isNone(orgId)) return { nextAtMs: null }
-				const layer = SupabaseLogsService.layer.pipe(
-					Layer.provide(SupabaseOAuthClientSecret.layer),
-					Layer.provide(base),
-					Layer.provideMerge(dbConnection),
+			case "supabase_discovery":
+				return yield* runOrgSummary(
+					SupabaseConnectionService.layer.pipe(Layer.provide(SupabaseOAuthClientSecret.layer)),
+					(orgId) => SupabaseConnectionService.use((s) => s.discoverOrg(orgId)),
 				)
-				return yield* withPgConnectionScope(
-					SupabaseLogsService.use((service) => service.pollOrg(orgId.value)).pipe(
-						Effect.flatMap((summary) => nextAfter(isActivePollSummary(summary))),
-					),
-				).pipe(
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-					Effect.provide(layer),
-				)
-			}
-			case "supabase_insights": {
-				const orgId = decodeOrgId(input.targetId)
-				if (Option.isNone(orgId)) return { nextAtMs: null }
-				const layer = SupabaseInsightsService.layer.pipe(
-					Layer.provide(SupabaseOAuthClientSecret.layer),
-					Layer.provide(base),
-					Layer.provideMerge(dbConnection),
-				)
-				return yield* withPgConnectionScope(
-					SupabaseInsightsService.use((service) => service.pollOrg(orgId.value)).pipe(
-						Effect.flatMap((summary) => nextAfter(isActivePollSummary(summary))),
-					),
-				).pipe(
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-					Effect.provide(layer),
-				)
-			}
-			case "supabase_discovery": {
-				const orgId = decodeOrgId(input.targetId)
-				if (Option.isNone(orgId)) return { nextAtMs: null }
-				const layer = SupabaseConnectionService.layer.pipe(
-					Layer.provide(SupabaseOAuthClientSecret.layer),
-					Layer.provide(base),
-					Layer.provideMerge(dbConnection),
-				)
-				return yield* withPgConnectionScope(
-					SupabaseConnectionService.use((service) => service.discoverOrg(orgId.value)).pipe(
-						Effect.flatMap((summary) => nextAfter(isActivePollSummary(summary))),
-					),
-				).pipe(
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-					Effect.provide(layer),
-				)
-			}
 			case "aws_security": {
 				const connectionId = decodeAwsConnectionId(input.targetId)
 				if (Option.isNone(connectionId)) return { nextAtMs: null }
-				const layer = AwsSecurityFindingsService.layer.pipe(
-					Layer.provide(base),
-					Layer.provideMerge(dbConnection),
-				)
-				return yield* withPgConnectionScope(
-					AwsSecurityFindingsService.use((service) =>
-						service.pollConnectionById(connectionId.value),
-					).pipe(Effect.flatMap(({ active }) => nextAfter(active))),
-				).pipe(
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-					Effect.provide(layer),
+				return yield* runWake(
+					env,
+					AwsSecurityFindingsService.layer,
+					AwsSecurityFindingsService.use((s) => s.pollConnectionById(connectionId.value)).pipe(
+						Effect.flatMap(({ active }) => nextAfter(active)),
+					),
 				)
 			}
 			case "gcp_security": {
 				const connectorId = decodeGcpConnectorId(input.targetId)
 				if (Option.isNone(connectorId)) return { nextAtMs: null }
-				const layer = GcpSecurityFindingsService.layer.pipe(
-					Layer.provide(GcpServiceAccountKey.layer),
-					Layer.provide(base),
-					Layer.provideMerge(dbConnection),
-				)
-				return yield* withPgConnectionScope(
-					GcpSecurityFindingsService.use((service) =>
-						service.pollConnectorById(connectorId.value),
-					).pipe(Effect.flatMap(({ active }) => nextAfter(active))),
-				).pipe(
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-					Effect.provide(layer),
+				return yield* runWake(
+					env,
+					GcpSecurityFindingsService.layer.pipe(Layer.provide(GcpServiceAccountKey.layer)),
+					GcpSecurityFindingsService.use((s) => s.pollConnectorById(connectorId.value)).pipe(
+						Effect.flatMap(({ active }) => nextAfter(active)),
+					),
 				)
 			}
-			case "fleet": {
-				const layer = FleetAuditService.layer.pipe(
-					Layer.provide(base),
-					Layer.provideMerge(dbConnection),
+			case "fleet":
+				return yield* runWake(
+					env,
+					FleetAuditService.layer,
+					FleetAuditService.use((s) => s.pollConnectionById(input.targetId)),
 				)
-				return yield* withPgConnectionScope(
-					FleetAuditService.use((service) => service.pollConnectionById(input.targetId)),
-				).pipe(
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-					Effect.provide(layer),
+			case "fleet_findings":
+				return yield* runWake(
+					env,
+					FleetFindingsService.layer,
+					FleetFindingsService.use((s) => s.syncConnectionById(input.targetId)),
 				)
-			}
-			case "fleet_findings": {
-				const layer = FleetFindingsService.layer.pipe(
-					Layer.provide(base),
-					Layer.provideMerge(dbConnection),
-				)
-				return yield* withPgConnectionScope(
-					FleetFindingsService.use((service) => service.syncConnectionById(input.targetId)),
-				).pipe(
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-					Effect.provide(layer),
-				)
-			}
 			case "aws_connections": {
 				const connectionId = decodeAwsConnectionId(input.targetId)
 				if (Option.isNone(connectionId)) return { nextAtMs: null }
-				const layer = AwsConnectionService.layer.pipe(
-					Layer.provide(base),
-					Layer.provideMerge(dbConnection),
-				)
-				return yield* withPgConnectionScope(
-					AwsConnectionService.use((service) => service.checkConnectionById(connectionId.value)),
-				).pipe(
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-					Effect.provide(layer),
+				return yield* runWake(
+					env,
+					AwsConnectionService.layer,
+					AwsConnectionService.use((s) => s.checkConnectionById(connectionId.value)),
 				)
 			}
 		}
@@ -703,6 +639,10 @@ const runLane = (
 								yield* Effect.annotateCurrentSpan({
 									"maple.cluster.seed_triggers": triggers.length,
 								})
+								// Directly advance any overdue or retry-exhausted post-merge waiting rows before seeding upcoming ones.
+								yield* postMerge.runTick.pipe(
+									Effect.withSpan("pollers.cluster_reconcile.post_merge_due"),
+								)
 								yield* seedCluster({ triggers, postMerge })
 							}).pipe(Effect.withSpan("pollers.cluster_reconcile")),
 			})

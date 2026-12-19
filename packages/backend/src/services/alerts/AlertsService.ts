@@ -260,11 +260,42 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								Effect.forEach(
 									orgs,
 									(orgId) =>
-										clusterWake.value.trigger({
-											_tag: "AlertMemberNotifications",
-											orgId,
+										clusterWake.value
+											.trigger({
+												_tag: "AlertMemberNotifications",
+												orgId,
+											})
+											.pipe(
+												Effect.as(true),
+												Effect.catchCause((cause) =>
+													Cause.hasInterruptsOnly(cause)
+														? Effect.interrupt
+														: Effect.logWarning(
+																"Failed to wake AlertMemberDeliveryEntity",
+															).pipe(
+																Effect.annotateLogs({
+																	orgId,
+																	cause: String(cause),
+																}),
+																Effect.as(false),
+															),
+												),
+											),
+									{ concurrency: 4 },
+								).pipe(
+									Effect.tap((outcomes) =>
+										Effect.annotateCurrentSpan({
+											"maple.escalation.member_wakes_dispatched": Arr.filter(
+												outcomes,
+												(ok) => ok,
+											).length,
+											"maple.escalation.member_wakes_failed": Arr.filter(
+												outcomes,
+												(ok) => !ok,
+											).length,
 										}),
-									{ concurrency: 4, discard: true },
+									),
+									Effect.asVoid,
 								),
 							),
 							isolate("Escalation member cluster wake failed", {}),

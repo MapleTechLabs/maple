@@ -113,4 +113,46 @@ describe("poller-cluster entities", () => {
 			assert.sameMembers(calls, ["gcp_security:conn_1", "supabase_logs:org_2"])
 		}).pipe(Effect.provide(layer))
 	})
+
+	it.effect(
+		"coalesces reconcile seeds onto active cadence slots and never drops same-slot follow-ups",
+		() => {
+			const calls: Array<number> = []
+			const layer = makePollersClusterLayers({
+				searchConsole: () => Effect.succeed({ nextAtMs: null }),
+				costSource: () => Effect.succeed({ nextAtMs: null }),
+				integration: () =>
+					Effect.sync(() => {
+						calls.push(calls.length)
+						// First call returns a short 15s retry inside the same 5-minute bucket;
+						// nextDistinctWake must bump it to the next 5-minute slot instead of dropping it.
+						return { nextAtMs: calls.length === 1 ? 15_000 : null }
+					}),
+			}).pipe(Layer.provideMerge(TestRunner.layer), Layer.provideMerge(WorkflowEngine.layerMemory))
+
+			return Effect.gen(function* () {
+				yield* dispatchPollersClusterTrigger({
+					_tag: "IntegrationPoller",
+					kind: "railway_metrics",
+					targetId: "org_1",
+					orgId: "org_1",
+					dueAt: 0,
+				})
+				// Reconcile seed 2 minutes into the same 5-minute slot coalesces with the active wake.
+				yield* dispatchPollersClusterTrigger({
+					_tag: "IntegrationPoller",
+					kind: "railway_metrics",
+					targetId: "org_1",
+					orgId: "org_1",
+					dueAt: 120_000,
+				})
+				yield* TestClock.adjust("1 second")
+				assert.lengthOf(calls, 1)
+
+				// Follow-up bumped past the running 5-minute slot still fires cleanly.
+				yield* TestClock.adjust("5 minutes")
+				assert.lengthOf(calls, 2)
+			}).pipe(Effect.provide(layer))
+		},
+	)
 })

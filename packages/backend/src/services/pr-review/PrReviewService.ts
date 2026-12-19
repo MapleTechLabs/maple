@@ -325,13 +325,15 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					)
 					const pollersWake = yield* Effect.serviceOption(PollersClusterWake)
 					if (Option.isSome(pollersWake)) {
-						yield* pollersWake.value.trigger({
-							_tag: "PostMergeReview",
-							orgId,
-							reviewId: row.id,
-							commentAttempt: row.commentAttempt,
-							dueAt,
-						})
+						yield* pollersWake.value
+							.trigger({
+								_tag: "PostMergeReview",
+								orgId,
+								reviewId: row.id,
+								commentAttempt: row.commentAttempt,
+								dueAt,
+							})
+							.pipe(Effect.timeout("5 seconds"))
 					}
 					yield* Effect.annotateCurrentSpan("maple.pr_review.post_merge_scheduled", row.id)
 				}).pipe(

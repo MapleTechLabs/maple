@@ -1,16 +1,10 @@
 /**
  * Effect Cluster entities for Maple's third-party integration pollers, Search Console imports,
- * and cloud cost syncs.
+ * and cloud cost syncs (`SearchConsoleSite`, `CostSource`, `IntegrationPoller`).
  *
- * Each entity instance maps to one SQLite-backed Durable Object on `apps/pollers`:
- *   - `SearchConsoleSiteEntity` (`${orgId}:${siteId}`)
- *   - `CostSourceEntity` (`${orgId}:${sourceId}`)
- *   - `IntegrationPollerEntity` (`${kind}:${targetId}`)
- *
- * All three serialize scheduled wakes and manual syncs with `concurrency: 1`, use persisted
- * `DeliverAt` RPCs with bucketed `PrimaryKey`s so repeated seeds coalesce, and self-schedule their
- * next wake based on Postgres state (backoff, vendor `holdUntil`, backfill progress, or cadence).
- * When a target is deleted, disabled, or revoked (`nextAtMs === null`), the entity stops scheduling.
+ * Each entity serializes scheduled wakes and manual syncs with `concurrency: 1`, deduplicates
+ * wakes by bucketed `PrimaryKey` (snapping integration pollers to their full cadence window so
+ * hourly reconcile coalesces onto active chains), and stops when a target returns `nextAtMs: null`.
  */
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
@@ -26,27 +20,12 @@ import {
 	SupabaseConnections,
 	VercelConnections,
 } from "@maple/db/tables"
+import { enqueueWithRetry, makeScheduledEntity } from "@maple/backend/platform/cluster-entity"
 import { IntegrationPollerKind, type PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { PostMergeWake, PostMergeWorkflow } from "@maple/backend/services/pr-review/post-merge-workflow"
-import {
-	Array as Arr,
-	Cause,
-	Clock,
-	DateTime,
-	Effect,
-	Layer,
-	Number as Num,
-	Option,
-	PrimaryKey,
-	Schedule,
-	Schema,
-} from "effect"
-import { ClusterSchema, DeliverAt, Entity } from "effect/cluster"
-import { Rpc } from "effect/rpc"
+import { Array as Arr, Clock, Effect, Layer, Number as Num, Option, Schema } from "effect"
 
 const MINUTE_MS = 60_000
-const MIN_RESCHEDULE_MS = 15_000
 
 /** Default cadence per integration poller kind when the service returns no explicit `nextAtMs`. */
 export const INTEGRATION_POLLER_CADENCE_MS = {
@@ -65,386 +44,96 @@ export const INTEGRATION_POLLER_CADENCE_MS = {
 	aws_connections: Num.multiply(55, MINUTE_MS),
 } satisfies Record<IntegrationPollerKind, number>
 
-const slotFor = (dueAtMs: number, windowMs: number): string =>
-	String(Math.floor(Num.divideUnsafe(dueAtMs, Num.ReducerMax.combine(1_000, windowMs))))
+const decodePollerKind = Schema.decodeUnknownOption(IntegrationPollerKind)
 
-const clampNextWake = (nowMs: number, candidateMs: number): number =>
-	Num.ReducerMax.combine(Num.sum(nowMs, MIN_RESCHEDULE_MS), Math.floor(candidateMs))
+const cadenceForKind = (rawKind: string | undefined): number =>
+	Option.match(decodePollerKind(rawKind), {
+		onNone: () => MINUTE_MS,
+		onSome: (kind) => INTEGRATION_POLLER_CADENCE_MS[kind],
+	})
 
-const enqueueRetryOptions = { schedule: Schedule.exponential("200 millis"), times: 2 }
+const searchConsole = makeScheduledEntity("SearchConsoleSite", {
+	minRescheduleMs: 15_000,
+	defaultWindowMs: 15_000,
+	immediateWindowMs: 15_000,
+})
+const costSource = makeScheduledEntity("CostSource", {
+	minRescheduleMs: 15_000,
+	defaultWindowMs: 15_000,
+})
+const integrationPoller = makeScheduledEntity("IntegrationPoller", {
+	minRescheduleMs: 15_000,
+	defaultWindowMs: MINUTE_MS,
+	immediateWindowMs: 15_000,
+	// Snap scheduled wakes to the poller's full cadence window so hourly reconcile coalesces
+	// with an active recurring chain instead of spawning a second parallel chain.
+	windowForArgs: ([kind]) => cadenceForKind(kind),
+})
 
-const enqueueWithRetry = <E, R>(
-	label: string,
-	attributes: Record<string, string | number>,
-	rpc: Effect.Effect<void, E, R>,
-): Effect.Effect<void, never, R> =>
-	rpc.pipe(
-		Effect.retry(enqueueRetryOptions),
-		Effect.catchCause((cause) =>
-			Cause.hasInterruptsOnly(cause)
-				? Effect.interrupt
-				: Effect.logWarning(`[PollersCluster] Failed to enqueue ${label}`).pipe(
-						Effect.annotateLogs({ ...attributes, cause: summarizeCause(cause) }),
-					),
-		),
-	)
+export const POLLERS_CLUSTER_ENTITIES = [
+	searchConsole.entity,
+	costSource.entity,
+	integrationPoller.entity,
+] as const
 
-// ── Search Console site entity ───────────────────────────────────────────────────────────────
-
-export class SearchConsolePollPayload extends Schema.Class<SearchConsolePollPayload>(
-	"SearchConsolePollPayload",
-)({
-	orgId: Schema.String,
-	siteId: Schema.String,
-	dueAt: Schema.Int,
-	slot: Schema.String,
-}) {
-	[PrimaryKey.symbol]() {
-		return `poll:${this.slot}`
-	}
-	[DeliverAt.symbol]() {
-		return DateTime.makeUnsafe(this.dueAt)
-	}
-}
-
-export class SearchConsolePrimePayload extends Schema.Class<SearchConsolePrimePayload>(
-	"SearchConsolePrimePayload",
-)({
-	orgId: Schema.String,
-	siteId: Schema.String,
-	slot: Schema.String,
-}) {
-	[PrimaryKey.symbol]() {
-		return `prime:${this.slot}`
-	}
-}
-
-export const SearchConsoleSiteEntity = Entity.make("SearchConsoleSite", [
-	Rpc.make("Poll", { payload: SearchConsolePollPayload }).annotate(ClusterSchema.Persisted, true),
-	Rpc.make("Prime", { payload: SearchConsolePrimePayload }).annotate(ClusterSchema.Persisted, true),
-])
-
-export const searchConsoleSiteEntityId = (orgId: string, siteId: string) => `${orgId}:${siteId}`
-
-export const makeSearchConsoleSiteEntityLayer = (
-	runSite: (
+export const makePollersClusterLayers = (handlers: {
+	readonly searchConsole: (
 		orgId: string,
 		siteId: string,
 		mode: "tick" | "prime",
-	) => Effect.Effect<{ readonly nextAtMs: number | null }>,
-) =>
-	SearchConsoleSiteEntity.toLayer(
-		Effect.gen(function* () {
-			const makeClient = yield* SearchConsoleSiteEntity.client
-			const scheduleNext = (orgId: string, siteId: string, nextAtMs: number | null) =>
-				Effect.gen(function* () {
-					if (nextAtMs === null) return
-					const now = yield* Clock.currentTimeMillis
-					const dueAt = clampNextWake(now, nextAtMs)
-					const client = makeClient(searchConsoleSiteEntityId(orgId, siteId))
-					yield* enqueueWithRetry(
-						"SearchConsoleSite.Poll",
-						{ orgId, siteId, dueAt },
-						client.Poll(
-							new SearchConsolePollPayload({
-								orgId,
-								siteId,
-								dueAt,
-								slot: slotFor(dueAt, 30_000),
-							}),
-							{ discard: true },
-						),
-					)
-				})
-			return SearchConsoleSiteEntity.of({
-				Poll: ({ payload }) =>
-					runSite(payload.orgId, payload.siteId, "tick").pipe(
-						Effect.flatMap(({ nextAtMs }) =>
-							scheduleNext(payload.orgId, payload.siteId, nextAtMs),
-						),
-					),
-				Prime: ({ payload }) =>
-					runSite(payload.orgId, payload.siteId, "prime").pipe(
-						Effect.flatMap(({ nextAtMs }) =>
-							scheduleNext(payload.orgId, payload.siteId, nextAtMs),
-						),
-					),
-			})
-		}),
-		{ concurrency: 1, disableFatalDefects: true },
-	)
-
-// ── Cost source entity ───────────────────────────────────────────────────────────────────────
-
-export class CostSourceSyncPayload extends Schema.Class<CostSourceSyncPayload>("CostSourceSyncPayload")({
-	orgId: Schema.String,
-	sourceId: Schema.String,
-	dueAt: Schema.Int,
-	slot: Schema.String,
-}) {
-	[PrimaryKey.symbol]() {
-		return `sync:${this.slot}`
-	}
-	[DeliverAt.symbol]() {
-		return DateTime.makeUnsafe(this.dueAt)
-	}
-}
-
-export const CostSourceEntity = Entity.make("CostSource", [
-	Rpc.make("Sync", { payload: CostSourceSyncPayload }).annotate(ClusterSchema.Persisted, true),
-])
-
-export const costSourceEntityId = (orgId: string, sourceId: string) => `${orgId}:${sourceId}`
-
-export const makeCostSourceEntityLayer = (
-	runSource: (orgId: string, sourceId: string) => Effect.Effect<{ readonly nextAtMs: number | null }>,
-) =>
-	CostSourceEntity.toLayer(
-		Effect.gen(function* () {
-			const makeClient = yield* CostSourceEntity.client
-			return CostSourceEntity.of({
-				Sync: ({ payload }) =>
-					runSource(payload.orgId, payload.sourceId).pipe(
-						Effect.flatMap(({ nextAtMs }) => {
-							if (nextAtMs === null) return Effect.void
-							return Clock.currentTimeMillis.pipe(
-								Effect.flatMap((now) => {
-									const dueAt = clampNextWake(now, nextAtMs)
-									const client = makeClient(
-										costSourceEntityId(payload.orgId, payload.sourceId),
-									)
-									return enqueueWithRetry(
-										"CostSource.Sync",
-										{ orgId: payload.orgId, sourceId: payload.sourceId, dueAt },
-										client.Sync(
-											new CostSourceSyncPayload({
-												orgId: payload.orgId,
-												sourceId: payload.sourceId,
-												dueAt,
-												slot: slotFor(dueAt, 30_000),
-											}),
-											{ discard: true },
-										),
-									)
-								}),
-							)
-						}),
-					),
-			})
-		}),
-		{ concurrency: 1, disableFatalDefects: true },
-	)
-
-// ── Generic integration poller entity (all 13 leased integration pollers) ────────────────────
-
-export class IntegrationPollPayload extends Schema.Class<IntegrationPollPayload>("IntegrationPollPayload")({
-	kind: IntegrationPollerKind,
-	targetId: Schema.String,
-	orgId: Schema.optional(Schema.String),
-	dueAt: Schema.Int,
-	slot: Schema.String,
-}) {
-	[PrimaryKey.symbol]() {
-		return `poll:${this.slot}`
-	}
-	[DeliverAt.symbol]() {
-		return DateTime.makeUnsafe(this.dueAt)
-	}
-}
-
-export class IntegrationPollNowPayload extends Schema.Class<IntegrationPollNowPayload>(
-	"IntegrationPollNowPayload",
-)({
-	kind: IntegrationPollerKind,
-	targetId: Schema.String,
-	orgId: Schema.optional(Schema.String),
-	slot: Schema.String,
-}) {
-	[PrimaryKey.symbol]() {
-		return `now:${this.slot}`
-	}
-}
-
-export const IntegrationPollerEntity = Entity.make("IntegrationPoller", [
-	Rpc.make("Poll", { payload: IntegrationPollPayload }).annotate(ClusterSchema.Persisted, true),
-	Rpc.make("PollNow", { payload: IntegrationPollNowPayload }).annotate(ClusterSchema.Persisted, true),
-])
-
-export const integrationPollerEntityId = (kind: IntegrationPollerKind, targetId: string) =>
-	`${kind}:${targetId}`
-
-export const makeIntegrationPollerEntityLayer = (
-	runTarget: (input: {
+	) => Effect.Effect<{ readonly nextAtMs: number | null }>
+	readonly costSource: (
+		orgId: string,
+		sourceId: string,
+	) => Effect.Effect<{ readonly nextAtMs: number | null }>
+	readonly integration: (input: {
 		readonly kind: IntegrationPollerKind
 		readonly targetId: string
 		readonly orgId?: string | undefined
-	}) => Effect.Effect<{ readonly nextAtMs: number | null }>,
-) =>
-	IntegrationPollerEntity.toLayer(
-		Effect.gen(function* () {
-			const makeClient = yield* IntegrationPollerEntity.client
-			const scheduleNext = (
-				kind: IntegrationPollerKind,
-				targetId: string,
-				orgId: string | undefined,
-				nextAtMs: number | null,
-			) =>
-				Effect.gen(function* () {
-					if (nextAtMs === null) return
-					const now = yield* Clock.currentTimeMillis
-					const dueAt = clampNextWake(now, nextAtMs)
-					const cadence = INTEGRATION_POLLER_CADENCE_MS[kind]
-					const client = makeClient(integrationPollerEntityId(kind, targetId))
-					yield* enqueueWithRetry(
-						"IntegrationPoller.Poll",
-						{ kind, targetId, dueAt },
-						client.Poll(
-							new IntegrationPollPayload({
-								kind,
-								targetId,
-								...Option.match(Option.fromUndefinedOr(orgId), {
-									onNone: () => undefined,
-									onSome: (value) => ({ orgId: value }),
-								}),
-								dueAt,
-								slot: slotFor(dueAt, Num.ReducerMin.combine(cadence, MINUTE_MS)),
-							}),
-							{ discard: true },
-						),
-					)
-				})
-			return IntegrationPollerEntity.of({
-				Poll: ({ payload }) =>
-					runTarget({
-						kind: payload.kind,
-						targetId: payload.targetId,
-						orgId: payload.orgId,
-					}).pipe(
-						Effect.flatMap(({ nextAtMs }) =>
-							scheduleNext(payload.kind, payload.targetId, payload.orgId, nextAtMs),
-						),
-					),
-				PollNow: ({ payload }) =>
-					runTarget({
-						kind: payload.kind,
-						targetId: payload.targetId,
-						orgId: payload.orgId,
-					}).pipe(
-						Effect.flatMap(({ nextAtMs }) =>
-							scheduleNext(payload.kind, payload.targetId, payload.orgId, nextAtMs),
-						),
-					),
-			})
-		}),
-		{ concurrency: 1, disableFatalDefects: true },
+	}) => Effect.Effect<{ readonly nextAtMs: number | null }>
+}) =>
+	Layer.mergeAll(
+		searchConsole.toLayer(([orgId = "", siteId = ""], mode) =>
+			handlers.searchConsole(orgId, siteId, mode === "immediate" ? "prime" : "tick"),
+		),
+		costSource.toLayer(([orgId = "", sourceId = ""]) => handlers.costSource(orgId, sourceId)),
+		integrationPoller.toLayer(([rawKind = "", targetId = "", orgId = ""]) =>
+			Option.match(decodePollerKind(rawKind), {
+				onNone: () => Effect.succeed({ nextAtMs: null }),
+				onSome: (kind) =>
+					handlers.integration({
+						kind,
+						targetId,
+						...(orgId === "" ? undefined : { orgId }),
+					}),
+			}),
+		),
 	)
 
-export const POLLERS_CLUSTER_ENTITIES = [
-	SearchConsoleSiteEntity,
-	CostSourceEntity,
-	IntegrationPollerEntity,
-] as const
-
-/** Dispatches a `PollersClusterTrigger` directly to the local cluster `Sharding` / `WorkflowEngine`. */
+/** Dispatches a `PollersClusterTrigger` directly to local `Sharding` / `WorkflowEngine`, returning acceptance. */
 export const dispatchPollersClusterTrigger = (trigger: PollersClusterTrigger) =>
 	Effect.gen(function* () {
 		const now = yield* Clock.currentTimeMillis
 		switch (trigger._tag) {
 			case "SearchConsoleSite": {
-				const makeClient = yield* SearchConsoleSiteEntity.client
-				const client = makeClient(searchConsoleSiteEntityId(trigger.orgId, trigger.siteId))
-				if (trigger.prime === true) {
-					yield* enqueueWithRetry(
-						"SearchConsoleSite.Prime",
-						{ orgId: trigger.orgId, siteId: trigger.siteId },
-						client.Prime(
-							new SearchConsolePrimePayload({
-								orgId: trigger.orgId,
-								siteId: trigger.siteId,
-								slot: slotFor(now, 30_000),
-							}),
-							{ discard: true },
-						),
-					)
-				} else {
-					const dueAt = trigger.dueAt ?? now
-					yield* enqueueWithRetry(
-						"SearchConsoleSite.Poll",
-						{ orgId: trigger.orgId, siteId: trigger.siteId, dueAt },
-						client.Poll(
-							new SearchConsolePollPayload({
-								orgId: trigger.orgId,
-								siteId: trigger.siteId,
-								dueAt,
-								slot: slotFor(dueAt, 30_000),
-							}),
-							{ discard: true },
-						),
-					)
-				}
-				return
+				const entityId = `${trigger.orgId}:${trigger.siteId}`
+				const args = [trigger.orgId, trigger.siteId]
+				return trigger.prime === true
+					? yield* searchConsole.dispatchNow(entityId, args)
+					: yield* searchConsole.dispatch(entityId, args, trigger.dueAt ?? now)
 			}
-			case "CostSource": {
-				const makeClient = yield* CostSourceEntity.client
-				const client = makeClient(costSourceEntityId(trigger.orgId, trigger.sourceId))
-				const dueAt = trigger.dueAt ?? now
-				yield* enqueueWithRetry(
-					"CostSource.Sync",
-					{ orgId: trigger.orgId, sourceId: trigger.sourceId, dueAt },
-					client.Sync(
-						new CostSourceSyncPayload({
-							orgId: trigger.orgId,
-							sourceId: trigger.sourceId,
-							dueAt,
-							slot: slotFor(dueAt, 30_000),
-						}),
-						{ discard: true },
-					),
+			case "CostSource":
+				return yield* costSource.dispatch(
+					`${trigger.orgId}:${trigger.sourceId}`,
+					[trigger.orgId, trigger.sourceId],
+					trigger.dueAt ?? now,
 				)
-				return
-			}
 			case "IntegrationPoller": {
-				const makeClient = yield* IntegrationPollerEntity.client
-				const client = makeClient(integrationPollerEntityId(trigger.kind, trigger.targetId))
-				if (trigger.immediate === true) {
-					yield* enqueueWithRetry(
-						"IntegrationPoller.PollNow",
-						{ kind: trigger.kind, targetId: trigger.targetId },
-						client.PollNow(
-							new IntegrationPollNowPayload({
-								kind: trigger.kind,
-								targetId: trigger.targetId,
-								...Option.match(Option.fromUndefinedOr(trigger.orgId), {
-									onNone: () => undefined,
-									onSome: (orgId) => ({ orgId }),
-								}),
-								slot: slotFor(now, 15_000),
-							}),
-							{ discard: true },
-						),
-					)
-				} else {
-					const dueAt = trigger.dueAt ?? now
-					const cadence = INTEGRATION_POLLER_CADENCE_MS[trigger.kind]
-					yield* enqueueWithRetry(
-						"IntegrationPoller.Poll",
-						{ kind: trigger.kind, targetId: trigger.targetId, dueAt },
-						client.Poll(
-							new IntegrationPollPayload({
-								kind: trigger.kind,
-								targetId: trigger.targetId,
-								...Option.match(Option.fromUndefinedOr(trigger.orgId), {
-									onNone: () => undefined,
-									onSome: (orgId) => ({ orgId }),
-								}),
-								dueAt,
-								slot: slotFor(dueAt, Num.ReducerMin.combine(cadence, MINUTE_MS)),
-							}),
-							{ discard: true },
-						),
-					)
-				}
-				return
+				const entityId = `${trigger.kind}:${trigger.targetId}`
+				const args = [trigger.kind, trigger.targetId, trigger.orgId ?? ""]
+				return trigger.immediate === true
+					? yield* integrationPoller.dispatchNow(entityId, args)
+					: yield* integrationPoller.dispatch(entityId, args, trigger.dueAt ?? now)
 			}
 			case "PostMergeReview": {
 				const decoded = Schema.decodeOption(PostMergeWake)({
@@ -454,14 +143,12 @@ export const dispatchPollersClusterTrigger = (trigger: PollersClusterTrigger) =>
 					dueAt: trigger.dueAt,
 					mode: "active",
 				})
-				if (decoded._tag === "Some") {
-					yield* enqueueWithRetry(
-						"PostMergeWorkflow.execute",
-						{ orgId: trigger.orgId, reviewId: trigger.reviewId },
-						PostMergeWorkflow.execute(decoded.value, { discard: true }).pipe(Effect.asVoid),
-					)
-				}
-				return
+				if (Option.isNone(decoded)) return false
+				return yield* enqueueWithRetry(
+					"PostMergeWorkflow.execute",
+					{ orgId: trigger.orgId, reviewId: trigger.reviewId },
+					PostMergeWorkflow.execute(decoded.value, { discard: true }).pipe(Effect.asVoid),
+				)
 			}
 		}
 	})
@@ -513,161 +200,51 @@ export const listIntegrationSeedTriggers = (db: MapleDb, nowMs: number) =>
 			),
 		])
 
-		const triggers: Array<PollersClusterTrigger> = []
-		for (const site of sites) {
-			triggers.push({
-				_tag: "SearchConsoleSite",
-				orgId: site.orgId,
-				siteId: site.siteId,
-				dueAt: nowMs,
-			})
-		}
-		for (const source of costSources) {
-			triggers.push({
-				_tag: "CostSource",
-				orgId: source.orgId,
-				sourceId: source.sourceId,
-				dueAt: nowMs,
-			})
-		}
-		for (const row of cfOrgs) {
-			triggers.push({
-				_tag: "IntegrationPoller",
-				kind: "cloudflare_analytics",
-				targetId: row.orgId,
-				orgId: row.orgId,
-				dueAt: nowMs,
-			})
-		}
-		for (const row of gcpConnectors) {
-			if (row.metricsEnabled) {
-				triggers.push({
-					_tag: "IntegrationPoller",
-					kind: "gcp_metrics",
-					targetId: row.id,
-					orgId: row.orgId,
-					dueAt: nowMs,
-				})
-			}
-			if (row.securityEnabled) {
-				triggers.push({
-					_tag: "IntegrationPoller",
-					kind: "gcp_security",
-					targetId: row.id,
-					orgId: row.orgId,
-					dueAt: nowMs,
-				})
-			}
-		}
-		for (const row of psOrgs) {
-			triggers.push({
-				_tag: "IntegrationPoller",
-				kind: "planetscale",
-				targetId: row.orgId,
-				orgId: row.orgId,
-				dueAt: nowMs,
-			})
-		}
-		for (const row of railwayOrgs) {
-			triggers.push({
-				_tag: "IntegrationPoller",
-				kind: "railway_metrics",
-				targetId: row.orgId,
-				orgId: row.orgId,
-				dueAt: nowMs,
-			})
-		}
-		for (const row of vercelOrgs) {
-			triggers.push({
-				_tag: "IntegrationPoller",
-				kind: "vercel",
-				targetId: row.orgId,
-				orgId: row.orgId,
-				dueAt: nowMs,
-			})
-		}
-		for (const row of supabaseOrgs) {
-			triggers.push(
-				{
-					_tag: "IntegrationPoller",
-					kind: "supabase_logs",
-					targetId: row.orgId,
-					orgId: row.orgId,
-					dueAt: nowMs,
-				},
-				{
-					_tag: "IntegrationPoller",
-					kind: "supabase_insights",
-					targetId: row.orgId,
-					orgId: row.orgId,
-					dueAt: nowMs,
-				},
-				{
-					_tag: "IntegrationPoller",
-					kind: "supabase_discovery",
-					targetId: row.orgId,
-					orgId: row.orgId,
-					dueAt: nowMs,
-				},
-			)
-		}
-		for (const row of awsConns) {
-			triggers.push({
-				_tag: "IntegrationPoller",
-				kind: "aws_connections",
-				targetId: row.id,
-				orgId: row.orgId,
-				dueAt: nowMs,
-			})
-			if (row.grantedModules !== null) {
-				triggers.push({
-					_tag: "IntegrationPoller",
-					kind: "aws_security",
-					targetId: row.id,
-					orgId: row.orgId,
-					dueAt: nowMs,
-				})
-			}
-		}
-		for (const row of fleetConns) {
-			triggers.push(
-				{
-					_tag: "IntegrationPoller",
-					kind: "fleet",
-					targetId: row.id,
-					orgId: row.orgId,
-					dueAt: nowMs,
-				},
-				{
-					_tag: "IntegrationPoller",
-					kind: "fleet_findings",
-					targetId: row.id,
-					orgId: row.orgId,
-					dueAt: nowMs,
-				},
-			)
-		}
-		return Arr.fromIterable(triggers)
-	})
+		const poller = (
+			kind: IntegrationPollerKind,
+			targetId: string,
+			orgId: string,
+		): PollersClusterTrigger => ({
+			_tag: "IntegrationPoller",
+			kind,
+			targetId,
+			orgId,
+			dueAt: nowMs,
+		})
 
-export const makePollersClusterLayers = (handlers: {
-	readonly searchConsole: (
-		orgId: string,
-		siteId: string,
-		mode: "tick" | "prime",
-	) => Effect.Effect<{ readonly nextAtMs: number | null }>
-	readonly costSource: (
-		orgId: string,
-		sourceId: string,
-	) => Effect.Effect<{ readonly nextAtMs: number | null }>
-	readonly integration: (input: {
-		readonly kind: IntegrationPollerKind
-		readonly targetId: string
-		readonly orgId?: string | undefined
-	}) => Effect.Effect<{ readonly nextAtMs: number | null }>
-}) =>
-	Layer.mergeAll(
-		makeSearchConsoleSiteEntityLayer(handlers.searchConsole),
-		makeCostSourceEntityLayer(handlers.costSource),
-		makeIntegrationPollerEntityLayer(handlers.integration),
-	)
+		return Arr.flatten([
+			Arr.map(sites, (s): PollersClusterTrigger => ({
+				_tag: "SearchConsoleSite",
+				orgId: s.orgId,
+				siteId: s.siteId,
+				dueAt: nowMs,
+			})),
+			Arr.map(costSources, (c): PollersClusterTrigger => ({
+				_tag: "CostSource",
+				orgId: c.orgId,
+				sourceId: c.sourceId,
+				dueAt: nowMs,
+			})),
+			Arr.map(cfOrgs, (r) => poller("cloudflare_analytics", r.orgId, r.orgId)),
+			Arr.flatMap(gcpConnectors, (r) => [
+				...(r.metricsEnabled ? [poller("gcp_metrics", r.id, r.orgId)] : []),
+				...(r.securityEnabled ? [poller("gcp_security", r.id, r.orgId)] : []),
+			]),
+			Arr.map(psOrgs, (r) => poller("planetscale", r.orgId, r.orgId)),
+			Arr.map(railwayOrgs, (r) => poller("railway_metrics", r.orgId, r.orgId)),
+			Arr.map(vercelOrgs, (r) => poller("vercel", r.orgId, r.orgId)),
+			Arr.flatMap(supabaseOrgs, (r) => [
+				poller("supabase_logs", r.orgId, r.orgId),
+				poller("supabase_insights", r.orgId, r.orgId),
+				poller("supabase_discovery", r.orgId, r.orgId),
+			]),
+			Arr.flatMap(awsConns, (r) => [
+				poller("aws_connections", r.id, r.orgId),
+				...(r.grantedModules !== null ? [poller("aws_security", r.id, r.orgId)] : []),
+			]),
+			Arr.flatMap(fleetConns, (r) => [
+				poller("fleet", r.id, r.orgId),
+				poller("fleet_findings", r.id, r.orgId),
+			]),
+		])
+	})

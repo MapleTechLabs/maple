@@ -119,11 +119,6 @@ export interface SearchConsoleImportServiceApi {
 		siteId: SearchConsoleSiteId,
 		mode?: "tick" | "prime",
 	) => Effect.Effect<{ readonly nextAtMs: number | null }, IntegrationsPersistenceError>
-	/** Enabled properties under live Google grants, for Cluster bootstrap/reconciliation. */
-	readonly listActiveSites: Effect.Effect<
-		ReadonlyArray<{ readonly orgId: OrgId; readonly siteId: SearchConsoleSiteId }>,
-		IntegrationsPersistenceError
-	>
 }
 
 interface SiteOutcome {
@@ -635,6 +630,9 @@ export class SearchConsoleImportService extends Context.Service<
 			if (current === undefined || !current.enabled || current.revokedAt !== null) {
 				return { nextAtMs: null }
 			}
+			if (mode === "tick" && current.nextAttemptAt !== null && current.nextAttemptAt > now) {
+				return { nextAtMs: current.nextAttemptAt }
+			}
 			const claimed = yield* claim(
 				{ id: current.id, consecutiveFailures: current.consecutiveFailures },
 				now,
@@ -655,22 +653,10 @@ export class SearchConsoleImportService extends Context.Service<
 			return { nextAtMs: refreshed === undefined ? null : nextSiteWakeAt(refreshed, afterNow) }
 		})
 
-		const listActiveSites = dbExecute((db) =>
-			db.run(
-				PG.from(SearchConsoleSites, "s")
-					.innerJoin(OAuthConnections, "c", (site, connection) =>
-						connection.id.eq(site.oauthConnectionId),
-					)
-					.select(($) => ({ orgId: $.orgId, siteId: $.id }))
-					.where(($) => [$.enabled.eq(true), $.c.revokedAt.isNull()]),
-			),
-		)
-
 		return {
 			pollAllSites,
 			importOrg,
 			importSiteById,
-			listActiveSites,
 		} satisfies SearchConsoleImportServiceApi
 	}),
 }) {

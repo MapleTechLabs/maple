@@ -6,6 +6,7 @@
  * refusing any request arriving from the internet (`cf-connecting-ip`).
  */
 import { createHash, timingSafeEqual } from "node:crypto"
+import type { Fetcher } from "@cloudflare/workers-types"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import {
 	Number as Num,

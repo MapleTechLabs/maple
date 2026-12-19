@@ -92,6 +92,8 @@ describe("pollers Effect root", () => {
 		expect(isActivePollSummary({ skipped: "token rejected" })).toBe(false)
 		expect(isActivePollSummary({ skipped: "source paused" })).toBe(false)
 		expect(isActivePollSummary({ skipped: "disconnected" })).toBe(false)
+		expect(isActivePollSummary({ skipped: "acctA: revoked; acctB: revoked" })).toBe(false)
+		expect(isActivePollSummary({ skipped: "acctA: revoked; acctB: lease held" })).toBe(true)
 	})
 
 	it("bounds queued lanes to the fire's shared deadline so no lane crosses into the next fire", () => {

@@ -400,19 +400,14 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 					db.run(
 						PG.from(IssueEscalations)
 							.select()
-							.where(($) => [
-								$.orgId.eq(orgId),
-								$.id.eq(escalationId),
-								$.status.eq("queued"),
-								PG.or(
-									$.claimedAt.isNull(),
-									$.claimedAt.lt(Num.subtract(now, CLAIM_LEASE_MS)),
-								),
-							])
+							.where(($) => [$.orgId.eq(orgId), $.id.eq(escalationId), $.status.eq("queued")])
 							.limit(1),
 					),
 				)
 				if (row === undefined) return { nextAtMs: null }
+				if (row.claimedAt !== null && row.claimedAt >= Num.subtract(now, CLAIM_LEASE_MS)) {
+					return { nextAtMs: Num.sum(row.claimedAt, CLAIM_LEASE_MS) }
+				}
 				const policyCache = new Map<OrgId, IssueEscalationPolicyRow | null>()
 				const outcome = yield* processOne(row, policyCache).pipe(
 					Effect.catchCause((cause) =>

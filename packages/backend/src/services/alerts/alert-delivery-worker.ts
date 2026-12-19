@@ -2097,19 +2097,29 @@ export const makeAlertDeliveryWorker = (options: {
 
 	/** Finds distinct `(orgId, destinationId)` pairs with claimable delivery rows right now. */
 	const listDueDestinations = Effect.fn("AlertsService.listDueDestinations")(function* () {
-		const currentTimeMs = yield* now
+		const pruneTimeMs = yield* now
 		yield* repairLatePages().pipe(isolate("Late page repair failed", {}))
-		yield* sendLedger.prune(currentTimeMs).pipe(isolate("Send ledger prune failed", {}))
+		yield* sendLedger.prune(pruneTimeMs).pipe(isolate("Send ledger prune failed", {}))
+		const discoveryTimeMs = yield* now
 		const rows = yield* dbExecute((db) =>
 			db.run(
 				PG.from(AlertDeliveryEvents)
-					.select("orgId", "destinationId", "scheduledAt")
-					.where(($) => [claimableDeliveryWhere($, currentTimeMs)])
-					.orderBy(["scheduledAt", "asc"])
+					.select(($) => ({
+						orgId: $.orgId,
+						destinationId: $.destinationId,
+						firstDue: PG.min($.scheduledAt),
+					}))
+					.where(($) => [claimableDeliveryWhere($, discoveryTimeMs)])
+					.groupBy("orgId", "destinationId")
+					.orderBy(($) => [
+						[PG.min($.scheduledAt), "asc"],
+						[$.orgId, "asc"],
+						[$.destinationId, "asc"],
+					])
 					.limit(DELIVERY_DRAIN_LIMIT),
 			),
 		)
-		return Arr.dedupeWith(rows, (a, b) => a.orgId === b.orgId && a.destinationId === b.destinationId)
+		return Arr.map(rows, (row) => ({ orgId: row.orgId, destinationId: row.destinationId }))
 	})
 
 	return { processQueuedDeliveries, processDestinationDeliveries, listDueDestinations } as const

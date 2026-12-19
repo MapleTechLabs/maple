@@ -196,7 +196,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 			fixVerification: (orgId, verificationId) =>
 				withEntityBoundary(
 					"alerting.cluster.fix_verification",
-					{ orgId, "maple.verification.id": verificationId },
+					{ "maple.org_id": orgId, "maple.verification.id": verificationId },
 					{ nextAtMs: null },
 					retryNextAt(60_000),
 					Effect.gen(function* () {
@@ -209,7 +209,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 				withEntityBoundary(
 					"alerting.cluster.custom_domain",
 					{
-						orgId: input.orgId,
+						"maple.org_id": input.orgId,
 						"maple.status_page.id": input.pageId,
 						"maple.status_page.hostname": input.hostname,
 					},
@@ -224,7 +224,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 			alertFlowRun: (orgId, runId, options) =>
 				withEntityBoundary(
 					"alerting.cluster.alert_flow_run",
-					{ orgId, "maple.alert_flow.run_id": runId },
+					{ "maple.org_id": orgId, "maple.alert_flow.run_id": runId },
 					{ nextWakeAt: null },
 					retryWakeAt(60_000),
 					Effect.gen(function* () {
@@ -236,7 +236,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 			alertDelivery: (orgId, destinationId) =>
 				withEntityBoundary(
 					"alerting.cluster.alert_delivery",
-					{ orgId, "maple.delivery.destination_id": destinationId },
+					{ "maple.org_id": orgId, "maple.delivery.destination_id": destinationId },
 					{ nextAtMs: null },
 					retryNextAt(30_000),
 					Effect.gen(function* () {
@@ -248,7 +248,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 			alertMemberDelivery: (orgId) =>
 				withEntityBoundary(
 					"alerting.cluster.alert_member_delivery",
-					{ orgId },
+					{ "maple.org_id": orgId },
 					{ nextAtMs: null },
 					retryNextAt(30_000),
 					Effect.gen(function* () {
@@ -260,7 +260,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 			issueEscalation: (orgId, escalationId) =>
 				withEntityBoundary(
 					"alerting.cluster.issue_escalation",
-					{ orgId, "maple.escalation.id": escalationId },
+					{ "maple.org_id": orgId, "maple.escalation.id": escalationId },
 					{ nextAtMs: null },
 					retryNextAt(60_000),
 					Effect.gen(function* () {
@@ -272,7 +272,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 			smartAlerts: (orgId) =>
 				withEntityBoundary(
 					"alerting.cluster.smart_alerts",
-					{ orgId },
+					{ "maple.org_id": orgId },
 					{ nextAtMs: null },
 					retryNextAt(60_000),
 					Effect.gen(function* () {
@@ -403,11 +403,12 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 					AlertingClusterTrigger,
 				)
 				if ((yield* cronGateFor(env)).enabled) {
-					yield* cluster.provide(dispatchAlertingClusterTrigger(trigger)).pipe(
+					const accepted = yield* cluster.provide(dispatchAlertingClusterTrigger(trigger)).pipe(
 						Effect.withSpan("alerting.cluster.trigger", {
 							attributes: { "maple.cluster.trigger_tag": trigger._tag },
 						}),
 					)
+					if (!accepted) return HttpServerResponse.empty({ status: 503 })
 				}
 				return HttpServerResponse.empty({ status: 202 })
 			}

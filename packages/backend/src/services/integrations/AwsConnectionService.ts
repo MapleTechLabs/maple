@@ -866,6 +866,25 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 			) {
 				if (signer === undefined) return { nextAtMs: null }
 				const now = yield* Clock.currentTimeMillis
+				const [state] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(AwsConnections)
+							.innerJoin(Sources, "s", (connection, source) =>
+								connection.sourceId.eq(source.id),
+							)
+							.select(($) => ({
+								id: $.id,
+								pausedAt: $.s.pausedAt,
+								pausedUntil: $.s.pausedUntil,
+							}))
+							.where(($) => [$.id.eq(connectionId)])
+							.limit(1),
+					),
+				)
+				if (state === undefined) return { nextAtMs: null }
+				if (state.pausedAt !== null && (state.pausedUntil === null || state.pausedUntil > now)) {
+					return { nextAtMs: state.pausedUntil }
+				}
 				const [claimed] = yield* dbExecute((db) =>
 					db.run(
 						PG.update(AwsConnections)
@@ -883,15 +902,6 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 						),
 					)
 				}
-				const [exists] = yield* dbExecute((db) =>
-					db.run(
-						PG.from(AwsConnections)
-							.select("id")
-							.where(($) => [$.id.eq(connectionId)])
-							.limit(1),
-					),
-				)
-				if (exists === undefined) return { nextAtMs: null }
 				const after = yield* Clock.currentTimeMillis
 				return { nextAtMs: Num.sum(after, CHECK_INTERVAL_MS) }
 			})

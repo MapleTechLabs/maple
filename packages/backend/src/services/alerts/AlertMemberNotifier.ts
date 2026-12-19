@@ -793,13 +793,17 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 				const rows = yield* dbExecute((db) =>
 					db.run(
 						PG.from(AlertMemberNotifications)
-							.select("orgId", "scheduledAt")
+							.select(($) => ({ orgId: $.orgId, firstDue: PG.min($.scheduledAt) }))
 							.where(($) => [claimable($, nowMs)])
-							.orderBy(["scheduledAt", "asc"])
+							.groupBy("orgId")
+							.orderBy(($) => [
+								[PG.min($.scheduledAt), "asc"],
+								[$.orgId, "asc"],
+							])
 							.limit(DRAIN_LIMIT),
 					),
 				)
-				return Arr.dedupe(Arr.map(rows, (row) => row.orgId))
+				return Arr.map(rows, (row) => row.orgId)
 			})
 
 			return { drain, drainForOrg, listDueOrgs } satisfies AlertMemberNotifierApi

@@ -436,6 +436,21 @@ export interface AlertingClusterEnvDeps {
 	readonly clusterWake: Option.Option<AlertingClusterWakeApi>
 }
 
+type AlertingBaseServices = Layer.Success<ReturnType<typeof baseLayer>["base"]>
+
+const runWake = <R, A, E, LE>(
+	deps: AlertingClusterEnvDeps,
+	serviceLayer: Layer.Layer<R, LE, AlertingBaseServices>,
+	effect: Effect.Effect<A, E, R | AlertingBaseServices>,
+) => {
+	const { dbConnection, base } = baseLayer(deps.env, deps.email, deps.chatSessions, deps.clusterWake)
+	const layer = serviceLayer.pipe(Layer.provideMerge(base), Layer.provideMerge(dbConnection))
+	return withPgConnectionScope(effect).pipe(
+		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
+		Effect.provide(layer),
+	)
+}
+
 export const runFixVerificationWake = (
 	deps: AlertingClusterEnvDeps,
 	orgIdRaw: string,
@@ -444,19 +459,14 @@ export const runFixVerificationWake = (
 	const orgId = decodeOrgId(orgIdRaw)
 	const verificationId = decodeVerificationId(verificationIdRaw)
 	if (Option.isNone(orgId) || Option.isNone(verificationId)) return Effect.succeed({ nextAtMs: null })
-	const { dbConnection, base } = baseLayer(deps.env, deps.email, deps.chatSessions, deps.clusterWake)
-	const layer = FixVerificationTickService.layer.pipe(
-		Layer.provide(Layer.mergeAll(LinearOAuthClientSecret.layer, GithubAppSecretsLive)),
-		Layer.provideMerge(base),
-		Layer.provideMerge(dbConnection),
-	)
-	return withPgConnectionScope(
+	return runWake(
+		deps,
+		FixVerificationTickService.layer.pipe(
+			Layer.provide(Layer.mergeAll(LinearOAuthClientSecret.layer, GithubAppSecretsLive)),
+		),
 		withManagedReadCircuit(
 			FixVerificationTickService.use((service) => service.verifyOne(orgId.value, verificationId.value)),
 		),
-	).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- workflow activity boundary
-		Effect.provide(layer),
 	)
 }
 
@@ -472,21 +482,12 @@ export const runCustomDomainWake = (
 	const orgId = decodeOrgId(input.orgId)
 	const pageId = decodeStatusPageId(input.pageId)
 	if (Option.isNone(orgId) || Option.isNone(pageId)) return Effect.succeed({ nextAtMs: null })
-	const { dbConnection, base } = baseLayer(deps.env, deps.email, deps.chatSessions, deps.clusterWake)
-	const layer = StatusPageCustomDomainsService.layer.pipe(
-		Layer.provide(StatusDomainsApiToken.layer),
-		Layer.provide(base),
-		Layer.provideMerge(dbConnection),
-	)
-	return withPgConnectionScope(
+	return runWake(
+		deps,
+		StatusPageCustomDomainsService.layer.pipe(Layer.provide(StatusDomainsApiToken.layer)),
 		StatusPageCustomDomainsService.use((service) =>
-			service.pollOne(orgId.value, pageId.value, input.hostname, {
-				revalidate: input.revalidate,
-			}),
+			service.pollOne(orgId.value, pageId.value, input.hostname, { revalidate: input.revalidate }),
 		),
-	).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-		Effect.provide(layer),
 	)
 }
 
@@ -514,14 +515,13 @@ export const runAlertFlowWake = (
 	const orgId = decodeOrgId(orgIdRaw)
 	const runId = decodeFlowRunId(runIdRaw)
 	if (Option.isNone(orgId) || Option.isNone(runId)) return Effect.succeed({ nextWakeAt: null })
-	const layer = layerAlertFlowWake(deps)
 	return withPgConnectionScope(
 		withManagedReadCircuit(
 			AlertFlowRunner.use((runner) => runner.advanceById(orgId.value, runId.value, options)),
 		),
 	).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-		Effect.provide(layer),
+		Effect.provide(layerAlertFlowWake(deps)),
 	)
 }
 
@@ -533,34 +533,22 @@ export const runAlertDeliveryWake = (
 	const orgId = decodeOrgId(orgIdRaw)
 	const destinationId = decodeDestinationId(destinationIdRaw)
 	if (Option.isNone(orgId) || Option.isNone(destinationId)) return Effect.succeed({ nextAtMs: null })
-	const { dbConnection, base } = baseLayer(deps.env, deps.email, deps.chatSessions, deps.clusterWake)
-	const layer = Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
-		Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
-		Layer.provide(base),
-		Layer.provideMerge(dbConnection),
-	)
-	return withPgConnectionScope(
+	return runWake(
+		deps,
+		Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
+			Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
+		),
 		AlertsService.use((alerts) => alerts.drainDestination(orgId.value, destinationId.value)),
-	).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-		Effect.provide(layer),
 	)
 }
 
 export const runAlertMemberDeliveryWake = (deps: AlertingClusterEnvDeps, orgIdRaw: string) => {
 	const orgId = decodeOrgId(orgIdRaw)
 	if (Option.isNone(orgId)) return Effect.succeed({ nextAtMs: null })
-	const { dbConnection, base } = baseLayer(deps.env, deps.email, deps.chatSessions, deps.clusterWake)
-	const layer = AlertMemberNotifier.layer.pipe(
-		Layer.provide(ApnsPrivateKey.layer),
-		Layer.provide(base),
-		Layer.provideMerge(dbConnection),
-	)
-	return withPgConnectionScope(
+	return runWake(
+		deps,
+		AlertMemberNotifier.layer.pipe(Layer.provide(ApnsPrivateKey.layer)),
 		AlertMemberNotifier.use((notifier) => notifier.drainForOrg(orgId.value)),
-	).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-		Effect.provide(layer),
 	)
 }
 
@@ -572,30 +560,21 @@ export const runIssueEscalationWake = (
 	const orgId = decodeOrgId(orgIdRaw)
 	const escalationId = decodeEscalationId(escalationIdRaw)
 	if (Option.isNone(orgId) || Option.isNone(escalationId)) return Effect.succeed({ nextAtMs: null })
-	const { dbConnection, base } = baseLayer(deps.env, deps.email, deps.chatSessions, deps.clusterWake)
-	const layer = EscalationService.layer.pipe(
-		Layer.provide(LinearOAuthClientSecret.layer),
-		Layer.provide(base),
-		Layer.provideMerge(dbConnection),
-	)
-	return withPgConnectionScope(
+	return runWake(
+		deps,
+		EscalationService.layer.pipe(Layer.provide(LinearOAuthClientSecret.layer)),
 		EscalationService.use((escalations) => escalations.processById(orgId.value, escalationId.value)),
-	).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-		Effect.provide(layer),
 	)
 }
 
 export const runSmartAlertsWake = (deps: AlertingClusterEnvDeps, orgIdRaw: string) => {
 	const orgId = decodeOrgId(orgIdRaw)
 	if (Option.isNone(orgId)) return Effect.succeed({ nextAtMs: null })
-	const { dbConnection, base } = baseLayer(deps.env, deps.email, deps.chatSessions, deps.clusterWake)
-	const layer = SmartAlertsNotifier.layer.pipe(
-		Layer.provide(Layer.mergeAll(SmartAlertsShadowService.layer, LinearOAuthClientSecret.layer)),
-		Layer.provide(base),
-		Layer.provideMerge(dbConnection),
-	)
-	return withPgConnectionScope(
+	return runWake(
+		deps,
+		SmartAlertsNotifier.layer.pipe(
+			Layer.provide(Layer.mergeAll(SmartAlertsShadowService.layer, LinearOAuthClientSecret.layer)),
+		),
 		SmartAlertsNotifier.use((notifier) =>
 			notifier
 				.notifyPending(orgId.value)
@@ -609,9 +588,6 @@ export const runSmartAlertsWake = (deps: AlertingClusterEnvDeps, orgIdRaw: strin
 					),
 				),
 		),
-	).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
-		Effect.provide(layer),
 	)
 }
 

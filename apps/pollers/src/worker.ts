@@ -212,7 +212,11 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 			searchConsole: (orgId, siteId, mode) =>
 				withEntityBoundary(
 					"pollers.cluster.search_console",
-					{ orgId, "maple.search_console.site_id": siteId, "maple.search_console.mode": mode },
+					{
+						"maple.org_id": orgId,
+						"maple.search_console.site_id": siteId,
+						"maple.search_console.mode": mode,
+					},
 					{ nextAtMs: null },
 					retryNextAt(Num.multiply(5, 60_000)),
 					Effect.flatMap(scheduled, ({ runSearchConsoleWake }) =>
@@ -222,7 +226,7 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 			costSource: (orgId, sourceId) =>
 				withEntityBoundary(
 					"pollers.cluster.cost_sync",
-					{ orgId, "maple.cost.source_id": sourceId },
+					{ "maple.org_id": orgId, "maple.cost.source_id": sourceId },
 					{ nextAtMs: null },
 					retryNextAt(Num.multiply(5, 60_000)),
 					Effect.flatMap(scheduled, ({ runCostSourceWake }) =>
@@ -237,7 +241,7 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 						"maple.pollers.target_id": input.targetId,
 						...Option.match(Option.fromUndefinedOr(input.orgId), {
 							onNone: () => undefined,
-							onSome: (orgId) => ({ orgId }),
+							onSome: (orgId) => ({ "maple.org_id": orgId }),
 						}),
 					},
 					{ nextAtMs: null },
@@ -391,11 +395,12 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 					PollersClusterTrigger,
 				)
 				if ((yield* cronGateFor(env)).enabled) {
-					yield* cluster.provide(dispatchPollersClusterTrigger(trigger)).pipe(
+					const accepted = yield* cluster.provide(dispatchPollersClusterTrigger(trigger)).pipe(
 						Effect.withSpan("pollers.cluster.trigger", {
 							attributes: { "maple.cluster.trigger_tag": trigger._tag },
 						}),
 					)
+					if (!accepted) return HttpServerResponse.empty({ status: 503 })
 				}
 				return HttpServerResponse.empty({ status: 202 })
 			}

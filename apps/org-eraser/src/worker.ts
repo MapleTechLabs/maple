@@ -97,7 +97,7 @@ export default class OrgEraser extends Cloudflare.Worker<OrgEraser>()(
 					return yield* runOrgStep(environment, chatSessions, replayBlobs, sourceMaps, orgId)
 				}).pipe(
 					Effect.timeout("4 minutes"),
-					Effect.withSpan("org_eraser.cluster.step", { attributes: { orgId } }),
+					Effect.withSpan("org_eraser.cluster.step", { attributes: { "maple.org_id": orgId } }),
 					Effect.catchCause((cause) =>
 						Cause.hasInterruptsOnly(cause)
 							? Effect.interrupt
@@ -122,7 +122,7 @@ export default class OrgEraser extends Cloudflare.Worker<OrgEraser>()(
 		const enqueueOrgErasure = (orgId: string, source: "reconcile" | "trigger") =>
 			cluster.provide(dispatchOrgErasureTrigger(orgId)).pipe(
 				Effect.withSpan("org_eraser.cluster.enqueue", {
-					attributes: { orgId, "maple.org_erasure.source": source },
+					attributes: { "maple.org_id": orgId, "maple.org_erasure.source": source },
 				}),
 				Effect.catchCause((cause) =>
 					Cause.hasInterruptsOnly(cause)
@@ -133,6 +133,7 @@ export default class OrgEraser extends Cloudflare.Worker<OrgEraser>()(
 									source,
 									cause: summarizeCause(cause),
 								}),
+								Effect.as(false),
 							),
 				),
 			)
@@ -169,7 +170,8 @@ export default class OrgEraser extends Cloudflare.Worker<OrgEraser>()(
 					OrgEraserClusterTrigger,
 				)
 				if (yield* isProduction(env)) {
-					yield* enqueueOrgErasure(trigger.orgId, "trigger")
+					const accepted = yield* enqueueOrgErasure(trigger.orgId, "trigger")
+					if (!accepted) return HttpServerResponse.empty({ status: 503 })
 				}
 				return HttpServerResponse.empty({ status: 202 })
 			}
