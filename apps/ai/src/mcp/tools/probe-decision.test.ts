@@ -67,6 +67,9 @@ describe("evidence for a probe proposal", () => {
 		expect(decisionBlocker(single, [failed, { ...child, status: "Error" }])).toBeUndefined()
 		expect(decisionBlocker(single, [failed, child, child])).toContain("unambiguous")
 		expect(decisionBlocker({ ...single, comparison }, pair)).toContain("different reference")
+		expect(decisionBlocker({ ...single, reference_trace_id }, pair)).toBe(
+			"Specify the comparison for the reference trace.",
+		)
 		expect(
 			decisionBlocker({ ...single, reference_trace_id }, [failed, { ...child, status: "Error" }]),
 		).toContain("Specify")

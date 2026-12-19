@@ -26,6 +26,7 @@ export function decisionBlocker(
 		normalize(probe.if_supported) === normalize(probe.if_refuted)
 	)
 		return "State the missing fact and two different next actions."
+	if (!comparison && reference_trace_id) return "Specify the comparison for the reference trace."
 	// probeBasisQuery returns only roots and matching targets. Reject overflow
 	// before inspecting individual traces, regardless of which rows arrived first.
 	if (rows.length > (comparison ? 4 : 2))
@@ -54,7 +55,7 @@ export function decisionBlocker(
 		(affected.root.status !== "Error" || affected.target.status !== "Error")
 	)
 		return "Both the request and the selected operation must have recorded an error."
-	if (!comparison) return reference_trace_id ? "Specify the comparison for the reference trace." : undefined
+	if (!comparison) return
 	if (!reference_trace_id || reference_trace_id === probe.trace_id)
 		return "Cite a different reference trace for this comparison."
 	const reference = sample(reference_trace_id)
