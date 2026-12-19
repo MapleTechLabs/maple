@@ -246,7 +246,6 @@ export const selectEscalationWork = (db: MapleDb, nowMs: number, limit = ESCALAT
 				stepIndex: $.stepIndex,
 				passIndex: $.passIndex,
 				nextStepAt: $.nextStepAt,
-				payloadJson: $.payloadJson,
 				stepsSent: $.stepsSent,
 				ruleId: $.i.ruleId,
 				groupKey: $.i.groupKey,
@@ -528,7 +527,7 @@ const atPosition = (row: EscalationWorkRow, set: RunUpdate) =>
 			$.passIndex.eq(row.passIndex),
 			$.nextStepAt.eq(row.nextStepAt),
 		])
-		.returning("id")
+		.returning("payloadJson")
 
 export interface ApplyEscalationPlanInput {
 	readonly row: EscalationWorkRow
@@ -550,7 +549,7 @@ export const applyEscalationPlan = (db: MapleDb, input: ApplyEscalationPlanInput
 	Effect.gen(function* () {
 		const { row, plan, nowMs } = input
 		const write = (set: RunUpdate) =>
-			db.run(atPosition(row, { ...set, updatedAt: nowMs })).pipe(Effect.map((rows) => rows.length > 0))
+			db.run(atPosition(row, { ...set, updatedAt: nowMs })).pipe(Effect.map((rows) => rows[0]))
 		switch (plan.kind) {
 			case "wait":
 				return "idle" satisfies EscalationApplyOutcome
@@ -635,8 +634,10 @@ export const applyEscalationPlan = (db: MapleDb, input: ApplyEscalationPlanInput
 						plan.next.kind === "exhausted" ? "ended" : "skipped"
 					return reachedNobody
 				}
+				// An inherited chain can change severity without moving. Use the payload
+				// returned by the winning update, including any refresh since selection.
 				const payload = {
-					...row.payloadJson,
+					...moved.payloadJson,
 					sentAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
 					escalation: {
 						chainId: row.chainId,

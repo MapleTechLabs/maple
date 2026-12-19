@@ -11,7 +11,7 @@ import {
 	type WorldOp,
 	WorldRotation,
 } from "@maple/domain/http"
-import { Array as Arr, Option, Order, Schema } from "effect"
+import { Array as Arr, Number as Num, Option, Order, Schema } from "effect"
 
 // The edit model the factory UI drives. `known` is what the server last confirmed; `local` is
 // the optimistic world on screen. Ops are always the diff between them, so they carry the
@@ -211,30 +211,57 @@ export const BatchOutcome = Schema.Union([Applied, Conflicted, Rejected])
 
 export type BatchOutcome = typeof BatchOutcome.Type
 
-/** Fold a batch's outcome back in. Stored rows become `known` (edits made since stay local
- * and show up in `outstandingOps`); on a conflict the server's current rows win; a rejection
- * drops every unsaved edit. Both clear the history, whose snapshots would undo a teammate. */
-export const reconcile = (state: WorldEdits, outcome: BatchOutcome): WorldEdits => {
+/** On a retry the server may already have committed the batch. Confirm
+ * matching rows without overwriting subsequent local edits. Only genuine
+ * conflicts replace local values and invalidate the undo history. */
+const reconcileConflict = (
+	state: WorldEdits,
+	conflict: WorldConflictError,
+	retried: ReadonlyArray<WorldOp>,
+) => {
+	const sent = new Map(Arr.map(retried, (op) => [op.id, op] as const))
+	const current = new Map(Arr.map(conflict.current, (row) => [row.id, row] as const))
 	const known = new Map(state.known)
-	if (outcome._tag === "Rejected") {
-		return { ...initialEdits([...state.known.values()]) }
-	}
-	if (outcome._tag === "Applied") {
-		Arr.forEach(outcome.response.put, (record) => known.set(record.id, record))
-		Arr.forEach(outcome.response.removed, (id) => known.delete(id))
-		return { ...state, known }
-	}
 	const local = new Map(state.local)
-	const current = new Map(Arr.map(outcome.conflict.current, (record) => [record.id, record] as const))
-	Arr.forEach(outcome.conflict.ids, (id) => {
-		const record = current.get(id)
-		if (record === undefined) {
+	let conflicted = false
+	Arr.forEach(conflict.ids, (id) => {
+		const op = sent.get(id)
+		const row = current.get(id)
+		if (row === undefined) {
 			known.delete(id)
+			if (op?._tag === "Remove") return
 			local.delete(id)
 		} else {
-			known.set(id, record)
-			local.set(id, record.entity)
+			known.set(id, row)
+			if (
+				op?._tag === "Put" &&
+				(op.expectedRevision === null || row.revision === Num.increment(op.expectedRevision)) &&
+				sameEntity(op.entity, row.entity)
+			)
+				return
+			local.set(id, row.entity)
 		}
+		conflicted = true
 	})
-	return { known, local, past: [], future: [] }
+	return { state: conflicted ? { known, local, past: [], future: [] } : { ...state, known }, conflicted }
 }
+
+/** Fold a batch's outcome back in. Stored rows become known. A permanent
+ * rejection drops unsaved edits, including snapshots that would restore them. */
+export const settleBatch = (
+	state: WorldEdits,
+	outcome: BatchOutcome,
+	retried: ReadonlyArray<WorldOp> = [],
+): { readonly state: WorldEdits; readonly conflicted: boolean } => {
+	if (outcome._tag === "Conflicted") return reconcileConflict(state, outcome.conflict, retried)
+	if (outcome._tag === "Rejected") {
+		return { state: initialEdits([...state.known.values()]), conflicted: false }
+	}
+	const known = new Map(state.known)
+	Arr.forEach(outcome.response.put, (record) => known.set(record.id, record))
+	Arr.forEach(outcome.response.removed, (id) => known.delete(id))
+	return { state: { ...state, known }, conflicted: false }
+}
+
+export const reconcile = (state: WorldEdits, outcome: BatchOutcome): WorldEdits =>
+	settleBatch(state, outcome).state
