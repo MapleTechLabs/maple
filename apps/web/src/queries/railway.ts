@@ -10,7 +10,7 @@ import { Array as Arr, Effect, Schema } from "effect"
 import { TracedService } from "../pages/infra-integrations/model/kit/traced"
 import { RailwayServiceRow, RailwayServiceTimeseriesRow } from "../pages/infra-integrations/model/railway/model"
 import { IntegrationStatusTag } from "./integrations"
-import { warehouseRead } from "./warehouse"
+import { warehouseRead, WindowFields } from "./warehouse"
 
 /** Every Railway warehouse read; Try again and Reload invalidate it. */
 export const RailwayTag = Query.Tag("railway")
@@ -29,7 +29,6 @@ export class RefreshRailwayStatus extends Command.Service<RefreshRailwayStatus>(
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-const WindowFields = { orgId: Schema.String, startTime: Schema.String, endTime: Schema.String }
 
 export class ListRailwayServices extends Query.Service<ListRailwayServices>()("maple/ListRailwayServices", {
 	args: WindowFields,

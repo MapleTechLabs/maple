@@ -29,7 +29,7 @@ import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
 import { HStack } from "@maple/views/kit/Stack"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Number as Num, Array as Arr, Option, Schema } from "effect"
+import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { absenceReason } from "../model/planetscale/branch-selection"
 import type {
@@ -46,13 +46,12 @@ import { PROVIDERS } from "../../../kit/providers"
 import { nextSort, type Sort, sortStateOf } from "../../../kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraPlanetscaleDatabaseSearch } from "../../../route/search"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs, reportRails, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
 import { SectionHeading } from "../../../kit/SectionHeading"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { FILTER_RAIL } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ResolveInfraWindow } from "../../../queries/infra"
@@ -69,10 +68,10 @@ import {
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../../infra/kit/Frame"
@@ -122,11 +121,7 @@ export const PlanetscaleDatabaseMessage = UiSchema.TaggedEnum({
 	ToggledFilterOption: { key: FilterKey, name: Schema.String },
 	RemovedFilterChip: { key: FilterKey, value: Schema.String },
 	ClickedClearFilters: {},
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
 	GotFilterSections: { message: FilterSectionsMessage },
 	ReadRememberedSections: { remembered: Schema.Record(Schema.String, Schema.Boolean) },
@@ -460,26 +455,14 @@ export const PlanetscaleDatabasePageNoDeps = PlanetscaleDatabaseDef.make({
 				}),
 			),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshPlanetscaleDatabase.make({}))
-				.run(CompletePlanetscaleDatabaseReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) =>
-			$.run(navigate($.props.dbName, resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) =>
-			$.run(navigate($.props.dbName, pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			props: PlanetscaleDatabaseProps,
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: (search, props) => navigate(props.dbName, search),
+			reload: () => [RefreshPlanetscaleDatabase.make({})],
+			completeSpin: (version) => CompletePlanetscaleDatabaseReloadSpin.make({ version }),
+		}),
 		GotChartMessage: ($, { chartId, message }) =>
 			$.evolve({
 				charts: {
@@ -525,10 +508,7 @@ export const PlanetscaleDatabasePageNoDeps = PlanetscaleDatabaseDef.make({
 			window: frame,
 			isReloading: model.isReloading,
 			isFailed: false,
-			onReset: Msg.ClickedResetTimeRange(),
-			onReload: Msg.ClickedReload(),
-			onPick: (patch) => Msg.PickedTimeRange({ patch }),
-			onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+			messages: Msg,
 		})
 		const body: ReadonlyArray<View.Content<Msg> | false> =
 			status !== null && !status.connected

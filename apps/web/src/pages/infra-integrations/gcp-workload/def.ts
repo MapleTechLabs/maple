@@ -10,7 +10,6 @@ import { AsyncResult } from "effect/reactivity"
 import { GCP_CLOUD_SQL_INVENTORY_QUERY, gcpResourceQuery } from "../model/gcp/inventory"
 import { InfraGcpResourceSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
-import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadGcpFleet, ReadGcpResources } from "../../../queries/gcp-infra"
 import {
@@ -21,7 +20,7 @@ import {
 	ReadGcpTraceSide,
 } from "../../../queries/gcp-workload"
 import { type InfraWindow, ResolveInfraWindow } from "../../../queries/infra"
-import { FrameFields, reloadSpin, windowArgs } from "../../infra/kit/Frame"
+import { FrameFields, FrameMessageFields, reloadSpin, windowArgs } from "../../infra/kit/Frame"
 import { valueOf } from "../../infra/kit/results"
 import { bucketSecondsOf, keysOf, peekOf, statementsOf } from "./derive"
 import { statementSpansInput } from "./peek"
@@ -56,11 +55,7 @@ export const WorkloadMessage = UiSchema.TaggedEnum({
 	ClickedStatement: { queryHash: Schema.String },
 	ClosedQueryPeek: {},
 	ClickedRetryStatementSpans: {},
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 })
 export type WorkloadMessage = typeof WorkloadMessage.Type
 

@@ -9,12 +9,11 @@ import { GCP_CLOUD_SQL_INVENTORY_QUERY } from "../model/gcp/inventory"
 import { gcpSparklineServices } from "../model/gcp/list-model"
 import { InfraGcpSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
-import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadGcpFleet, ReadGcpResources, ReadGcpSparks } from "../../../queries/gcp-infra"
 import { type InfraWindow, ResolveInfraWindow } from "../../../queries/infra"
 import { GcpStatus } from "../../../queries/integrations"
-import { FrameFields, reloadSpin, windowArgs } from "../../infra/kit/Frame"
+import { FrameFields, FrameMessageFields, reloadSpin, windowArgs } from "../../infra/kit/Frame"
 import { valueOf } from "../../infra/kit/results"
 import { isMetricsOff, listScopeOf, pageStateOf, resourcesQueryOf, sparksWindow } from "./derive"
 
@@ -49,11 +48,7 @@ export const GcpListMessage = UiSchema.TaggedEnum({
 	SelectedResourceType: { value: Schema.String },
 	SelectedResourceProject: { value: Schema.String },
 	GotSparklineMessage: { chartId: Schema.String, message: Chart.Message },
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 })
 export type GcpListMessage = typeof GcpListMessage.Type
 

@@ -11,7 +11,6 @@ import { Number as Num, Effect, Schema, String as Str, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { InfraContainersSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
-import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import {
 	type InfraWindow,
 	ListContainerFacets,
@@ -19,7 +18,7 @@ import {
 	ReadContainersSummary,
 	ResolveInfraWindow,
 } from "../../../queries/infra"
-import { FrameFields, reloadSpin, windowArgs } from "../kit/Frame"
+import { FrameFields, FrameMessageFields, reloadSpin, windowArgs } from "../kit/Frame"
 import {
 	ContainerScope,
 	ContainerSortKey,
@@ -52,11 +51,7 @@ export const ContainersListMessage = UiSchema.TaggedEnum({
 	ClickedRetryContainers: {},
 	GotFilterSections: { message: FilterSectionsMessage },
 	ReadRememberedSections: { remembered: Schema.Record(Schema.String, Schema.Boolean) },
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 	ClickedOpenInstall: {},
 	ClosedInstall: {},
 	ClosedRailSheet: {},

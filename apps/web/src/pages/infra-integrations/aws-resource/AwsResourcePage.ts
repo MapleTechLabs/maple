@@ -20,7 +20,7 @@ import { zoomSearchPatch } from "../../../kit/chart-zoom"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraAwsResourceSearch } from "../../../route/search"
 import { platformSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
@@ -28,7 +28,6 @@ import { DetailTitle } from "../../../kit/DetailHeader"
 import { IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"
 import { MetricChartsLoading } from "../../../kit/MetricChartCards"
 import { StatRailLoading } from "../../../kit/StatRail"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import {
 	ReadAwsSeries,
 	ReadTracedServices,
@@ -40,10 +39,10 @@ import { ResolveInfraWindow } from "../../../queries/infra"
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../../infra/kit/Frame"
@@ -65,11 +64,7 @@ export const AwsResourceMessage = UiSchema.TaggedEnum({
 	ClickedRetry: {},
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 })
 export type AwsResourceMessage = typeof AwsResourceMessage.Type
 const Msg = AwsResourceMessage
@@ -169,24 +164,14 @@ export const AwsResourcePageNoDeps = AwsResourceDef.make({
 					[chartId]: Chart.update($.model.charts[chartId] ?? INIT_CHART, message),
 				},
 			}),
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshAwsInfra.make({}))
-				.run(CompleteAwsResourceReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate($.props, resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate($.props, pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			props: AwsResourceProps,
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: (search, props) => navigate(props, search),
+			reload: () => [RefreshAwsInfra.make({})],
+			completeSpin: (version) => CompleteAwsResourceReloadSpin.make({ version }),
+		}),
 	},
 	subscriptions: ($) => [
 		reportBreadcrumbs(breadcrumbsOf($.props.name)),
@@ -293,10 +278,7 @@ export const AwsResourcePageNoDeps = AwsResourceDef.make({
 							window,
 							isReloading: model.isReloading,
 							isFailed: false,
-							onReset: Msg.ClickedResetTimeRange(),
-							onReload: Msg.ClickedReload(),
-							onPick: (patch) => Msg.PickedTimeRange({ patch }),
-							onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+							messages: Msg,
 						}),
 					),
 				},
