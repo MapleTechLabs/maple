@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { deploymentLinks } from "../deployment-links"
 import { DateTime, Number as Num, Array as Arr } from "effect"
 import { DEPLOYMENTS_NOW_MS } from "../deployments-fixture"

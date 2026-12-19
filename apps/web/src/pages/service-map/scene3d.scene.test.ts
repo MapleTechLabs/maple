@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The 3D viewport drawn, as the Foldkit `scene3d` scene tests clicked it: its signs, the labels
 // waiting for the saved world, the save status, the Customize panel and the analyst's lock.
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"

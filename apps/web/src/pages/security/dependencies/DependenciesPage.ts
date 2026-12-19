@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/security/dependencies` (Effect UI), in the Security frame: lockfile scans of the connected
  * repositories, so no code-audit plan gates it. A switcher scopes it to one repository or all of them.

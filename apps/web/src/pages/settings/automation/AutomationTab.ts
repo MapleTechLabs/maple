@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Automation tab: severity escalation routing, its simulator, recent deliveries and grouping rules. */
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -28,6 +26,12 @@ import {
 	ReadEscalationDestinations,
 	ReadEscalationPolicy,
 } from "../../../queries/settings-automation"
+import {
+	ErrorNotifications,
+	type ErrorNotificationsModel,
+	errorNotificationsLayers,
+	seededErrorNotifications,
+} from "./ErrorNotifications"
 import {
 	GroupingRules,
 	type GroupingRulesModel,
@@ -291,25 +295,26 @@ const update: Update = {
 }
 
 const viewWith =
-	(rules: typeof GroupingRules): Impl["view"] =>
+	(notifications: typeof ErrorNotifications, rules: typeof GroupingRules): Impl["view"] =>
 	(h, model) =>
-		automationTabView(h, { model, props: h.props, queries: h.queries }, rules)
+		automationTabView(h, { model, props: h.props, queries: h.queries }, notifications, rules)
 
 export const AutomationTab = AutomationTabDef.make({
 	init: () => AUTOMATION_TAB_ENTRY,
 	update,
-	view: viewWith(GroupingRules),
+	view: viewWith(ErrorNotifications, GroupingRules),
 })
 
-/** The tab, and its grouping rules editor, entered with `seed` over their entry Models. */
+/** The tab, its error notifications editor and its grouping rules editor, entered with seeds over their entry Models. */
 export const seededAutomationTab = (
 	seed: Partial<AutomationTabModel>,
 	rulesSeed: Partial<GroupingRulesModel> = {},
+	notificationsSeed: Partial<ErrorNotificationsModel> = {},
 ) =>
 	AutomationTabDef.make({
 		init: () => ({ ...AUTOMATION_TAB_ENTRY, ...seed }),
 		update,
-		view: viewWith(seededGroupingRules(rulesSeed)),
+		view: viewWith(seededErrorNotifications(notificationsSeed), seededGroupingRules(rulesSeed)),
 	})
 
 export const automationTabLayers = [
@@ -319,5 +324,6 @@ export const automationTabLayers = [
 	SaveEscalationPolicy.layer,
 	EvaluateEscalationPolicy.layer,
 	RetryAutomationRead.layer,
+	...errorNotificationsLayers,
 	...groupingRulesLayers,
 ] as const

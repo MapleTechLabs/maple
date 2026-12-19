@@ -1,13 +1,14 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { HTTP_METHOD_COLORS } from "@maple/ui/lib/http"
 import { cn } from "@maple/ui/lib/utils"
-import { HTTP_METHOD_BADGE } from "./http-method-badge.helpers"
-
 // `HttpMethodBadge` (Effect UI): an HTTP method (GET, POST, ...) as a small solid chip in that
 // method's `--color-http-*` token, as `../ui/http-method-badge`.
+
+// An HTTP method (GET, POST, ...) as a small solid chip in that method's `--color-http-*` token.
+
+const HTTP_METHOD_BADGE =
+	"inline-flex shrink-0 items-center gap-0.5 rounded-sm px-1 py-0.5 text-3xs font-semibold leading-none text-on-fill"
 
 export type HttpMethodBadgeOptions<M> = Readonly<{
 	method: string

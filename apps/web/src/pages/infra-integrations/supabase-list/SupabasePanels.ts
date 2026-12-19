@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Supabase overview's bottom row (Effect UI), as `supabase/list/view-bottom`: log issues and advisors. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

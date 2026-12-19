@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Query } from "effect/ui"
 /**
  * The shell's reads as update steps (pure): when the sidebar's boot reads go out, the on-call pill's

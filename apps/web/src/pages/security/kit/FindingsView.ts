@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The findings list the run page and the Findings tab share (Effect UI), as
  * `page/security/kit/findings-view`: severity tabs, collapsible groups, one dense line per finding.

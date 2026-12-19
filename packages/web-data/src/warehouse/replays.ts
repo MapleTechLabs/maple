@@ -10,9 +10,9 @@ import {
 } from "effect"
 import { ReplaysFacetsRequest, SessionId, SessionTraceSummariesRequest, TraceId } from "@maple/domain/http"
 import { SessionTag } from "@maple/domain/query-engine"
-import { MapleInternalHttp } from "./warehouse-services"
 import { MapleApiV2Http } from "./warehouse-services"
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery, runWarehouseQueryV2 } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput, runWarehouseQueryV2 } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 import {
 	MAX_TRANSCRIPT_PAGE_SIZE,
@@ -140,28 +140,25 @@ export const getReplaysFacets = Effect.fn("SessionReplays.facets")(function* ({
 	const input = yield* decodeInput(ReplaysFacetsInput, data ?? {}, "replaysFacets")
 	const now = yield* Clock.currentTimeMillis
 	const fallback = defaultTimeRange(now)
-	const result = yield* runWarehouseQuery("replaysFacets", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.sessionReplaysInternal.facets({
-				payload: new ReplaysFacetsRequest({
-					startTime: input.startTime ?? fallback.startTime,
-					endTime: input.endTime ?? fallback.endTime,
-					serviceName: input.serviceName,
-					browser: input.browser,
-					country: input.country,
-					deviceType: input.deviceType,
-					userId: input.userId,
-					userSearch: input.userSearch,
-					groupName: input.groupName,
-					groupId: input.groupId,
-					visitorId: input.visitorId,
-					hasErrors: input.hasErrors,
-					search: input.search,
-					pagePath: input.pagePath,
-					tags: input.tags,
-				}),
-			})
+	const result = yield* runInternalHttp("replaysFacets", (client) =>
+		client.sessionReplaysInternal.facets({
+			payload: new ReplaysFacetsRequest({
+				startTime: input.startTime ?? fallback.startTime,
+				endTime: input.endTime ?? fallback.endTime,
+				serviceName: input.serviceName,
+				browser: input.browser,
+				country: input.country,
+				deviceType: input.deviceType,
+				userId: input.userId,
+				userSearch: input.userSearch,
+				groupName: input.groupName,
+				groupId: input.groupId,
+				visitorId: input.visitorId,
+				hasErrors: input.hasErrors,
+				search: input.search,
+				pagePath: input.pagePath,
+				tags: input.tags,
+			}),
 		}),
 	)
 	return {
@@ -390,16 +387,13 @@ export const getSessionTraceSummaries = Effect.fn("SessionReplays.traceSummaries
 	data: SessionTraceSummariesInput
 }) {
 	const input = yield* decodeInput(SessionTraceSummariesInput, data ?? { traceIds: [] }, "traceSummaries")
-	const result = yield* runWarehouseQuery("traceSummaries", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.sessionReplaysInternal.traceSummaries({
-				payload: new SessionTraceSummariesRequest({
-					traceIds: input.traceIds,
-					windowStart: input.windowStart,
-					windowEnd: input.windowEnd,
-				}),
-			})
+	const result = yield* runInternalHttp("traceSummaries", (client) =>
+		client.sessionReplaysInternal.traceSummaries({
+			payload: new SessionTraceSummariesRequest({
+				traceIds: input.traceIds,
+				windowStart: input.windowStart,
+				windowEnd: input.windowEnd,
+			}),
 		}),
 	)
 	return { data: result.data }

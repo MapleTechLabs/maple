@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The session page's quiet states: loading, failed, not found, and a large session's load indicator. */
 import * as Num from "effect/Number"
 import type { Html } from "effect/ui/html"

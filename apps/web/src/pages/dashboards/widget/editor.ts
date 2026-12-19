@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The open editor: the preview and the query editor, beside the settings rail. */
 import type * as Policy from "@maple/domain/policy"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"

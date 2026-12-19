@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The role editor's writes, through the internal API; each change reads the role list again. */
 import * as Policy from "@maple/domain/policy"
 import { Command } from "effect/ui"

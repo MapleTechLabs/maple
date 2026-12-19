@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The service map's reads: its window and the facets window, the environment facets, the bundle,
  * the Cloudflare and PlanetScale overlays, the two integration inventories, the selected database's

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The fleet's database table: one row per database, its stats for the window beside it. */
 import type { Html } from "effect/ui/html"
 import type { V2PlanetScaleDatabase } from "@maple/domain/http/v2"

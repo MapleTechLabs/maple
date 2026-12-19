@@ -287,6 +287,25 @@ export const HttpErrorsLive = HttpApiBuilder.group(MapleInternalApi, "errors", (
 					return yield* grouping.updateRules(tenant.orgId, tenant.userId, payload)
 				}).pipe(Effect.withSpan("HttpErrors.updateGroupingRules")),
 			)
+			.handle("getNotificationPolicy", () =>
+				Effect.gen(function* () {
+					const tenant = yield* CurrentTenant.Context
+					yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
+					return yield* policies.getNotificationPolicy(tenant.orgId)
+				}).pipe(Effect.withSpan("HttpErrors.getNotificationPolicy")),
+			)
+			.handle("upsertNotificationPolicy", ({ payload }) =>
+				Effect.gen(function* () {
+					const tenant = yield* CurrentTenant.Context
+					yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
+					return yield* policies.upsertNotificationPolicy(
+						tenant.orgId,
+						tenant.userId,
+						tenant.permissions,
+						payload,
+					)
+				}).pipe(Effect.withSpan("HttpErrors.upsertNotificationPolicy")),
+			)
 			.handle("getEscalationPolicy", () =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context

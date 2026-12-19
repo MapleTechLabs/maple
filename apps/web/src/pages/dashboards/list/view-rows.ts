@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The dashboards list's rows, section headers and loading skeleton. */
 import type { MenuEntry } from "@maple/views/kit/MenuView"
 import { Html } from "effect/ui/html"

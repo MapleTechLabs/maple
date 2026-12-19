@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The coding-agent prompt (Effect UI), as `page/kit/agent-handoff-view`: the prompt with its hand-off
  * code masked, a Copy prompt that mints the code, and the agent's progress once a run exists. The

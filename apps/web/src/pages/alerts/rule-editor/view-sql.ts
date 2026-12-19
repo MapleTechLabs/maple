@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The raw SQL rule: the SQL panel, the reducer, the sample warning, and the query time against the limit. */
 import type { AlertQueryTiming } from "@maple/domain/http"
 import { rawAlertPerformanceHints, rawAlertSampleCountWarning, rawSqlIssue } from "@maple/domain/raw-sql"

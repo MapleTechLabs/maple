@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Number as Num, DateTime } from "effect"
 import type { NativePageProps } from "../../context"
 import { TEST_NOW_MS, testContext } from "../../testing/context"

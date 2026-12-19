@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The editor's update over its real Commands: seeding, the preview's staging, Apply, and leaving.
 import type * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"

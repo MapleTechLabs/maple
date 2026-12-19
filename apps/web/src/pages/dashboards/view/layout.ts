@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The grid's layout shapes: a placed tile in grid units, and what one drop writes. */
 import { Schema } from "effect"
 

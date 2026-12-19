@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The OAuth connect popup and the ways its outcome comes back, as a service the page subscribes
  * to: the popup opened, started and watched (`page/integrations/subscription.ts`), the callback

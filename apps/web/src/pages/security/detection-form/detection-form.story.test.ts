@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit detection editor scene tests, on the Effect UI page: the session first, the form a
 // link or a template fills, the bounds, the save and its answer, the destinations and a missing detection.
 import {

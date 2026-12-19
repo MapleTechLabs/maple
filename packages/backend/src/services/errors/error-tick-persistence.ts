@@ -25,6 +25,7 @@ import type {
 	ErrorIncidentReason,
 	ErrorIssueEventId,
 	ErrorIssueId,
+	ErrorNotificationEnvironmentRoute,
 	WorkflowState,
 	IssueSeverity,
 	OrgId,
@@ -35,6 +36,14 @@ import { foldIssues } from "./issue-fold"
 import { MAX_TRACKED_VERSIONS, mergeVersions } from "./issue-versions"
 import { snoozeHolds, SYSTEM_WORKFLOW_MOVES } from "@maple/domain/error-issue-lifecycle"
 import { regressedColumns } from "./issue-reopen"
+import {
+	type ErrorEnvironmentObservation,
+	type PlannedErrorNotification,
+	filterRegressingEnvironments,
+	mergeEnvironmentObservations,
+	planOpenErrorNotifications,
+	planResolveErrorNotifications,
+} from "./error-notification-routing"
 import { Number as Num, Array as Arr, Context, Effect, Order, Schema } from "effect"
 
 export interface ErrorTickScanRow {
@@ -50,6 +59,8 @@ export interface ErrorTickScanRow {
 	readonly topFrame: string
 	/** Every distinct build the fingerprint was seen from in this window. */
 	readonly serviceVersions: ReadonlyArray<string>
+	/** Per-environment occurrence breakdown in this tick, populated when notifications may fire. */
+	readonly environmentObservations?: ReadonlyArray<ErrorEnvironmentObservation> | undefined
 	readonly count: number
 	readonly firstSeenMs: number
 	readonly lastSeenMs: number
@@ -69,6 +80,7 @@ interface NotificationPayload {
 	readonly incidentId: string
 	readonly serviceName: string
 	readonly exceptionType: string
+	readonly deploymentEnv?: string | null | undefined
 	readonly severity: "warning" | "critical"
 	readonly threshold: number
 	readonly count: number
@@ -80,6 +92,7 @@ export interface PersistErrorTickWindowInput {
 	readonly rows: ReadonlyArray<ErrorTickScanRow>
 	readonly policy: ErrorNotificationPolicyRow
 	readonly destinationIds: ReadonlyArray<AlertDestinationId>
+	readonly environmentRoutes?: ReadonlyArray<ErrorNotificationEnvironmentRoute> | undefined
 	readonly windowEndMs: number
 	readonly autoResolveMinutes: number
 	readonly claimToken: string
@@ -375,6 +388,10 @@ const mergeScanRows = (rows: ReadonlyArray<ErrorTickScanRow>): ReadonlyArray<Err
 						...row,
 						count: Num.sum(prior.count, row.count),
 						serviceVersions: mergeVersions(prior.serviceVersions, row.serviceVersions),
+						environmentObservations: mergeEnvironmentObservations(
+							prior.environmentObservations ?? [],
+							row.environmentObservations ?? [],
+						),
 						firstSeenMs: Num.ReducerMin.combine(prior.firstSeenMs, row.firstSeenMs),
 						lastSeenMs: Num.ReducerMax.combine(prior.lastSeenMs, row.lastSeenMs),
 					}
@@ -871,6 +888,7 @@ const canonicalizeScanRows = (
 									fingerprintHash: leader,
 									count: 0,
 									serviceVersions: [],
+									environmentObservations: [],
 								},
 							},
 						]
@@ -919,26 +937,35 @@ const openNotificationsEnabled = (
 	((reason === "first_seen" && policy.notifyOnFirstSeen) ||
 		(reason === "regression" && policy.notifyOnRegression))
 
-const buildNotificationRows = (input: PersistErrorTickWindowInput, payload: NotificationPayload) => {
-	const deliveryKey = `err:${input.orgId}:${payload.incidentId}:${payload.kind}`
-	return Arr.map(input.destinationIds, (destinationId) => ({
-		id: randomUUID(),
-		orgId: input.orgId,
-		destinationId,
-		deliveryKey,
-		payloadJson: payload,
-		status: "queued" as const,
-		attemptCount: 0,
-		scheduledAt: input.windowEndMs,
-		claimedAt: null,
-		claimExpiresAt: null,
-		claimedBy: null,
-		attemptedAt: null,
-		errorMessage: null,
-		createdAt: input.windowEndMs,
-		updatedAt: input.windowEndMs,
-	}))
-}
+const buildPlannedNotificationRows = (
+	input: PersistErrorTickWindowInput,
+	planned: ReadonlyArray<PlannedErrorNotification>,
+	basePayload: Omit<NotificationPayload, "deploymentEnv" | "count">,
+) =>
+	Arr.flatMap(planned, (entry) => {
+		const payload: NotificationPayload = {
+			...basePayload,
+			...(entry.deploymentEnv !== null ? { deploymentEnv: entry.deploymentEnv } : undefined),
+			count: entry.count,
+		}
+		return Arr.map(entry.destinationIds, (destinationId) => ({
+			id: randomUUID(),
+			orgId: input.orgId,
+			destinationId,
+			deliveryKey: entry.deliveryKey,
+			payloadJson: payload,
+			status: "queued" as const,
+			attemptCount: 0,
+			scheduledAt: input.windowEndMs,
+			claimedAt: null,
+			claimExpiresAt: null,
+			claimedBy: null,
+			attemptedAt: null,
+			errorMessage: null,
+			createdAt: input.windowEndMs,
+			updatedAt: input.windowEndMs,
+		}))
+	})
 
 /**
  * Reopen fixed issues as `regressed`, guarded on `done`: the scan read the state with a plain
@@ -1080,6 +1107,7 @@ export const persistErrorTickWindow = (
 									promotedRow.serviceVersions,
 									scanned.serviceVersions,
 								),
+								environmentObservations: scanned.environmentObservations,
 							}
 
 				// Still short of the promotion threshold — it stays a candidate.
@@ -1102,13 +1130,14 @@ export const persistErrorTickWindow = (
 			}
 
 			const events: Array<ErrorIssueEventInsert> = []
-			const notifications: Array<ReturnType<typeof buildNotificationRows>[number]> = []
+			const notifications: Array<ReturnType<typeof buildPlannedNotificationRows>[number]> = []
 
 			const observed: Array<{
 				readonly issueId: ErrorIssueId
 				readonly row: ErrorTickScanRow
 				readonly wasRegression: boolean
 				readonly priorSeverity: IssueSeverity | null
+				readonly priorResolvedVersions: ReadonlyArray<string>
 			}> = []
 
 			if (applicable.length > 0) {
@@ -1270,6 +1299,7 @@ export const persistErrorTickWindow = (
 						row,
 						wasRegression,
 						priorSeverity: prior?.severity ?? null,
+						priorResolvedVersions: prior?.resolvedVersionsJson ?? [],
 					})
 				}
 
@@ -1425,12 +1455,24 @@ export const persistErrorTickWindow = (
 				)
 
 				if (opened.length > 0) {
+					const openedWithEnvs = Arr.map(opened, (item) => {
+						const rawObservations = item.entry.row.environmentObservations ?? []
+						const triggeringObservations =
+							item.reason === "regression"
+								? filterRegressingEnvironments(
+										mergeEnvironmentObservations(rawObservations, []),
+										item.entry.priorResolvedVersions,
+									)
+								: mergeEnvironmentObservations(rawObservations, [])
+						return { item, triggeringObservations }
+					})
+
 					yield* Effect.forEach(
-						chunks(opened),
+						chunks(openedWithEnvs),
 						(chunk) =>
 							tx.run(
 								PG.insertInto(ErrorIncidents).values(
-									Arr.map(chunk, (item) => ({
+									Arr.map(chunk, ({ item, triggeringObservations }) => ({
 										id: item.incidentId,
 										orgId: input.orgId,
 										issueId: item.entry.issueId,
@@ -1440,6 +1482,10 @@ export const persistErrorTickWindow = (
 										lastTriggeredAt: item.entry.row.lastSeenMs,
 										resolvedAt: null,
 										occurrenceCount: item.entry.row.count,
+										deploymentEnvsJson: Arr.map(
+											triggeringObservations,
+											(obs) => obs.deploymentEnv,
+										),
 										createdAt: windowEnd,
 										updatedAt: windowEnd,
 									})),
@@ -1449,10 +1495,18 @@ export const persistErrorTickWindow = (
 					)
 					incidentsOpened = opened.length
 
-					for (const item of opened) {
+					for (const { item, triggeringObservations } of openedWithEnvs) {
 						if (openNotificationsEnabled(input.policy, item.reason, item.entry.row.count)) {
+							const planned = planOpenErrorNotifications({
+								orgId: input.orgId,
+								incidentId: item.incidentId,
+								totalCount: item.entry.row.count,
+								observations: triggeringObservations,
+								defaultDestinationIds: input.destinationIds,
+								environmentRoutes: input.environmentRoutes ?? [],
+							})
 							notifications.push(
-								...buildNotificationRows(input, {
+								...buildPlannedNotificationRows(input, planned, {
 									kind: "open",
 									issueId: item.entry.issueId,
 									incidentId: item.incidentId,
@@ -1460,7 +1514,6 @@ export const persistErrorTickWindow = (
 									exceptionType: item.entry.row.exceptionType,
 									severity: input.policy.severity,
 									threshold: input.policy.minOccurrenceCount,
-									count: item.entry.row.count,
 								}),
 							)
 						}
@@ -1545,8 +1598,16 @@ export const persistErrorTickWindow = (
 						for (const incident of resolvedIncidents) {
 							const issue = staleIssueById.get(incident.issueId)
 							if (!issue) continue
+							const planned = planResolveErrorNotifications({
+								orgId: input.orgId,
+								incidentId: incident.id,
+								totalCount: incident.occurrenceCount,
+								deploymentEnvs: incident.deploymentEnvsJson,
+								defaultDestinationIds: input.destinationIds,
+								environmentRoutes: input.environmentRoutes ?? [],
+							})
 							notifications.push(
-								...buildNotificationRows(input, {
+								...buildPlannedNotificationRows(input, planned, {
 									kind: "resolve",
 									issueId: incident.issueId,
 									incidentId: incident.id,
@@ -1554,7 +1615,6 @@ export const persistErrorTickWindow = (
 									exceptionType: issue.exceptionType,
 									severity: input.policy.severity,
 									threshold: input.policy.minOccurrenceCount,
-									count: incident.occurrenceCount,
 								}),
 							)
 						}

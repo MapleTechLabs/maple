@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Keys tab: the filterable key list, the phones' keys, the API reference and the dialogs. */
 import type { Html } from "effect/ui/html"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"

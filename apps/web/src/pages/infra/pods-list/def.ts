@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The pods list's component definition: props, Model, messages and the reads. */
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -16,7 +14,6 @@ import { AsyncResult } from "effect/reactivity"
 import { bucketSecondsForRange } from "../kit/constants"
 import { InfraKubernetesPodsSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
-import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { type InfraWindow, ResolveInfraWindow } from "../../../queries/infra"
 import {
@@ -30,7 +27,7 @@ import {
 	ReadPodsSummary,
 	ReadPodSummary,
 } from "../../../queries/kubernetes"
-import { FrameFields, reloadSpin, windowArgs } from "../kit/Frame"
+import { FrameFields, FrameMessageFields, reloadSpin, windowArgs } from "../kit/Frame"
 import { valueOf } from "../kit/results"
 import {
 	Facet,
@@ -71,11 +68,7 @@ export const PodsListMessage = UiSchema.TaggedEnum({
 	GotChartMessage: { metric: PodMetric, message: Chart.Message },
 	GotFilterSections: { message: FilterSectionsMessage },
 	ReadRememberedSections: { remembered: Schema.Record(Schema.String, Schema.Boolean) },
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 	ClickedOpenInstall: {},
 	ClosedInstall: {},
 	ClosedRailSheet: {},

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The integrations hub's reads as queries keyed by org: one per provider status (the reads the
  * Foldkit hub keeps in `Statuses`), the clock, the billing customer and the `dataSources` flag.

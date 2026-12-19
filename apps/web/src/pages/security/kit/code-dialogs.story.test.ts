@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Spend & models and Add target tests, on the Effect UI dialogs: what each form sends,
 // what it refuses before sending, and where a server refusal is reported.
 import {

@@ -262,12 +262,19 @@ export const ErrorNotificationPolicyDestination = Schema.Struct({
 	enabled: Schema.Boolean,
 })
 
+export const ErrorNotificationPolicyEnvironmentRouteOutput = Schema.Struct({
+	environments: Schema.Array(Schema.String),
+	destinationIds: Schema.Array(Schema.String),
+	destinations: Schema.Array(ErrorNotificationPolicyDestination),
+})
+
 export const ErrorNotificationPolicyOutput = Schema.Struct({
 	enabled: Schema.Boolean,
 	destinationIds: Schema.Array(Schema.String),
 	/** Set when the destination names could not be read; ids are still exact. */
 	destinationNamesUnavailable: Schema.optionalKey(Schema.Boolean),
 	destinations: Schema.Array(ErrorNotificationPolicyDestination),
+	environmentRoutes: Schema.Array(ErrorNotificationPolicyEnvironmentRouteOutput),
 	notifyOnFirstSeen: Schema.Boolean,
 	notifyOnRegression: Schema.Boolean,
 	notifyOnResolve: Schema.Boolean,

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { SourcePublicId, type V2Source, V2SourceUsageSummary } from "@maple/domain/http/v2"
 import { Component } from "effect/ui"
 import { Locator } from "effect/ui/testing"

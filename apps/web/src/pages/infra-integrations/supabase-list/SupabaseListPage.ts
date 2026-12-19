@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/supabase`: the organization's projects, or the connect on-ramp while none is connected. */
 import { Component, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -23,14 +21,13 @@ import type { SupabaseFleetInsights, SupabaseProjectRow } from "../model/supabas
 import { MANAGE_HREF } from "../model/supabase/panel"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraSupabaseSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { PageHeroParts } from "../../../kit/InfraDetailParts"
 import { IntegrationNotConnected } from "../../../kit/IntegrationEmpty"
 import { ListToolbar, ToolbarCount, ToolbarStat } from "../../../kit/ListToolbar"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { ResolveInfraWindow } from "../../../queries/infra"
 import { SupabaseStatus } from "../../../queries/integrations"
 import {
@@ -45,10 +42,10 @@ import {
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../../infra/kit/Frame"
@@ -72,11 +69,7 @@ export const SupabaseListMessage = UiSchema.TaggedEnum({
 	ClickedRetryStatus: {},
 	ClickedRetryIssues: {},
 	ClickedRetryInsights: {},
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 })
 type Msg = typeof SupabaseListMessage.Type
 
@@ -327,24 +320,13 @@ export const SupabaseListPageNoDeps = SupabaseListDef.make({
 		ClickedRetryIssues: ($) => $.run(RetrySupabaseIssues.make({})),
 		ClickedRetryInsights: ($) => $.run(RetrySupabaseInsights.make({})),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshSupabase.make({}))
-				.run(CompleteSupabaseReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate(resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate(pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			message: SupabaseListMessage,
+			defaultPreset: DEFAULT_PRESET,
+			navigate,
+			reload: () => [RefreshSupabase.make({})],
+			completeSpin: (version) => CompleteSupabaseReloadSpin.make({ version }),
+		}),
 	},
 	subscriptions: ($) => [
 		reportSource({ _tag: "Platform", platform: "supabase" }),
@@ -380,11 +362,7 @@ export const SupabaseListPageNoDeps = SupabaseListDef.make({
 						window: windowOf(queries.window),
 						isReloading: model.isReloading,
 						isFailed: false,
-						onReset: SupabaseListMessage.ClickedResetTimeRange(),
-						onReload: SupabaseListMessage.ClickedReload(),
-						onPick: (patch) => SupabaseListMessage.PickedTimeRange({ patch }),
-						onReject: (maxRangeSeconds) =>
-							SupabaseListMessage.RejectedTimeRange({ maxRangeSeconds }),
+						messages: SupabaseListMessage,
 					}),
 				),
 			},

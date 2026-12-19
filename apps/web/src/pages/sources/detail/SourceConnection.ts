@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * An integration source's integration (Effect UI), as `page/integrations/embed` drew it: `card` is
  * the Connection tab (the provider's card, focused on what the source stands for), `actions` the

@@ -59,6 +59,7 @@ import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepos
 import { resolvedByHandle } from "./findings"
 import { isTrustedAuthorAssociation, PrReviewService } from "./PrReviewService"
 import { makeRepoUpstream } from "./repo-upstream"
+import { makeReviewRefresh } from "./review-refresh"
 import { sanitizePrMarkdown } from "./sanitize-markdown"
 
 const internalServiceUserId = Schema.decodeSync(UserId)("internal-service")
@@ -296,7 +297,9 @@ export class PrReviewConversationService extends Context.Service<
 			skipReason: reason,
 		})
 
-		const { upstreamFor, pushAccess, canPush } = yield* makeRepoUpstream
+		const upstream = yield* makeRepoUpstream
+		const { upstreamFor, pushAccess, canPush } = upstream
+		const { refreshSummary } = makeReviewRefresh(dbExecute, repositories, upstream)
 
 		const updateReply = (
 			orgId: OrgId,
@@ -1025,12 +1028,23 @@ export class PrReviewConversationService extends Context.Service<
 				error: Option.isNone(url) ? "the answer could not be posted" : null,
 				updatedAt: nowMs,
 			})
+			// Refresh the published summary comment and check run when findings were settled on the
+			// same head (best-effort, after the reply is marked completed so a refresh failure or
+			// interrupt never marks a posted reply failed).
+			const refreshed =
+				Option.isSome(url) &&
+				Num.sum(settled.dismissed, settled.resolved) > 0 &&
+				fix.commitSha === null &&
+				row.headSha !== null
+					? yield* refreshSummary(orgId, row.repositoryId, row.number, row.headSha)
+					: false
 			yield* Effect.annotateCurrentSpan({
 				"maple.pr_reply.id": replyId,
 				"maple.pr_reply.dismissed": Option.isSome(url) ? settled.dismissed : 0,
 				"maple.pr_reply.resolved": Option.isSome(url) ? settled.resolved : 0,
 				"maple.pr_reply.posted": Option.isSome(url),
 				"maple.pr_reply.committed": fix.commitSha !== null,
+				"maple.pr_reply.summary_refreshed": refreshed,
 			})
 			return Option.isSome(url) ? "Reply posted." : "The reply could not be posted."
 		})

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { GcpInfraNotice } from "../model/gcp/tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { GcpMessage } from "../gcp-kit/GcpMessage"

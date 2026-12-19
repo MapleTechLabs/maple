@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Lab mounts: `nativeLab` mounts one Effect UI component (its fixture Layers already
  * provided) on the lab's page, and `labShellPage` turns a component into a page `nativeShellLab` draws

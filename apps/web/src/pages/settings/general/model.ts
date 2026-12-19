@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The General tab's props, Model, messages and the reads its view and update share. */
 import * as Policy from "@maple/domain/policy"
 import { UiSchema } from "effect/ui"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/security/code/runs/$runId` (Effect UI): one audit run, live while it is in progress. */
 import type { SecurityAuditEvent, SecurityAuditRunDetail, SecurityAuditTarget } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

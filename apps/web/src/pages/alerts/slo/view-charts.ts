@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The SLO's figures and its two charts: budget left and SLI, hour by hour. */
 import type * as Policy from "@maple/domain/policy"
 import type { V2SloHistory, V2SloStatus } from "@maple/domain/http/v2"

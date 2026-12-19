@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Muted buttons that sit inside text: a dotted "details" link and a monospace token chip. */
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"

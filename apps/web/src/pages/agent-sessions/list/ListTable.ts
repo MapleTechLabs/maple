@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The sessions table (Effect UI): sortable heads, the virtual window's rows, and the Mounts that
  *  report its paint, its window, its row clicks and the end of the list. */
 import { Mount, type View } from "effect/ui"

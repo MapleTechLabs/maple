@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Security audit log's reads: every platform's events a page at a time, and which platforms feed it. */
 import { AuditTrailListResponse, AuditTrailSourcesResponse } from "@maple/domain/http"
 import { Query } from "effect/ui"

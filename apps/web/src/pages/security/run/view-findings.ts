@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * What the run reported (Effect UI), as `page/security/run/view-findings`: severity tabs over
  * severity groups, each finding opening in a side sheet; and the report sheet.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Prometheus and WarpStream's card on `/integrations?integration=<id>`, as `page/integrations`'
  * scrape-target module: the target list (re-read every 30 s), a selected target's checks (every

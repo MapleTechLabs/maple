@@ -1,21 +1,17 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { triggerIdOf } from "./combobox-picker.helpers"
 import { Button } from "./Button"
 import type { ComboboxViewParts } from "./Combobox"
 import { ComboboxChipsInput, ComboboxListPopup } from "./ComboboxView"
 import { Icon } from "./Icon"
 import { isPopupMounted, isPopupOpen } from "./presence"
 import { tooltipTrigger } from "./TooltipTrigger"
-
 // `ComboboxPicker` (Effect UI), drawn as `../ui/combobox-picker` draws it: a button showing the
 // current pick that opens a searchable list, the search input on top. Its `Combobox` takes
 // `isUnfiltered: true` and the caller matches `items` to the search (`ChangedInput`) itself.
 
-export { triggerIdOf } from "./combobox-picker.helpers"
+export const triggerIdOf = (id: string): string => `${id}-trigger`
 
 export type ComboboxPickerInputs<M> = Readonly<{
 	/** The list for the current search, in order. */

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/dashboards/$id`: one board, its toolbar, its grid of tiles, groups, and the dialogs around it. */
 import { SnapshotBanner } from "../kit/SnapshotBanner"
 import { containerKeyFor, type DashboardDocument, ROOT_CONTAINER_KEY } from "@maple/domain/http"

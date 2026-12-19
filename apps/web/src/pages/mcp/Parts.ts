@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What every MCP page draws around its body: the time controls, the loading block, the charts gate. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

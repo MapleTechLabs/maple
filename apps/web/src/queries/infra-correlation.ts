@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The infra correlation panel's reads: its window around the record, and each chart's series
  * through the app's query cache, so a reopened panel reuses them.

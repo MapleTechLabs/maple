@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Connect panel's behaviour, ported from `shell/connect-panel.scene.test.ts`: the reads an opening
 // sends, the live pill, the member and no-keys cases, the 15 s poll and the MCP card. The Foldkit test's
 // cross-opening cases (late keys, a mint or overview answer from an earlier opening, another org's answer)

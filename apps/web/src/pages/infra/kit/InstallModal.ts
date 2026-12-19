@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The collector install dialog (Effect UI), as `page/infra/kit/install-modal`: Kubernetes, Docker and
  * Host snippets carrying the org's private ingest key, masked until revealed. The parent owns `open`

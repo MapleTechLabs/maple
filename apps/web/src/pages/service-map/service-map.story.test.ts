@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // `/service-map`, as the Foldkit `service-map` scene tests drove it: its reads, the environment
 // default, Reload, the map's focus and the URL, the view switch.
 import { Command, Component } from "effect/ui"

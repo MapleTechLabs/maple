@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The transcript's row frame: nesting lanes, the speaker slot, the body column, clocks and asides. */
 import { HStack } from "@maple/views/kit/Stack"
 import * as Num from "effect/Number"

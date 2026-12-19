@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // A first visit holds the route behind the plan check's splash until the customer read returns; the
 // route's page preload runs meanwhile, so the page mounts onto cached reads.
 import { OrgId } from "@maple/domain"

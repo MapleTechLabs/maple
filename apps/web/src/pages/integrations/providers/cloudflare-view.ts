@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Cloudflare's card as `view-cloudflare` and `view-cloudflare-connected`: the status read's states,
  * the way back for a removed grant, and the connected board (accounts, stats, zones, Workers,

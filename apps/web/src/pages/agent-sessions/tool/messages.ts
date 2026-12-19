@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Tool page's and its error modal's props, Models and messages. */
 import { UiSchema } from "effect/ui"
 import { AiToolErrorSampleCursor } from "@maple/domain/http"

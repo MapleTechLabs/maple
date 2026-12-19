@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // With a session (Clerk), connecting a source follows the session's `sources:manage`.
 import * as Policy from "@maple/domain/policy"
 import { HtmlLocator } from "effect/ui/html/testing"

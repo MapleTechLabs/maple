@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Findings tab (Effect UI), as `page/security/tabs/view-findings`: status tabs, a filter
  * toolbar, then one dense line per finding under collapsible severity groups.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The editor's not-found state, the where lookups' first focus, and the Builder / Raw SQL round trip.
 import { Component } from "effect/ui"
 import { HtmlScene } from "effect/ui/html/testing"

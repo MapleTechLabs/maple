@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Analytics tab's headline and secondary stat rails (Effect UI). */
 import type { CodeReviewTotals } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"

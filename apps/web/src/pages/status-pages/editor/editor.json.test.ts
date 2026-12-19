@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The JSON editor under Advanced, as the Foldkit editor's scene tests drove it. The re-reads after
 // an apply are the write's `invalidates`; a superseded read never reaches the page (the query cache
 // keeps only the newest answer).

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/infra/kubernetes/services[/$serviceName]`: the service lens (Effect UI). One instance spans both
  * routes, so picking a service keeps the rail; the pick arrives as props.
@@ -9,18 +7,17 @@ import { Html } from "effect/ui/html"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
-import { Number as Num, Schema } from "effect"
+import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { kubernetesBreadcrumbs } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraKubernetesServiceSearch } from "../../../route/search"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs, reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
 import { DetailTitle } from "../../../kit/DetailHeader"
 import { KubernetesViewTabs } from "../../../kit/InfraListParts"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { FILTER_RAIL } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
@@ -36,10 +33,10 @@ import {
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../kit/Frame"
@@ -65,11 +62,7 @@ export const ServiceLensMessage = UiSchema.TaggedEnum({
 	ClickedRetryPods: {},
 	GotChartMessage: { id: Schema.String, message: Chart.Message },
 	GotLinkedCursor: { message: LinkedCursorMessage },
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 	ClosedRailSheet: {},
 })
 const Msg = ServiceLensMessage
@@ -205,24 +198,14 @@ export const ServiceLensPageNoDeps = ServiceLensDef.make({
 		},
 		GotLinkedCursor: ($) => $.model,
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshInfra.make({}))
-				.run(CompleteLensReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate($.props, resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate($.props, pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			props: ServiceLensProps,
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: (search, props) => navigate(props, search),
+			reload: () => [RefreshInfra.make({})],
+			completeSpin: (version) => CompleteLensReloadSpin.make({ version }),
+		}),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
 	subscriptions: ($) => [
@@ -260,10 +243,7 @@ export const ServiceLensPageNoDeps = ServiceLensDef.make({
 						window,
 						isReloading: model.isReloading,
 						isFailed: false,
-						onReset: Msg.ClickedResetTimeRange(),
-						onReload: Msg.ClickedReload(),
-						onPick: (patch) => Msg.PickedTimeRange({ patch }),
-						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+						messages: Msg,
 					}),
 					tabs: KubernetesViewTabs(h, "services", search),
 					filtersLabel: "Services",

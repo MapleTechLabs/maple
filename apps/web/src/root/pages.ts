@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Pages in the native root: every registered page is a keyed child of the root, wrapped in a small
  * host whose `Component.provide` gives that instance its `Outbox` and `Inbox` over the root's one

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // `/sources/new` in onboarding's drawer (`host: "drawer"`), ported from the Foldkit scene test
 // `page/onboarding/quick-start-drawer`: the flow's side of it (its reads, the push form, a create, its
 // token, Done, a failed create, an OAuth return). What quick start does with its events is

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The session page's steps for captured bodies and the span popover: copies, disclosures, clamps, the panel. */
 import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import { disclosed } from "./Bodies"

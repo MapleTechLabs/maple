@@ -1,9 +1,6 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { SidePanelSize } from "./sheet.helpers"
 import {
 	sheetBackdropStyles,
 	sheetCloseStyles,
@@ -30,12 +27,17 @@ import {
 import { FormDialogForm } from "./FormDialog"
 import { Icon } from "./Icon"
 import { styleText } from "./style-text"
-
 // Side sheets (Effect UI), as `../ui/sheet`: the left nav sheet, drawn open by its caller, and the
 // right `SidePanelSheet` over the Dialog, sized by content. A sheet whose open state is in the URL
 // passes that as `open` and clears it on `onClose`: no step helpers are needed.
 
-export type { SidePanelSize } from "./sheet.helpers"
+// SIDE PANEL SHEET
+
+/**
+ * How wide a side panel is, by what it holds: `compact` (28rem) a short form of a few fields,
+ * `form` (42rem) a full create or edit form, `wide` (48rem) reading content.
+ */
+export type SidePanelSize = "compact" | "form" | "wide"
 
 export type SheetOptions<M> = Readonly<{
 	id: string

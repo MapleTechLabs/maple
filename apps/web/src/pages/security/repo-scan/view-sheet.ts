@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The finding's sheet (Effect UI): what was found, where, and its triage. A secret's value is never
  * shown: the scanner redacts it and the server never stores it.

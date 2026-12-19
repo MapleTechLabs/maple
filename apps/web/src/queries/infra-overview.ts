@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The infra overview's reads: the presence probe over its window (the sidebar's cache entry when the
  * windows match) and one summary read per source. Each carries `InfraTag`, so Reload refetches them.
@@ -16,6 +14,7 @@ import { getServiceMapPlanetScale } from "@maple/web-data/warehouse/service-map"
 import { getSupabaseProjects } from "@maple/web-data/warehouse/supabase-infra"
 import { getVercelProjects } from "@maple/web-data/warehouse/vercel-infra"
 import { Array as Arr, Effect, Option, Schema } from "effect"
+import { WindowFields } from "./warehouse"
 import { loadInfraPresence } from "../data/infra-surfaces"
 import { IntegrationStatuses } from "../data/integration-statuses"
 import type { TimeWindow } from "../data/time-range"
@@ -36,7 +35,6 @@ import {
 } from "../pages/infra/overview/summaries"
 import { InfraTag } from "./infra"
 
-const WindowFields = { orgId: Schema.String, startTime: Schema.String, endTime: Schema.String }
 
 /** The probe for the page's window; a new window keeps showing the last answer while it reads. */
 export class ReadInfraPresence extends Query.Service<ReadInfraPresence>()("maple/ReadInfraPresence", {

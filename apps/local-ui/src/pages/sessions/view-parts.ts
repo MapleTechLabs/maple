@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** One session's card in the Local list, and the list's filter rail. */
 import type { Html } from "effect/ui/html"
 import { getServiceColor } from "@maple/ui/lib/colors"

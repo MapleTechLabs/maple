@@ -47,9 +47,9 @@ import {
 	type ToolSeriesPoint,
 	type ToolTotals,
 } from "../lib/tool-analytics"
-import { MapleInternalHttp } from "./warehouse-services"
 
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 /**
  * The page's selection, as every endpoint takes it.
@@ -143,18 +143,15 @@ export const getAiToolSeries = Effect.fn("AiSessionTools.series")(function* ({
 	data: AiToolSeriesInput
 }) {
 	const input = yield* decodeInput(AiToolSeriesInput, data, "aiToolSeries")
-	const result = yield* runWarehouseQuery("aiToolSeries", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.aiSessionsInternal.toolsSeries({
-				payload: new AiToolsSeriesRequest({
-					startTime: input.startTime,
-					endTime: input.endTime,
-					bucketSeconds: input.bucketSeconds,
-					...(input.split !== undefined && { split: input.split }),
-					...selectionFields(input),
-				}),
-			})
+	const result = yield* runInternalHttp("aiToolSeries", (client) =>
+		client.aiSessionsInternal.toolsSeries({
+			payload: new AiToolsSeriesRequest({
+				startTime: input.startTime,
+				endTime: input.endTime,
+				bucketSeconds: input.bucketSeconds,
+				...(input.split !== undefined && { split: input.split }),
+				...selectionFields(input),
+			}),
 		}),
 	)
 	return { data: mapToolSeries(result), seriesKind: result.seriesKind }
@@ -179,17 +176,14 @@ export const getAiToolTotals = Effect.fn("AiSessionTools.totals")(function* ({
 	data: AiToolTotalsInput
 }) {
 	const input = yield* decodeInput(AiToolTotalsInput, data, "aiToolTotals")
-	const result = yield* runWarehouseQuery("aiToolTotals", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.aiSessionsInternal.toolsTotals({
-				payload: new AiToolsTotalsRequest({
-					startTime: input.startTime,
-					endTime: input.endTime,
-					...(input.periods !== undefined && { periods: input.periods }),
-					...selectionFields(input),
-				}),
-			})
+	const result = yield* runInternalHttp("aiToolTotals", (client) =>
+		client.aiSessionsInternal.toolsTotals({
+			payload: new AiToolsTotalsRequest({
+				startTime: input.startTime,
+				endTime: input.endTime,
+				...(input.periods !== undefined && { periods: input.periods }),
+				...selectionFields(input),
+			}),
 		}),
 	)
 	return {
@@ -222,16 +216,13 @@ export const getAiToolBreakdowns = Effect.fn("AiSessionTools.breakdowns")(functi
 	data: AiToolsSelection
 }) {
 	const input = yield* decodeInput(AiToolsSelection, data, "aiToolBreakdowns")
-	const result = yield* runWarehouseQuery("aiToolBreakdowns", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.aiSessionsInternal.toolsBreakdowns({
-				payload: new AiToolsBreakdownsRequest({
-					startTime: input.startTime,
-					endTime: input.endTime,
-					...selectionFields(input),
-				}),
-			})
+	const result = yield* runInternalHttp("aiToolBreakdowns", (client) =>
+		client.aiSessionsInternal.toolsBreakdowns({
+			payload: new AiToolsBreakdownsRequest({
+				startTime: input.startTime,
+				endTime: input.endTime,
+				...selectionFields(input),
+			}),
 		}),
 	)
 	return { tools: mapToolBreakdown(result.tools) }
@@ -331,19 +322,16 @@ export const getAiToolErrors = Effect.fn("AiSessionTools.errors")(function* ({
 	data: AiToolErrorsInput
 }) {
 	const input = yield* decodeInput(AiToolErrorsInput, data, "aiToolsErrors")
-	const result = yield* runWarehouseQuery("aiToolsErrors", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.aiSessionsInternal.toolErrors({
-				payload: new AiToolErrorsRequest({
-					startTime: input.startTime,
-					endTime: input.endTime,
-					bucketSeconds: input.bucketSeconds,
-					...selectionFields(input),
-					tool: input.tool,
-					...(input.limit !== undefined && { limit: input.limit }),
-				}),
-			})
+	const result = yield* runInternalHttp("aiToolsErrors", (client) =>
+		client.aiSessionsInternal.toolErrors({
+			payload: new AiToolErrorsRequest({
+				startTime: input.startTime,
+				endTime: input.endTime,
+				bucketSeconds: input.bucketSeconds,
+				...selectionFields(input),
+				tool: input.tool,
+				...(input.limit !== undefined && { limit: input.limit }),
+			}),
 		}),
 	)
 	return { data: mapToolErrors(result.data) }
@@ -357,18 +345,15 @@ export const getAiToolErrorDetail = Effect.fn("AiSessionTools.errorDetail")(func
 	data: AiToolErrorDetailInput
 }) {
 	const input = yield* decodeInput(AiToolErrorDetailInput, data, "aiToolsErrorDetail")
-	const result = yield* runWarehouseQuery("aiToolsErrorDetail", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.aiSessionsInternal.toolErrorDetail({
-				payload: new AiToolErrorDetailRequest({
-					startTime: input.startTime,
-					endTime: input.endTime,
-					...selectionFields(input),
-					tool: input.tool,
-					fingerprint: input.fingerprint,
-				}),
-			})
+	const result = yield* runInternalHttp("aiToolsErrorDetail", (client) =>
+		client.aiSessionsInternal.toolErrorDetail({
+			payload: new AiToolErrorDetailRequest({
+				startTime: input.startTime,
+				endTime: input.endTime,
+				...selectionFields(input),
+				tool: input.tool,
+				fingerprint: input.fingerprint,
+			}),
 		}),
 	)
 	return {
@@ -385,21 +370,18 @@ export const getAiToolErrorSamples = Effect.fn("AiSessionTools.errorSamples")(fu
 	data: AiToolErrorSamplesInput
 }) {
 	const input = yield* decodeInput(AiToolErrorSamplesInput, data, "aiToolsErrorSamples")
-	const result = yield* runWarehouseQuery("aiToolsErrorSamples", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.aiSessionsInternal.toolErrorSamples({
-				payload: new AiToolErrorSamplesRequest({
-					startTime: input.startTime,
-					endTime: input.endTime,
-					...selectionFields(input),
-					tool: input.tool,
-					fingerprint: input.fingerprint,
-					...(input.session !== undefined && { session: input.session }),
-					...(input.variant !== undefined && { variant: input.variant }),
-					...(input.before !== undefined && { before: input.before }),
-				}),
-			})
+	const result = yield* runInternalHttp("aiToolsErrorSamples", (client) =>
+		client.aiSessionsInternal.toolErrorSamples({
+			payload: new AiToolErrorSamplesRequest({
+				startTime: input.startTime,
+				endTime: input.endTime,
+				...selectionFields(input),
+				tool: input.tool,
+				fingerprint: input.fingerprint,
+				...(input.session !== undefined && { session: input.session }),
+				...(input.variant !== undefined && { variant: input.variant }),
+				...(input.before !== undefined && { before: input.before }),
+			}),
 		}),
 	)
 	return { occurrences: mapOccurrences(result.occurrences), nextCursor: result.nextCursor }

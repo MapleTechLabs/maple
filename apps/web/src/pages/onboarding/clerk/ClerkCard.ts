@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Clerk's prebuilt cards in the account layout: `/sign-up` and a pending session's task on `/sign-in`.
  * Not mounted yet: the Foldkit root draws these screens outside the shell until the root swap, which

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Events tab: every event name in the window, and the way into a funnel or paths from one. */
 import { formatNumber, pluralize } from "@maple/ui/lib/format"
 import { Button } from "@maple/views/kit/Button"

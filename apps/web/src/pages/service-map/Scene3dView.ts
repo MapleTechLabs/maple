@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { encodeJson } from "@maple/views/data/request-key"
 import { FlightView } from "./FlightView"
 import { liveTopology } from "./model/three/live-topology"

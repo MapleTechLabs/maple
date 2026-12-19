@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Cost page's breakdown table (a row's name drills into it) and its service links panel. */
 import type { CostLinkMatch } from "@maple/domain/cost"
 import type {

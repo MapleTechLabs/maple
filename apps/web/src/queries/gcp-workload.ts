@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One Google Cloud workload's reads: its series, the service overview its trace gap reads, and a
  * Cloud SQL instance's statements, trace side and a statement's slowest spans. Reload invalidates

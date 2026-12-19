@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The rule templates picker and what each tile asks for.
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Components under Settings > Monitors: their order, grips and rows, as the Foldkit scene tests drove them.
 import { Component } from "effect/ui"
 import { Locator } from "effect/ui/testing"

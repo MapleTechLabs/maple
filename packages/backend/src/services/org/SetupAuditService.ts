@@ -224,7 +224,7 @@ const make: Effect.Effect<SetupAuditServiceApi, never, SetupAuditServiceRequirem
 							),
 							db.run(
 								PG.from(ErrorNotificationPolicies)
-									.select("enabled", "destinationIdsJson")
+									.select("enabled", "destinationIdsJson", "environmentRoutesJson")
 									.where(($) => [$.orgId.eq(orgId)])
 									.limit(1),
 							),
@@ -366,7 +366,13 @@ const make: Effect.Effect<SetupAuditServiceApi, never, SetupAuditServiceRequirem
 					rows.notificationPolicy[0] !== undefined
 						? {
 								enabled: rows.notificationPolicy[0].enabled,
-								destinationIds: rows.notificationPolicy[0].destinationIdsJson ?? [],
+								destinationIds: Arr.dedupe([
+									...(rows.notificationPolicy[0].destinationIdsJson ?? []),
+									...Arr.flatMap(
+										rows.notificationPolicy[0].environmentRoutesJson ?? [],
+										(route) => route.destinationIds,
+									),
+								]),
 							}
 						: null,
 				anomalyDetector:

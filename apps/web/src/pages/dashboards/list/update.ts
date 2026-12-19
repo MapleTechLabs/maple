@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The dashboards list's update: the URL owns search, tags, scope and sort; writes go through Commands. */
 import { HtmlCommand } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"

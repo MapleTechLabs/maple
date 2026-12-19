@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Pure readings of All findings (Effect UI), as `page/security/findings/derive`: the URL's filters
  * as a request, the page's state, and the words and links each row shows.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit run scene tests, on the Effect UI page: what the run reported, how it ran, cancel,
 // the event log's paging and gap filling, and the reads a finished run takes once more.
 import type { SecurityAuditEvent } from "@maple/domain/http"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The uptime monitor page's header: its actions, the outage callout and the figures rail. */
 import { UPTIME_CERTIFICATE_GROUP_KEY } from "@maple/domain/uptime"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"

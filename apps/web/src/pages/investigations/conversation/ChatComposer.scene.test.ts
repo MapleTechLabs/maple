@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 // The chat composer keeps its own draft: typing stays inside it, Enter hands the text up once.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The add-to-dashboard dialog (Effect UI), as `page/metrics/detail/add-to-dashboard`'s view. */
 import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"

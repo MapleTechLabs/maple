@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/kubernetes/nodes/$nodeName`: one node's capacity, metric strips and pods (Effect UI). */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -7,7 +5,7 @@ import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
-import { Number as Num, Array as Arr, Option, Predicate, Schema } from "effect"
+import { Array as Arr, Option, Predicate, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { bucketSecondsForRange } from "../kit/constants"
 import { zoomSearchPatch } from "../../../kit/chart-zoom"
@@ -15,12 +13,11 @@ import { kubernetesBreadcrumbs } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraKubernetesNodeSearch } from "../../../route/search"
 import { idSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadInstallIngestKey, RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
 import { ListInfraPods, NodeMetric, ReadNodeSeries, ReadNodeSummary } from "../../../queries/kubernetes"
@@ -29,10 +26,10 @@ import { InstallModal } from "../kit/InstallModal"
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../kit/Frame"
@@ -49,11 +46,7 @@ export const NodeDetailMessage = UiSchema.TaggedEnum({
 	ClosedInstall: {},
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { metric: NodeMetric, message: Chart.Message },
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 })
 const Msg = NodeDetailMessage
 
@@ -198,26 +191,14 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 				},
 			}),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshInfra.make({}))
-				.run(CompleteNodeReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) =>
-			$.run(navigate($.props.nodeName, resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) =>
-			$.run(navigate($.props.nodeName, pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			props: NodeDetailProps,
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: (search, props) => navigate(props.nodeName, search),
+			reload: () => [RefreshInfra.make({})],
+			completeSpin: (version) => CompleteNodeReloadSpin.make({ version }),
+		}),
 	},
 	subscriptions: ($) => [
 		reportBreadcrumbs(kubernetesBreadcrumbs("nodes", $.props.search, [{ label: $.props.nodeName }])),
@@ -269,10 +250,7 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 						window,
 						isReloading: model.isReloading,
 						isFailed: false,
-						onReset: Msg.ClickedResetTimeRange(),
-						onReload: Msg.ClickedReload(),
-						onPick: (patch) => Msg.PickedTimeRange({ patch }),
-						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+						messages: Msg,
 					}),
 					rightPanel: RightPanel(h, {
 						nodeName: props.nodeName,

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { facetsArgs, listArgs, volumeArgs } from "@maple/views/logs/explorer/input"
 import { logsQueryOf, modeOf } from "@maple/views/logs/explorer/query"
 import { ReadLogFacets, ReadLogSourceFeatures, ReadLogVolume, SearchLogs } from "@maple/views/logs/queries"

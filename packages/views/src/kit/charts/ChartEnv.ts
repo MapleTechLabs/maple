@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Command, Mount } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { ChartRuntimeLoadError, ChartRuntimeMessage } from "../../charts/chart-runtime"

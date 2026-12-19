@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The thresholds: a colour, a value and a remove button per line, then "+ Add threshold". */
 import { Button } from "@maple/views/kit/Button"
 import { ColorPicker } from "@maple/views/kit/ColorPicker"

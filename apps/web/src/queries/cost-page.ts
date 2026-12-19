@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/cost`'s reads: the org's sources, the window, its totals, daily series, breakdown and the rail's
  * facets, the service links, and what the add-source steps read of each connection.

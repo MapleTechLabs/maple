@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/investigations`: the org's investigations, the investigate bar and the first-run hero. */
 import * as Policy from "@maple/domain/policy"
 import { Component, Mount, Subscription } from "effect/ui"

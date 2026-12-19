@@ -1,14 +1,7 @@
 import { Clock, Effect, Schema, Array as Arr } from "effect"
 import { RailwayInfraServicesRequest, RailwayInfraServiceTimeseriesRequest } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
-import {
-	InfraWindowInput,
-	decodeInput,
-	resolveInfraWindow,
-	runWarehouseQuery,
-	wireNumber,
-	wireString,
-} from "./effect-utils"
+import { InfraWindowInput, decodeInput, resolveInfraWindow, wireNumber, wireString } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 /** /infra/railway data access over the `railway.*` gauges the Railway poller ingests. */
 
@@ -63,12 +56,9 @@ export const getRailwayServices = Effect.fn("QueryEngine.getRailwayServices")(fu
 	const input = yield* decodeInput(InfraWindowInput, data, "getRailwayServices")
 	const now = yield* Clock.currentTimeMillis
 	const range = resolveInfraWindow(input, now)
-	const result = yield* runWarehouseQuery("railwayInfraServices", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.railwayInfraServices({
-				payload: new RailwayInfraServicesRequest(range),
-			})
+	const result = yield* runInternalHttp("railwayInfraServices", (client) =>
+		client.queryEngine.railwayInfraServices({
+			payload: new RailwayInfraServicesRequest(range),
 		}),
 	)
 	return {
@@ -98,17 +88,14 @@ export const getRailwayServiceTimeseries = Effect.fn("QueryEngine.getRailwayServ
 	const input = yield* decodeInput(TimeseriesInputSchema, data, "getRailwayServiceTimeseries")
 	const now = yield* Clock.currentTimeMillis
 	const range = resolveInfraWindow(input, now)
-	const result = yield* runWarehouseQuery("railwayInfraServiceTimeseries", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.railwayInfraServiceTimeseries({
-				payload: new RailwayInfraServiceTimeseriesRequest({
-					...range,
-					bucketSeconds: input.bucketSeconds,
-					environmentId: input.environmentId,
-					serviceId: input.serviceId,
-				}),
-			})
+	const result = yield* runInternalHttp("railwayInfraServiceTimeseries", (client) =>
+		client.queryEngine.railwayInfraServiceTimeseries({
+			payload: new RailwayInfraServiceTimeseriesRequest({
+				...range,
+				bucketSeconds: input.bucketSeconds,
+				environmentId: input.environmentId,
+				serviceId: input.serviceId,
+			}),
 		}),
 	)
 	return {

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The service panel's Infrastructure tab and the node card, rendered on their own (Effect UI), as
 // the Foldkit `view-service-infra` scene tests checked them.
 import { ServiceName } from "@maple/domain/http"

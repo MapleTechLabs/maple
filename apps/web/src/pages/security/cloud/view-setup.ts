@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Cloud page's setup states and notices (Effect UI), as the Foldkit page drew them. */
 import { CLOUD_FINDING_SOURCE_SPECS, type CloudFindingSource } from "@maple/domain/cloud-security"
 import { Number as Num, Array as Arr } from "effect"

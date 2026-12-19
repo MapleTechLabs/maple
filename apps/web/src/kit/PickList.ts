@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

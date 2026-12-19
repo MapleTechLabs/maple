@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as Num from "effect/Number"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"

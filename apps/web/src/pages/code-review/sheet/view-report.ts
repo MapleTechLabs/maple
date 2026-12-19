@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The review sheet's stats and report sections, as `page/code-review/kit/review-sheet-sections`. */
 import {
 	type CodeReviewDetail,

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The incident dialogs' shared parts: the two-step frame (Write, then Review), the end-of-window
  * choice, the component checklist, and the review's preview card and list of status changes.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // `/services`, as the Foldkit `services/list` scene tests drove it: its reads, the rail, the table,
 // the row keys, the sparkline hover, the commit lookups and the copy badge.
 import { Component } from "effect/ui"

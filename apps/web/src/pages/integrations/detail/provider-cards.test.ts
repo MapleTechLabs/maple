@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // `/integrations?integration=<id>` draws the native card for every page the catalog links to: a
 // provider or chat connector added without its card fails here, not on a blank detail page.
 import { Array as Arr, Record as Rec } from "effect"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * GitHub's card on `/integrations?integration=github`, as `page/integrations/github-provider` and
  * `update-github`: the account picker (held by the page's connect flow), the feature switches, the

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What the web analytics views read: the page's own state beside each read as the Foldkit page's
 // Keyed slot held it, so the views carry over from the Foldkit page.
 import type { Html } from "effect/ui/html"

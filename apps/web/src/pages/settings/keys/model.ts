@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Keys tab's props, Model, messages and events, and what its view and update derive. */
 import { ApiKeyPublicId, V2ApiKey } from "@maple/domain/http/v2"
 import { CreatableApiKeyKind } from "@maple/domain/http"

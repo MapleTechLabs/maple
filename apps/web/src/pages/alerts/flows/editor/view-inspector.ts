@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The inspector: the step picker while it is open, the selected step's form, or the flow's steps and problems. */
 import type { AlertFlowNode } from "@maple/domain/alert-flows"
 import type { V2AlertFlowRun } from "@maple/domain/http/v2"

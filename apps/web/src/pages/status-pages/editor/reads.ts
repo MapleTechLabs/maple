@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * What the editor reads off its props, queries and Model together: the page as the last write left
  * it, the components in their unsaved order, the grants, where visitors read the page.

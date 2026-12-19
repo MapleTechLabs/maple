@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { rowToAlertIncidentDocument } from "@maple/web-data/collections/alerts"
 import { DateTime, Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The hub's queries as the Foldkit hub's `Statuses`: the overviews, rows and header badges are pure
  * functions over those slots (`hub-rows.ts`, each provider's `overview`), shared by both pages.

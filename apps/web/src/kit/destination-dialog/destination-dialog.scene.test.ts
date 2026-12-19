@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The destination dialog's behaviour, as the Foldkit dialog's scene tests held it.
 import { AlertDestinationId } from "@maple/domain/http"
 import type { V2TelegramChat } from "@maple/domain/http/v2"

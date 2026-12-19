@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit All findings scene tests on the Effect UI page: the list and its links, each
 // screen, the filters, tracking writes, the due-date policy and Linear issues.
 import {

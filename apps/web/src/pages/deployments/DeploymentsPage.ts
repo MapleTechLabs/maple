@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/deployments` (Effect UI): deploys recorded from CI, and one deploy's changes and runtime wiring. */
 import type { V2Deployment } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"

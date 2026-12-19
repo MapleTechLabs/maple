@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * An incident update's message as the public page renders it (`renderUpdateBody`), so the editor
  * shows what visitors read. Foldkit set the markup as `innerHTML`; Effect UI has no raw HTML, so the

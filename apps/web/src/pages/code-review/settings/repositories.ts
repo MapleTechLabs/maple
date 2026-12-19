@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab's repository list (Effect UI): search, review filter, a switch and Configure per row. */
 import { DividedList } from "@maple/views/kit/Rule"
 import type { GithubRepoSummary } from "@maple/domain/http"

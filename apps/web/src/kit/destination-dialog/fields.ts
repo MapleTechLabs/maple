@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Each provider's connection fields (Effect UI), as `page/alerts/destination/view`'s. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

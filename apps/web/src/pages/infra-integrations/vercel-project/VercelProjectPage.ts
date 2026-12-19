@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/infra/vercel/$projectId`: one tab at a time (`tab`), each reading only what it shows, beside the
  * rail every tab shares. Another project is another instance.
@@ -13,19 +11,18 @@ import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { Number as Num, Array as Arr, Option, Schema } from "effect"
+import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { DEFAULT_PRESET, linkTime } from "../model/vercel/data"
 import { type VercelProjectRow, vercelProjectRow } from "../model/vercel/list-model"
 import { pickTimeSearch, type TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraVercelProjectSearch, VercelBreakdownBy, type VercelProjectTab } from "../../../route/search"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs, reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
 import { CONTEXT_RAIL } from "../../../outbox"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { type InfraWindow, ResolveInfraWindow } from "../../../queries/infra"
 import { VercelStatus } from "../../../queries/integrations"
@@ -50,10 +47,10 @@ import {
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../../infra/kit/Frame"
@@ -98,11 +95,7 @@ export const VercelProjectMessage = UiSchema.TaggedEnum({
 		by: Schema.Literals(["page", "referrer", "country"]),
 		value: Schema.NullOr(Schema.String),
 	},
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	ClosedRailSheet: {},
@@ -316,24 +309,14 @@ export const VercelProjectPageNoDeps = VercelProjectDef.make({
 			)
 		},
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshVercel.make({}))
-				.run(CompleteVercelProjectReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate($.props, resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate($.props, pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			props: VercelProjectProps,
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: (search, props) => navigate(props, search),
+			reload: () => [RefreshVercel.make({})],
+			completeSpin: (version) => CompleteVercelProjectReloadSpin.make({ version }),
+		}),
 		GotChartMessage: ($, { chartId, message }) =>
 			$.evolve({
 				charts: {
@@ -413,10 +396,7 @@ export const VercelProjectPageNoDeps = VercelProjectDef.make({
 							window,
 							isReloading: model.isReloading,
 							isFailed: false,
-							onReset: Msg.ClickedResetTimeRange(),
-							onReload: Msg.ClickedReload(),
-							onPick: (patch) => Msg.PickedTimeRange({ patch }),
-							onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+							messages: Msg,
 						}),
 					),
 					rightPanel: ProjectRail(h, {

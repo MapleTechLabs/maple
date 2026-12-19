@@ -453,7 +453,7 @@ export const makeFindingReconciliation = (
 					config.categories.length === 0 ||
 					config.categories.includes(finding.category)),
 		)
-		const { fresh, repeated, reraisedDismissed, restatedResolved } = withoutRepeats(
+		const { fresh, reopened, repeated, reraisedDismissed, restatedResolved } = withoutRepeats(
 			allowed,
 			Arr.map(
 				Arr.filter(tracked, (finding) => !resolved.includes(finding)),
@@ -562,10 +562,16 @@ export const makeFindingReconciliation = (
 			Arr.map(tracked, (finding) => finding.handle),
 			feedback.kept.length,
 		)
-		const findings = Arr.map(
+		const newFindings = Arr.map(
 			feedback.kept,
 			(finding, i) => new PrReviewFinding({ ...finding, handle: handles[i] ?? "" }),
 		)
+		// Regressed findings keep their original handle rather than taking a fresh one.
+		const reopenedFindings = Arr.map(reopened, ({ previous, finding }) => ({
+			previous,
+			finding: new PrReviewFinding({ ...finding, handle: previous.handle }),
+		}))
+		const findings = [...Arr.map(reopenedFindings, ({ finding }) => finding), ...newFindings]
 		const hasIssues = Arr.some([...findings, ...stillOpen], (finding) => finding.severity !== "info")
 		// The reviewer's steps are already merged into `beforeMerge`.
 		const { beforeMerge: _reviewerSteps, ...submitted } = request.report
@@ -586,13 +592,17 @@ export const makeFindingReconciliation = (
 		// Stored capped, so every reader of the row sees the confidence the comment shows.
 		// Defects fixed since the last whole-diff pass: nothing has re-read the pull request
 		// around them. A pass that read the whole diff checked every fix up to this head.
+		const reopenedIds = new Set(Arr.map(reopenedFindings, ({ previous }) => previous.id))
 		const unchecked =
 			settled.wholeDiff === true
 				? 0
 				: yield* loadReviewHistory(orgId, review.repositoryId, review.number).pipe(
 						Effect.map((history) =>
 							Num.sum(
-								uncheckedFixes(history, tracked),
+								uncheckedFixes(
+									history,
+									Arr.filter(tracked, (finding) => !reopenedIds.has(finding.id)),
+								),
 								Arr.filter(resolved, isPrReviewDefectHistory).length,
 							),
 						),
@@ -620,6 +630,7 @@ export const makeFindingReconciliation = (
 			"maple.pr_review.confidence": confidence?.confidence ?? 0,
 			"maple.pr_review.confidence_capped": confidence?.capped === true,
 			"maple.pr_review.findings": report.findings.length,
+			"maple.pr_review.reopened": reopenedFindings.length,
 			"maple.pr_review.repeated": repeated,
 			"maple.pr_review.reraised_dismissed": reraisedDismissed,
 			"maple.pr_review.dismissed_by_reviewer": dismissedByReviewer.length,
@@ -642,6 +653,8 @@ export const makeFindingReconciliation = (
 			heldBackHere,
 			approvalSignals,
 			carried,
+			newFindings,
+			reopened: reopenedFindings,
 			dismissedByReviewer,
 			vectors: feedback.vectors,
 		}
@@ -655,20 +668,24 @@ export const makeFindingReconciliation = (
 	) {
 		const { id: reviewId, orgId } = review
 		const {
-			report: { findings },
+			newFindings,
+			reopened,
 			carried: { resolved },
 			dismissedByReviewer,
 			vectors,
 		} = result
-		const keys = new Map(Arr.map(findings, (finding) => [finding.handle ?? "", randomUUID()] as const))
+		const keys = new Map<string, string>([
+			...Arr.map(newFindings, (finding) => [finding.handle ?? "", randomUUID()] as const),
+			...Arr.map(reopened, ({ previous }) => [previous.handle, previous.id] as const),
+		])
 		// A partial's findings are never posted, so they are not tracked: a later review must not
 		// carry them forward or drop its own as repeats of findings nobody saw.
-		const tracksFindings = !partial && findings.length > 0
-		if (tracksFindings) {
+		const tracksNew = !partial && newFindings.length > 0
+		if (tracksNew) {
 			yield* dbExecute((db) =>
 				db.run(
 					PG.insertInto(PrReviewFindings).values(
-						Arr.map(findings, (finding) => ({
+						Arr.map(newFindings, (finding) => ({
 							id: keys.get(finding.handle ?? "") ?? randomUUID(),
 							orgId,
 							repositoryId: review.repositoryId,
@@ -688,16 +705,37 @@ export const makeFindingReconciliation = (
 				),
 			)
 		}
+		if (!partial && reopened.length > 0) {
+			yield* Effect.forEach(
+				reopened,
+				({ previous, finding }) =>
+					dbExecute((db) =>
+						db.run(
+							PG.update(PrReviewFindings)
+								.set({
+									status: "open",
+									resolvedSha: null,
+									line: finding.line,
+									severity: finding.severity,
+									title: finding.title,
+									updatedAt: nowMs,
+								})
+								.where(($) => [$.orgId.eq(orgId), $.id.eq(previous.id)]),
+						),
+					),
+				{ discard: true },
+			)
+		}
 		// The vectors a later review compares against. Losing them only weakens a later filter,
 		// so a failed write is logged rather than failing a review that is already stored.
 
-		if (embedder !== undefined && vectors !== undefined && tracksFindings) {
+		if (embedder !== undefined && vectors !== undefined && tracksNew) {
 			yield* database
 				.execute((db) =>
 					db.run(
 						PG.insertInto(PrReviewFindingEmbeddings)
 							.values(
-								Arr.map(findings, (finding, i) => ({
+								Arr.map(newFindings, (finding, i) => ({
 									findingId: keys.get(finding.handle ?? "") ?? randomUUID(),
 									orgId,
 									repositoryId: review.repositoryId,

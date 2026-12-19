@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Preset widgets in the editor: which stay fixed routes, what an edit saves, and what the view says.
 import type { PanelType } from "@maple/domain/http"
 import { statPresets, tablePresets } from "@maple/web-data/dashboards/widget-presets"

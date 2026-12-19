@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/kubernetes/workloads`: one workload kind's fleet. One instance per org; search changes arrive as props. */
 import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -12,7 +10,7 @@ import {
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
 import { toggledValue } from "@maple/views/kit/filters/facet-lists"
-import { Number as Num, Schema, String as Str, Option } from "effect"
+import { Schema, String as Str, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { nextSort, SortState } from "../../../kit/table-sort"
 import { KUBERNETES_DESCRIPTION, kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
@@ -23,13 +21,11 @@ import {
 	CloseRailSheet,
 	Navigate,
 	ReadInfraSurfaces,
-	ShowToast,
-} from "../../../app-requests"
+	} from "../../../app-requests"
 import { reportBreadcrumbs, reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
 import { KubernetesViewTabs } from "../../../kit/InfraListParts"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { FILTER_RAIL } from "../../../outbox"
 import { ReadInstallIngestKey, RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
 import {
@@ -42,10 +38,10 @@ import {
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../kit/Frame"
@@ -80,11 +76,7 @@ export const WorkloadsListMessage = UiSchema.TaggedEnum({
 	ClickedRetryWorkloads: {},
 	GotFilterSections: { message: FilterSectionsMessage },
 	ReadRememberedSections: { remembered: Schema.Record(Schema.String, Schema.Boolean) },
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 	ClickedOpenInstall: {},
 	ClosedInstall: {},
 	ClosedRailSheet: {},
@@ -195,24 +187,13 @@ export const WorkloadsListPageNoDeps = WorkloadsListDef.make({
 		ReadRememberedSections: ($, { remembered }) =>
 			$.evolve({ filterSections: withRemembered($.model.filterSections, remembered) }),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshInfra.make({}))
-				.run(CompleteWorkloadsReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate(resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate(pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate,
+			reload: () => [RefreshInfra.make({})],
+			completeSpin: (version) => CompleteWorkloadsReloadSpin.make({ version }),
+		}),
 		ClickedOpenInstall: ($) => $.evolve({ isInstallOpen: true }),
 		ClosedInstall: ($) => $.evolve({ isInstallOpen: false }),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
@@ -243,10 +224,7 @@ export const WorkloadsListPageNoDeps = WorkloadsListDef.make({
 						window,
 						isReloading: model.isReloading,
 						isFailed: AsyncResult.isFailure(workloads),
-						onReset: Msg.ClickedResetTimeRange(),
-						onReload: Msg.ClickedReload(),
-						onPick: (patch) => Msg.PickedTimeRange({ patch }),
-						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+						messages: Msg,
 					}),
 					tabs: KubernetesViewTabs(h, "workloads", search),
 					filters: WorkloadsRail(

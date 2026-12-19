@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/kubernetes/pods`: the pod fleet. One instance per org; search changes (and the peek) arrive as props. */
 import { Component, Subscription } from "effect/ui"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
@@ -15,11 +13,10 @@ import { AsyncResult } from "effect/reactivity"
 import { podKey } from "../model/kubernetes/pod-restarts"
 import { KUBERNETES_DESCRIPTION, kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs, reportRails } from "../../../chrome"
 import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
 import { KubernetesViewTabs } from "../../../kit/InfraListParts"
-import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
 import { FILTER_RAIL } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadInstallIngestKey, RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
@@ -34,7 +31,7 @@ import {
 	RetryInfraPods,
 	RetryPodSummary,
 } from "../../../queries/kubernetes"
-import { FrameControls, initFrame, pickedSearch, resetSearch, windowOf } from "../kit/Frame"
+import { FrameControls, frameHandlers, initFrame, windowOf } from "../kit/Frame"
 import { InstallModal } from "../kit/InstallModal"
 import { failureOf, valueOf } from "../kit/results"
 import {
@@ -136,24 +133,13 @@ export const PodsListPageNoDeps = PodsListDef.make({
 		ReadRememberedSections: ($, { remembered }) =>
 			$.evolve({ filterSections: withRemembered($.model.filterSections, remembered) }),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshInfra.make({}))
-				.run(CompletePodsReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate(resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate(pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: (search) => navigate(search),
+			reload: () => [RefreshInfra.make({})],
+			completeSpin: (version) => CompletePodsReloadSpin.make({ version }),
+		}),
 		ClickedOpenInstall: ($) => $.evolve({ isInstallOpen: true }),
 		ClosedInstall: ($) => $.evolve({ isInstallOpen: false }),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
@@ -192,10 +178,7 @@ export const PodsListPageNoDeps = PodsListDef.make({
 						window,
 						isReloading: model.isReloading,
 						isFailed: AsyncResult.isFailure(pods),
-						onReset: Msg.ClickedResetTimeRange(),
-						onReload: Msg.ClickedReload(),
-						onPick: (patch) => Msg.PickedTimeRange({ patch }),
-						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+						messages: Msg,
 					}),
 					tabs: KubernetesViewTabs(h, "pods", search),
 					filters: FiltersRail(

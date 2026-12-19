@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component, Query, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { getTracesFacetValues } from "@maple/web-data/warehouse/traces"

@@ -1,11 +1,9 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/mcp-servers/$service/sessions/$sessionId`: one session's requests. Route changes arrive as props. */
 import { Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
-import { Number as Num, Schema, String as Str, Option } from "effect"
+import { Schema, String as Str, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../route"
 import { McpServersSearch } from "../../route/search"
@@ -33,6 +31,7 @@ import {
 	windowWordsOf,
 } from "./shared"
 import { ServerError, ServerLoading, SessionNotFound } from "./States"
+import { quietFrameHandlers } from "../../kit/time-frame"
 
 export const McpSessionProps = nativePageProps({
 	service: Schema.String,
@@ -112,25 +111,14 @@ const callCountText = (calls: number, isTruncated: boolean): string =>
 export const McpSessionPageNoDeps = McpSessionDef.make({
 	init: ($) => $.set({ refreshVersion: 0, isReloading: false }),
 	update: {
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshMcp.make({}))
-				.run(CompleteMcpSessionReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) =>
-			$.run(
-				navigateTo($.props, {
-					...$.props.search,
-					startTime: undefined,
-					endTime: undefined,
-					timePreset: DEFAULT_MCP_PRESET,
-				}),
-			),
-		PickedTimeRange: ($, { patch }) => $.run(navigateTo($.props, { ...$.props.search, ...patch })),
-		RejectedTimeRange: ($) => $.model,
+		...quietFrameHandlers({
+			props: McpSessionProps,
+			message: McpSessionMessage,
+			defaultPreset: DEFAULT_MCP_PRESET,
+			navigate: (search, props) => navigateTo(props, search),
+			reload: () => [RefreshMcp.make({})],
+			completeSpin: (version) => CompleteMcpSessionReloadSpin.make({ version }),
+		}),
 		ClickedWiden: ($) => {
 			const window = AsyncResult.isSuccess($.queries.window) ? $.queries.window.value.window : null
 			const search = widenedSearch(window, $.props.search)

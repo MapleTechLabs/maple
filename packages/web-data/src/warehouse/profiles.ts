@@ -6,8 +6,8 @@ import {
 	ProfileStacksRequest,
 } from "@maple/domain/http"
 import { Effect, Option, Schema, Struct, Array as Arr } from "effect"
-import { decodeInput, runWarehouseQuery } from "./effect-utils"
-import { MapleInternalHttp } from "./warehouse-services"
+import { decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 // Continuous profiling reads: which sample types a scope has, then the heaviest stacks of one.
 // A scope is a service's window, or the spans of one trace.
@@ -44,11 +44,8 @@ export const getProfileSampleTypes = Effect.fn("QueryEngine.getProfileSampleType
 	data: ProfileScopeInput
 }) {
 	const payload = yield* decodeInput(ProfileSampleTypesRequest, data, "getProfileSampleTypes")
-	const result = yield* runWarehouseQuery("profileSampleTypes", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.profileSampleTypes({ payload })
-		}),
+	const result = yield* runInternalHttp("profileSampleTypes", (client) =>
+		client.queryEngine.profileSampleTypes({ payload }),
 	)
 	return { sampleTypes: result.data }
 })
@@ -60,12 +57,7 @@ export const getProfileStacks = Effect.fn("QueryEngine.getProfileStacks")(functi
 	data: ProfileStacksInput
 }) {
 	const payload = yield* decodeInput(ProfileStacksRequest, data, "getProfileStacks")
-	return yield* runWarehouseQuery("profileStacks", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.profileStacks({ payload })
-		}),
-	)
+	return yield* runInternalHttp("profileStacks", (client) => client.queryEngine.profileStacks({ payload }))
 })
 
 /** What a scope's samples can be narrowed by: its processes, pods and threads. */
@@ -75,11 +67,8 @@ export const getProfileDimensions = Effect.fn("QueryEngine.getProfileDimensions"
 	data: ProfileScopeInput
 }) {
 	const payload = yield* decodeInput(ProfileSampleTypesRequest, data, "getProfileDimensions")
-	return yield* runWarehouseQuery("profileDimensions", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.profileDimensions({ payload })
-		}),
+	return yield* runInternalHttp("profileDimensions", (client) =>
+		client.queryEngine.profileDimensions({ payload }),
 	)
 })
 

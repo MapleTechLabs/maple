@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The silence form's rules: when it ends, what it matches, and what it still lacks. */
 import { MAX_ALERT_SILENCE_DURATION_MS } from "@maple/domain/http"
 import { V2AlertSilenceMatchers } from "@maple/domain/http/v2"

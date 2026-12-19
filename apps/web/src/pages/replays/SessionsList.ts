@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The sessions list: the column header and the virtual window's rows, absolutely placed, its
  * loading skeleton, and the Mounts that report the window and the end of the list.

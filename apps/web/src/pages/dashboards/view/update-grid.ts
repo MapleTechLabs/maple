@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Grid steps: pointer and keyboard moves, and the layout write a drop sends. */
 import { Result } from "effect"
 import { behindToastContent } from "../model/kit/store"

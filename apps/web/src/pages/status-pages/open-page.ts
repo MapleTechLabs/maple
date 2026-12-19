@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The two ways to open a page (Effect UI), as `page/status-pages/shared/open-page`: the public page and the dev preview. */
 import type { StatusPageId } from "@maple/domain"
 import type { Html } from "effect/ui/html"

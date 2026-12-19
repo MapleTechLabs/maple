@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The agent Tools tab's reads: the series (split and scope), totals, breakdowns, facets and signal
  * presence. Each goes through the app's query cache, so a hovered link

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The service page's reads: the window, the Overview (charts, deploys, issues, usage, where it runs,
  * dependencies, uptime, source maps), the tabs (operations, endpoints, profile) and the drawers.

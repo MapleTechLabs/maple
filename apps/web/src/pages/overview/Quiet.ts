@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Overview for a workspace with no telemetry in the window: one status card, not empty cards. */
 import type { Html } from "effect/ui/html"
 import { Array as Arr, Number as Num, Order, String as Str } from "effect"

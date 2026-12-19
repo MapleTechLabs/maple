@@ -1,18 +1,14 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/issues`: props, Model, messages, reads, and the Commands that answer. */
 import { type CodeReviewAnalyticsQuery, type CodeReviewFindingsQuery, PrReviewId } from "@maple/domain/http"
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Duration, Effect, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { SEARCH_DEBOUNCE_MS } from "../kit/search"
 import type { PresetValue } from "../../../kit/time-controls"
 import { CodeReviewIssuesSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
-import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import {
 	type CodeReviewWindow,
 	CodeReviewFindingsTag,
@@ -21,6 +17,7 @@ import {
 	ResolveCodeReviewWindow,
 } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
+import { FrameMessageFields, reloadSpin } from "../../../kit/time-frame"
 
 export const IssuesProps = nativePageProps({ search: CodeReviewIssuesSearch })
 export type IssuesProps = typeof IssuesProps.Type
@@ -43,11 +40,7 @@ export const IssuesMessage = UiSchema.TaggedEnum({
 	PickedRepository: { value: Schema.String },
 	PickedAuthor: { value: Schema.String },
 	PickedFilter: { filter: FilterKey, value: Schema.String },
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
-	ClickedResetTimeRange: {},
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
+	...FrameMessageFields,
 	ChangedSearchDraft: { value: Schema.String },
 	ElapsedSearchDebounce: { generation: Schema.Number },
 	/** The URL's `q` changed (or the page entered): the draft follows it unless it already means it. */
@@ -58,11 +51,7 @@ export const IssuesMessage = UiSchema.TaggedEnum({
 export type IssuesMessage = typeof IssuesMessage.Type
 
 /** How long Reload shows its spinner. */
-export const CompleteIssuesReloadSpin = Command.make(
-	"codeReview/CompleteIssuesReloadSpin",
-	{ args: { version: Schema.Number } },
-	({ version }) => Effect.as(Effect.sleep(RELOAD_SPIN), IssuesMessage.CompletedReloadSpin({ version })),
-)
+export const CompleteIssuesReloadSpin = reloadSpin("codeReview/CompleteIssuesReloadSpin", (version) => IssuesMessage.CompletedReloadSpin({ version }))
 
 /** The search box's debounce; a newer keystroke bumps the generation. */
 export const WaitIssuesSearchDebounce = Command.make(

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { RowWarning, RowWarnings } from "../../../kit/ChainConnector"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import type { MenuEntry } from "@maple/views/kit/MenuView"

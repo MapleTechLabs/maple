@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What the editor reads from its Model and the stored widget: dirtiness, Apply's gate, the preview widget. */
 import { type DashboardDocument, IsoDateTimeString, type TimeRange } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

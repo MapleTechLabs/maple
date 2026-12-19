@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The board's toolbar: variables, the time range, reload and cadence, Add widget, Edit, More. */
 import type { TimeRange } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"

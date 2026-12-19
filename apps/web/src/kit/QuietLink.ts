@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 
 // A quiet underlined link inside a status line ("View databases"), as the PlanetScale card's

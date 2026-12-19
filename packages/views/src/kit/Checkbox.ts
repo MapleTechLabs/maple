@@ -1,16 +1,16 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { indicatorPath } from "./checkbox.helpers"
 import { checkboxIconStyles, checkboxIndicatorStyles, checkboxStyles } from "./checkbox.styles"
 import { HiddenInput, labelIdOf, spaceKey } from "./Choice"
-
 // `Checkbox` (Effect UI): a checked, unchecked or indeterminate box, as `../ui/checkbox` draws it.
 // Controlled: the owner keeps `isChecked` and flips it on `onToggle` (a click or Space).
 // `isIndeterminate` changes how the box reads, not what a press does.
 
 /** The id Base UI gives a wrapping `<Label>`, which names the checkbox through `aria-labelledby`. */
+
+const indicatorPath = (isIndeterminate: boolean) =>
+	isIndeterminate ? "M5.252 12h13.496" : "M5.252 12.7 10.2 18.63 18.748 5.37"
+
 export const labelId = labelIdOf
 
 export type CheckboxOptions<M> = Readonly<{

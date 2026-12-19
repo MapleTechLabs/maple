@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The node detail's body (Effect UI), as `page/infra/kubernetes/node/view`. */
 import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatPercent, formatUptime } from "@maple/ui/lib/format"

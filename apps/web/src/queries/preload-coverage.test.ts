@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // A page's `preload` warms the cache entries its first frame watches: each preloaded read must carry
 // the args the mounted page asks for, or the page misses the cache and fetches again.
 import { Story } from "effect/ui/testing"

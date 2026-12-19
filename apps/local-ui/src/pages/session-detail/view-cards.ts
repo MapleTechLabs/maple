@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Local session page's Client, Correlated traces and Event transcript cards. */
 import { TextLink } from "@maple/views/kit/TextLink"
 import { LaneLink } from "@maple/views/kit/LaneLink"

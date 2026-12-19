@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The `/agent-sessions/$sessionId` page's reads: the first page of spans (link intent warms it),
  * the background pages past it, the totals of a

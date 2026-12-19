@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Code Review filters (Effect UI): repository and author or workflow selects, the window and Reload. */
 import type { GithubIntegrationStatus } from "@maple/domain/http"
 import type { View } from "effect/ui"

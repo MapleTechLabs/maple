@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator } from "effect/ui/html/testing"
 import * as Policy from "@maple/domain/policy"
 import { Effect } from "effect"

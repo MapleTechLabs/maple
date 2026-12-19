@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The traces pages' reads: the list (facets, paged rows), the advanced filter's span attribute
  * keys, and one trace (its hierarchy, span events, log count, product events and replay). Each

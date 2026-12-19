@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One Supabase project's reads: its metrics, API traffic and busiest paths, the services calling it,
  * and its advisors. Its summary row and log issues are the list's reads (`./supabase`).

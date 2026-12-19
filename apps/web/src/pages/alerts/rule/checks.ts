@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The rule's checks panel: the window's totals, then every recorded evaluation, filterable and paged. */
 import type { AlertCheckDocument, AlertRuleDocument } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"

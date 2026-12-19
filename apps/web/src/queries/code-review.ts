@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Code Review pages' reads: the resolved window and the `codeReview.*` reads. Each fetch goes
  * through the app's query cache, so a tab change (another island) reuses

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One dashboard's tags, added by typing or from the org's other tags, removed by chip; Save reports
  * them. The parent owns `open` and keys the editor by dashboard, so each opening starts on its tags.

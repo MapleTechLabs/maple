@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The SSO & SCIM tab's role mapping section: IdP groups to roles, first match wins. */
 import type { EnterpriseSsoDocument } from "@maple/domain/http"
 import { Button } from "@maple/views/kit/Button"

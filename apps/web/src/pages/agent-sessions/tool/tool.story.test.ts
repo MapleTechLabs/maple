@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Tool page's reads, links and error modal, as the Foldkit `tool.scene` and `error-modal.scene`
 // tests checked them.
 import { Component } from "effect/ui"

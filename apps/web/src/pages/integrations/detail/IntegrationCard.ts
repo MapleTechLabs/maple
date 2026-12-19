@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A connected integration's card shell, its notices and buttons, the shared disconnect dialog and
  * the status-load states every provider card uses, as `page/integrations/view-integration-card` and

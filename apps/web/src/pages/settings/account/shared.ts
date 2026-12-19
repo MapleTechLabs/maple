@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What every `/account` tab shares: the signed-in user as a query, a text field, and toasts. */
 import { Query } from "effect/ui"
 import type { Html } from "effect/ui/html"

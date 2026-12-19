@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { V2DashboardTemplate } from "@maple/domain/http/v2"
 import { cn } from "@maple/ui/lib/utils"
 import { ListSectionHeader, ToolbarSearch } from "../kit/list-parts"

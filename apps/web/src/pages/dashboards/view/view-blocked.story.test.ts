@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Writes off and back on, ported from the Foldkit write-blocked, persistence and import-report scene
 // tests: history while blocked, sharing on a snapshot, dialogs behind a failed write, the import notice.
 import { DashboardDocument } from "@maple/domain/http"

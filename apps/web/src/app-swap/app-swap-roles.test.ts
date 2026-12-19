@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Runs in the `app-swap` project (`@/app` is `acme-app.ts`) with Clerk sign-in, where the role checks
 // run: the app's redirect never sends a viewer to a page their role sends straight back.
 import { OrgId } from "@maple/domain"

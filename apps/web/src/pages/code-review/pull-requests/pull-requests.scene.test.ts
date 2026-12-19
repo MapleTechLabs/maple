@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Pull requests tab's scene and update tests, on the native page.
 import { CodeReviewListResponse } from "@maple/domain/http"
 import { NetworkAutoRetry } from "@maple/views/kit/ErrorState"
@@ -246,6 +244,33 @@ describe("code review pull requests", () => {
 					)
 					navigates(s, "/code-review/pull-requests?q=auth+bug")
 					s.resolve(Navigate, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("picking or resetting the time range resets the list limit back to one page", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story()
+					s.send(Msg.ClickedLoadMore())
+					s.loaded("reviews", SETTLED)
+					assert.strictEqual(s.model.limit, 100)
+					s.send(
+						Msg.PickedTimeRange({
+							patch: { startTime: undefined, endTime: undefined, timePreset: "7d" },
+						}),
+					).expectExact(Navigate)
+					assert.strictEqual(s.model.limit, 50)
+					s.resolve(Navigate, Component.noop)
+					s.loaded("reviews", SETTLED)
+					s.send(Msg.ClickedLoadMore())
+					s.loaded("reviews", SETTLED)
+					assert.strictEqual(s.model.limit, 100)
+					s.send(Msg.ClickedResetTimeRange()).expectExact(Navigate)
+					assert.strictEqual(s.model.limit, 50)
+					s.resolve(Navigate, Component.noop)
+					s.loaded("reviews", SETTLED)
 				}),
 			),
 		).resolves.toBeUndefined())

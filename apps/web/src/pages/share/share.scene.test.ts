@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What the share page draws, as the Foldkit `share/share.scene.test.ts` and `share-board.scene.test.ts`
 // held it: the refusal cards, the framing check, groups and tabs, resolved variables, pinned windows
 // and the appearance override.

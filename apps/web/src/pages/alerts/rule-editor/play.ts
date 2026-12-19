@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The rule editor as a Play: its own Commands, Queries and children run for real over a backend
  * held in memory. Only the edges are stood in for: the v2 API behind `HttpClient`, the rows the

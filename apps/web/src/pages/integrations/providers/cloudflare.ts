@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Cloudflare's card on `/integrations?integration=cloudflare`, as `page/infra-integrations/cloudflare/integration`:
  * the OAuth grant and its accounts, the prime after a connect, the zone board and Workers card,

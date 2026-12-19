@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { UiSchema } from "effect/ui"
 import { StatusPageComponentStatus, UptimeMonitorId } from "@maple/domain"
 import type { StatusPageDraftComponent, V2UptimeMonitor } from "@maple/domain/http/v2"

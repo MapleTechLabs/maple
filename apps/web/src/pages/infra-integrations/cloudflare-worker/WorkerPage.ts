@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/cloudflare/workers/$scriptName`: one Worker; another script is another instance. */
 import { Component, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -9,7 +7,7 @@ import * as Chart from "@maple/views/kit/charts/Chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
-import { Number as Num, Array as Arr, Clock, Duration, Effect, Order, Schema, Stream, Option } from "effect"
+import { Array as Arr, Clock, Duration, Effect, Order, Schema, Stream, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { ingestPhaseOf } from "../model/cloudflare/ingest"
@@ -19,12 +17,11 @@ import { AppRoute, hrefOf } from "../../../route"
 import { InfraCloudflareWorkerSearch } from "../../../route/search"
 import type { WorkerDetail } from "../model/cloudflare/data"
 import { platformSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { CorrelationStrips } from "../../../kit/CorrelationStrips"
 import { DashboardPage } from "../../../kit/DashboardPage"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ReadCloudflareReleases,
@@ -40,10 +37,10 @@ import { CloudflareStatus } from "../../../queries/integrations"
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../../infra/kit/Frame"
@@ -66,11 +63,7 @@ export const WorkerMessage = UiSchema.TaggedEnum({
 	TickedIngestPoll: { nowMs: Schema.Number },
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
 	GotLinkedCursor: { message: LinkedCursorMessage },
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 })
 export type WorkerMessage = typeof WorkerMessage.Type
 const Msg = WorkerMessage
@@ -212,24 +205,14 @@ export const WorkerPageNoDeps = WorkerDef.make({
 				},
 			}),
 		GotLinkedCursor: ($) => $.model,
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshCloudflareInfra.make({}))
-				.run(CompleteWorkerReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate($.props, resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate($.props, pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			props: WorkerProps,
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: (search, props) => navigate(props, search),
+			reload: () => [RefreshCloudflareInfra.make({})],
+			completeSpin: (version) => CompleteWorkerReloadSpin.make({ version }),
+		}),
 	},
 	subscriptions: ($) => {
 		const nowMs = $.model.tickedMs ?? windowOf($.queries.window)?.nowMs ?? 0
@@ -302,10 +285,7 @@ export const WorkerPageNoDeps = WorkerDef.make({
 						window,
 						isReloading: model.isReloading,
 						isFailed: false,
-						onReset: Msg.ClickedResetTimeRange(),
-						onReload: Msg.ClickedReload(),
-						onPick: (patch) => Msg.PickedTimeRange({ patch }),
-						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+						messages: Msg,
 					}),
 					rightPanel: Rail(h, data, timeZone),
 				},

@@ -5,8 +5,8 @@ import {
 	SupabaseProjectWindowRequest,
 } from "@maple/domain/http"
 import { SupabaseProjectRef } from "@maple/primitives"
-import { MapleInternalHttp } from "./warehouse-services"
-import { InfraWindowInput, decodeInput, resolveInfraWindow, runWarehouseQuery } from "./effect-utils"
+import { InfraWindowInput, decodeInput, resolveInfraWindow } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 /**
  * /infra/supabase insights: edge API traffic and recurring log issues (from the polled Supabase
@@ -36,16 +36,13 @@ export const getSupabaseApiTraffic = Effect.fn("QueryEngine.getSupabaseApiTraffi
 	const input = yield* decodeInput(BucketedProjectInput, data, "getSupabaseApiTraffic")
 	const now = yield* Clock.currentTimeMillis
 	const range = resolveInfraWindow(input, now)
-	return yield* runWarehouseQuery("supabaseApiTraffic", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.supabaseApiTraffic({
-				payload: new SupabaseInfraProjectTimeseriesRequest({
-					...range,
-					bucketSeconds: input.bucketSeconds,
-					projectRef: input.projectRef,
-				}),
-			})
+	return yield* runInternalHttp("supabaseApiTraffic", (client) =>
+		client.queryEngine.supabaseApiTraffic({
+			payload: new SupabaseInfraProjectTimeseriesRequest({
+				...range,
+				bucketSeconds: input.bucketSeconds,
+				projectRef: input.projectRef,
+			}),
 		}),
 	)
 })
@@ -59,12 +56,9 @@ export const getSupabaseApiTopPaths = Effect.fn("QueryEngine.getSupabaseApiTopPa
 	const input = yield* decodeInput(ProjectInput, data, "getSupabaseApiTopPaths")
 	const now = yield* Clock.currentTimeMillis
 	const range = resolveInfraWindow(input, now)
-	return yield* runWarehouseQuery("supabaseApiTopPaths", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.supabaseApiTopPaths({
-				payload: new SupabaseProjectWindowRequest({ ...range, projectRef: input.projectRef }),
-			})
+	return yield* runInternalHttp("supabaseApiTopPaths", (client) =>
+		client.queryEngine.supabaseApiTopPaths({
+			payload: new SupabaseProjectWindowRequest({ ...range, projectRef: input.projectRef }),
 		}),
 	)
 })
@@ -78,16 +72,13 @@ export const getSupabaseProjectCallers = Effect.fn("QueryEngine.getSupabaseProje
 	const input = yield* decodeInput(BucketedProjectInput, data, "getSupabaseProjectCallers")
 	const now = yield* Clock.currentTimeMillis
 	const range = resolveInfraWindow(input, now)
-	return yield* runWarehouseQuery("supabaseProjectCallers", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.supabaseProjectCallers({
-				payload: new SupabaseInfraProjectTimeseriesRequest({
-					...range,
-					bucketSeconds: input.bucketSeconds,
-					projectRef: input.projectRef,
-				}),
-			})
+	return yield* runInternalHttp("supabaseProjectCallers", (client) =>
+		client.queryEngine.supabaseProjectCallers({
+			payload: new SupabaseInfraProjectTimeseriesRequest({
+				...range,
+				bucketSeconds: input.bucketSeconds,
+				projectRef: input.projectRef,
+			}),
 		}),
 	)
 })
@@ -101,14 +92,11 @@ export const getSupabaseLogIssues = Effect.fn("QueryEngine.getSupabaseLogIssues"
 	const input = yield* decodeInput(LogIssuesInput, data, "getSupabaseLogIssues")
 	const now = yield* Clock.currentTimeMillis
 	const range = resolveInfraWindow(input, now)
-	return yield* runWarehouseQuery("supabaseLogIssues", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.supabaseLogIssues({
-				payload: new SupabaseLogIssuesRequest(
-					input.projectRef === undefined ? range : { ...range, projectRef: input.projectRef },
-				),
-			})
+	return yield* runInternalHttp("supabaseLogIssues", (client) =>
+		client.queryEngine.supabaseLogIssues({
+			payload: new SupabaseLogIssuesRequest(
+				input.projectRef === undefined ? range : { ...range, projectRef: input.projectRef },
+			),
 		}),
 	)
 })
@@ -120,10 +108,7 @@ export const getSupabaseProjectInsights = Effect.fn("Integrations.getSupabasePro
 	data: SupabaseInsightsInput
 }) {
 	const input = yield* decodeInput(InsightsInput, data, "getSupabaseProjectInsights")
-	return yield* runWarehouseQuery("supabaseProjectInsights", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.integrations.supabaseProjectInsights({ params: { ref: input.projectRef } })
-		}),
+	return yield* runInternalHttp("supabaseProjectInsights", (client) =>
+		client.integrations.supabaseProjectInsights({ params: { ref: input.projectRef } }),
 	)
 })

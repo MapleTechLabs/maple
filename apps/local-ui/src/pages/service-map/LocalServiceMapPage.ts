@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/service-map` in Maple Local: the window's services and their calls as the shared map. Its
  * Model, messages and reads are in `def.ts`; the canvas and notice in `MapParts.ts`.

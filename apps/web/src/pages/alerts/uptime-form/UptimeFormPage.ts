@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/uptime/new`: creates an uptime monitor, or edits the one `?monitorId=` names. */
 import { VStack } from "@maple/views/kit/Stack"
 import { cn } from "@maple/ui/lib/utils"

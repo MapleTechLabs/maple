@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect"
 import { RawSqlExecuteRequest, RawSqlDisplayType } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 import { rawSqlRowsForDisplay } from "@maple/query-client"
 
 // Raw SQL chart server function (widget data source `raw_sql_chart`).
@@ -55,19 +55,16 @@ export const getRawSqlChart = Effect.fn("QueryEngine.getRawSqlChart")(function* 
 	const input = yield* decodeInput(GetRawSqlChartInputSchema, data, "getRawSqlChart")
 	const displayType = Schema.is(RawSqlDisplayType)(input.displayType) ? input.displayType : undefined
 
-	const result = yield* runWarehouseQuery("rawSqlChart", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.executeRawSql({
-				payload: new RawSqlExecuteRequest({
-					sql: input.sql,
-					// The API does not read it; "table" names rows as returned.
-					displayType: displayType ?? "table",
-					startTime: input.startTime,
-					endTime: input.endTime,
-					granularitySeconds: input.granularitySeconds,
-				}),
-			})
+	const result = yield* runInternalHttp("rawSqlChart", (client) =>
+		client.queryEngine.executeRawSql({
+			payload: new RawSqlExecuteRequest({
+				sql: input.sql,
+				// The API does not read it; "table" names rows as returned.
+				displayType: displayType ?? "table",
+				startTime: input.startTime,
+				endTime: input.endTime,
+				granularitySeconds: input.granularitySeconds,
+			}),
 		}),
 	)
 

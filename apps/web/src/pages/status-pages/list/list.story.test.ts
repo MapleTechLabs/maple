@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type * as Policy from "@maple/domain/policy"
 import { makeSnapshot } from "@maple/status-page/fixtures"
 import { toLoadFailure } from "@maple/views/data/load-failure"

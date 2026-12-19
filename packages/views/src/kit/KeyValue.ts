@@ -1,33 +1,20 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import type { CopyStatus } from "./copy-button.helpers"
-import { KEY_VALUE_LIST_LAYOUT_STYLES, type KeyValueLayout } from "./key-value.helpers"
-import {
-	keyValueCopyButtonStyles,
-	keyValueGridStyles,
-	keyValueInlineStyles,
-	keyValueLabelOverlineStyles,
-	keyValueLabelStyles,
-	keyValueListDividedStyles,
-	keyValueListStyles,
-	keyValueSplitStyles,
-	keyValueStackedStyles,
-	keyValueStyles,
-	keyValueValueFirstStyles,
-	keyValueValueMonoStyles,
-	keyValueValueStyles,
-	keyValueValueTruncateStyles,
-	keyValueValueWrapStyles,
-} from "./key-value.styles"
+import { keyValueCopyButtonStyles, keyValueGridStyles, keyValueInlineStyles, keyValueLabelOverlineStyles, keyValueLabelStyles, keyValueListDividedStyles, keyValueListStyles, keyValueSplitStyles, keyValueStackedStyles, keyValueStyles, keyValueValueFirstStyles, keyValueValueMonoStyles, keyValueValueStyles, keyValueValueTruncateStyles, keyValueValueWrapStyles, keyValueListGridStyles, keyValueListInlineStyles, keyValueListSplitStyles, keyValueListStackedStyles } from "./key-value.styles"
 import { CopyButtonView } from "./CopyButton"
-
 // A list of label and value pairs in one of four layouts (Effect UI), as `../ui/key-value`.
 // The copy status lives in the caller's Model.
 
-export type { KeyValueLayout } from "./key-value.helpers"
+export type KeyValueLayout = "split" | "grid" | "stacked" | "inline"
+
+const KEY_VALUE_LIST_LAYOUT_STYLES = {
+	split: keyValueListSplitStyles,
+	grid: keyValueListGridStyles,
+	stacked: keyValueListStackedStyles,
+	inline: keyValueListInlineStyles,
+} as const satisfies Record<KeyValueLayout, string>
 
 export type KeyValueListOptions = Readonly<{
 	layout?: KeyValueLayout | undefined

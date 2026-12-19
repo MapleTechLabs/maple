@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** An SLO's status and hourly history, beside `RetrieveSlo` in `alerts.ts`. */
 import { SloId } from "@maple/domain"
 import { V2SloHistory, V2SloStatus } from "@maple/domain/http/v2"

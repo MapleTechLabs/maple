@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Edit-mode flows from the Foldkit view scene test that the main story leaves out: a deleted tile's
 // Undo, the picker's add from edit mode or a ranged view, and the tag editor's one write.
 import { DashboardDocument } from "@maple/domain/http"

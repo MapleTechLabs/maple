@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Local query console, as the Foldkit `page/query/query.scene.test.ts` drove it: the reads on
 // entry, Run and its answer, a refused run, Cancel, and the SQL written into the hash.
 import { Component } from "effect/ui"

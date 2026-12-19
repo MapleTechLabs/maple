@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/mcp-authorize`'s states and messages, and the reads and writes that answer them. */
 import { Command, UiSchema } from "effect/ui"
 import { Effect, Schema } from "effect"

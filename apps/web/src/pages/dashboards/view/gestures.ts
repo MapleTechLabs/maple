@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Drag, resize and keyboard rearranging, and the single layout commit on drop, as pure steps over
  * the grid state (`lib/grid-engine` does the layout). See `docs/dashboard-grid.md`.

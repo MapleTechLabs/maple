@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The trace page's behaviour, ported from the Foldkit page's scene tests: the reads a trace asks
 // for, the selection and the view written to the URL, Escape and the mobile span sheet. What
 // Foldkit tested of its own request bookkeeping (superseded keys) is the query cache's now.

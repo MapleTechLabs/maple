@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Google Cloud's card view, as `view-gcp`: removed connections still holding resources, the usage
  * band, the connections worst first, and the removal dialogs and configure wizard beside them.

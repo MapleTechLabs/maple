@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/lab/kit/content`: the Effect UI kit's page chrome, marks, conversation pieces and truncation. */
 import { Html } from "effect/ui/html"
 import {

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The investigation conversation's update logic: history, sends, the live tail, stop, approvals.
 import { ChatEvent } from "@maple/domain/chat-session"
 import { Array as Arr, Effect, Option, Order, Record as Rec, Schema } from "effect"

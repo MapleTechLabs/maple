@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/issues`: every issue the reviewer filed in a window, searchable and filterable. */
 import {
 	PrReviewCategory,
@@ -22,9 +20,8 @@ import { CATEGORY_LABELS, FINDING_STATUS_LABELS, SEVERITY_LABELS } from "../mode
 import { draftQuery, syncedDraft } from "../kit/search"
 import * as TimeRangePickerModel from "../../../kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../../route"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
-import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
 import {
 	GetCodeReviewAnalytics,
 	ListCodeReviewFindings,
@@ -61,6 +58,7 @@ import {
 } from "./def"
 import { FindingsList } from "./view-list"
 import { successValueOf as valueOf } from "../../../queries/result"
+import { frameHandlers } from "../../../kit/time-frame"
 
 const failureOf = (result: AsyncResult.AsyncResult<unknown, LoadFailure>): LoadFailure | null =>
 	AsyncResult.matchWithError(result, {
@@ -199,19 +197,13 @@ const update: Update = {
 	PickedRepository: ($, { value }) => navigate($, { repo: isRepositoryId(value) ? value : undefined }),
 	PickedAuthor: ($, { value }) => navigate($, { author: value === ALL ? undefined : value }),
 	PickedFilter: ($, { filter, value }) => navigate($, filterPatch(filter, value)),
-	PickedTimeRange: ($, { patch }) => navigate($, patch),
-	RejectedTimeRange: ($, { maxRangeSeconds }) =>
-		$.run(ShowToast.make({ type: "error", title: rejectedRangeTitle(maxRangeSeconds), description: "" })),
-	ClickedResetTimeRange: ($) =>
-		navigate($, { timePreset: DEFAULT_PRESET, startTime: undefined, endTime: undefined }),
-	ClickedReload: ($) => {
-		const refreshVersion = Num.increment($.model.refreshVersion)
-		return $.evolve({ refreshVersion, isReloading: true }).run(
-			CompleteIssuesReloadSpin.make({ version: refreshVersion }),
-		)
-	},
-	CompletedReloadSpin: ($, { version }) =>
-		version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
+	...frameHandlers({
+		message: Msg,
+		defaultPreset: DEFAULT_PRESET,
+		navigate: go,
+		completeSpin: (version) => CompleteIssuesReloadSpin.make({ version }),
+		onRangeModel: { limit: PAGE },
+	}),
 	ChangedSearchDraft: ($, { value }) => {
 		const searchGeneration = Num.increment($.model.searchGeneration)
 		return $.evolve({ searchDraft: value, searchGeneration }).run(

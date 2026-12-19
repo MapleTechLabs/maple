@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/mcp-servers/$service/tools/$tool`: one MCP tool. One instance across tools; route changes arrive as props. */
 import { Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -7,7 +5,7 @@ import * as Chart from "@maple/views/charts/chart"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { focusToggleGroupItem } from "@maple/views/kit/ToggleGroup"
-import { Number as Num, Option, Record, Schema } from "effect"
+import { Option, Record, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../route"
 import { McpServersSearch } from "../../route/search"
@@ -45,6 +43,7 @@ import {
 import { ServerError, ServerLoading } from "./States"
 import { ToolBody } from "./ToolView"
 import { MCP_CHART_TOKENS, scopeText } from "./view-data"
+import { quietFrameHandlers } from "../../kit/time-frame"
 
 export const McpToolProps = nativePageProps({
 	service: Schema.String,
@@ -144,25 +143,14 @@ const navigateTo = (props: McpToolProps, search: Search) =>
 export const McpToolPageNoDeps = McpToolDef.make({
 	init: ($) => $.set({ refreshVersion: 0, isReloading: false, charts: {}, callsHighlight: 0 }),
 	update: {
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshMcp.make({}))
-				.run(CompleteMcpToolReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) =>
-			$.run(
-				navigateTo($.props, {
-					...$.props.search,
-					startTime: undefined,
-					endTime: undefined,
-					timePreset: DEFAULT_MCP_PRESET,
-				}),
-			),
-		PickedTimeRange: ($, { patch }) => $.run(navigateTo($.props, { ...$.props.search, ...patch })),
-		RejectedTimeRange: ($) => $.model,
+		...quietFrameHandlers({
+			props: McpToolProps,
+			message: McpToolMessage,
+			defaultPreset: DEFAULT_MCP_PRESET,
+			navigate: (search, props) => navigateTo(props, search),
+			reload: () => [RefreshMcp.make({})],
+			completeSpin: (version) => CompleteMcpToolReloadSpin.make({ version }),
+		}),
 		ToggledFailingOnly: ($) =>
 			$.run(
 				navigateTo($.props, {

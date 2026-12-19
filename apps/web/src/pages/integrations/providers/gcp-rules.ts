@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Google Cloud card's rules as plain functions, as `update-gcp` and `update-gcp-configure`: which
  * connection the wizard opens on and at what step, what a disconnect leaves to clean, how often the

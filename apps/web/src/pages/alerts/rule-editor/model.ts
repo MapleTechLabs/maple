@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The rule editor's Model: the draft and what the viewer did; every fetched row lives in its queries. */
 import { AlertDestinationId, AlertRuleId } from "@maple/domain/http"
 import * as Chart from "@maple/views/charts/chart"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The repository scan pages' whole-page states (Effect UI): loading, not enabled, no GitHub. */
 import type { RepoScanFindingKind } from "@maple/domain/repo-scan"
 import type { View } from "effect/ui"

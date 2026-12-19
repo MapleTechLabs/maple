@@ -11,15 +11,9 @@ import {
 	ServiceName,
 	ServiceNamespace,
 } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
 import { scopeServicesToNamespaces } from "./namespace-scope"
-import {
-	WarehouseDateTimeString,
-	decodeInput,
-	executeQueryEngine,
-	extractFacets,
-	runWarehouseQuery,
-} from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput, executeQueryEngine, extractFacets } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 import { default24hTimeRange as defaultErrorsTimeRange } from "./timeseries-utils"
 
 const OptionalServiceArray = Schema.optional(Schema.Array(ServiceName))
@@ -30,6 +24,30 @@ const OptionalFingerprintHashArray = Schema.optional(Schema.Array(FingerprintHas
 const OptionalNamespaceArray = Schema.optional(Schema.Array(ServiceNamespace))
 /** "Error Type" / "Version" sidebar facets — plain strings, not branded. */
 const OptionalStringArray = Schema.optional(Schema.Array(Schema.String))
+
+const ErrorBaseFilterFields = {
+	startTime: Schema.optional(WarehouseDateTimeString),
+	endTime: Schema.optional(WarehouseDateTimeString),
+	services: OptionalServiceArray,
+	deploymentEnvs: OptionalDeploymentEnvArray,
+	namespaces: OptionalNamespaceArray,
+	errorLabels: OptionalStringArray,
+	serviceVersions: OptionalStringArray,
+}
+
+const ErrorCommonFilterFields = {
+	...ErrorBaseFilterFields,
+	fingerprintHashes: OptionalFingerprintHashArray,
+	showSpam: Schema.optional(Schema.Boolean),
+	rootOnly: Schema.optional(Schema.Boolean),
+}
+
+const ErrorExclusionFilterFields = {
+	excludedServices: OptionalServiceArray,
+	excludedDeploymentEnvs: OptionalDeploymentEnvArray,
+	excludedErrorLabels: OptionalStringArray,
+	excludedServiceVersions: OptionalStringArray,
+}
 
 export interface ErrorByType {
 	fingerprintHash: string
@@ -42,21 +60,9 @@ export interface ErrorByType {
 }
 
 const GetErrorsByTypeInputSchema = Schema.Struct({
-	startTime: Schema.optional(WarehouseDateTimeString),
-	endTime: Schema.optional(WarehouseDateTimeString),
-	services: OptionalServiceArray,
-	deploymentEnvs: OptionalDeploymentEnvArray,
-	namespaces: OptionalNamespaceArray,
-	fingerprintHashes: OptionalFingerprintHashArray,
-	errorLabels: OptionalStringArray,
-	serviceVersions: OptionalStringArray,
-	excludedServices: OptionalServiceArray,
-	excludedDeploymentEnvs: OptionalDeploymentEnvArray,
-	excludedErrorLabels: OptionalStringArray,
-	excludedServiceVersions: OptionalStringArray,
+	...ErrorCommonFilterFields,
+	...ErrorExclusionFilterFields,
 	limit: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
-	showSpam: Schema.optional(Schema.Boolean),
-	rootOnly: Schema.optional(Schema.Boolean),
 })
 
 export type GetErrorsByTypeInput = (typeof GetErrorsByTypeInputSchema)["Encoded"]
@@ -92,26 +98,23 @@ const getErrorsByTypeEffect = Effect.fn("QueryEngine.getErrorsByType")(function*
 	})
 	if (scope.empty) return { data: coerceErrorsByTypeRows([]) }
 
-	const result = yield* runWarehouseQuery("errorsByType", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.errorsByType({
-				payload: new ErrorsByTypeRequest({
-					startTime,
-					endTime,
-					rootOnly: input.rootOnly,
-					services: scope.services,
-					deploymentEnvs: input.deploymentEnvs,
-					fingerprintHashes: input.fingerprintHashes,
-					errorLabels: input.errorLabels,
-					serviceVersions: input.serviceVersions,
-					excludedServices: input.excludedServices,
-					excludedDeploymentEnvs: input.excludedDeploymentEnvs,
-					excludedErrorLabels: input.excludedErrorLabels,
-					excludedServiceVersions: input.excludedServiceVersions,
-					limit: input.limit,
-				}),
-			})
+	const result = yield* runInternalHttp("errorsByType", (client) =>
+		client.queryEngine.errorsByType({
+			payload: new ErrorsByTypeRequest({
+				startTime,
+				endTime,
+				rootOnly: input.rootOnly,
+				services: scope.services,
+				deploymentEnvs: input.deploymentEnvs,
+				fingerprintHashes: input.fingerprintHashes,
+				errorLabels: input.errorLabels,
+				serviceVersions: input.serviceVersions,
+				excludedServices: input.excludedServices,
+				excludedDeploymentEnvs: input.excludedDeploymentEnvs,
+				excludedErrorLabels: input.excludedErrorLabels,
+				excludedServiceVersions: input.excludedServiceVersions,
+				limit: input.limit,
+			}),
 		}),
 	)
 
@@ -125,20 +128,8 @@ interface FacetItem {
 }
 
 const GetErrorsFacetsInputSchema = Schema.Struct({
-	startTime: Schema.optional(WarehouseDateTimeString),
-	endTime: Schema.optional(WarehouseDateTimeString),
-	services: OptionalServiceArray,
-	deploymentEnvs: OptionalDeploymentEnvArray,
-	namespaces: OptionalNamespaceArray,
-	fingerprintHashes: OptionalFingerprintHashArray,
-	errorLabels: OptionalStringArray,
-	serviceVersions: OptionalStringArray,
-	excludedServices: OptionalServiceArray,
-	excludedDeploymentEnvs: OptionalDeploymentEnvArray,
-	excludedErrorLabels: OptionalStringArray,
-	excludedServiceVersions: OptionalStringArray,
-	showSpam: Schema.optional(Schema.Boolean),
-	rootOnly: Schema.optional(Schema.Boolean),
+	...ErrorCommonFilterFields,
+	...ErrorExclusionFilterFields,
 })
 
 export type GetErrorsFacetsInput = (typeof GetErrorsFacetsInputSchema)["Encoded"]
@@ -231,18 +222,7 @@ const getErrorsFacetsEffect = Effect.fn("QueryEngine.getErrorsFacets")(function*
 	}
 })
 
-const GetErrorsSummaryInputSchema = Schema.Struct({
-	startTime: Schema.optional(WarehouseDateTimeString),
-	endTime: Schema.optional(WarehouseDateTimeString),
-	services: OptionalServiceArray,
-	deploymentEnvs: OptionalDeploymentEnvArray,
-	namespaces: OptionalNamespaceArray,
-	fingerprintHashes: OptionalFingerprintHashArray,
-	errorLabels: OptionalStringArray,
-	serviceVersions: OptionalStringArray,
-	showSpam: Schema.optional(Schema.Boolean),
-	rootOnly: Schema.optional(Schema.Boolean),
-})
+const GetErrorsSummaryInputSchema = Schema.Struct(ErrorCommonFilterFields)
 
 export type GetErrorsSummaryInput = (typeof GetErrorsSummaryInputSchema)["Encoded"]
 
@@ -269,21 +249,18 @@ const getErrorsSummaryEffect = Effect.fn("QueryEngine.getErrorsSummary")(functio
 	})
 	if (scope.empty) return { data: coerceErrorsSummary(null) }
 
-	const result = yield* runWarehouseQuery("errorsSummary", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.errorsSummary({
-				payload: new ErrorsSummaryRequest({
-					startTime,
-					endTime,
-					rootOnly: input.rootOnly,
-					services: scope.services,
-					deploymentEnvs: input.deploymentEnvs,
-					fingerprintHashes: input.fingerprintHashes,
-					errorLabels: input.errorLabels,
-					serviceVersions: input.serviceVersions,
-				}),
-			})
+	const result = yield* runInternalHttp("errorsSummary", (client) =>
+		client.queryEngine.errorsSummary({
+			payload: new ErrorsSummaryRequest({
+				startTime,
+				endTime,
+				rootOnly: input.rootOnly,
+				services: scope.services,
+				deploymentEnvs: input.deploymentEnvs,
+				fingerprintHashes: input.fingerprintHashes,
+				errorLabels: input.errorLabels,
+				serviceVersions: input.serviceVersions,
+			}),
 		}),
 	)
 
@@ -316,19 +293,16 @@ const getErrorDetailTracesEffect = Effect.fn("QueryEngine.getErrorDetailTraces")
 	const now = yield* Clock.currentTimeMillis
 	const fallback = defaultErrorsTimeRange(now)
 
-	const result = yield* runWarehouseQuery("errorDetailTraces", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.errorDetailTraces({
-				payload: new ErrorDetailTracesRequest({
-					startTime: input.startTime ?? fallback.startTime,
-					endTime: input.endTime ?? fallback.endTime,
-					fingerprintHash: input.fingerprintHash,
-					rootOnly: input.rootOnly,
-					services: input.services,
-					limit: input.limit,
-				}),
-			})
+	const result = yield* runInternalHttp("errorDetailTraces", (client) =>
+		client.queryEngine.errorDetailTraces({
+			payload: new ErrorDetailTracesRequest({
+				startTime: input.startTime ?? fallback.startTime,
+				endTime: input.endTime ?? fallback.endTime,
+				fingerprintHash: input.fingerprintHash,
+				rootOnly: input.rootOnly,
+				services: input.services,
+				limit: input.limit,
+			}),
 		}),
 	)
 
@@ -364,18 +338,9 @@ export interface ErrorsSparkSeries {
 }
 
 const GetErrorsSparkInputSchema = Schema.Struct({
+	...ErrorBaseFilterFields,
+	...ErrorExclusionFilterFields,
 	fingerprintHashes: Schema.Array(FingerprintHash),
-	startTime: Schema.optional(WarehouseDateTimeString),
-	endTime: Schema.optional(WarehouseDateTimeString),
-	services: OptionalServiceArray,
-	deploymentEnvs: OptionalDeploymentEnvArray,
-	namespaces: OptionalNamespaceArray,
-	errorLabels: OptionalStringArray,
-	serviceVersions: OptionalStringArray,
-	excludedServices: OptionalServiceArray,
-	excludedDeploymentEnvs: OptionalDeploymentEnvArray,
-	excludedErrorLabels: OptionalStringArray,
-	excludedServiceVersions: OptionalStringArray,
 	bucketSeconds: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
 })
 
@@ -409,25 +374,22 @@ const getErrorsSparkEffect = Effect.fn("QueryEngine.getErrorsSpark")(function* (
 	})
 	if (scope.empty) return { data: [] as ErrorsSparkSeries[] }
 
-	const result = yield* runWarehouseQuery("errorsSpark", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.errorsSpark({
-				payload: new ErrorsSparkRequest({
-					startTime,
-					endTime,
-					fingerprintHashes: input.fingerprintHashes,
-					services: scope.services,
-					deploymentEnvs: input.deploymentEnvs,
-					errorLabels: input.errorLabels,
-					serviceVersions: input.serviceVersions,
-					excludedServices: input.excludedServices,
-					excludedDeploymentEnvs: input.excludedDeploymentEnvs,
-					excludedErrorLabels: input.excludedErrorLabels,
-					excludedServiceVersions: input.excludedServiceVersions,
-					bucketSeconds: input.bucketSeconds,
-				}),
-			})
+	const result = yield* runInternalHttp("errorsSpark", (client) =>
+		client.queryEngine.errorsSpark({
+			payload: new ErrorsSparkRequest({
+				startTime,
+				endTime,
+				fingerprintHashes: input.fingerprintHashes,
+				services: scope.services,
+				deploymentEnvs: input.deploymentEnvs,
+				errorLabels: input.errorLabels,
+				serviceVersions: input.serviceVersions,
+				excludedServices: input.excludedServices,
+				excludedDeploymentEnvs: input.excludedDeploymentEnvs,
+				excludedErrorLabels: input.excludedErrorLabels,
+				excludedServiceVersions: input.excludedServiceVersions,
+				bucketSeconds: input.bucketSeconds,
+			}),
 		}),
 	)
 

@@ -9,6 +9,7 @@ import {
 	errorsFacetsQuery,
 	errorIssuesQuery,
 	errorTickBootstrapIssuesQuery,
+	errorTickEnvironmentsQuery,
 	errorTickFirstErrorMinuteQuery,
 	errorTickIssuesQuery,
 	tracesDurationStatsQuery,
@@ -514,5 +515,28 @@ describe("trace facets rollup routing", () => {
 		const stats = compileUnsafe(tracesDurationStatsQuery({ rawOnly: true }), baseParams).sql
 		expect(stats).not.toContain("trace_facets_hourly")
 		expect(stats).not.toContain("INTERVAL 1 HOUR")
+	})
+})
+
+describe("errorTickEnvironmentsQuery", () => {
+	it("groups DeploymentEnv and ServiceVersion per fingerprint over the half-open window", () => {
+		const compiled = compileUnsafe(
+			errorTickEnvironmentsQuery({ fingerprintHashes: ["123", "alert:synthetic"] }),
+			baseParams,
+		)
+		expect(compiled.sql).toContain("FROM error_events")
+		expect(compiled.sql).toContain("FingerprintHash IN (toUInt64('123'))")
+		expect(compiled.sql).not.toContain("alert:synthetic")
+		expect(compiled.sql).toContain("GROUP BY fingerprintHash, deploymentEnv")
+		expect(
+			compiled.decodeRows([
+				{ fingerprintHash: "123", deploymentEnv: "qa", serviceVersions: ["v2"], count: 3 },
+			]),
+		).toBeDefined()
+	})
+
+	it("returns a false predicate when no warehouse fingerprints remain", () => {
+		const { sql } = compileUnsafe(errorTickEnvironmentsQuery({ fingerprintHashes: [] }), baseParams)
+		expect(sql).toContain("1 = 0")
 	})
 })

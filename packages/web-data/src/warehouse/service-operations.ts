@@ -1,7 +1,7 @@
 import { Effect, Schema, Array as Arr } from "effect"
 import { DeploymentEnvironment, ServiceName, ServiceOperationsRequest } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 export interface ServiceOperationSparklinePoint {
 	bucket: string
@@ -41,19 +41,16 @@ export const getServiceOperations = Effect.fn("QueryEngine.getServiceOperations"
 }) {
 	const input = yield* decodeInput(GetServiceOperationsInput, data, "getServiceOperations")
 
-	const result = yield* runWarehouseQuery("serviceOperations", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.serviceOperations({
-				payload: new ServiceOperationsRequest({
-					serviceName: input.serviceName,
-					startTime: input.startTime,
-					endTime: input.endTime,
-					environments: input.environments,
-					bucketSeconds: input.bucketSeconds,
-					limit: input.limit,
-				}),
-			})
+	const result = yield* runInternalHttp("serviceOperations", (client) =>
+		client.queryEngine.serviceOperations({
+			payload: new ServiceOperationsRequest({
+				serviceName: input.serviceName,
+				startTime: input.startTime,
+				endTime: input.endTime,
+				environments: input.environments,
+				bucketSeconds: input.bucketSeconds,
+				limit: input.limit,
+			}),
 		}),
 	)
 

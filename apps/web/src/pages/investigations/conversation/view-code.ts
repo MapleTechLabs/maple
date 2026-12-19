@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { cn } from "@maple/ui/lib/utils"
 import { COPY_PATH, DOWNLOAD_PATH, LINE_CLASS, StreamdownGlyph } from "../../../kit/MessageResponse"
 import { type HighlightedCode, highlightKey } from "./code-highlight"

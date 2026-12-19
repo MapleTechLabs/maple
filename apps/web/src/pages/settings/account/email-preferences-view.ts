@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Email preferences tab's view: the two digest switches, the schedule and the scope pickers. */
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"

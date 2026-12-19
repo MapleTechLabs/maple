@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The funnel and paths panels' shared rows: query A's shell, add-ons, population filter, count by, window, breakdown. */
 import type { View } from "effect/ui"
 import { FUNNEL_SESSION_DIMENSION_LABEL, type FunnelPopulationFilterField } from "@maple/query-model"

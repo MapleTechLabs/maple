@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Local traces list's Model, messages and reads (`LocalTracesPage.ts` draws it): traces in
  * the window a page at a time, root or span scoped, with facets counted under the other filters.

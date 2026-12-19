@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The review sheet's production, post-merge, CI runs and history sections, as `review-sheet-more`. */
 import type {
 	CodeReviewCiRunsResponse,

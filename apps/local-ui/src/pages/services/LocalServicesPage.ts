@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/services` in Maple Local: the service catalog as a table over an environment and namespace
  * rail. Its Model, messages and reads are in `def.ts`; the table in `ServicesTable.ts`.

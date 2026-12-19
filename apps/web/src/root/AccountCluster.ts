@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The onboarding header's account actions (`/quick-start`'s `account` slot): the org switcher, or the
  * org's name when there is only one, and the user menu with Log out. Self-hosted draws the user menu

@@ -8,7 +8,7 @@ import {
 	type OrgId,
 	type UserId,
 } from "@maple/domain/http"
-import { Number as Num, Clock, Context, Effect, Layer, Option, Redacted, String as Str } from "effect"
+import { Context, Effect, Layer, Option, type Redacted, String as Str } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env, type EnvConfig } from "@maple/backend/platform/Env"
@@ -20,14 +20,8 @@ import {
 	type SupabaseApiError,
 	type SupabaseOrganization,
 } from "@maple/backend/services/integrations/supabase/api"
-import {
-	deriveCodeChallenge,
-	generateCodeVerifier,
-	makeOAuthConnectionHelpers,
-	toUpstreamError,
-} from "./oauth/connection-helpers"
+import { makeOAuthConnectionHelpers, toUpstreamError } from "./oauth/connection-helpers"
 import type { OAuthFlowInitiator } from "./oauth/oauth-state"
-import { newOAuthState } from "./oauth/oauth-state"
 
 const SUPABASE_PROVIDER = "supabase"
 
@@ -160,24 +154,16 @@ export class SupabaseOAuthService extends Context.Service<SupabaseOAuthService, 
 			) {
 				yield* Effect.annotateCurrentSpan({ orgId })
 				const config = yield* resolveConfig(env, clientSecret)
-				const state = yield* newOAuthState
-				const codeVerifier = generateCodeVerifier()
-				yield* oauth.saveState(
-					state,
-					{ orgId, userId },
-					{ redirectUri: options.callbackUrl, returnTo: options.returnTo ?? null, codeVerifier },
-				)
-
 				// Scopes are configured on the OAuth app, so none are sent here.
-				const params = new URLSearchParams({
-					client_id: config.clientId,
-					redirect_uri: options.callbackUrl,
-					response_type: "code",
-					state,
-					code_challenge: deriveCodeChallenge(codeVerifier),
-					code_challenge_method: "S256",
+				return yield* oauth.beginAuthorization({
+					orgId,
+					userId,
+					callbackUrl: options.callbackUrl,
+					returnTo: options.returnTo,
+					authorizeUrl: config.authorizeUrl,
+					clientId: config.clientId,
+					pkce: true,
 				})
-				return { redirectUrl: `${config.authorizeUrl}?${params.toString()}`, state }
 			})
 
 			const completeConnect = Effect.fn("SupabaseOAuthService.completeConnect")(function* (
@@ -253,27 +239,14 @@ export class SupabaseOAuthService extends Context.Service<SupabaseOAuthService, 
 					})
 				}
 
-				const accessEnc = yield* oauth.sealAccessToken(orgId, tokenResponse.access_token)
-				const refreshEnc = yield* oauth.sealRefreshToken(orgId, refreshToken)
-				const currentTime = yield* Clock.currentTimeMillis
-				const expiresAt =
-					tokenResponse.expires_in === undefined
-						? null
-						: Num.sum(currentTime, Num.multiply(tokenResponse.expires_in, 1000))
-
-				yield* oauth.upsertConnection(orgId, currentTime, {
+				yield* oauth.sealAndUpsertTokens({
+					orgId,
+					tokens: tokenResponse,
 					externalUserId: organization.id,
 					externalUserEmail: null,
 					externalAccountName: organization.name,
 					connectedByUserId: stateRow.initiatedByUserId,
 					scope: tokenResponse.scope ?? "",
-					accessTokenCiphertext: accessEnc.ciphertext,
-					accessTokenIv: accessEnc.iv,
-					accessTokenTag: accessEnc.tag,
-					refreshTokenCiphertext: refreshEnc.ciphertext,
-					refreshTokenIv: refreshEnc.iv,
-					refreshTokenTag: refreshEnc.tag,
-					expiresAt,
 				})
 
 				return {

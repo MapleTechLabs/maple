@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The native root's Subscriptions, as the Foldkit root's `subscription.ts`: the URL (Back, Forward
  * and in-app links), the session, the shell's streams, the page guard's unload

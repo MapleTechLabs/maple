@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The services list's reads: the window, the overview rows, their sparklines, the facets (shared with
  * the Overview and the shell), the latency baseline, the open anomaly counts and the deploy commits.

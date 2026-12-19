@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/planetscale`: the database fleet, or the connect prompt. */
 import { Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -26,24 +24,23 @@ import {
 import { nextSort, type Sort, sortStateOf } from "../../../kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraPlanetscaleSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { PageHeroParts } from "../../../kit/InfraDetailParts"
 import { ListToolbar, ToolbarStat } from "../../../kit/ListToolbar"
 import { PageDocsLink } from "../../../kit/SignalEmptyState"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { ResolveInfraWindow } from "../../../queries/infra"
 import { PlanetscaleDatabases, PlanetscaleStatus } from "../../../queries/integrations"
 import { ListPlanetscaleStats, RefreshPlanetscaleStats } from "../../../queries/planetscale"
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../../infra/kit/Frame"
@@ -67,11 +64,7 @@ type Search = PlanetscaleListProps["search"]
 export const PlanetscaleListMessage = UiSchema.TaggedEnum({
 	ClickedRetryStats: {},
 	ClickedSort: { key: SortKey },
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 })
 type Msg = typeof PlanetscaleListMessage.Type
 type H = Html.H<Msg>
@@ -342,24 +335,13 @@ export const PlanetscaleListPageNoDeps = PlanetscaleListDef.make({
 				}),
 			}),
 		// The window re-reads up to now; a custom range cannot move, so its stats refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshPlanetscaleStats.make({}))
-				.run(CompletePlanetscaleReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate(resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate(pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			message: PlanetscaleListMessage,
+			defaultPreset: DEFAULT_PRESET,
+			navigate,
+			reload: () => [RefreshPlanetscaleStats.make({})],
+			completeSpin: (version) => CompletePlanetscaleReloadSpin.make({ version }),
+		}),
 	},
 	subscriptions: () => [reportSource({ _tag: "Platform", platform: "planetscale" })],
 	view: (h, model) => {
@@ -394,11 +376,7 @@ export const PlanetscaleListPageNoDeps = PlanetscaleListDef.make({
 					window: frame,
 					isReloading: model.isReloading,
 					isFailed: false,
-					onReset: PlanetscaleListMessage.ClickedResetTimeRange(),
-					onReload: PlanetscaleListMessage.ClickedReload(),
-					onPick: (patch) => PlanetscaleListMessage.PickedTimeRange({ patch }),
-					onReject: (maxRangeSeconds) =>
-						PlanetscaleListMessage.RejectedTimeRange({ maxRangeSeconds }),
+					messages: PlanetscaleListMessage,
 				}),
 			},
 			[hero.body, matchRead(h, queries.status, connected, true)],

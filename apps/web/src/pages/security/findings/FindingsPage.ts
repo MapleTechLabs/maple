@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/security/findings` (Effect UI): every Security source's findings on one list, worst first,
  * under the URL's filters. Each row links to its source's own page.

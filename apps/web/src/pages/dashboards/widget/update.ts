@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The editor's update: seeding from the board, Apply, and leaving with or without the edits. */
 import { Array as Arr } from "effect"
 import { toPanelType } from "../model/kit/chart-registry"

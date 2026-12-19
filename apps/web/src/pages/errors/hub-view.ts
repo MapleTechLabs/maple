@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The errors hub's views: totals, toolbar, filter rail, list, bulk bar and empty states. */
 import {
 	MAX_ISSUE_MERGE_SOURCES,

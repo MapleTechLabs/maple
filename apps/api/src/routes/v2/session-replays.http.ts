@@ -26,6 +26,7 @@ import { formatWarehouseDateTimeMs, parseUtc } from "@maple/query-engine"
 import { sessionTagsOf } from "@maple/domain/query-engine"
 import { Number as Num, DateTime, Effect, Option, Schema, Array as Arr } from "effect"
 import { decodeKeysetCursor, encodeKeysetCursor } from "@/routes/v2/keyset-cursor"
+import { toCamelKeys } from "@/routes/v2/wire-keys"
 import { SessionReplayReadService } from "@maple/backend/services/session-replays/SessionReplayReadService"
 import { decodeTraceId } from "../warehouse-ids"
 
@@ -80,8 +81,9 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 			.handle("search", ({ payload }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					const startTime = yield* toUtc(payload.start_time, "start_time")
-					const endTime = yield* toUtc(payload.end_time, "end_time")
+					const { start_time, end_time, limit: requestedLimit, cursor: rawCursor, ...filters } = payload
+					const startTime = yield* toUtc(start_time, "start_time")
+					const endTime = yield* toUtc(end_time, "end_time")
 					// Keyset, not offset. This list is newest-first over a table the
 					// SDK is writing to continuously, so by the time the reader asks
 					// for the next page the sessions that arrived since page one have
@@ -89,60 +91,12 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 					// window and returns rows page one already showed. The keyset
 					// walks (StartTime, SessionId) instead, which no insert at the
 					// head can disturb.
-					const limit = payload.limit ?? LIST_LIMIT_DEFAULT
-					const cursorParts = yield* decodeKeysetCursor(payload.cursor, "ses", 2)
+					const limit = requestedLimit ?? LIST_LIMIT_DEFAULT
+					const cursorParts = yield* decodeKeysetCursor(rawCursor, "ses", 2)
 					const rows = yield* replays.search(
 						tenant,
 						{
-							...(payload.service_name !== undefined
-								? {
-										serviceName: payload.service_name,
-									}
-								: undefined),
-							...(payload.browser !== undefined ? { browser: payload.browser } : undefined),
-							...(payload.country !== undefined ? { country: payload.country } : undefined),
-							...(payload.device_type !== undefined
-								? { deviceType: payload.device_type }
-								: undefined),
-							...(payload.user_id !== undefined ? { userId: payload.user_id } : undefined),
-							...(payload.user_search !== undefined
-								? { userSearch: payload.user_search }
-								: undefined),
-							...(payload.group_name !== undefined
-								? { groupName: payload.group_name }
-								: undefined),
-							...(payload.group_id !== undefined ? { groupId: payload.group_id } : undefined),
-							...(payload.visitor_id !== undefined
-								? { visitorId: payload.visitor_id }
-								: undefined),
-							...(payload.has_errors !== undefined
-								? { hasErrors: payload.has_errors }
-								: undefined),
-							...(payload.search !== undefined ? { search: payload.search } : undefined),
-							...(payload.page_path !== undefined
-								? { pagePath: payload.page_path }
-								: undefined),
-							...(payload.tags !== undefined ? { tags: payload.tags } : undefined),
-							...(payload.duration_min_ms !== undefined
-								? {
-										durationMinMs: payload.duration_min_ms,
-									}
-								: undefined),
-							...(payload.duration_max_ms !== undefined
-								? {
-										durationMaxMs: payload.duration_max_ms,
-									}
-								: undefined),
-							...(payload.active_time_min_ms !== undefined
-								? {
-										activeTimeMinMs: payload.active_time_min_ms,
-									}
-								: undefined),
-							...(payload.active_time_max_ms !== undefined
-								? {
-										activeTimeMaxMs: payload.active_time_max_ms,
-									}
-								: undefined),
+							...toCamelKeys(filters),
 							...Option.match(
 								Option.flatMap(Option.fromUndefinedOr(cursorParts?.[0]), parseUtc),
 								{

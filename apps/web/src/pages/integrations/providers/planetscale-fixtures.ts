@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** PlanetScale's card on fixture data, for its parity and behaviour tests and the lab. */
 import * as Policy from "@maple/domain/policy"
 import * as Field from "@maple/views/kit/Field"

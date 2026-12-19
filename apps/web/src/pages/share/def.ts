@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/share/$token`'s Schemas: the redacted board the token resolves to, each tile's answer, the
  * batches queued behind the one in flight, and the page's props, Model and messages.

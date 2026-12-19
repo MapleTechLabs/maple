@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Cloud list's pieces (Effect UI): the filters, the severity rail and the findings table. */
 import {
 	CLOUD_FINDING_SEVERITIES,

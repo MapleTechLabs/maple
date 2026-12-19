@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The sessions table's cells (Effect UI): the session, services, model, work, tokens, cost and errors. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

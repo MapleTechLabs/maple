@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/kubernetes/workloads/$kind/$workloadName`: one workload's pods aggregated (Effect UI). */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -8,7 +6,7 @@ import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
-import { Number as Num, Array as Arr, Predicate, Schema } from "effect"
+import { Array as Arr, Predicate, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { bucketSecondsForRange } from "../kit/constants"
 import { zoomSearchPatch } from "../../../kit/chart-zoom"
@@ -16,12 +14,11 @@ import { kubernetesBreadcrumbs } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraKubernetesWorkloadSearch } from "../../../route/search"
 import { idSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadInstallIngestKey, RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
 import {
@@ -38,10 +35,10 @@ import { InstallModal } from "../kit/InstallModal"
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../kit/Frame"
@@ -65,11 +62,7 @@ export const WorkloadDetailMessage = UiSchema.TaggedEnum({
 	ClosedInstall: {},
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { metric: WorkloadMetric, message: Chart.Message },
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 })
 const Msg = WorkloadDetailMessage
 
@@ -202,24 +195,14 @@ export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
 				},
 			}),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshInfra.make({}))
-				.run(CompleteWorkloadReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate($.props, resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate($.props, pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			props: WorkloadDetailProps,
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: (search, props) => navigate(props, search),
+			reload: () => [RefreshInfra.make({})],
+			completeSpin: (version) => CompleteWorkloadReloadSpin.make({ version }),
+		}),
 	},
 	subscriptions: ($) => [
 		reportBreadcrumbs(
@@ -272,10 +255,7 @@ export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
 						window,
 						isReloading: model.isReloading,
 						isFailed: false,
-						onReset: Msg.ClickedResetTimeRange(),
-						onReload: Msg.ClickedReload(),
-						onPick: (patch) => Msg.PickedTimeRange({ patch }),
-						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+						messages: Msg,
 					}),
 					rightPanel: RightPanel(h, {
 						kind: props.kind,

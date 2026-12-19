@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 import { Html, HtmlCommand } from "effect/ui/html"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import type { Locator } from "effect/ui/testing"

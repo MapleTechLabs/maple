@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The live chart card: the condition, the replay's breaches, the dry run, the range, and the edit's impact. */
 import {
 	breachStatsFromPreview,

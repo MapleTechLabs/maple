@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Ingestion tab: the connection check, the OTLP endpoint and ingest keys, install steps,
  * recommendations, ingest rules and attribute mappings.

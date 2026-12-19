@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The rule editor driven as a user drives it: its Commands and Queries run for real over a v2 API
 // and synced rows held in memory (`./play`).
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing"

@@ -12,6 +12,7 @@ import {
 import type { UptimeMonitorId } from "@maple/domain"
 import { buildServiceDetailPoints } from "./custom-charts"
 import { executeQueryEngine, runWarehouseQuery } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 import { MapleInternalHttp } from "./warehouse-services"
 import type { ServiceDetailTimeSeriesPoint } from "./services"
 import { computeBucketSeconds, toIsoBucket } from "./timeseries-utils"
@@ -116,16 +117,13 @@ export const getUptimeCheckStats = Effect.fn("QueryEngine.getUptimeCheckStats")(
 
 	const phases =
 		input.withPhases === true
-			? runWarehouseQuery("queryEngine.uptimePhaseTimings", () =>
-					Effect.gen(function* () {
-						const client = yield* MapleInternalHttp
-						return yield* client.queryEngine.uptimePhaseTimings({
-							payload: new UptimePhaseTimingsRequest({
-								monitorId: input.monitorId,
-								...window,
-								bucketSeconds,
-							}),
-						})
+			? runInternalHttp("queryEngine.uptimePhaseTimings", (client) =>
+					client.queryEngine.uptimePhaseTimings({
+						payload: new UptimePhaseTimingsRequest({
+							monitorId: input.monitorId,
+							...window,
+							bucketSeconds,
+						}),
 					}),
 				).pipe(
 					Effect.map((response) => ({ points: response.points, failed: false })),

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One widget of a template's preview: it reads its own planned request and keeps its chart's
  * interaction state and its table sort, so the gallery holds neither.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/ci`: props, Model, messages, reads, and the Commands that answer. */
 import { CodeReviewCiQuery, CodeReviewCiRunsQuery } from "@maple/domain/http"
 import { Command, UiSchema } from "effect/ui"
@@ -8,13 +6,11 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 import { AREA_CHART_TOKENS } from "@maple/views/charts/area-chart"
 import * as Chart from "@maple/views/charts/chart"
 import { encodeJson } from "@maple/views/data/request-key"
-import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Array as Arr, Effect, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { PresetValue } from "../../../kit/time-controls"
 import { CodeReviewCiSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
-import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	type CodeReviewWindow,
@@ -24,6 +20,7 @@ import {
 } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
 import { seriesTokens } from "../kit/AnalyticsPanel"
+import { FrameMessageFields, reloadSpin } from "../../../kit/time-frame"
 
 export const CiProps = nativePageProps({ search: CodeReviewCiSearch })
 export type CiProps = typeof CiProps.Type
@@ -58,21 +55,13 @@ export const CiMessage = UiSchema.TaggedEnum({
 	PickedRepository: { value: Schema.String },
 	PickedWorkflow: { value: Schema.String },
 	PickedResult: { value: Schema.String },
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
-	ClickedResetTimeRange: {},
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
+	...FrameMessageFields,
 	GotChartMessage: { chart: ChartName, message: Chart.Message },
 })
 export type CiMessage = typeof CiMessage.Type
 
 /** How long Reload shows its spinner. */
-export const CompleteCiReloadSpin = Command.make(
-	"codeReview/CompleteCiReloadSpin",
-	{ args: { version: Schema.Number } },
-	({ version }) => Effect.as(Effect.sleep(RELOAD_SPIN), CiMessage.CompletedReloadSpin({ version })),
-)
+export const CompleteCiReloadSpin = reloadSpin("codeReview/CompleteCiReloadSpin", (version) => CiMessage.CompletedReloadSpin({ version }))
 
 /** Try again on the analytics: that read alone, as the Foldkit tab refreshed it. */
 export class RetryCiAnalytics extends Command.Service<RetryCiAnalytics>()("codeReview/RetryCiAnalytics", {

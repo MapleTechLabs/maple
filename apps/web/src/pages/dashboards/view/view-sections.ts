@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The board's groups: a header with its tabs and options, then the active tab's grid. */
 import type { DashboardDocument } from "@maple/domain/http"
 import type { View } from "effect/ui"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * What every explorer piece reads from its host (the URL's query, the resolved window, the pin,
  * the zone and the scope), and the args of each read: a host that declares one of these queries

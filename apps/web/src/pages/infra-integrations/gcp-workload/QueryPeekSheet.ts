@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** One Query Insights statement, its callers and its slowest traced calls (Effect UI), as the Foldkit `gcp/workload/view-sql-peek`. */
 import { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

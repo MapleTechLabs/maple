@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * What a native page tells the shell about itself (breadcrumbs, the navigation guard, its data
  * source, its top bar actions) and what it hears back from the root. Each is a Subscription for

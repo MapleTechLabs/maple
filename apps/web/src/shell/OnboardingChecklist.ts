@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Command, Component, Subscription, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { V2OnboardingChecklist } from "@maple/domain/http/v2"

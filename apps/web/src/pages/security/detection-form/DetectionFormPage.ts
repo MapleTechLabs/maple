@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/security/detections/new` (Effect UI): the editor of one audit log detection, new or (`?detectionId=`) existing. */
 import { AlertDestinationId, AlertRuleId, type AuditDetection } from "@maple/domain/http"
 import { Command, Component } from "effect/ui"

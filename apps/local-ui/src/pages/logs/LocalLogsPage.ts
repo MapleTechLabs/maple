@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/logs` in Maple Local: the shared logs explorer pieces in Local's page shell, with Local's own
  * range, Refresh and setup guide. Its Model, messages and reads are in `def.ts`.

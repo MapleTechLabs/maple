@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Html } from "effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import { StatusDot } from "@maple/views/kit/StatusDot"

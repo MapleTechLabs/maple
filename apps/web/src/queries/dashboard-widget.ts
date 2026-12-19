@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The widget editor's reads: the live board it edits, and one preview request's answer. */
 import { DashboardDocument } from "@maple/domain/http"
 import { DashboardVariableSchema } from "@maple/widgets/dashboard"

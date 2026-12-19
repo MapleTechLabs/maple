@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Domains tab: the organization's verified domains, adding and proving one, and who joins from it. */
 import { Html } from "effect/ui/html"
 import { Array as Arr, Option, String as Str } from "effect"

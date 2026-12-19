@@ -12,7 +12,6 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { LinearFeatureSettings } from "@maple/db/tables"
 import {
-	Number as Num,
 	Clock,
 	Context,
 	Effect,
@@ -35,7 +34,6 @@ import {
 } from "@maple/backend/services/integrations/linear/LinearGraphql"
 import { makeOAuthConnectionHelpers, type OAuthTokenEndpointConfig } from "./oauth/connection-helpers"
 import type { OAuthFlowInitiator } from "./oauth/oauth-state"
-import { newOAuthState } from "./oauth/oauth-state"
 
 const LINEAR_PROVIDER = "linear"
 const AUTHORIZE_URL = "https://linear.app/oauth/authorize"
@@ -189,23 +187,17 @@ export class LinearOAuthService extends Context.Service<LinearOAuthService, Line
 				options: { readonly callbackUrl: string; readonly returnTo?: string },
 			) {
 				const config = yield* resolveConfig(env, clientSecret)
-				const state = yield* newOAuthState
-				yield* oauth.saveState(
-					state,
-					{ orgId, userId },
-					{ redirectUri: options.callbackUrl, returnTo: options.returnTo ?? null },
-				)
-
-				const params = new URLSearchParams({
-					client_id: config.clientId,
-					redirect_uri: options.callbackUrl,
-					response_type: "code",
+				return yield* oauth.beginAuthorization({
+					orgId,
+					userId,
+					callbackUrl: options.callbackUrl,
+					returnTo: options.returnTo,
+					authorizeUrl: AUTHORIZE_URL,
+					clientId: config.clientId,
 					scope: SCOPES,
-					state,
 					// Issues and comments are authored by the Maple app, not the person who connected it.
-					actor: "app",
+					extraParams: { actor: "app" },
 				})
-				return { redirectUrl: `${AUTHORIZE_URL}?${params.toString()}`, state }
 			})
 
 			const completeConnect = Effect.fn("LinearOAuthService.completeConnect")(function* (
@@ -224,29 +216,15 @@ export class LinearOAuthService extends Context.Service<LinearOAuthService, Line
 				).pipe(Effect.flatMap(linearData(ViewerSchema, "workspace lookup")))
 
 				const orgId = decodeOrgId(stateRow.orgId)
-				const accessEnc = yield* oauth.sealAccessToken(orgId, tokens.access_token)
-				const refreshEnc = tokens.refresh_token
-					? yield* oauth.sealRefreshToken(orgId, tokens.refresh_token)
-					: null
-				const currentTime = yield* Clock.currentTimeMillis
-
 				// An app-actor grant belongs to the workspace, so the workspace is the principal.
-				yield* oauth.upsertConnection(orgId, currentTime, {
+				yield* oauth.sealAndUpsertTokens({
+					orgId,
+					tokens,
 					externalUserId: viewer.organization.id,
 					externalUserEmail: null,
 					externalAccountName: viewer.organization.name,
 					connectedByUserId: stateRow.initiatedByUserId,
 					scope: tokens.scope ?? SCOPES,
-					accessTokenCiphertext: accessEnc.ciphertext,
-					accessTokenIv: accessEnc.iv,
-					accessTokenTag: accessEnc.tag,
-					refreshTokenCiphertext: refreshEnc?.ciphertext ?? null,
-					refreshTokenIv: refreshEnc?.iv ?? null,
-					refreshTokenTag: refreshEnc?.tag ?? null,
-					expiresAt:
-						tokens.expires_in != null
-							? Num.sum(currentTime, Num.multiply(tokens.expires_in, 1000))
-							: null,
 				})
 				return { orgId, returnTo: stateRow.returnTo ?? null }
 			})

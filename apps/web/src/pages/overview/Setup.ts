@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The setup checklist: Clerk mode's "Connect your app" card, then the first-trace celebration. */
 import type { Html } from "effect/ui/html"
 import type { LoadFailure } from "@maple/views/data/load-failure"

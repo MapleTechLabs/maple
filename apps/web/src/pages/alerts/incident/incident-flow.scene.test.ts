@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // An incident an alert flow opened: named after the flow, linked to the flow and its run in the
 // alertFlows rollout, and to its rule once the rollout is withdrawn.
 import { AlertRulePreviewResponse } from "@maple/domain/http"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"

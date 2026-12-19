@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What `/settings` derives from the session and the customer: visibility, the active tab and its notes. */
 import type { BillingCustomer } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

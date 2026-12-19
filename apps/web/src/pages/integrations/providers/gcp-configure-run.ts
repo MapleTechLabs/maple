@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Set up step with the script, as `view-gcp-configure-run`: what the run applies, the script
  * and who may run it, Maple's view of the run as it reports, and the finished setup.

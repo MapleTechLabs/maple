@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review` (Analytics): props, Model, messages, reads, and the Commands that answer. */
 import { CodeReviewAnalyticsQuery, GithubIntegrationStatus } from "@maple/domain/http"
 import { Command, UiSchema } from "effect/ui"
@@ -7,13 +5,11 @@ import { Html } from "effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Effect, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { PresetValue } from "../../../kit/time-controls"
 import { CodeReviewSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
-import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	type CodeReviewWindow,
@@ -31,6 +27,7 @@ import {
 	ReviewRepositoryIds,
 } from "../kit/Opportunity"
 import { seriesTokens } from "../kit/AnalyticsPanel"
+import { FrameMessageFields, reloadSpin } from "../../../kit/time-frame"
 
 export const AnalyticsProps = nativePageProps({ search: CodeReviewSearch })
 export type AnalyticsProps = typeof AnalyticsProps.Type
@@ -61,11 +58,7 @@ export const AnalyticsMessage = UiSchema.TaggedEnum({
 	ClickedClearFilters: {},
 	PickedRepository: { value: Schema.String },
 	PickedAuthor: { value: Schema.String },
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
-	ClickedResetTimeRange: {},
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
+	...FrameMessageFields,
 	PickedVolumeMetric: { value: Schema.String },
 	PickedSeverity: { value: Schema.String },
 	GotChartMessage: { chart: ChartName, message: Chart.Message },
@@ -76,11 +69,7 @@ export const AnalyticsMessage = UiSchema.TaggedEnum({
 export type AnalyticsMessage = typeof AnalyticsMessage.Type
 
 /** How long Reload shows its spinner. */
-export const CompleteAnalyticsReloadSpin = Command.make(
-	"codeReview/CompleteAnalyticsReloadSpin",
-	{ args: { version: Schema.Number } },
-	({ version }) => Effect.as(Effect.sleep(RELOAD_SPIN), AnalyticsMessage.CompletedReloadSpin({ version })),
-)
+export const CompleteAnalyticsReloadSpin = reloadSpin("codeReview/CompleteAnalyticsReloadSpin", (version) => AnalyticsMessage.CompletedReloadSpin({ version }))
 
 /** Try again: every Code Review read refetches. */
 export class RefreshCodeReview extends Command.Service<RefreshCodeReview>()("codeReview/Refresh", {

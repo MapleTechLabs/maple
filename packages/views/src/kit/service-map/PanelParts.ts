@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as Num from "effect/Number"
 import { getServiceColor } from "@maple/ui/lib/colors"
 import { errorRateClass, errorRateLevel } from "@maple/ui/lib/error-rate"

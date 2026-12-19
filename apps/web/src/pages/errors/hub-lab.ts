@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The errors hub's lab states: what each one's reads answer and the Model it opens on. */
 import type { V2ErrorIssue } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"

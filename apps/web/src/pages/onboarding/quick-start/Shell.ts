@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/quick-start`'s frame: the header (brand, progress trail, the account cluster), the scrolling step
  * column with its pinned footer, and the preview card over the dithered backdrop. As

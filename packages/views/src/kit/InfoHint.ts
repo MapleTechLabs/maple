@@ -1,16 +1,18 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import type { InfoHintOptions } from "./info-hint.helpers"
 import { Icon } from "./Icon"
 import { tooltipTrigger } from "./TooltipTrigger"
-
 // `InfoHint` (Effect UI): a small question mark beside a label that explains it in the app's
 // tooltip, on hover or keyboard focus, as `../ui/info-hint` draws it.
 
-export type { InfoHintOptions } from "./info-hint.helpers"
+// `InfoHint`: a small question mark beside a label that explains it in the app's tooltip, on hover
+// or keyboard focus. The label itself stays plain text; the cursor stays the default.
+
+export type InfoHintOptions = Readonly<{
+	/** `warning` draws a warning triangle in the warn tone, for something the reader should check. */
+	variant?: "info" | "warning"
+}>
 
 export const InfoHint = <M>(h: Html.H<M>, text: string, options: InfoHintOptions = {}) => {
 	const warning = options.variant === "warning"

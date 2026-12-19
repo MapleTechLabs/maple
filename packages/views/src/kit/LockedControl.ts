@@ -1,13 +1,13 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { String as Str } from "effect"
-import { lockedControlClass } from "./locked-control.helpers"
 import { tooltipTrigger } from "./TooltipTrigger"
-
 // `LockedControl` (Effect UI): a control the viewer may not use, drawn disabled with the reason as
 // its tooltip, as `../ui/locked-control`. The wrapper is the hover and focus target.
+
+/** The wrapper's classes: greyed, no pointer on the control, a focus ring on the wrapper. */
+const lockedControlClass = (className?: string): string =>
+	`inline-flex max-w-full cursor-not-allowed rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background *:pointer-events-none *:grayscale ${className ?? ""}`
 
 export type LockedControlOptions = Readonly<{
 	className?: string | undefined

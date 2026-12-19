@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/security/compliance` (Effect UI): one framework's controls read against the org's findings and
  * setup. Readiness, not an audit. The URL holds the framework; the export saves the same rows as CSV.

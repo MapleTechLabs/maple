@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/query` in Maple Local: a read-only SQL console over the local chDB tables. Its Model,
  * messages and reads are in `def.ts`, the sidebar and result parts in `view-parts.ts`.

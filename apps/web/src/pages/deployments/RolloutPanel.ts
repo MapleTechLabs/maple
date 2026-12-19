@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 import type { V2DeploymentDetail } from "@maple/domain/http/v2"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { formatErrorRate, formatLatency, formatNumber } from "@maple/ui/lib/format"

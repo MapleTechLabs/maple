@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Local metrics page's Model, messages and reads (`LocalMetricsPage.ts` draws it): the metric
  * catalog as a grid of sparkline cards, filtered by type and search (in SQL) and service (here).

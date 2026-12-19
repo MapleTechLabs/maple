@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The reward pill's behaviour, ported from `shell/clerk-shell.test.ts` ("onboarding reward pill"): one read
 // in flight, the pointer retired on open, one claim at a time with its claimed beat, a claim's own read after
 // a read in flight, and a navigation re-reading only a stale in-progress answer.

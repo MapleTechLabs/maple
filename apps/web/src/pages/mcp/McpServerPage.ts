@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/mcp-servers/$service`: one server's tools page. One instance across servers; route changes arrive as props. */
 import { Component, Subscription, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -50,6 +48,7 @@ import {
 } from "./shared"
 import { QuietWindow, ServerError, ServerLoading } from "./States"
 import { MCP_CHART_TOKENS, scopeText } from "./view-data"
+import { quietFrameHandlers } from "../../kit/time-frame"
 
 export const McpServerProps = nativePageProps({ service: Schema.String, search: McpServersSearch })
 export type McpServerProps = typeof McpServerProps.Type
@@ -178,26 +177,14 @@ export const McpServerPageNoDeps = McpServerDef.make({
 			identityHighlight: 0,
 		}),
 	update: {
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshMcp.make({}))
-				.run(CompleteMcpServerReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) =>
-			$.run(
-				navigateTo($.props.service, {
-					...$.props.search,
-					startTime: undefined,
-					endTime: undefined,
-					timePreset: DEFAULT_MCP_PRESET,
-				}),
-			),
-		PickedTimeRange: ($, { patch }) =>
-			$.run(navigateTo($.props.service, { ...$.props.search, ...patch })),
-		RejectedTimeRange: ($) => $.model,
+		...quietFrameHandlers({
+			props: McpServerProps,
+			message: McpServerMessage,
+			defaultPreset: DEFAULT_MCP_PRESET,
+			navigate: (search, props) => navigateTo(props.service, search),
+			reload: () => [RefreshMcp.make({})],
+			completeSpin: (version) => CompleteMcpServerReloadSpin.make({ version }),
+		}),
 		ClickedWiden: ($) => {
 			const window = AsyncResult.isSuccess($.queries.window) ? $.queries.window.value.window : null
 			const search = widenedSearch(window, $.props.search)

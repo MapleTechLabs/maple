@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Pieces both Vercel pages draw (Effect UI), as `page/infra-integrations/vercel/sections`'
  * `drainNotice`.

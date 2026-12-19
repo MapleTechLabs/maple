@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The dashboard view's reads: the live board (with the bounded wait), its HTTP snapshot while live
  * sync is down, the org's tags, a query variable's options, the board's share links and its history.

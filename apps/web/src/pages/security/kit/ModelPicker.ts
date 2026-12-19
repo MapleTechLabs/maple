@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The two model pickers both code audit dialogs show (Effect UI), as `page/security/kit/model-picker`. */
 import {
 	SECURITY_AUDIT_RATING_LEVELS,

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The query panel's update. Every edit leaves as the query's `ChangedQuery` for the host to apply;
  * the condition builder rewrites only the clauses it touched, so previews and saving see the string.

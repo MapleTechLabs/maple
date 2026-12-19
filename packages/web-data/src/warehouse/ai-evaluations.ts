@@ -11,8 +11,8 @@ import {
 	ListAiEvaluatorsRequest,
 } from "@maple/domain/http"
 
-import { MapleInternalHttp } from "./warehouse-services"
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 const EvaluationWindowInput = Schema.Struct({
 	startTime: WarehouseDateTimeString,
@@ -46,12 +46,9 @@ export const listAiEvaluators = Effect.fn("AiEvaluations.list")(function* ({
 	data: EvaluationWindowInput
 }) {
 	const input = yield* decodeInput(EvaluationWindowInput, data, "aiEvaluatorsList")
-	return yield* runWarehouseQuery("aiEvaluatorsList", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.aiEvaluationsInternal.list({
-				payload: new ListAiEvaluatorsRequest({ startTime: input.startTime, endTime: input.endTime }),
-			})
+	return yield* runInternalHttp("aiEvaluatorsList", (client) =>
+		client.aiEvaluationsInternal.list({
+			payload: new ListAiEvaluatorsRequest({ startTime: input.startTime, endTime: input.endTime }),
 		}),
 	)
 })
@@ -63,18 +60,15 @@ export const getAiEvaluator = Effect.fn("AiEvaluations.evaluator")(function* ({
 	data: AiEvaluatorInput
 }) {
 	const input = yield* decodeInput(AiEvaluatorInput, data, "aiEvaluator")
-	return yield* runWarehouseQuery("aiEvaluator", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.aiEvaluationsInternal.evaluator({
-				payload: new GetAiEvaluatorRequest({
-					startTime: input.startTime,
-					endTime: input.endTime,
-					name: input.name,
-					bucketSeconds: input.bucketSeconds,
-					...(input.verdict !== undefined && { verdict: input.verdict }),
-				}),
-			})
+	return yield* runInternalHttp("aiEvaluator", (client) =>
+		client.aiEvaluationsInternal.evaluator({
+			payload: new GetAiEvaluatorRequest({
+				startTime: input.startTime,
+				endTime: input.endTime,
+				name: input.name,
+				bucketSeconds: input.bucketSeconds,
+				...(input.verdict !== undefined && { verdict: input.verdict }),
+			}),
 		}),
 	)
 })
@@ -86,17 +80,14 @@ export const getAiSessionEvaluations = Effect.fn("AiEvaluations.session")(functi
 	data: AiSessionEvaluationsInput
 }) {
 	const input = yield* decodeInput(AiSessionEvaluationsInput, data, "aiSessionEvaluations")
-	return yield* runWarehouseQuery("aiSessionEvaluations", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.aiEvaluationsInternal.session({
-				payload: new GetAiSessionEvaluationsRequest({
-					startTime: input.startTime,
-					endTime: input.endTime,
-					sessionId: input.sessionId,
-					traceIds: input.traceIds,
-				}),
-			})
+	return yield* runInternalHttp("aiSessionEvaluations", (client) =>
+		client.aiEvaluationsInternal.session({
+			payload: new GetAiSessionEvaluationsRequest({
+				startTime: input.startTime,
+				endTime: input.endTime,
+				sessionId: input.sessionId,
+				traceIds: input.traceIds,
+			}),
 		}),
 	)
 })

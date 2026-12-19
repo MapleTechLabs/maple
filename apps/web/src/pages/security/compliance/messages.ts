@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Compliance page's messages, its export and its Try again. */
 import { ComplianceFrameworkId } from "@maple/domain/compliance"
 import { Command, UiSchema } from "effect/ui"

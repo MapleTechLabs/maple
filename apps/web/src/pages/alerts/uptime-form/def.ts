@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The uptime form's component: props, Model, reads, and how the form and the viewer's rights are read from them. */
 import type { UptimeMonitorId } from "@maple/domain"
 import { AlertDestinationId } from "@maple/domain/http"

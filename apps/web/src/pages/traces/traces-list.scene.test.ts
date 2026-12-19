@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // `/traces` drawn: Reload keeps the shown rows on screen, busy and as they were, until the new
 // answer lands. The page hands the rows to its table; the table draws them.
 import { Component } from "effect/ui"

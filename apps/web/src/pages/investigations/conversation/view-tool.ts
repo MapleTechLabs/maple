@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { encodeJson } from "@maple/views/data/request-key"
 import { Number as Num, Clock, Effect, Option, Stream, Array as Arr, Record as Rec } from "effect"
 import { Mount } from "effect/ui"

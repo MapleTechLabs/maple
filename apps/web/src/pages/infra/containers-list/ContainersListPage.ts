@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/containers`: the container fleet. One instance per org; search changes arrive as props. */
 import { Component, Subscription } from "effect/ui"
 import {
@@ -11,11 +9,10 @@ import { editFacet, excludedValue, onlyValue, toggledValue } from "@maple/views/
 import { Number as Num, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../route"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
 import { reportRails } from "../../../chrome"
 import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
 import { HostsViewTabs } from "../../../kit/InfraListParts"
-import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
 import { FILTER_RAIL } from "../../../outbox"
 import {
 	ListContainerFacets,
@@ -26,7 +23,7 @@ import {
 	ResolveInfraWindow,
 	RetryInfraContainers,
 } from "../../../queries/infra"
-import { FrameControls, initFrame, pickedSearch, resetSearch, windowOf } from "../kit/Frame"
+import { FrameControls, frameHandlers, initFrame, windowOf } from "../kit/Frame"
 import { InstallModal } from "../kit/InstallModal"
 import { failureOf } from "../kit/results"
 import { FilterChips, FiltersRail } from "./ContainersFilters"
@@ -109,24 +106,13 @@ export const ContainersListPageNoDeps = ContainersListDef.make({
 		ReadRememberedSections: ($, { remembered }) =>
 			$.evolve({ filterSections: withRemembered($.model.filterSections, remembered) }),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshInfra.make({}))
-				.run(CompleteContainersReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate(resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate(pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate,
+			reload: () => [RefreshInfra.make({})],
+			completeSpin: (version) => CompleteContainersReloadSpin.make({ version }),
+		}),
 		ClickedOpenInstall: ($) => $.evolve({ isInstallOpen: true }),
 		ClosedInstall: ($) => $.evolve({ isInstallOpen: false }),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
@@ -157,10 +143,7 @@ export const ContainersListPageNoDeps = ContainersListDef.make({
 						window,
 						isReloading: model.isReloading,
 						isFailed: AsyncResult.isFailure(containers),
-						onReset: Msg.ClickedResetTimeRange(),
-						onReload: Msg.ClickedReload(),
-						onPick: (patch) => Msg.PickedTimeRange({ patch }),
-						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+						messages: Msg,
 					}),
 					tabs: HostsViewTabs(h, "containers", search),
 					filters: FiltersRail(

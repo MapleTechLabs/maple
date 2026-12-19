@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/cloudflare/$zoneName`: one zone's traffic, DNS and security; another zone is another instance. */
 import { Component, Subscription } from "effect/ui"
 import * as Chart from "@maple/views/kit/charts/Chart"
@@ -9,7 +7,7 @@ import {
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
 import { HStack } from "@maple/views/kit/Stack"
-import { Number as Num, Clock, Duration, Effect, Stream, String as Str, Option } from "effect"
+import { Clock, Duration, Effect, Stream, String as Str, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { toggleFilterValue } from "../model/cloudflare/filters"
@@ -18,10 +16,9 @@ import { nextSort } from "../../../kit/table-sort"
 import { PROVIDERS } from "../../../kit/providers"
 import { AppRoute, hrefOf } from "../../../route"
 import { platformSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs, reportSource } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
-import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ReadCloudflareUsage,
@@ -41,14 +38,14 @@ import {
 } from "../../../queries/cloudflare-zone"
 import { ResolveInfraWindow } from "../../../queries/infra"
 import { CloudflareStatus } from "../../../queries/integrations"
-import { initFrame, pickedSearch, resetSearch } from "../../infra/kit/Frame"
+import { frameHandlers, initFrame } from "../../infra/kit/Frame"
 import { valueOf } from "../../infra/kit/results"
 import {
 	CompleteZoneReloadSpin,
 	DEFAULT_PRESET,
 	ReadZoneFilterSections,
 	ZoneDef,
-	type ZoneProps,
+	ZoneProps,
 } from "./def"
 import { ZoneMessage as Msg } from "./def"
 import { filtersOf, type ZoneSearch } from "./derive"
@@ -147,24 +144,14 @@ export const ZonePageNoDeps = ZoneDef.make({
 			$.evolve({ liveSort: nextSort($.model.liveSort, key, { stringKeys: ["key"] }) }),
 		ClickedRetryBreakdown: ($) => $.run(RetryCloudflareBreakdown.make({})),
 		ClickedRetryLiveTraffic: ($) => $.run(RetryCloudflareTopTraffic.make({})),
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshCloudflareInfra.make({}))
-				.run(CompleteZoneReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate($.props, resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate($.props, pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			props: ZoneProps,
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: (search, props) => navigate(props, search),
+			reload: () => [RefreshCloudflareInfra.make({})],
+			completeSpin: (version) => CompleteZoneReloadSpin.make({ version }),
+		}),
 	},
 	subscriptions: ($) => {
 		const window = AsyncResult.isSuccess($.queries.window) ? $.queries.window.value : null

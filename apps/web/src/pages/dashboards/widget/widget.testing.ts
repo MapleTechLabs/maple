@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The editor opened in a test: a Story or an HtmlScene on a board, with the clock and grants answered. */
 import type * as Policy from "@maple/domain/policy"
 import { DashboardDocument } from "@maple/domain/http"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/aws`: the connected accounts' streamed resources, or the on-ramp while none sends any. */
 import { Component } from "effect/ui"
 import { AWS_INFRA_KINDS } from "@maple/domain/aws-infra"
@@ -9,18 +7,17 @@ import { LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Number as Num, Array as Arr } from "effect"
+import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { resourceViews } from "../model/aws/derive"
 import { AppRoute, hrefOf } from "../../../route"
 import { platformSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportSource } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { DetailTitle } from "../../../kit/DetailHeader"
 import { HeroFieldChip } from "../../../kit/InfraIntegrationParts"
 import { ViewTabStrip } from "../../../kit/InfraListParts"
-import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
 import {
 	ReadAwsFleet,
 	ReadAwsSparks,
@@ -31,7 +28,7 @@ import {
 } from "../../../queries/aws-infra"
 import { ResolveInfraWindow } from "../../../queries/infra"
 import { AwsStatus } from "../../../queries/integrations"
-import { FrameControls, initFrame, pickedSearch, resetSearch, windowOf } from "../../infra/kit/Frame"
+import { FrameControls, frameHandlers, initFrame, windowOf } from "../../infra/kit/Frame"
 import { valueOf } from "../../infra/kit/results"
 import {
 	activeKind,
@@ -81,24 +78,13 @@ export const AwsListPageNoDeps = AwsListDef.make({
 		ClickedRetryFleet: ($) => $.run(RetryAwsFleet.make({})),
 		ClickedRetryStatus: ($) => $.run(RetryAwsStatus.make({})),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshAwsInfra.make({}))
-				.run(CompleteAwsReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate(resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate(pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate,
+			reload: () => [RefreshAwsInfra.make({})],
+			completeSpin: (version) => CompleteAwsReloadSpin.make({ version }),
+		}),
 	},
 	subscriptions: () => [reportSource(platformSource("aws"))],
 	view: (h, model) => {
@@ -153,10 +139,7 @@ export const AwsListPageNoDeps = AwsListDef.make({
 						window,
 						isReloading: model.isReloading,
 						isFailed: AsyncResult.isFailure(h.queries.status),
-						onReset: Msg.ClickedResetTimeRange(),
-						onReload: Msg.ClickedReload(),
-						onPick: (patch) => Msg.PickedTimeRange({ patch }),
-						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+						messages: Msg,
 					}),
 				),
 			},

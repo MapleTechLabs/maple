@@ -159,6 +159,47 @@ describe("settledFindings", () => {
 		assert.strictEqual(settle([retracted], new Set(["src/other.ts"])), "open")
 	})
 
+	it("ignores human verdicts posted before Maple reopened a regressed finding, while honoring later ones", () => {
+		const reopened = thread({
+			isResolved: false,
+			comments: [
+				BOT_COMMENT,
+				reply("Fixed in abc1234"),
+				{
+					commentId: "2",
+					author: BOT_COMMENT.author,
+					isBot: true,
+					body: "Fixed in `abc1234`.",
+					thumbsUp: 0,
+					thumbsDown: 0,
+				},
+				{
+					commentId: "3",
+					author: BOT_COMMENT.author,
+					isBot: true,
+					body: "This problem comes back in `def5678` at `src/a.ts:12`.",
+					thumbsUp: 0,
+					thumbsDown: 0,
+				},
+			],
+		})
+		assert.strictEqual(settle([reopened], new Set(["src/other.ts"])), "open")
+
+		const resolvedAgain = thread({
+			isResolved: false,
+			comments: [...reopened.comments, reply("Fixed in 9999999")],
+		})
+		assert.strictEqual(settle([resolvedAgain], new Set(["src/other.ts"])), "resolved")
+
+		// A truncated thread may hide a reopen reply or retraction past the 20-comment window.
+		const truncated = thread({
+			isResolved: false,
+			commentsTruncated: true,
+			comments: [BOT_COMMENT, reply("Fixed in 1111111")],
+		})
+		assert.strictEqual(settle([truncated], new Set(["src/other.ts"])), "open")
+	})
+
 	it("judges each clause on its own", () => {
 		for (const body of [
 			"Fixed in c88ba3a. Please re-review.",
@@ -326,23 +367,49 @@ describe("withoutRepeats", () => {
 		assert.lengthOf(withoutRepeats([finding(30)], [tracked()]).fresh, 1)
 	})
 
-	it("lets a fix a review confirmed be raised again, in case it regressed", () => {
+	it("reopens a fix a review confirmed when it regresses, keeping its original handle", () => {
 		const fixed = tracked({ status: "resolved", resolvedSha: "abc1234" })
-		assert.lengthOf(withoutRepeats([finding(10)], [fixed]).fresh, 1)
+		const regressed = finding(12, "Off-by-one")
+		const brandNew = finding(40, "Unchecked null customer id")
+		const result = withoutRepeats([regressed, brandNew], [fixed])
+		assert.deepEqual(result.fresh, [brandNew])
+		assert.deepEqual(result.reopened, [{ previous: fixed, finding: regressed }])
+		assert.equal(result.repeated, 0)
+		assert.lengthOf(result.restatedResolved, 0)
 	})
 
-	it("keeps a finding a person closed quiet, but reports it for auto-approval", () => {
+	it("reopens a resolved finding at most once when restated twice in the same review", () => {
+		const fixed = tracked({ status: "resolved", resolvedSha: "abc1234" })
+		const first = finding(10, "Off by one")
+		const duplicate = finding(11, "Off-by-one")
+		const result = withoutRepeats([first, duplicate], [fixed])
+		assert.lengthOf(result.fresh, 0)
+		assert.deepEqual(result.reopened, [{ previous: fixed, finding: first }])
+		assert.equal(result.repeated, 1)
+	})
+
+	it("keeps a finding a person closed quiet, and reports it for auto-approval", () => {
 		const closed = tracked({ status: "resolved", resolvedSha: null })
-		const { fresh, restatedResolved } = withoutRepeats([finding(10)], [closed])
+		const { fresh, reopened, repeated, restatedResolved } = withoutRepeats([finding(10)], [closed])
 		assert.lengthOf(fresh, 0)
+		assert.lengthOf(reopened, 0)
+		assert.equal(repeated, 1)
 		assert.lengthOf(restatedResolved, 1)
+	})
+
+	it("does not reopen a dismissed finding", () => {
+		const dismissed = tracked({ status: "dismissed", resolvedSha: "abc1234" })
+		const { fresh, reopened, repeated } = withoutRepeats([finding(10)], [dismissed])
+		assert.lengthOf(fresh, 0)
+		assert.lengthOf(reopened, 0)
+		assert.equal(repeated, 1)
 	})
 
 	it("does not report a restatement of an open finding as resolved", () => {
 		assert.lengthOf(withoutRepeats([finding(12, "Off-by-one")], [tracked()]).restatedResolved, 0)
 	})
 
-	it("never re-posts a privacy scan finding, even after a fix", () => {
+	it("never re-posts or reopens a privacy scan finding, even after a fix", () => {
 		const title = "Credential `user.password` written to a log"
 		const scan = new PrReviewFinding({
 			path: "src/a.ts",
@@ -354,7 +421,10 @@ describe("withoutRepeats", () => {
 			body: "",
 		})
 		const fixed = tracked({ category: "security", title, status: "resolved", resolvedSha: "abc1234" })
-		assert.lengthOf(withoutRepeats([scan], [fixed]).fresh, 0)
+		const result = withoutRepeats([scan], [fixed])
+		assert.lengthOf(result.fresh, 0)
+		assert.lengthOf(result.reopened, 0)
+		assert.lengthOf(result.restatedResolved, 1)
 	})
 })
 

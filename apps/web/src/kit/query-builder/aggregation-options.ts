@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A metrics aggregation select's options (Effect UI): the list entries, a marked option's muted
  * note beside its label, and the line shown while a marked option is the picked one.

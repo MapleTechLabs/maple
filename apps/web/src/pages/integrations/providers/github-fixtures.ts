@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** GitHub's card on fixture data, for its parity and behaviour tests and the lab. */
 import { VcsRepositoryId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

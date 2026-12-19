@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Billing, spend-first: this cycle, its usage and caps, the plan, invoices and details. */
 import type { Html } from "effect/ui/html"
 import { STARTUP_PLAN_ID, TRIAL_SIGNAL_GB } from "@maple/domain/billing"

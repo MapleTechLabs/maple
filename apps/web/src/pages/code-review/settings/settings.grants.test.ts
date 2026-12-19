@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Every permission check the Foldkit Settings tab made, on the native page: `code_review:configure`
 // locks the model, the rules and the switches; `code_review:auto_approve` locks automatic approval
 // only where a save could turn it on.

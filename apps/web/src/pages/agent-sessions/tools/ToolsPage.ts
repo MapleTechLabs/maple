@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/agent-sessions/tools`: every tool the window's agents called. Search changes arrive as props. */
 import { Command, Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -22,9 +20,11 @@ import {
 	GetAiToolTotals,
 	ReadAgentPresence,
 } from "../../../queries/agent-tools"
-import { RefreshAgentSessions, reloadSpin, resetSearch } from "../Parts"
+import {
+	DEFAULT_AGENT_PRESET, RefreshAgentSessions, reloadSpin } from "../Parts"
 import { type Search, ToolsMessage, ToolsModel, ToolsProps } from "./messages"
 import { bucketSecondsOf, ToolsView } from "./ToolsView"
+import { quietFrameHandlers } from "../../../kit/time-frame"
 
 export const CompleteToolsReloadSpin = reloadSpin("agent-tools/CompleteReloadSpin", (version) =>
 	ToolsMessage.CompletedReloadSpin({ version }),
@@ -135,17 +135,13 @@ export const makeToolsPage = (initialSort: SortState) =>
 			}),
 		update: {
 			// The window re-reads up to now; a window that cannot move (a custom range) refetches its reads.
-			ClickedReload: ($) => {
-				const refreshVersion = Num.increment($.model.refreshVersion)
-				return $.evolve({ refreshVersion, isReloading: true })
-					.run(RefreshAgentSessions.make({}))
-					.run(CompleteToolsReloadSpin.make({ version: refreshVersion }))
-			},
-			CompletedReloadSpin: ($, { version }) =>
-				version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-			ClickedResetTimeRange: ($) => $.run(navigate(resetSearch($.props.search))),
-			PickedTimeRange: ($, { patch }) => $.run(navigate({ ...$.props.search, ...patch })),
-			RejectedTimeRange: ($) => $.model,
+			...quietFrameHandlers({
+				message: ToolsMessage,
+				defaultPreset: DEFAULT_AGENT_PRESET,
+				navigate: navigate,
+				reload: () => [RefreshAgentSessions.make({})],
+				completeSpin: (version) => CompleteToolsReloadSpin.make({ version }),
+			}),
 			ChangedSearchInput: ($, { value }) => {
 				const searchVersion = Num.increment($.model.searchVersion)
 				return $.evolve({ searchInput: value, searchVersion }).run(

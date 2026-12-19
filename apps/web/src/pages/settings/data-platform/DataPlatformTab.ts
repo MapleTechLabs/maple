@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Data platform tab: the org's own ClickHouse connection, its schema against the one Maple
  * expects (with a background apply run), and the totals stored there.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The error issue page's states over fixtures, for its parity test and lab: each one's HTML is held to the baseline the Foldkit error issue page drew before it was
 // removed (`__parity__/<state>.html`, commit 910a67f2ca). States the Foldkit page reached through
 // messages are seeded into the Model here, or answered by the fixture reads.

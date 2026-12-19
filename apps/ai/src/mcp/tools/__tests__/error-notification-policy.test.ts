@@ -166,4 +166,24 @@ describe("error notification policy tools", () => {
 			expect(Arr.map(output.destinations, (d) => [d.id, d.name])).toEqual([[DEST, null]])
 		}).pipe(Effect.provide(makeLayer(true))),
 	)
+
+	it.effect("persists and renders environment_routes using REST ids or UUIDs", () =>
+		Effect.gen(function* () {
+			yield* setup
+			const publicId = encodePublicId(PublicIdPrefixes.alertDestination, DEST)
+			yield* call("update_error_notification_policy", {
+				destination_ids: [publicId],
+				environment_routes: [{ environments: ["qa", "uat"], destination_ids: [publicId] }],
+			})
+			const policy = yield* readPolicy
+			expect(policy.output.environmentRoutes).toEqual([
+				{
+					environments: ["qa", "uat"],
+					destinationIds: [DEST],
+					destinations: [{ id: DEST, publicId, name: "On-call", type: "webhook", enabled: true }],
+				},
+			])
+			expect(policy.text).toContain("qa, uat -> On-call")
+		}).pipe(Effect.provide(makeLayer())),
+	)
 })

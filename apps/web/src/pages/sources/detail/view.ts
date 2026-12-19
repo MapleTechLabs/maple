@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/sources/$sourceId`'s view (Effect UI), as the Foldkit source page's `view`. */
 import type { Html } from "effect/ui/html"
 import type { V2Source } from "@maple/domain/http/v2"

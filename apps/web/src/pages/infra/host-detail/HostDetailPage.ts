@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/hosts/$hostName`: one host's header, stats, attributes and metric strips (Effect UI). */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -9,7 +7,7 @@ import * as Chart from "@maple/views/kit/charts/Chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { HStack } from "@maple/views/kit/Stack"
-import { Number as Num, Schema } from "effect"
+import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { bucketSecondsForRange } from "../kit/constants"
 import { zoomSearchPatch } from "../../../kit/chart-zoom"
@@ -18,12 +16,11 @@ import { pickTimeSearch, type TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraHostSearch } from "../../../route/search"
 import { idSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { PageHeroParts } from "../../../kit/InfraDetailParts"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	HostMetric,
@@ -39,10 +36,10 @@ import { InstallModal } from "../kit/InstallModal"
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../kit/Frame"
@@ -62,11 +59,7 @@ export const HostDetailMessage = UiSchema.TaggedEnum({
 	ClosedInstall: {},
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { metric: HostMetric, message: Chart.Message },
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 })
 export type HostDetailMessage = typeof HostDetailMessage.Type
 type Msg = HostDetailMessage
@@ -186,26 +179,14 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 					[metric]: Chart.update($.model.charts[metric] ?? INIT_CHART, message),
 				},
 			}),
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshInfra.make({}))
-				.run(CompleteHostReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) =>
-			$.run(navigate($.props.hostName, resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) =>
-			$.run(navigate($.props.hostName, pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			props: HostDetailProps,
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: (search, props) => navigate(props.hostName, search),
+			reload: () => [RefreshInfra.make({})],
+			completeSpin: (version) => CompleteHostReloadSpin.make({ version }),
+		}),
 	},
 	subscriptions: ($) => [
 		reportBreadcrumbs(breadcrumbsOf($.props.hostName, pickTimeSearch($.props.search))),
@@ -248,10 +229,7 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 			window,
 			isReloading: model.isReloading,
 			isFailed: false,
-			onReset: Msg.ClickedResetTimeRange(),
-			onReload: Msg.ClickedReload(),
-			onPick: (patch) => Msg.PickedTimeRange({ patch }),
-			onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+			messages: Msg,
 		})
 		const loaded = valueOf(summary)
 		const timeSearch = effectiveTimeSearch(props.search, DEFAULT_PRESET)

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Cross-signal and intra-infra navigation helpers for core infra detail pages (Effect UI).
  * Matches the right-rail Explore pattern used on newer cloud infra pages (`gcp-workload/Rail.ts`).

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Cost page's component: props, Model, reads, and what is derived from them. */
 import { Html } from "effect/ui/html"
 import { CostSourceSummary } from "@maple/domain/http"

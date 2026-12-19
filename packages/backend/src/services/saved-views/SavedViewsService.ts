@@ -170,7 +170,10 @@ export class SavedViewsService extends Context.Service<SavedViewsService, SavedV
 			const dbExecute = makeDbExecute(database, "SavedViewsService", toPersistenceError)
 			// The owner's names are unique per explorer: a taken one lands on the index.
 			const nameTaken = (name: string) =>
-				new SavedViewNameTakenError({ message: `You already have a view named "${name}"`, name })
+				new SavedViewNameTakenError({
+					message: `You already have a view named "${name}"`,
+					viewName: name,
+				})
 			const dbExecuteNamed = (name: string) =>
 				makeDbExecute(database, "SavedViewsService", (error: DatabaseError) =>
 					postgresSqlState(error) === UNIQUE_VIOLATION

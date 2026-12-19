@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { ErrorIssueVerificationDocument, WorkflowState } from "@maple/domain/http"
 import { formatRatePerHour } from "@maple/ui/lib/format"
 import { formatRelativeShort, toEpochMs } from "@maple/ui/lib/time-format"

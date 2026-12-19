@@ -1,6 +1,31 @@
 // Stored shapes shared by the HTTP contract (`./http/errors.ts`) and the Postgres tables.
 
+import { AlertDestinationId } from "@maple/primitives"
 import { Schema } from "effect"
+
+export const MAX_ERROR_NOTIFICATION_ENV_ROUTES = 50
+export const MAX_ERROR_NOTIFICATION_ENVS_PER_ROUTE = 50
+export const MAX_ERROR_NOTIFICATION_ENV_NAME_CHARS = 128
+
+const DeploymentEnvironmentName = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_ERROR_NOTIFICATION_ENV_NAME_CHARS),
+	Schema.isPattern(/\S/),
+)
+
+/**
+ * Routes error notifications whose triggering occurrence came from any of `environments`
+ * (case-insensitive) to `destinationIds` instead of the policy's default destinations.
+ */
+export class ErrorNotificationEnvironmentRoute extends Schema.Class<ErrorNotificationEnvironmentRoute>(
+	"ErrorNotificationEnvironmentRoute",
+)({
+	environments: Schema.Array(DeploymentEnvironmentName).check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_ERROR_NOTIFICATION_ENVS_PER_ROUTE),
+	),
+	destinationIds: Schema.Array(AlertDestinationId),
+}) {}
 
 export const WorkflowState = Schema.Literals([
 	"triage",

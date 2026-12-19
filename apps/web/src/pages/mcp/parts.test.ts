@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, it } from "vitest"
 import { resultFor } from "./Parts"

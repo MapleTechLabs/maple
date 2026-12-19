@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Where each OAuth provider's flow stands for its status (Cloudflare, Supabase, GitHub, Railway): what
 // unlocks Continue on each step and how Go live reads. Ported from `page/sources/new/*-flow.scene.test.ts`.
 import * as Policy from "@maple/domain/policy"

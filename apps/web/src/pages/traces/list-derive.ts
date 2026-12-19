@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The traces list's URL filters: the facets in both polarities, the chips, and the search edits. */
 import { encodeJson } from "@maple/views/data/request-key"
 import { Number as Num, Array as Arr, String as Str, Option, Schema } from "effect"

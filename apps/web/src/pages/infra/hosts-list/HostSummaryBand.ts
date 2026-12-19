@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The fleet split by busiest resource (Effect UI), as `page/infra/hosts/list/view-band`, with
  * Saturated, Elevated and Stopped reporting as scope buttons.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Removing a Google Cloud connection, as `view-gcp-dialogs`: a plain confirmation when nothing was
  * ever reported, else the cleanup script first and then the disconnect; and dismissing a removed

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** A `chat` destination's channel picker (Effect UI), as `page/alerts/destination/chat-fields-view`. */
 import type { V2ChatDestination } from "@maple/domain/http/v2"
 import type { Html } from "effect/ui/html"

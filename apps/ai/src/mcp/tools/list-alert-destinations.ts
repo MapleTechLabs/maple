@@ -89,7 +89,10 @@ const destinationUsers = Effect.fnUntraced(function* (
 					? [`escalation chain "${chain.name}"`]
 					: [],
 			),
-			...(Arr.some(policy.destinationIds, names) ? ["error notifications"] : []),
+			...(Arr.some(policy.destinationIds, names) ||
+			Arr.some(policy.environmentRoutes, (route) => Arr.some(route.destinationIds, names))
+				? ["error notifications"]
+				: []),
 			...(monitorCount === 0 ? [] : [plural(monitorCount, "uptime monitor")]),
 			...(sloCount === 0 ? [] : [plural(sloCount, "SLO")]),
 		]

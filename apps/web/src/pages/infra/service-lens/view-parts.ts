@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The lens's smaller parts (Effect UI): the workload line, the empty states, the pods and their nodes. */
 import { TextLink } from "@maple/views/kit/TextLink"
 import type { Html } from "effect/ui/html"

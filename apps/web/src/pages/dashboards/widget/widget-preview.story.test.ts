@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What the preview runs (a fixed endpoint, the board's variables, the editor's own window), what Apply
 // writes, and the metric reads.
 import { DashboardDocument } from "@maple/domain/http"

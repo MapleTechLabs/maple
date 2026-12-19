@@ -1,16 +1,15 @@
 import { Clock, Effect, Schema, Array as Arr } from "effect"
 import { SupabaseInfraProjectsRequest, SupabaseInfraProjectTimeseriesRequest } from "@maple/domain/http"
 import { SupabaseProjectRef } from "@maple/primitives"
-import { MapleInternalHttp } from "./warehouse-services"
 import {
 	InfraWindowInput,
 	decodeInput,
 	resolveInfraWindow,
-	runWarehouseQuery,
 	wireNumber,
 	wireNumberOrNull,
 	wireString,
 } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 /** /infra/supabase data access over the metrics scraped from each Supabase project. */
 
@@ -97,12 +96,9 @@ export const getSupabaseProjects = Effect.fn("QueryEngine.getSupabaseProjects")(
 	const input = yield* decodeInput(InfraWindowInput, data, "getSupabaseProjects")
 	const now = yield* Clock.currentTimeMillis
 	const range = resolveInfraWindow(input, now)
-	const result = yield* runWarehouseQuery("supabaseInfraProjects", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.supabaseInfraProjects({
-				payload: new SupabaseInfraProjectsRequest(range),
-			})
+	const result = yield* runInternalHttp("supabaseInfraProjects", (client) =>
+		client.queryEngine.supabaseInfraProjects({
+			payload: new SupabaseInfraProjectsRequest(range),
 		}),
 	)
 	return {
@@ -136,16 +132,13 @@ export const getSupabaseProjectTimeseries = Effect.fn("QueryEngine.getSupabasePr
 	const input = yield* decodeInput(TimeseriesInputSchema, data, "getSupabaseProjectTimeseries")
 	const now = yield* Clock.currentTimeMillis
 	const range = resolveInfraWindow(input, now)
-	const result = yield* runWarehouseQuery("supabaseInfraProjectTimeseries", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.supabaseInfraProjectTimeseries({
-				payload: new SupabaseInfraProjectTimeseriesRequest({
-					...range,
-					bucketSeconds: input.bucketSeconds,
-					projectRef: input.projectRef,
-				}),
-			})
+	const result = yield* runInternalHttp("supabaseInfraProjectTimeseries", (client) =>
+		client.queryEngine.supabaseInfraProjectTimeseries({
+			payload: new SupabaseInfraProjectTimeseriesRequest({
+				...range,
+				bucketSeconds: input.bucketSeconds,
+				projectRef: input.projectRef,
+			}),
 		}),
 	)
 	return {

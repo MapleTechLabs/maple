@@ -1,20 +1,9 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Option, String as Str, Number as Num, Array } from "effect"
 import { buttonVariants } from "./button.styles"
-import {
-	descriptionId,
-	isExpanded,
-	type Message as ToastMessage,
-	Message,
-	type Model,
-	titleId,
-	type Toast,
-	type ToastType,
-} from "./toast.helpers"
+import { descriptionId, isExpanded, type Message as ToastMessage, Message, type Model, titleId, type Toast, type ToastType, LIMIT } from "./toast.helpers"
 import {
 	toastBodyStyles,
 	toastContentStyles,
@@ -27,11 +16,10 @@ import {
 	toastViewportAnchoredStyles,
 	toastViewportStyles,
 } from "./toast.styles"
-import { ICONS, type Placement, placements, POSITION, rootStyle } from "./toast-view.helpers"
 import { Icon } from "./Icon"
 import { styleText } from "./style-text"
 import { MeasureToast, PortalToasts } from "./Toast"
-
+import { type IconName } from "./icon.helpers"
 // The toast regions (Effect UI), free and anchored, at the bottom right, drawn from the toast
 // stack's Model as `../ui/toast-view` draws them. `toMessage` lifts the stack's messages into the
 // owner's; the owner runs `../ui/toast`'s update. A view, not a second host: the stack stays one.
@@ -141,6 +129,50 @@ const ToastRoot = <M>(
 }
 
 /** `Toast.Portal` + `Toast.Viewport`: the bottom-right "Notifications" region and its toasts. */
+
+// The toast regions, free and anchored, at the bottom right.
+const POSITION = "bottom-right"
+
+const ICONS = {
+	error: "CircleXmarkIcon",
+	info: "CircleInfoIcon",
+	loading: "LoaderIcon",
+	success: "CircleCheckIcon",
+	warning: "AlertWarningIcon",
+} as const satisfies Record<Exclude<ToastType, "default">, IconName>
+
+/** Base UI's toast metadata: stacking index among live toasts, offset from the heights before it. */
+type Placement = Readonly<{ index: number; visibleIndex: number; offsetY: number; isLimited: boolean }>
+
+const placements = (toasts: ReadonlyArray<Toast>): ReadonlyArray<Placement> =>
+	Array.mapAccum(toasts, { visible: 0, offsetY: 0 }, (state, toast, index) => {
+		const isEnding = toast.phase === "Ending"
+		const placement = {
+			index,
+			visibleIndex: isEnding ? -1 : state.visible,
+			offsetY: state.offsetY,
+			isLimited: !isEnding && state.visible >= LIMIT,
+		}
+		return [
+			{
+				visible: isEnding ? state.visible : Num.increment(state.visible),
+				offsetY: Num.sum(state.offsetY, toast.height ?? 0),
+			},
+			placement,
+		]
+	})[1]
+
+/** The root's CSS variables; `--toast-height` only once the toast has been measured. */
+const rootStyle = (toast: Toast, placement: Placement): Record<string, string> => {
+	const style = {
+		"--toast-swipe-movement-x": "0px",
+		"--toast-swipe-movement-y": "0px",
+		"--toast-index": String(toast.phase === "Ending" ? placement.index : placement.visibleIndex),
+		"--toast-offset-y": `${placement.offsetY}px`,
+	}
+	return toast.height === null ? style : { ...style, "--toast-height": `${toast.height}px` }
+}
+
 export const ToastRegion = <M>(h: Html.H<M>, model: Model, toMessage: ToMessage<M>) => {
 	const frontmost = Option.flatMapNullishOr(Arr.head(model.toasts), (toast) => toast.height)
 	return h.div

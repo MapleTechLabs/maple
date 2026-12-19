@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One provider's part of `/integrations?integration=<id>` as a component: the page hands every card
  * the same props and hears the same events, and mounts each from `PROVIDER_CARDS` by module id, so

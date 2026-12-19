@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/logs`: the shared logs explorer pieces (rail, volume strip, stream, chips, sheet), framed by
  * the dashboard's header (time range, live tail, saved views, the advanced filter) and the

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The dashboards list's header: its actions, the counts readout, the outage banners and error. */
 import type * as Policy from "@maple/domain/policy"
 import type { View } from "effect/ui"

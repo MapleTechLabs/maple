@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The dashboards list's body: its empty states, the two sections of rows, and its dialogs. */
 import type * as Policy from "@maple/domain/policy"
 import type { Html } from "effect/ui/html"

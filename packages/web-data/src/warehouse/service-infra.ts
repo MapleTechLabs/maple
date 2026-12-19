@@ -5,8 +5,8 @@ import {
 	type ServiceRuntimeRow,
 	ServiceWorkloadsRequest,
 } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 type ServiceWorkloadKind = "deployment" | "statefulset" | "daemonset" | "unknown"
 
@@ -44,16 +44,13 @@ export const getServiceWorkloads = Effect.fn("QueryEngine.getServiceWorkloads")(
 		return { workloads: [] } satisfies ServiceWorkloadsResult
 	}
 
-	const result = yield* runWarehouseQuery("serviceWorkloads", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.serviceWorkloads({
-				payload: new ServiceWorkloadsRequest({
-					startTime: input.startTime,
-					endTime: input.endTime,
-					services: input.services,
-				}),
-			})
+	const result = yield* runInternalHttp("serviceWorkloads", (client) =>
+		client.queryEngine.serviceWorkloads({
+			payload: new ServiceWorkloadsRequest({
+				startTime: input.startTime,
+				endTime: input.endTime,
+				services: input.services,
+			}),
 		}),
 	)
 
@@ -82,16 +79,13 @@ export const getServiceRuntimes = Effect.fn("QueryEngine.getServiceRuntimes")(fu
 	const input = yield* decodeInput(GetServiceWorkloadsInputSchema, data, "getServiceRuntimes")
 	if (input.services.length === 0) return { runtimes: [] }
 
-	const result = yield* runWarehouseQuery("serviceRuntimes", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.serviceRuntimes({
-				payload: new ServiceRuntimesRequest({
-					startTime: input.startTime,
-					endTime: input.endTime,
-					services: input.services,
-				}),
-			})
+	const result = yield* runInternalHttp("serviceRuntimes", (client) =>
+		client.queryEngine.serviceRuntimes({
+			payload: new ServiceRuntimesRequest({
+				startTime: input.startTime,
+				endTime: input.endTime,
+				services: input.services,
+			}),
 		}),
 	)
 	return { runtimes: result.data }

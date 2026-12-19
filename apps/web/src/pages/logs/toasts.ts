@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { copiedTitle, copyFailedTitle } from "../../kit/clipboard"
 
 /** A finished copy as a toast, worded as `page/kit/clipboard`'s `copyToast`. */

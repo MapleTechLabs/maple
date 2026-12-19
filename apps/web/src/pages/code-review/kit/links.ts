@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Authors and repositories anywhere in Code Review (Effect UI): avatars, labels, and links to their pull requests. */
 import { HStack } from "@maple/views/kit/Stack"
 import type { VcsRepositoryId } from "@maple/domain/http"

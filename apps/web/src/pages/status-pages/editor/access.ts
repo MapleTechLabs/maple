@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Basic settings' Who can view: who can read the page, and its password, picked as a draft and
  * saved together with the save bar. Each part saves through its own endpoint, in an order that

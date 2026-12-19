@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The billing banners' behaviour, ported from `shell/clerk-shell.test.ts` ("billing banners",
 // "no-card trial banners"): what each banner says, where its links go, and what its buttons ask for.
 import { Html } from "effect/ui/html"

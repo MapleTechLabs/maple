@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Maple Local's root: the hash route, the frame around the open page, the server probe and the
  * shared signal presence. Pages ask for navigation and the rest through `native/requests`.

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The trace page's URL: its id, the list filters riding on it, and its correlation window. */
 import { TraceId } from "@maple/domain"
 import { spanAttributeFilterKey } from "@maple/domain/where-clause"

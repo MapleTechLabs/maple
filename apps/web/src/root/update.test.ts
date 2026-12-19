@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The native root's update, as the Foldkit root's `update.test.ts` and `view.scene.test.ts` held the
 // Foldkit root: session and redirects, page entry, page reports, toasts and the page guard.
 import { OrgId } from "@maple/domain"

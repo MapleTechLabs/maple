@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The schedule form's messages, and the writes that answer with them. */
 import { OnCallScheduleId, OnCallWeekday, UserId } from "@maple/domain/http"
 import { V2OnCallSchedule, V2OnCallScheduleCreateParams } from "@maple/domain/http/v2"

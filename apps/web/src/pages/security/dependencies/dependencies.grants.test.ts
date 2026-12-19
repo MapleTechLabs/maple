@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Triage writes need `security:manage`: the session's grants decide whether the sheet offers the
 // reason and unlocks Dismiss and Accept risk. Reading the findings needs nothing more.
 import * as Policy from "@maple/domain/policy"

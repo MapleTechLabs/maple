@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The editor's interactions as plain Model steps: the update runs them, the seeds fold them. */
 import {
 	AlertComparator,

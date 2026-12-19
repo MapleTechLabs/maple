@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** "Add widget": the picker dialog, its section tabs and the preset cards with their previews. */
 import {
 	LIST_PRESET_SAMPLE_ROWS,

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The functions tab's charts (Effect UI), as the Foldkit project page's `view-functions`:
  * invocations, cold starts, duration and init time per bucket, for every route or the picked one.

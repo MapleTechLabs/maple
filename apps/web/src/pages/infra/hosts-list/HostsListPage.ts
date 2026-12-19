@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/hosts`: the host fleet. One instance per org; search changes arrive as props. */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -27,7 +25,7 @@ import { toggledValue } from "@maple/views/kit/filters/facet-lists"
 import { Icon } from "@maple/views/kit/Icon"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { HStack } from "@maple/views/kit/Stack"
-import { Number as Num, Array as Arr, Schema } from "effect"
+import { Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	deriveHostFacets,
@@ -42,11 +40,10 @@ import { nextSort, SortState, type SortAccessors, sortRowsBy } from "../../../ki
 import { pickTimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraHostsSearch } from "../../../route/search"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
 import { reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { FILTER_RAIL } from "../../../outbox"
 import {
 	HOST_LIST_LIMIT,
@@ -60,10 +57,10 @@ import { effectiveTimeSearch } from "../kit/DetailPivots"
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../kit/Frame"
@@ -93,11 +90,7 @@ export const HostsListMessage = UiSchema.TaggedEnum({
 	ClickedClearFilters: {},
 	GotFilterSections: { message: FilterSectionsMessage },
 	ClickedSort: { key: HostSortKey },
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 	ClickedOpenInstall: {},
 	ClosedInstall: {},
 	ClosedRailSheet: {},
@@ -325,24 +318,13 @@ export const HostsListPageNoDeps = HostsListDef.make({
 		ClickedSort: ($, { key }) =>
 			$.evolve({ sort: nextSort($.model.sort, key, { stringKeys: ["hostName"] }) }),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshInfra.make({}))
-				.run(CompleteHostsReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate(resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate(pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			message: HostsListMessage,
+			defaultPreset: DEFAULT_PRESET,
+			navigate,
+			reload: () => [RefreshInfra.make({})],
+			completeSpin: (version) => CompleteHostsReloadSpin.make({ version }),
+		}),
 		ClickedOpenInstall: ($) => $.evolve({ isInstallOpen: true }),
 		ClosedInstall: ($) => $.evolve({ isInstallOpen: false }),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
@@ -380,11 +362,7 @@ export const HostsListPageNoDeps = HostsListDef.make({
 							window,
 							isReloading: model.isReloading,
 							isFailed: AsyncResult.isFailure(hosts),
-							onReset: HostsListMessage.ClickedResetTimeRange(),
-							onReload: HostsListMessage.ClickedReload(),
-							onPick: (patch) => HostsListMessage.PickedTimeRange({ patch }),
-							onReject: (maxRangeSeconds) =>
-								HostsListMessage.RejectedTimeRange({ maxRangeSeconds }),
+							messages: HostsListMessage,
 						}),
 					),
 					tabs: HostsViewTabs(h, "hosts", search),

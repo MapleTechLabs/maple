@@ -11,8 +11,8 @@ import {
 	VercelRealUsersDimension,
 } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-client"
-import { MapleInternalHttp } from "./warehouse-services"
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 /** /infra/vercel data access over the Vercel drains' logs and traces. */
 
@@ -104,12 +104,9 @@ export const getVercelProjects = Effect.fn("QueryEngine.getVercelProjects")(func
 	const input = yield* decodeInput(TimeRangeInputSchema, data, "getVercelProjects")
 	const nowMillis = yield* Clock.currentTimeMillis
 	const range = resolveRange(input, nowMillis)
-	return yield* runWarehouseQuery("vercelInfraProjects", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.vercelInfraProjects({
-				payload: new VercelInfraProjectsRequest(range),
-			})
+	return yield* runInternalHttp("vercelInfraProjects", (client) =>
+		client.queryEngine.vercelInfraProjects({
+			payload: new VercelInfraProjectsRequest(range),
 		}),
 	)
 })
@@ -133,11 +130,8 @@ export const getVercelRequestTimeseries = Effect.fn("QueryEngine.getVercelReques
 	const input = yield* decodeInput(TimeseriesInputSchema, data, "getVercelRequestTimeseries")
 	const nowMillis = yield* Clock.currentTimeMillis
 	const payload = timeseriesRequest(input, nowMillis)
-	return yield* runWarehouseQuery("vercelInfraRequestTimeseries", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.vercelInfraRequestTimeseries({ payload })
-		}),
+	return yield* runInternalHttp("vercelInfraRequestTimeseries", (client) =>
+		client.queryEngine.vercelInfraRequestTimeseries({ payload }),
 	)
 })
 
@@ -150,11 +144,8 @@ export const getVercelLatencyTimeseries = Effect.fn("QueryEngine.getVercelLatenc
 	const input = yield* decodeInput(TimeseriesInputSchema, data, "getVercelLatencyTimeseries")
 	const nowMillis = yield* Clock.currentTimeMillis
 	const payload = timeseriesRequest(input, nowMillis)
-	return yield* runWarehouseQuery("vercelInfraLatencyTimeseries", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.vercelInfraLatencyTimeseries({ payload })
-		}),
+	return yield* runInternalHttp("vercelInfraLatencyTimeseries", (client) =>
+		client.queryEngine.vercelInfraLatencyTimeseries({ payload }),
 	)
 })
 
@@ -167,18 +158,15 @@ export const getVercelBreakdown = Effect.fn("QueryEngine.getVercelBreakdown")(fu
 	const input = yield* decodeInput(BreakdownInputSchema, data, "getVercelBreakdown")
 	const nowMillis = yield* Clock.currentTimeMillis
 	const range = resolveRange(input, nowMillis)
-	return yield* runWarehouseQuery("vercelInfraBreakdown", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.vercelInfraBreakdown({
-				payload: new VercelInfraBreakdownRequest({
-					...range,
-					projectId: input.projectId,
-					dimension: input.dimension,
-					...present("status", input.status),
-					...filterOf(input),
-				}),
-			})
+	return yield* runInternalHttp("vercelInfraBreakdown", (client) =>
+		client.queryEngine.vercelInfraBreakdown({
+			payload: new VercelInfraBreakdownRequest({
+				...range,
+				projectId: input.projectId,
+				dimension: input.dimension,
+				...present("status", input.status),
+				...filterOf(input),
+			}),
 		}),
 	)
 })
@@ -191,12 +179,9 @@ export const getVercelProjectDetail = Effect.fn("QueryEngine.getVercelProjectDet
 	const input = yield* decodeInput(ProjectInputSchema, data, "getVercelProjectDetail")
 	const nowMillis = yield* Clock.currentTimeMillis
 	const range = resolveRange(input, nowMillis)
-	return yield* runWarehouseQuery("vercelInfraProjectDetail", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.vercelInfraProjectDetail({
-				payload: new VercelInfraProjectDetailRequest({ ...range, projectId: input.projectId }),
-			})
+	return yield* runInternalHttp("vercelInfraProjectDetail", (client) =>
+		client.queryEngine.vercelInfraProjectDetail({
+			payload: new VercelInfraProjectDetailRequest({ ...range, projectId: input.projectId }),
 		}),
 	)
 })
@@ -209,11 +194,8 @@ export const getVercelAiGateway = Effect.fn("QueryEngine.getVercelAiGateway")(fu
 	const input = yield* decodeInput(TimeseriesInputSchema, data, "getVercelAiGateway")
 	const nowMillis = yield* Clock.currentTimeMillis
 	const payload = timeseriesRequest(input, nowMillis)
-	return yield* runWarehouseQuery("vercelAiGateway", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.vercelAiGateway({ payload })
-		}),
+	return yield* runInternalHttp("vercelAiGateway", (client) =>
+		client.queryEngine.vercelAiGateway({ payload }),
 	)
 })
 
@@ -234,12 +216,9 @@ export const getVercelFunctions = Effect.fn("QueryEngine.getVercelFunctions")(fu
 	const input = yield* decodeInput(ProjectInputSchema, data, "getVercelFunctions")
 	const nowMillis = yield* Clock.currentTimeMillis
 	const range = resolveRange(input, nowMillis)
-	return yield* runWarehouseQuery("vercelInfraFunctions", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.vercelInfraFunctions({
-				payload: new VercelInfraProjectDetailRequest({ ...range, projectId: input.projectId }),
-			})
+	return yield* runInternalHttp("vercelInfraFunctions", (client) =>
+		client.queryEngine.vercelInfraFunctions({
+			payload: new VercelInfraProjectDetailRequest({ ...range, projectId: input.projectId }),
 		}),
 	)
 })
@@ -252,12 +231,9 @@ export const getVercelDependencies = Effect.fn("QueryEngine.getVercelDependencie
 	const input = yield* decodeInput(ProjectInputSchema, data, "getVercelDependencies")
 	const nowMillis = yield* Clock.currentTimeMillis
 	const range = resolveRange(input, nowMillis)
-	return yield* runWarehouseQuery("vercelInfraDependencies", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.vercelInfraDependencies({
-				payload: new VercelInfraProjectDetailRequest({ ...range, projectId: input.projectId }),
-			})
+	return yield* runInternalHttp("vercelInfraDependencies", (client) =>
+		client.queryEngine.vercelInfraDependencies({
+			payload: new VercelInfraProjectDetailRequest({ ...range, projectId: input.projectId }),
 		}),
 	)
 })
@@ -270,11 +246,8 @@ export const getVercelSpeedInsights = Effect.fn("QueryEngine.getVercelSpeedInsig
 	const input = yield* decodeInput(WindowInputSchema, data, "getVercelSpeedInsights")
 	const nowMillis = yield* Clock.currentTimeMillis
 	const payload = windowRequest(input, nowMillis)
-	return yield* runWarehouseQuery("vercelSpeedInsights", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.vercelSpeedInsights({ payload })
-		}),
+	return yield* runInternalHttp("vercelSpeedInsights", (client) =>
+		client.queryEngine.vercelSpeedInsights({ payload }),
 	)
 })
 
@@ -286,11 +259,8 @@ export const getVercelWebAnalytics = Effect.fn("QueryEngine.getVercelWebAnalytic
 	const input = yield* decodeInput(WindowInputSchema, data, "getVercelWebAnalytics")
 	const nowMillis = yield* Clock.currentTimeMillis
 	const payload = windowRequest(input, nowMillis)
-	return yield* runWarehouseQuery("vercelWebAnalytics", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.vercelWebAnalytics({ payload })
-		}),
+	return yield* runInternalHttp("vercelWebAnalytics", (client) =>
+		client.queryEngine.vercelWebAnalytics({ payload }),
 	)
 })
 
@@ -307,16 +277,13 @@ export const getVercelFunctionTimeseries = Effect.fn("QueryEngine.getVercelFunct
 		bucketSeconds: input.bucketSeconds,
 		projectId: input.projectId,
 	}
-	return yield* runWarehouseQuery("vercelInfraFunctionTimeseries", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.vercelInfraFunctionTimeseries({
-				payload: new VercelInfraFunctionTimeseriesRequest({
-					...window,
-					...present("route", input.route),
-					...present("host", input.host),
-				}),
-			})
+	return yield* runInternalHttp("vercelInfraFunctionTimeseries", (client) =>
+		client.queryEngine.vercelInfraFunctionTimeseries({
+			payload: new VercelInfraFunctionTimeseriesRequest({
+				...window,
+				...present("route", input.route),
+				...present("host", input.host),
+			}),
 		}),
 	)
 })

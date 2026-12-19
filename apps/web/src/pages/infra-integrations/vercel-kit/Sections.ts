@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Vercel project page's sections (Effect UI), as `page/infra-integrations/vercel/sections`:
  * each draws its own failed, loading, empty and drain-off state, so the page composes them without

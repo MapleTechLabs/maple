@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Cloudflare's header actions while connected, as `cloudflareHeaderActions`: Reconnect (the consent
  * screen again, where accounts are added or removed) and Disconnect, or "Disconnect all" with the

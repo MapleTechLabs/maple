@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The uptime form's fields: text and select rows, the request, its checks and its cadence. */
 import type { UptimeMonitorId } from "@maple/domain"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"

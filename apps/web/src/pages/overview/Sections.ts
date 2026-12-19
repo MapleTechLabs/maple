@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import { Array as Arr, Number as Num, Option, Order } from "effect"
 import { HStack, VStack } from "@maple/views/kit/Stack"

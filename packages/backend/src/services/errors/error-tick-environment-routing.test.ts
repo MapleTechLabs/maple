@@ -1,0 +1,458 @@
+import { randomUUID } from "node:crypto"
+import { afterEach, assert, describe, expect, it } from "@effect/vitest"
+import { Array as Arr, Effect, Option, Order } from "effect"
+import { TestClock } from "effect/testing"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { ErrorNotificationPolicies } from "@maple/db/tables"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+import type {
+	NotificationDispatcher,
+	NotificationRequest,
+} from "@maple/backend/services/alerts/NotificationDispatcher"
+import { cleanupTestDbs } from "@maple/backend/testing/test-pglite"
+import { formatWarehouseDateTime } from "@maple/query-engine"
+import { ErrorsService } from "./ErrorsService"
+import {
+	asDestinationId,
+	asIssueId,
+	backdateResolution,
+	createdDbs,
+	makeErrorsLayer,
+	ORG,
+	runTicksUntilCaughtUp,
+	SCAN_FINGERPRINT,
+	scanRow,
+	seedIssue,
+	setResolvedVersions,
+	TICK_MS,
+	tickEnvironments,
+} from "./errors-service-test-support"
+
+const DEST_QA = asDestinationId("11111111-1111-4111-8111-111111111111")
+const DEST_ALERTS = asDestinationId("22222222-2222-4222-8222-222222222222")
+const DEST_FALLBACK = asDestinationId("33333333-3333-4333-8333-333333333333")
+
+afterEach(async () => {
+	tickEnvironments.rows = []
+	tickEnvironments.onQuery = undefined
+	await cleanupTestDbs(createdDbs)
+})
+
+const makeRecordingDispatcher = () => {
+	const sent: Array<{
+		readonly destinationIds: ReadonlyArray<string>
+		readonly request: NotificationRequest
+	}> = []
+	const dispatcher: (typeof NotificationDispatcher)["Service"] = {
+		dispatch: (_orgId, destinationIds, request) =>
+			Effect.sync(() => {
+				sent.push({ destinationIds, request })
+				return {
+					delivered: destinationIds.length,
+					failed: 0,
+					destinations: Arr.map(destinationIds, (destinationId) => ({
+						destinationId,
+						destinationName: destinationId,
+						status: "delivered" as const,
+						error: null,
+					})),
+				}
+			}),
+	}
+	return { sent, dispatcher }
+}
+
+const seedResolvedIssue = (
+	fingerprintHash = SCAN_FINGERPRINT,
+	resolvedVersions: ReadonlyArray<string> = ["v1"],
+) =>
+	Effect.gen(function* () {
+		const issueId = asIssueId(randomUUID())
+		yield* seedIssue(issueId, {
+			fingerprintHash,
+			workflowState: "done",
+			serviceName: "checkout-api",
+			exceptionType: "TypeError",
+		})
+		yield* backdateResolution(issueId, TICK_MS - 2 * 60 * 60 * 1000)
+		yield* setResolvedVersions(issueId, resolvedVersions)
+		return issueId
+	})
+
+describe("Error tick environment routing", () => {
+	it.effect("routes QA, UAT, PROD regressions to matching destinations with [ENV] titles", () => {
+		const { sent, dispatcher } = makeRecordingDispatcher()
+		const fpQa = "10000000000000000001"
+		const fpUat = "10000000000000000002"
+		const fpProd = "10000000000000000003"
+		const fpUnmatched = "10000000000000000004"
+		const fpMissing = "10000000000000000005"
+
+		const rows = [
+			scanRow({
+				fingerprintHash: fpQa,
+				exceptionType: "TypeError",
+				serviceName: "checkout-api",
+				serviceVersions: ["v2"],
+				count: 2,
+			}),
+			scanRow({
+				fingerprintHash: fpUat,
+				exceptionType: "TypeError",
+				serviceName: "checkout-api",
+				serviceVersions: ["v2"],
+				count: 1,
+			}),
+			scanRow({
+				fingerprintHash: fpProd,
+				exceptionType: "TypeError",
+				serviceName: "checkout-api",
+				serviceVersions: ["v2"],
+				count: 4,
+			}),
+			scanRow({
+				fingerprintHash: fpUnmatched,
+				exceptionType: "TypeError",
+				serviceName: "checkout-api",
+				serviceVersions: ["v2"],
+				count: 1,
+			}),
+			scanRow({
+				fingerprintHash: fpMissing,
+				exceptionType: "TypeError",
+				serviceName: "checkout-api",
+				serviceVersions: ["v2"],
+				count: 1,
+			}),
+		]
+
+		tickEnvironments.rows = [
+			{ fingerprintHash: fpQa, deploymentEnv: "qa", serviceVersions: ["v2"], count: 2 },
+			{ fingerprintHash: fpUat, deploymentEnv: "uat", serviceVersions: ["v2"], count: 1 },
+			{ fingerprintHash: fpProd, deploymentEnv: "prod", serviceVersions: ["v2"], count: 4 },
+			{ fingerprintHash: fpUnmatched, deploymentEnv: "staging", serviceVersions: ["v2"], count: 1 },
+			{ fingerprintHash: fpMissing, deploymentEnv: "", serviceVersions: ["v2"], count: 1 },
+		]
+
+		return Effect.gen(function* () {
+			const errors = yield* ErrorsService
+			const database = yield* Database
+			yield* TestClock.setTime(TICK_MS)
+
+			for (const fp of [fpQa, fpUat, fpProd, fpUnmatched, fpMissing]) {
+				yield* seedResolvedIssue(fp)
+			}
+
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(ErrorNotificationPolicies).values({
+						orgId: ORG,
+						enabled: true,
+						notifyOnFirstSeen: false,
+						notifyOnRegression: true,
+						destinationIdsJson: [DEST_FALLBACK],
+						environmentRoutesJson: [
+							{ environments: ["qa"], destinationIds: [DEST_QA] },
+							{ environments: ["uat", "prod"], destinationIds: [DEST_ALERTS] },
+						],
+						updatedAt: TICK_MS,
+						updatedBy: "test",
+					}),
+				),
+			)
+
+			yield* errors.runTick
+
+			const byTitle = new Map(Arr.map(sent, (entry) => [entry.request.ruleName, entry] as const))
+			assert.lengthOf(sent, 5)
+			expect(byTitle.get("[QA] TypeError in checkout-api")?.destinationIds).toEqual([DEST_QA])
+			expect(byTitle.get("[UAT] TypeError in checkout-api")?.destinationIds).toEqual([DEST_ALERTS])
+			expect(byTitle.get("[PROD] TypeError in checkout-api")?.destinationIds).toEqual([DEST_ALERTS])
+			expect(byTitle.get("[STAGING] TypeError in checkout-api")?.destinationIds).toEqual([
+				DEST_FALLBACK,
+			])
+			expect(byTitle.get("TypeError in checkout-api")?.destinationIds).toEqual([DEST_FALLBACK])
+		}).pipe(Effect.provide(makeErrorsLayer(() => rows, undefined, undefined, undefined, dispatcher)))
+	})
+
+	it.effect(
+		"splits multi-environment triggering ticks with collision-free delivery keys and filters pre-fix builds on regression",
+		() => {
+			const { sent, dispatcher } = makeRecordingDispatcher()
+			const rows = [
+				scanRow({
+					fingerprintHash: SCAN_FINGERPRINT,
+					exceptionType: "TypeError",
+					serviceName: "checkout-api",
+					serviceVersions: ["v1", "v2"],
+					count: 9,
+				}),
+			]
+			// qa only saw old pre-fix v1; uat and prod both saw new post-fix v2.
+			tickEnvironments.rows = [
+				{ fingerprintHash: SCAN_FINGERPRINT, deploymentEnv: "qa", serviceVersions: ["v1"], count: 5 },
+				{
+					fingerprintHash: SCAN_FINGERPRINT,
+					deploymentEnv: "uat",
+					serviceVersions: ["v2"],
+					count: 1,
+				},
+				{
+					fingerprintHash: SCAN_FINGERPRINT,
+					deploymentEnv: "prod",
+					serviceVersions: ["v2"],
+					count: 3,
+				},
+			]
+
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedResolvedIssue(SCAN_FINGERPRINT, ["v1"])
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: true,
+							notifyOnFirstSeen: false,
+							notifyOnRegression: true,
+							destinationIdsJson: [DEST_FALLBACK],
+							environmentRoutesJson: [
+								{ environments: ["qa"], destinationIds: [DEST_QA] },
+								{ environments: ["uat", "prod"], destinationIds: [DEST_ALERTS] },
+							],
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+
+				yield* errors.runTick
+
+				// qa was pre-fix v1 only, so only uat and prod notify #alerts with distinct delivery keys.
+				assert.lengthOf(sent, 2)
+				const titles = Arr.sort(
+					Arr.map(sent, (entry) => entry.request.ruleName),
+					Order.String,
+				)
+				expect(titles).toEqual([
+					"[PROD] TypeError in checkout-api",
+					"[UAT] TypeError in checkout-api",
+				])
+				for (const entry of sent) {
+					expect(entry.destinationIds).toEqual([DEST_ALERTS])
+				}
+				const deliveryKeys = new Set(Arr.map(sent, (entry) => entry.request.deliveryKey))
+				expect(deliveryKeys.size).toBe(2)
+			}).pipe(Effect.provide(makeErrorsLayer(() => rows, undefined, undefined, undefined, dispatcher)))
+		},
+	)
+
+	it.effect("keeps exact destination behavior when no environmentRoutes are configured", () => {
+		const { sent, dispatcher } = makeRecordingDispatcher()
+		const rows = [
+			scanRow({
+				fingerprintHash: SCAN_FINGERPRINT,
+				exceptionType: "TypeError",
+				serviceName: "checkout-api",
+				serviceVersions: ["v2"],
+				count: 2,
+			}),
+		]
+		tickEnvironments.rows = [
+			{ fingerprintHash: SCAN_FINGERPRINT, deploymentEnv: "prod", serviceVersions: ["v2"], count: 2 },
+		]
+
+		return Effect.gen(function* () {
+			const errors = yield* ErrorsService
+			const database = yield* Database
+			yield* TestClock.setTime(TICK_MS)
+			yield* seedResolvedIssue(SCAN_FINGERPRINT)
+
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(ErrorNotificationPolicies).values({
+						orgId: ORG,
+						enabled: true,
+						notifyOnFirstSeen: false,
+						notifyOnRegression: true,
+						destinationIdsJson: [DEST_QA, DEST_ALERTS],
+						environmentRoutesJson: [],
+						updatedAt: TICK_MS,
+						updatedBy: "test",
+					}),
+				),
+			)
+
+			yield* errors.runTick
+
+			assert.lengthOf(sent, 2)
+			expect(
+				Arr.sort(
+					Arr.map(sent, (e) => e.destinationIds[0] ?? ""),
+					Order.String,
+				),
+			).toEqual(Arr.sort([DEST_QA, DEST_ALERTS], Order.String))
+			for (const entry of sent) {
+				expect(entry.request.ruleName).toBe("[PROD] TypeError in checkout-api")
+			}
+		}).pipe(Effect.provide(makeErrorsLayer(() => rows, undefined, undefined, undefined, dispatcher)))
+	})
+
+	it.effect(
+		"routes auto-resolve notifications to the triggering environment and skips env queries while incident is open",
+		() => {
+			const { sent, dispatcher } = makeRecordingDispatcher()
+			let envQueries = 0
+			tickEnvironments.onQuery = () => {
+				envQueries += 1
+			}
+			let currentRows: Array<Record<string, unknown>> = [
+				scanRow({
+					fingerprintHash: SCAN_FINGERPRINT,
+					exceptionType: "TypeError",
+					serviceName: "checkout-api",
+					serviceVersions: ["v2"],
+					count: 2,
+				}),
+			]
+			tickEnvironments.rows = [
+				{ fingerprintHash: SCAN_FINGERPRINT, deploymentEnv: "qa", serviceVersions: ["v2"], count: 2 },
+			]
+
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedResolvedIssue(SCAN_FINGERPRINT)
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: true,
+							notifyOnFirstSeen: false,
+							notifyOnRegression: true,
+							notifyOnResolve: true,
+							destinationIdsJson: [DEST_FALLBACK],
+							environmentRoutesJson: [{ environments: ["qa"], destinationIds: [DEST_QA] }],
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+
+				// Tick 1: opens incident in qa and notifies DEST_QA.
+				yield* errors.runTick
+				assert.strictEqual(envQueries, 1)
+				assert.lengthOf(sent, 1)
+				expect(sent[0]?.destinationIds).toEqual([DEST_QA])
+				expect(sent[0]?.request.eventType).toBe("trigger")
+				expect(sent[0]?.request.ruleName).toBe("[QA] TypeError in checkout-api")
+
+				// Tick 2: same fingerprint keeps firing while incident is already open -> zero env queries!
+				yield* TestClock.setTime(TICK_MS + 60_000)
+				currentRows = [
+					scanRow({
+						fingerprintHash: SCAN_FINGERPRINT,
+						exceptionType: "TypeError",
+						serviceName: "checkout-api",
+						serviceVersions: ["v2"],
+						count: 1,
+						firstSeen: formatWarehouseDateTime(TICK_MS),
+						lastSeen: formatWarehouseDateTime(TICK_MS + 10_000),
+					}),
+				]
+				yield* errors.runTick
+				assert.strictEqual(envQueries, 1)
+
+				// Silence past auto-resolve window -> resolve notification goes to DEST_QA with [QA] title!
+				currentRows = []
+				yield* TestClock.setTime(TICK_MS + 35 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				const resolveNotif = Option.getOrUndefined(
+					Arr.findFirst(sent, (e) => e.request.eventType === "resolve"),
+				)
+				assert.isDefined(resolveNotif)
+				expect(resolveNotif?.destinationIds).toEqual([DEST_QA])
+				expect(resolveNotif?.request.ruleName).toBe("[QA] TypeError in checkout-api")
+			}).pipe(
+				Effect.provide(
+					makeErrorsLayer(() => currentRows, undefined, undefined, undefined, dispatcher),
+				),
+			)
+		},
+	)
+
+	it.effect(
+		"records triggering environments even when notifications are disabled at open time so later resolve alerts route by env",
+		() => {
+			const { sent, dispatcher } = makeRecordingDispatcher()
+			let currentRows: Array<Record<string, unknown>> = [
+				scanRow({
+					fingerprintHash: SCAN_FINGERPRINT,
+					exceptionType: "TypeError",
+					serviceName: "checkout-api",
+					serviceVersions: ["v2"],
+					count: 2,
+				}),
+			]
+			tickEnvironments.rows = [
+				{ fingerprintHash: SCAN_FINGERPRINT, deploymentEnv: "qa", serviceVersions: ["v2"], count: 2 },
+			]
+
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedResolvedIssue(SCAN_FINGERPRINT)
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: false,
+							minOccurrenceCount: 1,
+							notifyOnFirstSeen: false,
+							notifyOnRegression: false,
+							notifyOnResolve: true,
+							destinationIdsJson: [DEST_FALLBACK],
+							environmentRoutesJson: [{ environments: ["qa"], destinationIds: [DEST_QA] }],
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+
+				// Opens incident while notifications are disabled; still records deploymentEnvsJson.
+				yield* errors.runTick
+				assert.lengthOf(sent, 0)
+
+				// Enable policy before the incident auto-resolves.
+				yield* database.execute((db) =>
+					db.run(
+						PG.update(ErrorNotificationPolicies)
+							.set({ enabled: true, updatedAt: TICK_MS + 1000 })
+							.where(($) => [$.orgId.eq(ORG)]),
+					),
+				)
+
+				currentRows = []
+				yield* TestClock.setTime(TICK_MS + 35 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				assert.lengthOf(sent, 1)
+				expect(sent[0]?.request.eventType).toBe("resolve")
+				expect(sent[0]?.destinationIds).toEqual([DEST_QA])
+				expect(sent[0]?.request.ruleName).toBe("[QA] TypeError in checkout-api")
+			}).pipe(
+				Effect.provide(
+					makeErrorsLayer(() => currentRows, undefined, undefined, undefined, dispatcher),
+				),
+			)
+		},
+	)
+})

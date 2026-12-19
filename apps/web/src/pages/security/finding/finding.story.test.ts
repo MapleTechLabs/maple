@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit finding scene tests, on the Effect UI page: the record, triage and its reason, the
 // keyboard, and the not-found, failed and admins-only states.
 import { SecurityAuditForbiddenError, SecurityAuditFindingNotFoundError } from "@maple/domain/http"

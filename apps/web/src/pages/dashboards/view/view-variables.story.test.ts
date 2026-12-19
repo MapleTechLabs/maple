@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Variables, ported from the Foldkit variables scene test: tiles waiting on or failing with a
 // variable's options, and the variables manager from opening to its one write.
 import { DashboardDocument } from "@maple/domain/http"

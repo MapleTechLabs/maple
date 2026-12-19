@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab's Custom domain section: the hostname, where it stands, the DNS records to add. */
 import type { V2StatusPage, V2StatusPageCustomDomain } from "@maple/domain/http/v2"
 import {

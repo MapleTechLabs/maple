@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * No target yet: the on-ramp (Effect UI), as `page/security/tabs/view-empty`. Without a GitHub
  * installation it points at GitHub; with one, at Add target.

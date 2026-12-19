@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The board's entry, tile planning and its time range and refresh picks, ported from the Foldkit
 // view scene tests. A tile reads its plan's request at the plan's generation.
 import { DashboardDocument } from "@maple/domain/http"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/security/cloud` and `/security/cloud/finding` (Effect UI) as one page: the findings list and one finding. */
 import { CLOUD_FINDING_SOURCES, cloudFindingProvider } from "@maple/domain/cloud-security"
 import type { View } from "effect/ui"

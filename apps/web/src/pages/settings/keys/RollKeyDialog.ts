@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The roll-key dialog: confirm, then the new one-time secret. The owner holds which key it is open
  * for and hears `RequestedClose` and `FailedRoll`; it starts over each time it closes.

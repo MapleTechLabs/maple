@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The saved query answers: the opted-in non-telemetry reads come back after a reload, telemetry and
 // people reads are never written, and sign-out clears what was saved and stops further writes.
 import { Query } from "effect/ui"

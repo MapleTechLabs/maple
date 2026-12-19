@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Roles tab's view: every role, built-in first, with what each holds and who holds it. */
 import type { Html } from "effect/ui/html"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"

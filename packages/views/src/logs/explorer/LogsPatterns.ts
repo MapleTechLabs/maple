@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { rankCounts, severityBreakdown, splitTemplate } from "./log-patterns"
 import { getSeverityColor, getSeverityInk } from "@maple/ui/lib/severity"
 import { refreshingClass } from "@maple/ui/lib/refreshing"

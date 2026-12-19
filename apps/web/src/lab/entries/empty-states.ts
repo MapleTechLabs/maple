@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { OrgId } from "@maple/domain"
 import type { V2OnboardingAgentRun } from "@maple/domain/http/v2"
 import { Schema } from "effect"

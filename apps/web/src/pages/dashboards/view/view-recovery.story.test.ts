@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Failed writes and leaving edit mode, ported from the Foldkit layout-write and persistence scene
 // tests: the banner, Try again and coming back online, the picker, the tag editor, and moves.
 import { Story } from "effect/ui/testing"

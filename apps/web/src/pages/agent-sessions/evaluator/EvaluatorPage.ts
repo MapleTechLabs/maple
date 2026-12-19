@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/agent-sessions/evals/$name`: one evaluator's verdicts, where they come from and its latest scores. */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -7,7 +5,7 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { VStack } from "@maple/views/kit/Stack"
 import { chartBucketSecondsBetween } from "@maple/views/lib/infra-chart-units"
-import { Number as Num, Schema } from "effect"
+import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../route"
 import { AgentSessionEvaluatorSearch } from "../../../route/search"
@@ -33,12 +31,12 @@ import {
 	matchRead,
 	RefreshAgentSessions,
 	reloadSpin,
-	resetSearch,
 	TableLoading,
 	TimeActions,
 	TimeMessages,
 } from "../Parts"
 import { BreakdownTable, hasPassRateTrend, PassRateBars, ScoresTable, SummaryRow } from "./EvaluatorView"
+import { quietFrameHandlers } from "../../../kit/time-frame"
 
 export const EvaluatorProps = nativePageProps({ name: Schema.String, search: AgentSessionEvaluatorSearch })
 export type EvaluatorProps = typeof EvaluatorProps.Type
@@ -119,14 +117,14 @@ const navigate = (name: string, search: Search) =>
 export const EvaluatorPageNoDeps = EvaluatorDef.make({
 	init: ($) => $.set({ refreshVersion: 0, isReloading: false }),
 	update: {
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshAgentSessions.make({}))
-				.run(CompleteEvaluatorReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
+		...quietFrameHandlers({
+			props: EvaluatorProps,
+			message: EvaluatorMessage,
+			defaultPreset: DEFAULT_AGENT_PRESET,
+			navigate: (search, props) => navigate(props.name, search),
+			reload: () => [RefreshAgentSessions.make({})],
+			completeSpin: (version) => CompleteEvaluatorReloadSpin.make({ version }),
+		}),
 		ClickedRetry: ($) => $.run(RefreshAgentSessions.make({})),
 		ToggledFailingOnly: ($) =>
 			$.run(
@@ -135,9 +133,6 @@ export const EvaluatorPageNoDeps = EvaluatorDef.make({
 					failing: $.props.search.failing === true ? undefined : true,
 				}),
 			),
-		ClickedResetTimeRange: ($) => $.run(navigate($.props.name, resetSearch($.props.search))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate($.props.name, { ...$.props.search, ...patch })),
-		RejectedTimeRange: ($) => $.model,
 	},
 	subscriptions: ($) => [reportBreadcrumbs([AGENT_SESSIONS_CRUMB, EVALS_CRUMB, { label: $.props.name }])],
 	view: (h, model) => {

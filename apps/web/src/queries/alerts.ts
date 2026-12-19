@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The alerts area's reads: live destinations, SLOs, uptime monitors and the services an alert can watch. */
 import { SloId, UptimeMonitorId } from "@maple/domain"
 import { V2Slo, V2UptimeMonitor } from "@maple/domain/http/v2"

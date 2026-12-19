@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option } from "effect"
 import { defineNativePage } from "../../island"
 import { SHARE_STATES, SHARE_TOKEN, type ShareCase } from "../../pages/dashboards/share-states"

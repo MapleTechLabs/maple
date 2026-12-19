@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The recommendation page's messages, and the writes that answer with them. */
 import { RecommendationIssueId } from "@maple/domain/http"
 import { V2AttributeMapping, V2AttributeMappingCreateParams } from "@maple/domain/http/v2"

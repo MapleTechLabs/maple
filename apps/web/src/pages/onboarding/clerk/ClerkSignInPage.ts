@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Clerk-mode `/sign-in`: Clerk's card, and on PR previews the access-key form that buys a sign-in
  * ticket for the shared reviewer. The root draws it for a signed-out visitor.

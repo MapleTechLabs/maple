@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Custom domain section (set, check and remove the page's domain) and Advanced's JSON editor
  * (the page as one document, applied in one write).

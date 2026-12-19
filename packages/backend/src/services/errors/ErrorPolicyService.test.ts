@@ -2,6 +2,7 @@ import * as Policy from "@maple/domain/policy"
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import {
+	ErrorNotificationEnvironmentRoute,
 	ErrorNotificationPolicyUpsertRequest,
 	EscalationPolicyEvaluationRequest,
 	IssueEscalationPolicyRule,
@@ -93,23 +94,38 @@ describe("ErrorPolicyService", () => {
 			const initial = yield* policies.getNotificationPolicy(ORG)
 			assert.isTrue(initial.enabled)
 			assert.deepStrictEqual(initial.destinationIds, [])
+			assert.deepStrictEqual(initial.environmentRoutes, [])
 			assert.isTrue(initial.notifyOnFirstSeen)
 			assert.strictEqual(initial.updatedBy, "system")
 
 			const destinationId = asDestinationId(randomUUID())
+			const qaDestinationId = asDestinationId(randomUUID())
 			yield* insertDestination(destinationId, ORG)
+			yield* insertDestination(qaDestinationId, ORG)
 			const updated = yield* policies.upsertNotificationPolicy(
 				ORG,
 				USER,
 				ADMIN_ROLES,
 				new ErrorNotificationPolicyUpsertRequest({
 					destinationIds: [destinationId],
+					environmentRoutes: [
+						new ErrorNotificationEnvironmentRoute({
+							environments: [" qa ", "QA"],
+							destinationIds: [qaDestinationId, qaDestinationId],
+						}),
+					],
 					notifyOnResolve: true,
 					minOccurrenceCount: 7,
 				}),
 			)
 
 			assert.deepStrictEqual(updated.destinationIds, [destinationId])
+			assert.deepStrictEqual(updated.environmentRoutes, [
+				new ErrorNotificationEnvironmentRoute({
+					environments: ["qa"],
+					destinationIds: [qaDestinationId],
+				}),
+			])
 			assert.isTrue(updated.notifyOnFirstSeen)
 			assert.isTrue(updated.notifyOnResolve)
 			assert.strictEqual(updated.minOccurrenceCount, 7)
@@ -120,6 +136,45 @@ describe("ErrorPolicyService", () => {
 			assert.deepStrictEqual(policies.parseNotificationDestinationIds(row?.destinationIdsJson), [
 				destinationId,
 			])
+			assert.deepStrictEqual(policies.parseNotificationEnvironmentRoutes(row?.environmentRoutesJson), [
+				new ErrorNotificationEnvironmentRoute({
+					environments: ["qa"],
+					destinationIds: [qaDestinationId],
+				}),
+			])
+		}).pipe(Effect.provide(makeLayer())),
+	)
+
+	it.effect("rejects unknown destinations referenced inside environmentRoutes", () =>
+		Effect.gen(function* () {
+			const policies = yield* ErrorPolicyService
+			const ownedId = asDestinationId(randomUUID())
+			const foreignId = asDestinationId(randomUUID())
+			yield* insertDestination(ownedId, ORG)
+			yield* insertDestination(foreignId, OTHER_ORG)
+
+			const failure = yield* Effect.flip(
+				policies.upsertNotificationPolicy(
+					ORG,
+					USER,
+					ADMIN_ROLES,
+					new ErrorNotificationPolicyUpsertRequest({
+						destinationIds: [ownedId],
+						environmentRoutes: [
+							new ErrorNotificationEnvironmentRoute({
+								environments: ["qa"],
+								destinationIds: [foreignId],
+							}),
+						],
+					}),
+				),
+			)
+
+			expect(failure).toMatchObject({
+				_tag: "@maple/http/errors/ErrorNotificationUnknownDestinationError",
+				destinationIds: [foreignId],
+			})
+			assert.isNull(yield* policies.loadNotificationPolicyRow(ORG))
 		}).pipe(Effect.provide(makeLayer())),
 	)
 

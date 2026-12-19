@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The zone's right rail (Effect UI), as the Foldkit `cloudflare/zone/view-rail`. */
 import type { Html } from "effect/ui/html"
 import { formatBytes, formatNumber } from "@maple/ui/lib/format"

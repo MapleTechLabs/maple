@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/security/dependencies`: the connected repositories' latest lockfile scans and the vulnerable
  * packages they found. Every finding is read once; the filters narrow it on the client.

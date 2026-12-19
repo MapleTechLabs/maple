@@ -1,9 +1,7 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Mount, UiSchema, type View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Number as Num, Array as Arr, Option, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, Stream, Effect, Queue } from "effect"
 import { triggerId } from "./overlay/popup-state.helpers"
 import { anchoredPopup } from "./overlay/anchored"
 import { Align, positionDefaults, Side } from "./overlay/position"
@@ -11,7 +9,6 @@ import { isRovingKey, nextIndex } from "./overlay/roving"
 import { alignItemWithTrigger } from "./overlay/select-align"
 import { liftToTopLayer } from "./overlay/top-layer"
 import { SR_ONLY_STYLE } from "./overlay/transition.helpers"
-import { cutOutTrigger, htmlOrNull, itemId, listId, listScrolls, scrollArrowsOf } from "./select.helpers"
 import {
 	selectGroupLabelStyles,
 	selectItemIndicatorIconStyles,
@@ -49,14 +46,85 @@ import {
 	stateAttributes,
 } from "./presence"
 import { styleText } from "./style-text"
-
 // Base UI `Select` (Effect UI), drawn as `../ui/select-view` draws it. `Select` is headless: it
 // owns the open state, the highlight and the keys, and its parts carry the ids, ARIA and handlers.
 // `SelectView` draws the trigger and popup through those parts:
 // `Select(h, { props, onEmit, view: (select) => h.div.children(SelectView(h, select, inputs)) })`.
 // The caller owns the value: a pick is `ChangedValue`, and the trigger shows the `value` prop.
 
-export { itemId, listId } from "./select.helpers"
+export const listId = (id: string): string => `${id}-list`
+export const itemId = (id: string, index: number): string => `${id}-item-${index}`
+
+const htmlOrNull = (element: Element | null): HTMLElement | null =>
+	element instanceof HTMLElement ? element : null
+
+const SCROLL_EDGE_TOLERANCE_PX = 1
+
+/** `handleScrollArrowVisibility`: an arrow per direction the list can still scroll. */
+type ScrollArrows = Readonly<{ up: boolean; down: boolean }>
+
+const scrollArrowsOf = (scroller: HTMLElement | null): ScrollArrows => {
+	if (scroller === null) return { up: false, down: false }
+	const max = Num.ReducerMax.combine(0, Num.subtract(scroller.scrollHeight, scroller.clientHeight))
+	const top = Num.ReducerMin.combine(Num.ReducerMax.combine(scroller.scrollTop, 0), max)
+	return { up: top > SCROLL_EDGE_TOLERANCE_PX, down: Num.subtract(max, top) > SCROLL_EDGE_TOLERANCE_PX }
+}
+
+/** The list's scroll events, as arrow visibility; resting on an arrow scrolls an item per 40 ms. */
+const listScrolls = (root: Element, id: string) =>
+	Stream.callback<ScrollArrows>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const scroller = htmlOrNull(document.getElementById(listId(id)))
+				const timer = { handle: 0 }
+				const stop = () => {
+					window.clearInterval(timer.handle)
+					timer.handle = 0
+				}
+				const onScroll = () => Queue.offerUnsafe(queue, scrollArrowsOf(scroller))
+				const onMouseMove = (event: Event) => {
+					const arrow =
+						event.target instanceof Element ? event.target.closest("[data-direction]") : null
+					if (arrow === null || scroller === null || timer.handle !== 0) return
+					const step = arrow.getAttribute("data-direction") === "up" ? -1 : 1
+					timer.handle = window.setInterval(() => {
+						const item = scroller.querySelector<HTMLElement>("[role=option]")
+						const before = scroller.scrollTop
+						scroller.scrollTop = Num.sum(before, Num.multiply(step, item?.offsetHeight ?? 32))
+						if (scroller.scrollTop === before) stop()
+					}, 40)
+				}
+				const onMouseOut = (event: Event) => {
+					const from =
+						event.target instanceof Element ? event.target.closest("[data-direction]") : null
+					const to =
+						event instanceof MouseEvent && event.relatedTarget instanceof Element
+							? event.relatedTarget
+							: null
+					if (from !== null && (to === null || !from.contains(to))) stop()
+				}
+				scroller?.addEventListener("scroll", onScroll, { passive: true })
+				root.addEventListener("mousemove", onMouseMove)
+				root.addEventListener("mouseout", onMouseOut)
+				return { scroller, onScroll, onMouseMove, onMouseOut, stop }
+			}),
+			({ scroller, onScroll, onMouseMove, onMouseOut, stop }) =>
+				Effect.sync(() => {
+					stop()
+					scroller?.removeEventListener("scroll", onScroll)
+					root.removeEventListener("mousemove", onMouseMove)
+					root.removeEventListener("mouseout", onMouseOut)
+				}),
+		).pipe(Effect.flatMap(() => Effect.never)),
+	)
+
+/** `InternalBackdrop`'s cutout: the backdrop catches outside presses everywhere but the trigger. */
+const cutOutTrigger = (backdrop: Element | null, trigger: HTMLElement | null) => {
+	if (!(backdrop instanceof HTMLElement) || trigger === null) return
+	const { left, top, right, bottom } = trigger.getBoundingClientRect()
+	backdrop.style.clipPath = `polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, ${left}px ${top}px, ${left}px ${bottom}px, ${right}px ${bottom}px, ${right}px ${top}px, ${left}px ${top}px)`
+}
+
 export { optionsOf, selectedIndexOf, selectLabelId } from "./select-view.helpers"
 
 export const SelectOption = Schema.Struct({

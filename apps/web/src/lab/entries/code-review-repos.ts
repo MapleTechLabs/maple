@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"
 import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import { defineNativePage } from "../../island"

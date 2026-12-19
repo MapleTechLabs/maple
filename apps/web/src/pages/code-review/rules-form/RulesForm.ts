@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The review rules form (Effect UI): the organization's defaults, or one repository's overrides. */
 import { PrReviewRepositoryConfig } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"

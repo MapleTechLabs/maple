@@ -1,0 +1,15 @@
+diff --git a/index.d.ts b/index.d.ts
+index 1111111..2222222 100644
+--- a/index.d.ts
++++ b/index.d.ts
+@@ -375,9 +375,7 @@ declare const Cloudflare: Cloudflare;
+ declare const navigator: Navigator;
+ declare const origin: string;
+ declare const self: ServiceWorkerGlobalScope;
+-declare var global: ServiceWorkerGlobalScope;
+-declare var Buffer: any;
+-declare var process: any;
++// Patched (maple): Buffer/process/global removed so @types/node's typed globals win (workerd#7539).
+ interface TestController {}
+ interface ExecutionContext<Props = unknown> {
+   waitUntil(promise: Promise<any>): void;

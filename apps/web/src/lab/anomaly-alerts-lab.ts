@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Schema, Array as Arr, Record as Rec } from "effect"
 import type { HealthIncident as Incident } from "../kit/service-health"
 import { UiSchema } from "effect/ui"

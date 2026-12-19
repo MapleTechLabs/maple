@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/status-pages/new`: first the choice between a coding agent (over the MCP) and the builder. The
  * builder: a page's name, address, components and look on one screen, beside the page as

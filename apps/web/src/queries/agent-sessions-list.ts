@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The `/agent-sessions` list's reads: its week, the sessions a page at a time, the rows' details, the
  * rail's distributions and the model catalog's answers. The first page, details and distributions go

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The log views' reads as Effect UI queries, each answered by the app's `LogSource`: a host
  * provides `logQueriesLayer` over its own `LogSource` Layer. Every query is keyed by `scope` (the

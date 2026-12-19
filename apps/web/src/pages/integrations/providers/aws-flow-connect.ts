@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * AWS's Connect step (Effect UI), as `view-flow-aws`: the account form with what to collect, then the
  * role stack's script while Maple watches for the role, then the deployed role.

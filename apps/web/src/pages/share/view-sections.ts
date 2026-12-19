@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // A read-only section header: the chevron, the title and the tabs, no editing. Its classes match
 // the dashboard page's editable header.
 import { cn } from "@maple/ui/lib/utils"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The live preview's controls and frames (Effect UI), as `page/status-pages/shared/preview`. */
 import type { View } from "effect/ui"
 import { Html } from "effect/ui/html"

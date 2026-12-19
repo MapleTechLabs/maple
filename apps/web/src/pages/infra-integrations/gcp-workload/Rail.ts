@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The workload's right rail (Effect UI), as the Foldkit `gcp/workload/view-rail`. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

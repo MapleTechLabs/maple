@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/settings/ingestion/rules/new` and `/:id`: the sentence form, its preview and the action bar. */
 import { failureMessage } from "@maple/views/data/load-failure"
 import { ActionBar } from "@maple/views/kit/ActionBar"

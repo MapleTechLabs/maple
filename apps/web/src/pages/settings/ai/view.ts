@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The AI tab: the model provider, auto-triage and its daily ceilings, and where escalation lives. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

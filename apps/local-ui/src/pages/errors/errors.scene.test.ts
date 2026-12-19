@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Local errors page and its cards, as the Foldkit `page/errors/errors.scene.test.ts` drove
 // them: the reads in the minute's window, presence on an empty list, a card opening to its
 // traces (asked for once), the root's clock, filters and Refresh.

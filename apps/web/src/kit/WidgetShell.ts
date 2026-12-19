@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { cn } from "@maple/ui/lib/utils"
 import type { FixedMetricSeries } from "@maple/views/charts/fixed-metric-series"
 import type { View } from "effect/ui"

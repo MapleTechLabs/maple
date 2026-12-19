@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The editor's page: its title, the loading and not-found states, the editor and the leave confirmation. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One custom or query variable in the toolbar: a chip showing its value that opens a searchable
  * list. A query variable reads its own options and reports them, so the page plans tiles with them.

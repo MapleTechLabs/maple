@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What `/infra/kubernetes/services[/$serviceName]` asks for, ported from the Foldkit lens scene test
 // (`page/infra/kubernetes/service/lens.scene.test.ts`) and the page's own update branches.
 import { Component } from "effect/ui"

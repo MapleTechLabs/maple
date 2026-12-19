@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The native dashboard view over a generated `count`-widget board in edit mode, for the grid bench.
  * Layout writes land in a local board (so a drop stays where it fell) and are counted.

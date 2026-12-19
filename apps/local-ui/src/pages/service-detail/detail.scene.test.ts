@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Local service detail page, as the Foldkit `page/service-detail/service-detail.scene.test.ts`
 // drove it: the reads on entry (the throughput chart after the operations), a quiet service
 // offering to widen the range, a profile without spans, and the flame graph opening whole on

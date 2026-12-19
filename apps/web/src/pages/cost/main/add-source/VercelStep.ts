@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The add-source dialog's Vercel step: the team the org has connected, added with one click.
  * Nothing is typed: the connection already holds the token.

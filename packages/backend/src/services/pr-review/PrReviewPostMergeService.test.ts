@@ -122,6 +122,7 @@ const layerFor = (
 		fetchPullRequestFiles: unused,
 		fetchReviewThreads: unused,
 		resolveReviewThread: unused,
+		unresolveReviewThread: unused,
 		hideEarlierComments: unused,
 		fetchChangesSince: unused,
 		fetchPullRequestHead: unused,

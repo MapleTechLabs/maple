@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The anomaly page's view: the header's title and actions, the evidence, the linked issue and the rail. */
 import type { AiCardGate } from "@maple/domain/billing"
 import type { AnomalyIncidentDocument } from "@maple/domain/http"

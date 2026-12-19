@@ -1,15 +1,28 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import type { ErrorCountPillBaseOptions } from "./error-count-pill.helpers"
 import { Badge } from "./Display"
 import { Icon } from "./Icon"
 import { StatusDot } from "./StatusDot"
-
+import { type IconName } from "./icon.helpers"
 // `ErrorCountPill` (Effect UI): a failure count as a toned pill, led by a dot or its kind's glyph,
 // as `../ui/error-count-pill` draws it.
+
+// `ErrorCountPill`: a failure count as a toned pill, led by a dot or its kind's glyph.
+
+type ErrorCountPillBaseOptions = Readonly<{
+	count: number
+	/** The singular noun after the count ("error", the default); `null` draws the count alone. */
+	noun?: string | null
+	/** `warn` for failures that may have recovered (a tool call), `crit` otherwise. */
+	tone?: "crit" | "warn"
+	/** A glyph naming the failure's kind, in place of the dot. */
+	iconName?: IconName
+	/** Fixed-width count and noun, so a column of pills lines up. */
+	isAligned?: boolean
+	size?: "xs" | "default"
+	className?: string
+}>
 
 export type ErrorCountPillOptions = ErrorCountPillBaseOptions
 

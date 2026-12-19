@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // A completing step filter: the field completes the customer's own keys with `=` only, and what it
 // asks for (a new clause, Enter with no list open) reaches the owner.
 import { UiSchema } from "effect/ui"

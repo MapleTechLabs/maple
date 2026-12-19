@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The status pages list's messages, and the Commands that answer with them. */
 import { StatusPageId } from "@maple/domain"
 import { statusPageOrgKey } from "@maple/domain/status-page"

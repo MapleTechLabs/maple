@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The service map's service panel (Effect UI), as the Foldkit `service-map/panel/service-panel`
 // scene tests drove it: databases, metrics and peers, the identity section and the app's tab.
 import { UiSchema } from "effect/ui"

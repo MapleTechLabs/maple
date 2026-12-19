@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 import { UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Every page, registered once. Adding a page: import its module and append its entry below; that
  * is the only shared file a page touches. A shell route without a page renders the not-found body.

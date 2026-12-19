@@ -360,6 +360,87 @@ describe("GithubProvider publishing a review", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("forwards annotations and completed conclusions on writePullRequestCheck", () => {
+		const requests: Array<string> = []
+		const bodies: Array<string> = []
+		const completed = { id: 8, status: "completed", html_url: "https://github.com/octo/shop/runs/8" }
+		const layer = providerLayer(
+			[tokenResponse(), noRunningCheck(), jsonResponse(completed, 201)],
+			requests,
+			bodies,
+		)
+		return Effect.gen(function* () {
+			const provider = yield* GithubProvider
+			const writtenCheck = yield* provider.writePullRequestCheck(INSTALLATION, REPO, {
+				name: "Maple / review",
+				headSha: "abc123",
+				state: { status: "completed", conclusion: "success" },
+				title: "Confidence 10/10 · No issues found",
+				summary: "Updated summary.",
+				annotations: [
+					{
+						path: "src/a.ts",
+						startLine: 10,
+						endLine: 10,
+						level: "warning",
+						title: "correctness: Issue F2",
+						message: "Details for F2.",
+					},
+				],
+			})
+			assert.equal(writtenCheck.url, "https://github.com/octo/shop/runs/8")
+			assert.include(bodies[2], `"conclusion":"success"`)
+			assert.include(bodies[2], `"path":"src/a.ts"`)
+			assert.include(bodies[2], `"annotation_level":"warning"`)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("patches an existing completed check run in place instead of posting a duplicate", () => {
+		const requests: Array<string> = []
+		const bodies: Array<string> = []
+		const existing = { id: 9, status: "completed", html_url: "https://github.com/octo/shop/runs/9" }
+		const layer = providerLayer(
+			[tokenResponse(), jsonResponse({ check_runs: [existing] }), jsonResponse(existing)],
+			requests,
+			bodies,
+		)
+		return Effect.gen(function* () {
+			const provider = yield* GithubProvider
+			const writtenCheck = yield* provider.writePullRequestCheck(INSTALLATION, REPO, {
+				name: "Maple / review",
+				headSha: "abc123",
+				state: { status: "completed", conclusion: "success" },
+				title: "Confidence 10/10 · No issues found",
+				summary: "Updated summary after reply settled findings.",
+				annotations: [],
+			})
+			assert.equal(writtenCheck.url, "https://github.com/octo/shop/runs/9")
+			assert.isTrue(Str.endsWith("/repos/octo/shop/check-runs/9")(nth(requests, 2)))
+			assert.include(bodies[2], `"conclusion":"success"`)
+			assert.notInclude(bodies[2], "head_sha")
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("skips patching an in-progress reviewing check run when skipIfInProgress is set", () => {
+		const requests: Array<string> = []
+		const running = { id: 10, status: "in_progress", html_url: "https://github.com/octo/shop/runs/10" }
+		const layer = providerLayer([tokenResponse(), jsonResponse({ check_runs: [running] })], requests)
+		return Effect.gen(function* () {
+			const provider = yield* GithubProvider
+			const writtenCheck = yield* provider.writePullRequestCheck(INSTALLATION, REPO, {
+				name: "Maple / review",
+				headSha: "abc123",
+				state: { status: "completed", conclusion: "success" },
+				title: "Confidence 10/10 · No issues found",
+				summary: "Updated summary after reply settled findings.",
+				annotations: [],
+				skipIfInProgress: true,
+			})
+			assert.isNull(writtenCheck.url)
+			assert.lengthOf(requests, 2)
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("still posts the comment when the installation cannot write check runs", () => {
 		const requests: Array<string> = []
 		const layer = providerLayer(
@@ -1328,6 +1409,88 @@ describe("GithubProvider hiding earlier review comments", () => {
 			})
 			assert.equal(hidden, 0)
 			assert.lengthOf(requests, 2)
+		}).pipe(Effect.provide(layer))
+	})
+})
+
+describe("GithubProvider unresolving review threads", () => {
+	it.effect("replies on the thread root comment and then unresolves the thread via GraphQL", () => {
+		const requests: Array<string> = []
+		const bodies: Array<string> = []
+		const layer = providerLayer(
+			[
+				tokenResponse(),
+				jsonResponse({
+					id: 901,
+					html_url: "https://github.com/octo/shop/pull/612#discussion_r901",
+				}),
+				jsonResponse({ data: { unresolveReviewThread: { thread: { id: "PRRT_1" } } } }),
+			],
+			requests,
+			bodies,
+		)
+		return Effect.gen(function* () {
+			const provider = yield* GithubProvider
+			yield* provider.unresolveReviewThread(INSTALLATION, REPO, {
+				number: 612,
+				threadId: "PRRT_1",
+				commentId: "420",
+				reply: "This problem comes back in `3333333` at `src/a.ts:12`.",
+			})
+			assert.lengthOf(requests, 3)
+			assert.match(nth(requests, 1), /\/repos\/octo\/shop\/pulls\/612\/comments\/420\/replies$/)
+			assert.deepEqual(JSON.parse(nth(bodies, 1)), {
+				body: "This problem comes back in `3333333` at `src/a.ts:12`.",
+			})
+			assert.match(nth(requests, 2), /\/graphql$/)
+			assert.include(nth(bodies, 2), "unresolveReviewThread")
+			assert.deepEqual(JSON.parse(nth(bodies, 2)).variables, { threadId: "PRRT_1" })
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("fails without unresolving the thread when GitHub rejects the reopen reply", () => {
+		const requests: Array<string> = []
+		const layer = providerLayer([tokenResponse(), jsonResponse({ message: "Not Found" }, 404)], requests)
+		return Effect.gen(function* () {
+			const provider = yield* GithubProvider
+			const exit = yield* Effect.exit(
+				provider.unresolveReviewThread(INSTALLATION, REPO, {
+					number: 612,
+					threadId: "PRRT_gone",
+					commentId: "420",
+					reply: "This problem comes back in `3333333` at `src/a.ts:12`.",
+				}),
+			)
+			assert.isTrue(Exit.isFailure(exit))
+			assert.lengthOf(requests, 2)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("fails when the reopen reply succeeds but GraphQL rejects unresolving the thread", () => {
+		const requests: Array<string> = []
+		const layer = providerLayer(
+			[
+				tokenResponse(),
+				jsonResponse({
+					id: 901,
+					html_url: "https://github.com/octo/shop/pull/612#discussion_r901",
+				}),
+				jsonResponse({ errors: [{ message: "Could not unresolve thread" }] }),
+			],
+			requests,
+		)
+		return Effect.gen(function* () {
+			const provider = yield* GithubProvider
+			const exit = yield* Effect.exit(
+				provider.unresolveReviewThread(INSTALLATION, REPO, {
+					number: 612,
+					threadId: "PRRT_1",
+					commentId: "420",
+					reply: "This problem comes back in `3333333` at `src/a.ts:12`.",
+				}),
+			)
+			assert.isTrue(Exit.isFailure(exit))
+			assert.lengthOf(requests, 3)
 		}).pipe(Effect.provide(layer))
 	})
 })

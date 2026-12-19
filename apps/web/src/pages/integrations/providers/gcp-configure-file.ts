@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The setup file on the Set up step, as `view-gcp-configure-script`: the script or the Terraform or
  * Alchemy file with Copy, the coding-agent prompt in its place on request, folded until "Show all".

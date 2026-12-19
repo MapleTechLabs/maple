@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The attach-a-pull-request dialog: paste a link, or pick one of the connected repository's. */
 import {
 	type GithubIntegrationStatus,

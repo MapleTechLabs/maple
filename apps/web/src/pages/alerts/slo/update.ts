@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The SLO page's update: retries, the alerting switch, the delete and the charts. */
 import * as Num from "effect/Number"
 import * as Chart from "@maple/views/charts/chart"

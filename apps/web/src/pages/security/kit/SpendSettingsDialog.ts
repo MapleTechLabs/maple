@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Spend & models dialog (Effect UI), as `page/security/kit/spend-settings`: the org's monthly
  * spend limit and the models audits run on. Mounted afresh on each open, so it starts from `settings`.

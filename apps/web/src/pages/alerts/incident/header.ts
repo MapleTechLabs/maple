@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The incident's header: its title, what it watches, its state, and the actions on it. */
 import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
 import type { V2Investigation } from "@maple/domain/http/v2"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The native root's view, as the Foldkit root's `view.ts`: the toast regions and the app tooltip
  * first, then the boot splash, an onboarding or auth screen, the self-hosted sign-in, or the

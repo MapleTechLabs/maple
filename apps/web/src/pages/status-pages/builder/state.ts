@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The new page builder's Model and what is read from it: the order, the checks, the payloads. */
 import type {
 	StatusPageDraftComponent,

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The where clause as `[field] [operator] [values]` rows (Effect UI), AND-ed, each picked from the
  * query's own vocabulary, as `page/kit/query-builder/condition-builder-view`.

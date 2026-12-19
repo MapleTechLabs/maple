@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/replays`' messages, and the Commands that answer with them. */
 import { Command, UiSchema } from "effect/ui"
 import { SessionTag } from "@maple/domain/query-engine"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/infra/vercel`: health first, then traffic against deploys, the projects, AI Gateway and real
  * users; the connect prompt while not connected.
@@ -15,7 +13,7 @@ import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Grid } from "@maple/views/kit/Grid"
-import { Number as Num, Duration, Schema, Stream } from "effect"
+import { Duration, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import type { TimeWindow } from "../../../data/time-range"
@@ -23,13 +21,12 @@ import { DEFAULT_PRESET, seriesInput } from "../model/vercel/data"
 import { pickTimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraVercelSearch, VercelProjectScope } from "../../../route/search"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
 import { reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
 import { CONTEXT_RAIL, NO_RAILS } from "../../../outbox"
 import { FLEET_BAND_BOXED, FleetBandLoading } from "../../../kit/InfraListParts"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { type InfraWindow, ResolveInfraWindow } from "../../../queries/infra"
 import { VercelStatus } from "../../../queries/integrations"
@@ -49,10 +46,10 @@ import {
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../../infra/kit/Frame"
@@ -79,11 +76,7 @@ export const VercelListMessage = UiSchema.TaggedEnum({
 	/** A fleet band cell: its health filter on the projects table, or none to leave it. */
 	ClickedScope: { scope: Schema.optional(VercelProjectScope) },
 	ClickedClearFilters: {},
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 	ClickedRetryStatus: {},
 	ClickedRetry: { slot: VercelSlot },
 	/** While the projects are empty: the drains' first deliveries fill in on their own. */
@@ -191,24 +184,13 @@ export const VercelListPageNoDeps = VercelListDef.make({
 		ClickedScope: ($, { scope }) => $.run(navigate({ ...$.props.search, scope })),
 		ClickedClearFilters: ($) => $.run(navigate({ ...$.props.search, q: undefined, scope: undefined })),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshVercel.make({}))
-				.run(CompleteVercelReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate(resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate(pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate,
+			reload: () => [RefreshVercel.make({})],
+			completeSpin: (version) => CompleteVercelReloadSpin.make({ version }),
+		}),
 		ClickedRetryStatus: ($) => $.run(RefreshVercelStatus.make({})),
 		ClickedRetry: ($, { slot }) => $.run(RetryVercel.make({ slots: [slot] })),
 		TickedEmptyRefresh: ($) => $.run(RetryVercel.make({ slots: ["projects", "buckets", "latency"] })),
@@ -359,10 +341,7 @@ export const VercelListPageNoDeps = VercelListDef.make({
 						window,
 						isReloading: model.isReloading,
 						isFailed: false,
-						onReset: Msg.ClickedResetTimeRange(),
-						onReload: Msg.ClickedReload(),
-						onPick: (patch) => Msg.PickedTimeRange({ patch }),
-						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+						messages: Msg,
 					}),
 					rightPanel:
 						o === null ? undefined : OverviewRail(h, o, valueOf(queries.deployments), clock),

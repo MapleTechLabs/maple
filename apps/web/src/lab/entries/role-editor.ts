@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import { defineNativePage } from "../../island"
 import { roleEditorPageSpec } from "../../pages/settings/role"

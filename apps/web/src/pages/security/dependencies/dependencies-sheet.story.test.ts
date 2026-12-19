@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Dependencies scene tests, on the Effect UI page (part 4): the finding's sheet and
 // its triage.
 import { DependencyScanForbiddenError } from "@maple/domain/http"

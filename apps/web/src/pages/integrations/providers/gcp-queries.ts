@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Google Cloud's reads and writes on its card, as `page/infra-integrations/gcp/integration/gcp.ts`
  * and `gcp-configure.ts`: the usage band's three reads, the setup scripts, the connector writes,

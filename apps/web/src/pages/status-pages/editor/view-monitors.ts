@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Settings > Monitors: the page's components by group, each opening in place with its fields and
  * reordered by its grip, both saved from one bar; the page preview beside Settings shows how it reads.

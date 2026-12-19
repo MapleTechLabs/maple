@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/security/secrets` and `/security/iac` (Effect UI): one page per finding kind, the connected
  * repositories' latest scans and what they found. Every finding of the kind is read once; filters

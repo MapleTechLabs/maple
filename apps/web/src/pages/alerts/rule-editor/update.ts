@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The rule editor's init, update and subscriptions. */
 import { Subscription } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"

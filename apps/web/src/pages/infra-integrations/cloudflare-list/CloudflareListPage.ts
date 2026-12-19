@@ -1,9 +1,7 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/cloudflare`: zones, Workers and queues, or why there are none yet. */
 import { Component, Subscription } from "effect/ui"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { Number as Num, Array as Arr, Clock, Duration, Effect, Stream } from "effect"
+import { Array as Arr, Clock, Duration, Effect, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { cloudflareAccounts } from "../model/cloudflare/accounts"
@@ -14,13 +12,12 @@ import { providerBrand } from "../../../kit/providers"
 import { AppRoute, hrefOf } from "../../../route"
 import { CLOUDFLARE_VIEWS } from "../../../route/search"
 import { platformSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportSource } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { DetailTitle } from "../../../kit/DetailHeader"
 import { HeroFieldChip, IntegrationConnectCta } from "../../../kit/InfraIntegrationParts"
 import { ViewTabStrip } from "../../../kit/InfraListParts"
-import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ReadCloudflarePlatform,
@@ -33,7 +30,7 @@ import {
 } from "../../../queries/cloudflare-infra"
 import { ResolveInfraWindow } from "../../../queries/infra"
 import { CloudflareStatus } from "../../../queries/integrations"
-import { FrameControls, initFrame, pickedSearch, resetSearch, windowOf } from "../../infra/kit/Frame"
+import { FrameControls, frameHandlers, initFrame, windowOf } from "../../infra/kit/Frame"
 import { failureOf, valueOf } from "../../infra/kit/results"
 import { AccountMenu } from "./Accounts"
 import {
@@ -176,24 +173,13 @@ export const CloudflareListPageNoDeps = CloudflareListDef.make({
 		ClickedQueueSort: ($, { key }) =>
 			$.evolve({ queueSort: nextSort($.model.queueSort, key, { stringKeys: ["queueName"] }) }),
 		ClickedRetryStatus: ($) => $.run(RefreshCloudflareIngest.make({})),
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshCloudflareInfra.make({}))
-				.run(CompleteCloudflareReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate(resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch: picked }) => $.run(navigate(pickedSearch($.props.search, picked))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate,
+			reload: () => [RefreshCloudflareInfra.make({})],
+			completeSpin: (version) => CompleteCloudflareReloadSpin.make({ version }),
+		}),
 		GotSparklineMessage: ($) => $.model,
 	},
 	subscriptions: ($) => {
@@ -275,10 +261,7 @@ export const CloudflareListPageNoDeps = CloudflareListDef.make({
 						window,
 						isReloading: model.isReloading,
 						isFailed: false,
-						onReset: Msg.ClickedResetTimeRange(),
-						onReload: Msg.ClickedReload(),
-						onPick: (picked) => Msg.PickedTimeRange({ patch: picked }),
-						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+						messages: Msg,
 					}),
 					tabs: hasData ? ViewTabs(h, search, scope) : undefined,
 				},

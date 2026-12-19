@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The CI tab's loading states (Effect UI): the whole tab, and the runs table alone. */
 import type { Html } from "effect/ui/html"
 import { Grid } from "@maple/views/kit/Grid"

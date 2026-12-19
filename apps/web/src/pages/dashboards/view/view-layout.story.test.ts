@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // A drop's layout write and the grid gestures, ported from the Foldkit layout-write and view scene
 // tests: what the grid draws while a drop saves or fails, late results, drags, taps and keyboard moves.
 import { DashboardDocument } from "@maple/domain/http"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What every uptime monitor panel reads, and the pieces several of them draw. */
 import * as Num from "effect/Number"
 import type * as Policy from "@maple/domain/policy"

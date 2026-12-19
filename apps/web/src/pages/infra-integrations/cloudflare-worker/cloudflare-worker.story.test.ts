@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What `/infra/cloudflare/workers/$scriptName` asks for and derives, ported from the Foldkit scene tests.
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"

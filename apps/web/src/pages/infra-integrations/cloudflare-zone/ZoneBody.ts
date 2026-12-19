@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The zone page's parts from its props, Model and reads: header, controls, rail and the active tab. */
 import type { Html } from "effect/ui/html"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
@@ -171,10 +169,7 @@ export const ZoneBody = (h: Html.H<Msg>, { props, model, queries }: ZoneBodyInpu
 			window,
 			isReloading: model.isReloading,
 			isFailed: false,
-			onReset: Msg.ClickedResetTimeRange(),
-			onReload: Msg.ClickedReload(),
-			onPick: (patch) => Msg.PickedTimeRange({ patch }),
-			onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+			messages: Msg,
 		}),
 		zoneError:
 			account === null || account.zoneError === null || account.zoneError === ""

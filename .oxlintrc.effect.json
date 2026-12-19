@@ -265,6 +265,13 @@
 				"effecttsgo/process-env": "off"
 			}
 		},
+		// Effect UI is a public preview: every API is experimental by design in the UI packages.
+		{
+			"files": ["apps/web/**", "packages/views/**", "apps/local-ui/**"],
+			"rules": {
+				"effecttsgo/experimental-api-usage": "off"
+			}
+		},
 		// The customer SDK must handle whatever errors its users write, `Data.TaggedError` included.
 		{
 			"files": ["packages/effect-sdk/**"],

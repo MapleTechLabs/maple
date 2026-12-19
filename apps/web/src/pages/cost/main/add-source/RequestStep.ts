@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The add-source dialog's request step: the provider someone wants Maple to read cost from, and
  * why. Opened from the providers, with the search that found nothing as the provider.

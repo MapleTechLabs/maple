@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/team`: how the team ships, by person, with a year of activity. */
 import { type CodeReviewTeam, type GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"
 import { Component } from "effect/ui"
@@ -10,14 +8,13 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { VStack } from "@maple/views/kit/Stack"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
-import { Number as Num, Schema } from "effect"
+import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as TimeRangePickerModel from "../../../kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../../route"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { ListEmpty } from "../../../kit/ListEmpty"
-import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
 import { GetCodeReviewTeam, ResolveCodeReviewWindow } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
 import { RefreshCodeReview } from "../analytics/def"
@@ -39,6 +36,7 @@ import { ActivityPanel } from "./view-activity"
 import { Scorecard, TeamSkeleton } from "./view-scorecard"
 import { HeadlineStrip, Highlights } from "./view-stats"
 import { successValueOf as valueOf } from "../../../queries/result"
+import { frameHandlers } from "../../../kit/time-frame"
 
 const failureOf = (result: AsyncResult.AsyncResult<unknown, LoadFailure>): LoadFailure | null =>
 	AsyncResult.matchWithError(result, {
@@ -135,32 +133,12 @@ export const teamImpl: Parameters<typeof TeamDef.make>[0] = {
 		PickedRepository: ($, { value }) =>
 			$.run(navigate({ ...$.props.search, repo: isRepositoryId(value) ? value : undefined })),
 		PickedOption: ($) => $.model,
-		PickedTimeRange: ($, { patch }) => $.run(navigate({ ...$.props.search, ...patch })),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
-		ClickedResetTimeRange: ($) =>
-			$.run(
-				navigate({
-					...$.props.search,
-					timePreset: DEFAULT_PRESET,
-					startTime: undefined,
-					endTime: undefined,
-				}),
-			),
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true }).run(
-				CompleteTeamReloadSpin.make({ version: refreshVersion }),
-			)
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
+		...frameHandlers({
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: navigate,
+			completeSpin: (version) => CompleteTeamReloadSpin.make({ version }),
+		}),
 	},
 	subscriptions: () => [reportBreadcrumbs(breadcrumbsOf("team"))],
 	view: (h, model) => {

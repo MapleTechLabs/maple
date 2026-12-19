@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The view's group edits, layout commits and JSON export. */
 import { DashboardDocument } from "@maple/domain/http"
 import { Command } from "effect/ui"

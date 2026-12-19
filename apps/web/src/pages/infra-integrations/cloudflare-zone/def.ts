@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The zone page's props, Model, messages and reads. */
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -17,7 +15,6 @@ import { BreakdownDimension } from "../model/cloudflare/data"
 import { sortStateOf } from "../../../kit/table-sort"
 import { InfraCloudflareZoneSearch, ZONE_TABS } from "../../../route/search"
 import { nativePageProps } from "../../../context"
-import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadCloudflareUsage } from "../../../queries/cloudflare-infra"
 import {
@@ -31,7 +28,7 @@ import {
 } from "../../../queries/cloudflare-zone"
 import { type InfraWindow, ResolveInfraWindow } from "../../../queries/infra"
 import { CloudflareStatus } from "../../../queries/integrations"
-import { FrameFields, reloadSpin, windowArgs } from "../../infra/kit/Frame"
+import { FrameFields, FrameMessageFields, reloadSpin, windowArgs } from "../../infra/kit/Frame"
 import { valueOf } from "../../infra/kit/results"
 import {
 	BREAKDOWN_ROW_LIMIT,
@@ -103,11 +100,7 @@ export const ZoneMessage = UiSchema.TaggedEnum({
 	ClickedLiveSort: { key: BreakdownSortKey },
 	ClickedRetryBreakdown: {},
 	ClickedRetryLiveTraffic: {},
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 })
 export type ZoneMessage = typeof ZoneMessage.Type
 

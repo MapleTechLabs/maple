@@ -4,6 +4,7 @@ import type {
 	BranchUpsertInput,
 	CommitUpsertInput,
 	GitCommitSha,
+	PullRequestCheckAnnotation,
 	PullRequestContext,
 	PullRequestFile,
 	PullRequestHead,
@@ -312,6 +313,25 @@ export interface VcsProviderClient {
 		| VcsRateLimitedError
 	>
 
+	/** Unresolve a finding's thread and reply on it: a problem a review confirmed fixed came back. */
+	readonly unresolveReviewThread: (
+		installation: VcsInstallation,
+		repo: VcsRepositoryRef,
+		input: {
+			readonly number: number
+			readonly threadId: string
+			readonly commentId: string
+			readonly reply: string
+		},
+	) => Effect.Effect<
+		void,
+		| VcsProviderError
+		| VcsInstallationGoneError
+		| VcsRepoUnavailableError
+		| VcsRepositoryBlockedError
+		| VcsRateLimitedError
+	>
+
 	/**
 	 * What a pull request changed between an earlier head and this one. Safe across a rebase or
 	 * force-push: when the earlier head is no longer an ancestor, each head's diff against the base
@@ -475,7 +495,8 @@ export interface VcsProviderClient {
 
 	/**
 	 * Show the review as a check run on the head: running while its turn works, completed when it
-	 * ends without a result. `publishPullRequestReview` completes the same run with the result.
+	 * ends without a result or when a reply refreshes a completed review's outcome.
+	 * `publishPullRequestReview` completes the same run with the initial review result.
 	 */
 	readonly writePullRequestCheck: (
 		installation: VcsInstallation,
@@ -485,9 +506,15 @@ export interface VcsProviderClient {
 			readonly headSha: string
 			readonly state:
 				| { readonly status: "in_progress" }
-				| { readonly status: "completed"; readonly conclusion: "neutral" | "skipped" }
+				| {
+						readonly status: "completed"
+						readonly conclusion: "success" | "neutral" | "failure" | "skipped"
+				  }
 			readonly title: string
 			readonly summary: string
+			readonly annotations?: ReadonlyArray<PullRequestCheckAnnotation>
+			/** Leave an active (`in_progress`/`queued`) run untouched rather than overwriting it. */
+			readonly skipIfInProgress?: boolean
 		},
 	) => Effect.Effect<
 		{ readonly url: string | null },

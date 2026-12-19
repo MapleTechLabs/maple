@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The editor's edits: each writes the editing state; the preview re-plans from it on the next render. */
 import { HEATMAP_COLOR_SCALES, isPanelType, STAT_AGGREGATES } from "@maple/domain/http"
 import { QUERY_BUILDER_DATA_SOURCES } from "@maple/query-model"

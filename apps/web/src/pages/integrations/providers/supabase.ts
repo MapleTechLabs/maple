@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Supabase's card on `/integrations?integration=supabase`, as `page/infra-integrations/supabase/integration`:
  * the organization's projects, their Metrics, Logs and Drain switches, the Features switches that set

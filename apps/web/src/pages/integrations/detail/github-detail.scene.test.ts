@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // GitHub on the detail page: an authorization's accounts reach the picker, a choice in flight blocks
 // every new connect, and the install page's popup replaces the picker once it is out.
 import { Component } from "effect/ui"

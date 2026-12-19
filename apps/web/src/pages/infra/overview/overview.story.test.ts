@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What `/infra` draws and asks for, ported from the Foldkit overview scene test
 // (`page/infra/overview/overview.scene.test.ts`). Worst-first order is held by the `loaded` baseline.
 import { Component } from "effect/ui"

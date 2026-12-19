@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The AWS infra pages' reads: the fleet, the shown tab's sparklines, one resource's series, and the
  * traced services. The connections come from `AwsStatus` (`integrations.ts`). Reload invalidates

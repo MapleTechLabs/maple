@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"

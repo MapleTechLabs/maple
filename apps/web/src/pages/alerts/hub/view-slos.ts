@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { ListToolbar, ToolbarStat } from "../../../kit/ListToolbar"
 import { GatedLinkButton } from "../../../kit/GatedControl"
 import { ListEmpty } from "../../../kit/ListEmpty"

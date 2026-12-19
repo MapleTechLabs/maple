@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The connect flow's progress (Effect UI), as `page/sources/new/view-trail`: one line under the
  * title. A finished step shows its answer, or its ticked name when it has none.

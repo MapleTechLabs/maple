@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The scrape-target edit dialog (with its auth type select) and the delete confirmation, as
  * `page/integrations/view-prometheus-form`. The card owns `open` and the pending states.

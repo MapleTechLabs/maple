@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The review opportunity (Effect UI): repositories that opened pull requests this week with review
  * off, one button that switches review on for all of them, and the product events around it.

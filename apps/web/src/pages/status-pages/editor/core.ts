@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The editor's core steps: a search change (tab and section), the page preview's history, what
  * is open (a component in place, an incident or Add in the side sheet) and clicks in the preview.

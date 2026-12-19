@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Kubernetes pages' reads (nodes, pods, workloads, services). Each carries `InfraTag`, so Try
  * again and Reload (`RefreshInfra`) refetch them with the other infra reads.
@@ -41,10 +39,8 @@ import { getServiceOverview } from "@maple/web-data/warehouse/services"
 import { SeriesData } from "../kit/series"
 import { Array as Arr, Effect, Order, Schema } from "effect"
 import { InfraTag } from "./infra"
-import { warehouseRead } from "./warehouse"
+import { StringList, warehouseRead, WindowFields } from "./warehouse"
 
-const WindowFields = { orgId: Schema.String, startTime: Schema.String, endTime: Schema.String }
-const StringList = Schema.optional(Schema.Array(Schema.String))
 
 // --- nodes --------------------------------------------------------------------------------------
 

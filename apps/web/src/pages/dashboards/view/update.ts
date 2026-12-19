@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The dashboard view's update: reads are queries, the URL owns the viewer controls, writes are Commands. */
 import { Number as Num, Array as Arr, Option } from "effect"
 import { Navigate, ReconnectOrgCollections } from "../../../app-requests"

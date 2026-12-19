@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A code audit finding's own record (Effect UI), as `page/security/kit/finding-body`: what is
  * wrong, the trace, how it is exploited, how to fix it.

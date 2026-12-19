@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Google Search Console's card on `/integrations?integration=google-search-console`, as
  * `page/integrations/view-search-console` and `update-search-console`: the Google grant, and the

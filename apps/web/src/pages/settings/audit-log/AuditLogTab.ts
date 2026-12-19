@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Audit log tab: the org's audit entries for the URL's filters, a page at a time. */
 import { Command, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"

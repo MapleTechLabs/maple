@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The container detail's body (Effect UI), as `page/infra/containers/detail/view`. */
 import { formatBytes, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"

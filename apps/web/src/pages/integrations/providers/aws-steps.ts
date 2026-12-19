@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One AWS connection's status as steps (role, metric stream, deliveries) and what its stream stored
  * in the last hour, as `view-aws`'s step list and ingest panel.

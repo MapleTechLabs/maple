@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The review sheet on fixture data, for its tests, its hosts' tests and lab entries. */
 import { Effect, Layer } from "effect"
 import {

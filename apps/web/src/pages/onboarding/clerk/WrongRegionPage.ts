@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The wrong-region notice: the active org lives in another region, so this dashboard has nothing to
  * show for it on any org-scoped route. A user with no org served here goes to the org's region on the

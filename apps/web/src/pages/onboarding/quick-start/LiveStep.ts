@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The last screen before team, "You're live": what arrived, where to look first in the org's own data,
  * and what is still being waited on. As `page/onboarding/quick-start-view`'s `liveStep`.

@@ -1,9 +1,6 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { SettingRowIds } from "./setting-row.helpers"
 import {
 	settingRowControlStyles,
 	settingRowDescriptionStyles,
@@ -18,12 +15,20 @@ import {
 	settingRowTextStyles,
 	settingRowTitleStyles,
 } from "./setting-row.styles"
-
 // A settings row (Effect UI): label, description and a control, as `../ui/setting-row`: a Base
 // UI `Field`, its state (`data-filled`, `data-disabled`) mirrored onto the root, label and
 // description. Ids are the caller's. The builder comes back: children follow the header.
 
-export type { SettingRowIds } from "./setting-row.helpers"
+// A settings row: label, description and a control. It is a Base UI `Field`: its label points at the control's input, and the field
+// state (`data-filled`, `data-disabled`) is mirrored onto the root, label and description. Ids are
+// the caller's (the control uses them too).
+
+export interface SettingRowIds {
+	/** The control's form input, the label's `for`. */
+	readonly control: string
+	readonly label: string
+	readonly description: string
+}
 
 export type SettingRowOptions<M> = Readonly<{
 	ids: SettingRowIds

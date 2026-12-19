@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Cloudflare on the detail page: its header actions, the multi-account disconnect, and the popup
 // attempt and close the card hears through its props.
 import { Component } from "effect/ui"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A repository's tracked branch picker (one popover open at a time) and the card's two
  * confirmations, as `page/integrations/view-github-repos`.

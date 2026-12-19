@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/quick-start`'s screen for its step: the frame (`Shell`) and the step drawn in it. Each step's data
  * arrives as plain inputs, so parity probes and labs draw any state without the page's reads.

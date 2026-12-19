@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/metrics/<name>` in Maple Local: one metric's chart and its per-service breakdown. Its Model,
  * messages and reads are in `def.ts`; the header and body in `DetailBody.ts`.

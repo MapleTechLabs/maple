@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** "Needs attention" (Effect UI), as `page/infra/overview/view-findings`: every source's findings, worst first. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

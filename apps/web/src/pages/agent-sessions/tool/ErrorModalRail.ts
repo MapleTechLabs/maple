@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { formatNumber } from "@maple/ui/lib/format"
 import { unwrapToolErrorText, type VariantDifference } from "../../../kit/tools/tool-error-display"
 import { sessionRowId } from "@maple/agent-sessions"

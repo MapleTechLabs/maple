@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Method step and the Set up step without the script, as `view-gcp-configure-method` and
  * `-method-choice`: how to apply (script, console, Terraform or Alchemy), then the console steps

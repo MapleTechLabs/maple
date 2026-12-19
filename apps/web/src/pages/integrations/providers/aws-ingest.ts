@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** One connection's ingest out of the card's one ingest query, as the Foldkit card kept it per connection. */
 import type { V2AwsConnection, V2AwsIngest } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"

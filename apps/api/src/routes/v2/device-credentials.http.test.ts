@@ -933,9 +933,10 @@ describe("security hardening", () => {
 		"keeps one live credential per installation under concurrent registrations",
 		withHarness(async (harness) => {
 			const secret = await harness.sessionKey()
+			const [firstKey, secondKey] = await Promise.all([newDeviceKey(), newDeviceKey()])
 			const results = await Promise.all([
-				harness.register(secret, await newDeviceKey()),
-				harness.register(secret, await newDeviceKey()),
+				harness.register(secret, firstKey),
+				harness.register(secret, secondKey),
 			])
 			expect(Arr.every(results, (result) => result.status === 200 || result.status === 409)).toBe(true)
 			const live = await harness.sql("select id from device_credentials where revoked_at is null", [])

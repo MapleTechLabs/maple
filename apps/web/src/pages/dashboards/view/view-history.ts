@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Version history: the right panel's list of versions, and the banner over a previewed one. */
 import type * as Policy from "@maple/domain/policy"
 import type { Html } from "effect/ui/html"

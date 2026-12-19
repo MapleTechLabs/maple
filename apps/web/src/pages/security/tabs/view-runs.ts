@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Runs tab (Effect UI), as `page/security/tabs/view-runs`: every run, newest first, narrowed to one target. */
 import type { AiCardGate } from "@maple/domain/billing"
 import type { SecurityAuditRun, SecurityAuditRunDetail, SecurityAuditTarget } from "@maple/domain/http"

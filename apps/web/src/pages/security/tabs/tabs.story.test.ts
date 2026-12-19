@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit code audit tabs scene tests, on the Effect UI page: what is read and when, the gates,
 // the findings filters and their URL, the search debounce, runs, spend and the dialogs' outcomes.
 import { SecurityAuditDisabledError, SecurityAuditForbiddenError } from "@maple/domain/http"

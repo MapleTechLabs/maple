@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The investigation header: its title, the status actions and handoff, and the tab strip. */
 import type { AiCardGate } from "@maple/domain/billing"
 import type { V2Investigation } from "@maple/domain/http/v2"

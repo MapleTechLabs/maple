@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import { DashboardDocument, RawSqlDisplayType } from "@maple/domain/http"
 import { parseWarehouseDateTime, promqlRowsForDisplay } from "@maple/query-client"

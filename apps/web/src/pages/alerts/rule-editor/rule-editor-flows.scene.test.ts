@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The rule editor in the alertFlows rollout: the Notify card's way into a flow, and a rule a live
 // flow routes, which keeps its own notifications as the fallback.
 import { Component } from "effect/ui"

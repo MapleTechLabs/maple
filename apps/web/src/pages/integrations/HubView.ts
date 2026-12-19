@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The integrations hub's body: what is connected (filtered), then a shelf per category to add more. */
 import { TextLink } from "@maple/views/kit/TextLink"
 import type { View } from "effect/ui"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Profile tab: name and picture, and deleting the account. */
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { defineNativePage, type NativePageSpec } from "../../island"
 import { appRequestsLayer } from "../../app-requests"

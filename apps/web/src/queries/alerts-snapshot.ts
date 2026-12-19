@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Plain-HTTP `/v2` snapshot reads for the alerts lists while Electric sync is down:
  * rules (+ synthetic evaluation states), incidents, and destinations.

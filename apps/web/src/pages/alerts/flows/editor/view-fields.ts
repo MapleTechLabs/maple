@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The inspector's field pieces: a labelled control, whole-number inputs that refuse bad text, selects, conditions. */
 import {
 	type AlertFlowCondition,

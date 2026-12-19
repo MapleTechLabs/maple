@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What `/replays` asks for and where it goes, ported from the Foldkit page's scene tests.
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"

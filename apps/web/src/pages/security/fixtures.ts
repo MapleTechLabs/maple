@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What every Security page's tests and labs share: the props envelope and dropped app requests. */
 import * as Policy from "@maple/domain/policy"
 import { Effect } from "effect"

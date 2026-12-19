@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The MCP tab: connect a client, the connected OAuth clients and the tool catalog. Shared by
  * `/settings/mcp` and `/mcp`.

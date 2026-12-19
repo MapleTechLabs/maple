@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { trySync } from "@maple/ui/lib/try-sync"
 import { Option, Schema, String as Str } from "effect"
 import { UiSchema } from "effect/ui"

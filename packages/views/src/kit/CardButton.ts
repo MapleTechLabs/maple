@@ -1,13 +1,21 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { cardButtonClass } from "./card-button.helpers"
 import { Option } from "effect"
-
+import { cn } from "@maple/ui/lib/utils"
 // `CardButton` (Effect UI): a whole card as one click target, as `../ui/card-button`; chain
 // `.on("click", message)`. `CardLink` is its look on a link. `className` owns the layout.
 
-export { cardButtonClass } from "./card-button.helpers"
+// `CardButton`: a whole card as one click target (template tiles, source and destination pickers,
+// metric cards). The card owns surface, border, hover, selection and focus; the caller's
+// `className` owns layout (direction, gap, padding).
+
+const BASE =
+	"group rounded-md border bg-card text-left hover:border-border-strong active:border-border-strong hover:bg-surface-sunken active:bg-surface-sunken outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-64 disabled:hover:border-border disabled:active:border-border disabled:hover:bg-card disabled:active:bg-card"
+
+const SELECTED =
+	"border-primary-a4 bg-primary-a1 hover:border-primary-a4 active:border-primary-a4 hover:bg-primary-a2 active:bg-primary-a2"
+
+export const cardButtonClass = (isSelected = false, className?: string): string =>
+	cn(BASE, isSelected && SELECTED, className)
 
 export type CardButtonOptions = Readonly<{
 	isSelected?: boolean | undefined

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The destination dialog's view (Effect UI), as `page/alerts/destination/view`. */
 import type { AlertDestinationType } from "@maple/domain/http"
 import type { V2ChatConnector } from "@maple/domain/http/v2"

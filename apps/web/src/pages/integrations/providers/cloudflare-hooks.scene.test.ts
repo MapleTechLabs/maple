@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Cloudflare's card hearing the page's connect flow (start, closed popup, connect, disconnect), its
 // settling re-reads, and grants. Ports the Cloudflare hooks of `provider-modules.test.ts` and
 // `cloudflare.scene.test.ts`'s ingest poll.
