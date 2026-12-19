@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Clock, Effect, Exit, Fiber, Layer, Logger, Schema } from "effect"
+import { AuthorizationUnavailableError } from "@maple/domain/http"
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { probeFollowUpExecute } from "./turn-actor"
 import { TestClock } from "effect/testing"
@@ -21,6 +22,14 @@ const probe = {
 	if_refuted: "Review the retry policy.",
 	question: "Which path is slower?",
 }
+const permissions = [
+	"telemetry:read",
+	"probes:read",
+	"probes:manage",
+	"ai:act",
+	"ai:ask",
+	"investigations:run",
+] as const
 const activation = { ...probe, revision: 3, expires_at_ms: 60_000 }
 
 function harness(execute: McpToolExecutorApi["execute"]) {
@@ -53,6 +62,26 @@ const verification = (status: string) => ({
 	truncated: false,
 	trace_id: status === "delivered" ? "0123456789abcdef0123456789abcdef" : null,
 	span_id: status === "delivered" ? "0123456789abcdef" : null,
+})
+
+const authorizedHarness = Effect.gen(function* () {
+	const calls: string[] = []
+	const execute = yield* probeFollowUpExecute(
+		(_tenant, name) => {
+			calls.push(name)
+			return Effect.succeed({
+				content: [],
+				structuredContent:
+					name === "stop_probe"
+						? { ...scope, snapshot: { revision: 4, target: null } }
+						: verification(calls.length === 1 ? "waiting_for_event" : "delivered"),
+			})
+		},
+		{ kind: "app" },
+		activation,
+	)
+	const ctx = harness(execute)
+	return { calls, ctx: { ...ctx, tenant: { ...ctx.tenant, permissions } } }
 })
 
 describe("investigation probe follow-up", () => {
@@ -250,16 +279,65 @@ describe("investigation probe follow-up", () => {
 			assert.isFalse(turn.attributes.has("maple.probe.stop.failure_reason"))
 		}).pipe(Effect.withSpan("chat.turn")),
 	)
+	it.effect("skips the read during a directory outage and reauthorizes on the next poll", () =>
+		Effect.gen(function* () {
+			let lookups = 0
+			const directory = Layer.mock(OrgMembershipService)({
+				directory: "clerk",
+				currentMembership: () =>
+					++lookups === 2
+						? Effect.fail(new AuthorizationUnavailableError({ message: "directory down" }))
+						: Effect.succeedSome({ id: "membership", grants: permissions }),
+			})
+			const { ctx, calls } = yield* authorizedHarness.pipe(Effect.provide(directory))
+			const turn = yield* Effect.currentSpan
+			const fiber = yield* collectProbeEvidence(ctx, activation).pipe(Effect.forkChild)
+			yield* TestClock.adjust("5 seconds")
+			assert.deepStrictEqual(calls, ["verify_probe"])
+			yield* TestClock.adjust("5 seconds")
+			const result = yield* Fiber.join(fiber)
+			assert.equal(result.status, "delivered")
+			assert.isTrue(result.early_stop_confirmed)
+			assert.equal(turn.attributes.get("maple.probe.verify.unavailable_retries"), 1)
+			assert.isFalse(turn.attributes.has("maple.probe.verify.failure_reason"))
+			assert.equal(lookups, 3)
+			assert.deepStrictEqual(calls, ["verify_probe", "verify_probe", "stop_probe"])
+			assert.lengthOf(ctx.events, 2)
+		}).pipe(Effect.withSpan("chat.turn")),
+	)
+	it.effect("bounds unavailable retries and stops on exhaustion or the export deadline", () =>
+		Effect.gen(function* () {
+			for (const remaining of [60_000, -8_000]) {
+				const now = yield* Clock.currentTimeMillis
+				const calls: string[] = []
+				const ctx = harness((_tenant, name) => {
+					calls.push(name)
+					return name === "stop_probe"
+						? Effect.succeed({
+								content: [],
+								structuredContent: { ...scope, snapshot: { revision: 4, target: null } },
+							})
+						: Effect.succeed({ content: [], isError: true, failureCategory: "unavailable" })
+				})
+				const fiber = yield* collectProbeEvidence(ctx, {
+					...activation,
+					expires_at_ms: now + remaining,
+				}).pipe(Effect.forkChild)
+				yield* TestClock.adjust("10 seconds")
+				const result = yield* Fiber.join(fiber)
+				assert.equal(result.failure_reason, "unavailable")
+				assert.equal(result.early_stop_confirmed, remaining > 0)
+				assert.deepStrictEqual(
+					calls,
+					remaining > 0
+						? ["verify_probe", "verify_probe", "verify_probe", "stop_probe"]
+						: ["verify_probe", "verify_probe"],
+				)
+			}
+		}),
+	)
 	it.effect("rechecks grants between polls and still cleans up the approved revision on revocation", () =>
 		Effect.gen(function* () {
-			const permissions = [
-				"telemetry:read",
-				"probes:read",
-				"probes:manage",
-				"ai:act",
-				"ai:ask",
-				"investigations:run",
-			] as const
 			let lookups = 0
 			const directory = Layer.mock(OrgMembershipService)({
 				directory: "clerk",
@@ -269,24 +347,12 @@ describe("investigation probe follow-up", () => {
 						grants: ++lookups === 1 ? permissions : (["telemetry:read"] as const),
 					}),
 			})
-			const calls: string[] = []
-			const execute = yield* probeFollowUpExecute(
-				(_tenant, name) => {
-					calls.push(name)
-					return Effect.succeed({
-						content: [],
-						structuredContent:
-							name === "stop_probe"
-								? { ...scope, snapshot: { revision: 4, target: null } }
-								: verification("waiting_for_event"),
-					})
-				},
-				{ kind: "app" },
-				activation,
-			).pipe(Effect.provide(directory))
-			const ctx = harness(execute)
-			const tenant = { ...ctx.tenant, permissions }
-			const fiber = yield* collectProbeEvidence({ ...ctx, tenant }, activation).pipe(Effect.forkChild)
+			const { ctx, calls } = yield* authorizedHarness.pipe(Effect.provide(directory))
+			const {
+				tenant,
+				executor: { execute },
+			} = ctx
+			const fiber = yield* collectProbeEvidence(ctx, activation).pipe(Effect.forkChild)
 			yield* TestClock.adjust("5 seconds")
 			const result = yield* Fiber.join(fiber)
 			assert.equal(result.failure_reason, "access_denied")
@@ -322,10 +388,12 @@ describe("investigation probe follow-up", () => {
 	)
 	it.effect("bounds the wait, allows late exports and leaves expired revisions alone", () =>
 		Effect.gen(function* () {
+			const polls: number[] = []
 			const ctx = harness((_tenant, name) =>
 				Effect.gen(function* () {
 					assert.equal(name, "verify_probe")
 					const now = yield* Clock.currentTimeMillis
+					polls.push(now)
 					return {
 						content: [],
 						structuredContent: verification(
@@ -337,6 +405,7 @@ describe("investigation probe follow-up", () => {
 			const fiber = yield* collectProbeEvidence(ctx, activation).pipe(Effect.forkChild)
 			yield* TestClock.adjust("70 seconds")
 			assert.equal((yield* Fiber.join(fiber)).status, "ended_without_evidence")
+			assert.deepStrictEqual(polls, [0, 5000, 10000, 20000, 30000, 40000, 50000, 60000, 70000])
 			assert.lengthOf(ctx.events, 2)
 		}),
 	)

@@ -232,22 +232,38 @@ export const collectProbeEvidence = (ctx: ProbeContext, probe: ProbeFollowUp, on
 			return verified.value
 		})
 		let attempt = 0
+		let unavailableRetries = 0
 		const poll = Effect.gen(function* () {
 			const now = yield* Clock.currentTimeMillis
+			// Each read needs fresh grants. Space out later reads instead of caching
+			// an authorization decision across polls, and keep the final export check.
+			const interval = attempt <= 2 ? 5000 : 10_000
 			if (attempt > 0 && now < deadline)
-				yield* Effect.sleep(Num.ReducerMin.combine(5000, Num.subtract(deadline, now)))
+				yield* Effect.sleep(Num.ReducerMin.combine(interval, Num.subtract(deadline, now)))
 			attempt = Num.increment(attempt)
-			const row = yield* verify
+			const outcome = yield* Effect.result(verify)
 			const checkedAt = yield* Clock.currentTimeMillis
-			return { row, checkedAt }
+			if (checkedAt >= deadline) return { outcome, again: false }
+			if (Result.isFailure(outcome)) {
+				// Retry only temporary unavailability, using the same poll budget.
+				// Missing membership and revoked grants are final.
+				if (outcome.failure.reason !== "unavailable" || unavailableRetries >= 2)
+					return { outcome, again: false }
+				unavailableRetries = Num.increment(unavailableRetries)
+				yield* Effect.annotateCurrentSpan(
+					"maple.probe.verify.unavailable_retries",
+					unavailableRetries,
+				)
+				return { outcome, again: true }
+			}
+			const row = outcome.success
+			return {
+				outcome,
+				again: row.status !== "delivered" || (comparison !== undefined && !row.pair),
+			}
 		}).pipe(
-			Effect.repeat({
-				while: ({ row, checkedAt }) =>
-					checkedAt < deadline &&
-					(row.status !== "delivered" || (comparison !== undefined && !row.pair)),
-				times: 14,
-			}),
-			Effect.map(({ row }) => row),
+			Effect.repeat({ while: ({ again }) => again, times: 14 }),
+			Effect.flatMap(({ outcome }) => Effect.fromResult(outcome)),
 		)
 		const evidence = yield* announce.pipe(
 			Effect.andThen(
