@@ -1,5 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Clock, Effect, Exit, Fiber, Logger, Schema } from "effect"
+import { Clock, Effect, Exit, Fiber, Layer, Logger, Schema } from "effect"
+import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
+import { probeFollowUpExecute } from "./turn-actor"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/primitives"
 import { McpToolNotFoundError } from "@maple/domain/mcp-tool-contract"
@@ -247,6 +249,55 @@ describe("investigation probe follow-up", () => {
 			assert.equal(turn.attributes.get("maple.probe.verify.failure_reason"), "timeout")
 			assert.isFalse(turn.attributes.has("maple.probe.stop.failure_reason"))
 		}).pipe(Effect.withSpan("chat.turn")),
+	)
+	it.effect("rechecks grants between polls and still cleans up the approved revision on revocation", () =>
+		Effect.gen(function* () {
+			const permissions = [
+				"telemetry:read",
+				"probes:read",
+				"probes:manage",
+				"ai:act",
+				"ai:ask",
+				"investigations:run",
+			] as const
+			let lookups = 0
+			const directory = Layer.mock(OrgMembershipService)({
+				directory: "clerk",
+				currentMembership: () =>
+					Effect.succeedSome({
+						id: "membership",
+						grants: ++lookups === 1 ? permissions : (["telemetry:read"] as const),
+					}),
+			})
+			const calls: string[] = []
+			const execute = yield* probeFollowUpExecute(
+				(_tenant, name) => {
+					calls.push(name)
+					return Effect.succeed({
+						content: [],
+						structuredContent:
+							name === "stop_probe"
+								? { ...scope, snapshot: { revision: 4, target: null } }
+								: verification("waiting_for_event"),
+					})
+				},
+				{ kind: "app" },
+				activation,
+			).pipe(Effect.provide(directory))
+			const ctx = harness(execute)
+			const tenant = { ...ctx.tenant, permissions }
+			const fiber = yield* collectProbeEvidence({ ...ctx, tenant }, activation).pipe(Effect.forkChild)
+			yield* TestClock.adjust("5 seconds")
+			const result = yield* Fiber.join(fiber)
+			assert.equal(result.failure_reason, "access_denied")
+			assert.isTrue(result.early_stop_confirmed)
+			assert.equal(lookups, 2)
+			const refused = yield* execute(tenant, "inspect_span", {}, "chat")
+			assert.isTrue(refused.isError)
+			const other = yield* execute(tenant, "stop_probe", { ...scope, revision: 4 }, "chat")
+			assert.isTrue(other.isError)
+			assert.deepStrictEqual(calls, ["verify_probe", "stop_probe"])
+		}),
 	)
 	it.effect("accepts a delayed export after an operator stop", () =>
 		Effect.gen(function* () {

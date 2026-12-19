@@ -130,19 +130,35 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 			return send(model, message.text)
 		case "ClickedContinue":
 			return send(model, "Continue.")
-		case "ClickedStop":
-			return isLoading(model)
-				? stepOf(
-						{
+		case "ClickedStop": {
+			if (!isLoading(model)) return stepOf(model)
+			const last = model.messages.at(-1)
+			const messageId = last?.role === "assistant" ? last.id : null
+			// Stay on the live tail until the server actually ends the turn. An
+			// approval may require more authority to stop than this viewer has.
+			const next: ChatModel =
+				model.stream !== null
+					? model
+					: {
 							...model,
-							stream: null,
 							generation: Num.increment(model.generation),
 							status: "ready",
 							messages: Arr.map(model.messages, finalizeStreamingText),
-						},
-						{ silent: [AbortChatTurn.make({ sessionId: model.sessionId }).pipe(Command.asNoop)] },
-					)
-				: stepOf(model)
+						}
+			return stepOf(next, {
+				commands: [
+					AbortChatTurn.make({
+						sessionId: model.sessionId,
+						messageId,
+						generation: next.generation,
+					}),
+				],
+			})
+		}
+		case "CompletedAbort":
+			return message.error === null || message.generation !== model.generation
+				? stepOf(model)
+				: stepOf(model, { toast: { type: "error", title: message.error } })
 		// A send outlives a Stop (the tail starts after the POST): its bubble still shown, it adopts the
 		// cursor under a fresh generation so the server's `turn-end` settles the turn.
 		case "SucceededPostMessage": {

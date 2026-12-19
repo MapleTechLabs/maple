@@ -375,6 +375,35 @@ describe("ChatSessionsRouter", () => {
 			),
 		)
 
+	it.effect("binds a stop to the displayed turn and derives probe authority from the session", () =>
+		Effect.gen(function* () {
+			for (const role of ["org:member", "org:admin"] as const) {
+				const mayStopProbe = role === "org:admin"
+				const testDb = freshDb()
+				yield* withHandler(
+					testDb,
+					[],
+					Effect.fnUntraced(function* (handler) {
+						const result = yield* call(
+							handler,
+							"POST",
+							"/abort?messageId=shown&mayStopProbe=true",
+						)
+						assert.equal(result.status, mayStopProbe ? 409 : 403)
+					}),
+					signedInAs(role, Policy.grantsOf([role])),
+					() => ({
+						abort: (reason, target) => {
+							assert.equal(reason, "user")
+							assert.deepStrictEqual(target, { messageId: "shown", mayStopProbe })
+							return Promise.resolve(mayStopProbe ? "stale" : "forbidden")
+						},
+					}),
+				)
+			}
+		}),
+	)
+
 	it.effect("lets an analyst read an investigation's thread but not drive or stop it", () =>
 		Effect.gen(function* () {
 			{

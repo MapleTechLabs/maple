@@ -67,7 +67,12 @@ import {
 	orgIdFromChatSessionId,
 } from "@maple/domain/chat-session"
 import { InvestigationProbe } from "@maple/domain/http/probes"
-import { type ChatAbortReason, type ChatSessionRpc, isChatAbortReason } from "@maple/domain/chat-session-stub"
+import {
+	type ChatAbortReason,
+	type ChatAbortTarget,
+	type ChatSessionRpc,
+	isChatAbortReason,
+} from "@maple/domain/chat-session-stub"
 import { type ChatSessionNamespace, ChatSessionObject } from "@maple/backend/platform/chat-sessions"
 import type { ChatTranscript } from "@maple/domain/chat-transcript"
 import type { AppliedProposal, ApplyChatProposalInput } from "./apply-proposal"
@@ -988,9 +993,22 @@ export class ChatSession {
 	 * Taking the message id from the session rather than the caller is what makes the emitted
 	 * `turn-end` land on the assistant message the client is rendering.
 	 */
-	abort(reason?: ChatAbortReason): void {
-		// Over RPC from another Worker, so not trusted to be one of ours.
-		this.transition({ _tag: "Abort", reason: isChatAbortReason(reason) ? reason : "user" })
+	abort(reason?: ChatAbortReason, target?: ChatAbortTarget): void | "forbidden" | "stale" {
+		const cause = isChatAbortReason(reason) ? reason : "user"
+		if (cause === "user") {
+			// Compare against the durable claim in the same synchronous step as
+			// release. A delayed click cannot interrupt a later probe or its restart.
+			const row = this.sessionRow()
+			if (row.running !== 1) return
+			if (target?.messageId != null && target.messageId !== row.running_message_id) return "stale"
+			const turn = decodeTurnInput(row.running_input)
+			if (Option.isNone(turn)) return "stale"
+			if (turn.value.probe) {
+				if (target?.mayStopProbe !== true) return "forbidden"
+				if (!target.messageId) return "stale"
+			}
+		}
+		this.transition({ _tag: "Abort", reason: cause })
 	}
 
 	/**
@@ -1430,7 +1448,7 @@ export const chatSessionRpc = (session: ChatSession) =>
 		holdsTurn: (messageId) => Effect.sync(() => session.holdsTurn(messageId)),
 		// A caller releasing a turn without saying how it ended is ending one that failed.
 		endTurn: (messageId) => Effect.sync(() => void session.endTurn(messageId, TURN_FAILED)),
-		abort: (reason) => Effect.sync(() => session.abort(reason)),
+		abort: (reason, target) => Effect.sync(() => session.abort(reason, target)),
 		// Over RPC like `beginTurn`: the object cannot read its own name, so the caller's id is checked.
 		erase: (input) =>
 			orgIdFromChatSessionId(input.sessionId) === input.orgId

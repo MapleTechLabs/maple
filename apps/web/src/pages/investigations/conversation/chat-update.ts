@@ -22,7 +22,7 @@ type ChatServices = LoadChatHistory | PostChatMessage | AbortChatTurn | DecideCh
 
 /** A step's Commands that answer with a chat message. */
 export type ChatCommand = Command.Command<ChatMessage, ChatServices>
-/** Commands with nothing to report (copy, download, abort). */
+/** Commands with nothing to report (copy, download). */
 export type SilentCommand = Command.Command<Component.Noop, ChatServices>
 
 export type ChatToast = Readonly<{ type: "success" | "error"; title: string }>

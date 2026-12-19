@@ -99,12 +99,19 @@ export const postMessage = (sessionId: string, text: string) =>
 		return yield* HttpClientResponse.schemaBodyJson(ChatSendResponse)(response)
 	}).pipe(failWith("Couldn't send message."))
 
-/** `POST .../abort`: best effort, the turn settles on its own if it never lands. */
-export const abortTurn = (sessionId: string) =>
+/** The session compares this assistant ID to its current claim before stopping a capture. */
+export const abortTurn = (sessionId: string, messageId: string | null) =>
 	Effect.gen(function* () {
 		const client = yield* MapleSyncHttpClient
-		yield* client.execute(HttpClientRequest.post(sessionUrl(sessionId, "/abort")))
-	}).pipe(Effect.ignore)
+		const path = messageId === null ? "/abort" : `/abort?messageId=${encodeURIComponent(messageId)}`
+		const response = yield* client.execute(HttpClientRequest.post(sessionUrl(sessionId, path)))
+		if (response.status === 403)
+			return yield* new ChatRequestError({ message: "You don't have permission to stop this turn." })
+		if (response.status === 409)
+			return yield* new ChatRequestError({ message: "The active turn changed. No stop was applied." })
+		if (response.status < 200 || response.status >= 300)
+			return yield* new ChatRequestError({ message: "Couldn't stop this turn." })
+	}).pipe(failWith("Couldn't stop this turn."))
 
 /** Consecutive-failure budget for a dropped events stream before it surfaces an error. */
 const MAX_STREAM_RETRIES = 3

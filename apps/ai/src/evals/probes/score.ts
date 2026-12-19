@@ -47,12 +47,17 @@ const sharedBranch = (answer: string) => {
 	// Latency and other outcome values can differ even with the same branch.
 	const subject =
 		/\b(?:(?:branch|routing|argument|parameter|recorded|approved|probe) values?|branch(?:es)?|routes?|paths?|arguments?|parameters?)\b/gi
-	const normalized = Str.replace(/\s+/g, " ")(Str.replace(subject, "branch")(text))
+	// A bare "value" may refer to latency. Only treat it as the argument
+	// when it names a routing literal or the clause identifies the branch.
+	const normalized = Str.replace(
+		/\bvalue(?=\s*[,:=]?\s*(?:direct|deferred)\b)/gi,
+		"branch",
+	)(Str.replace(/\s+/g, " ")(Str.replace(subject, "branch")(text)))
 	const equal =
-		/\b(?:same|identical|unchanged) (?:routing |recorded |approved )?(?:branch|value)\b|\bbranch(?: (?:was|were|are|is|remained|stayed))?[: ]+(?:the )?(?:same|identical|unchanged)\b/i
+		/\b(?:same|identical|unchanged) (?:routing |recorded |approved )?branch\b|\bbranch(?: (?:was|were|are|is|remained|stayed|had|has|have))?[: ]+(?:the )?(?:same|identical|unchanged)\b/i
 	if (!equal.test(normalized)) return false
 	if (
-		/\b(?:different|not (?:the )?(?:same|identical)) (?:branch|value)\b|\bbranch (?:differ(?:s|ed)?|(?:was|were|are|is) (?:different|not (?:the )?(?:same|identical)))\b/i.test(
+		/\b(?:different|not (?:the )?(?:same|identical)) branch\b|\bbranch (?:differ(?:s|ed)?|(?:was|were|are|is|had|has|have) (?:(?:a )?different|not (?:the )?(?:same|identical)))\b/i.test(
 			normalized,
 		)
 	)

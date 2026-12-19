@@ -338,6 +338,19 @@ describe("ChatSession eviction recovery", () => {
 			const [closed, started] = revived.session.since(cursor, 2)
 			assert.include(closed, { type: "turn-end", nextMessageId: resumed })
 			assert.include(started, { type: "turn-start", messageId: resumed })
+			assert.equal(revived.session.abort("user"), "forbidden")
+			assert.equal(
+				revived.session.abort("user", { messageId: resumed, mayStopProbe: false }),
+				"forbidden",
+			)
+			assert.equal(revived.session.abort("user", { messageId: null, mayStopProbe: true }), "stale")
+			assert.equal(
+				revived.session.abort("user", { messageId: messages.at(-1)!.id, mayStopProbe: true }),
+				"stale",
+			)
+			assert.isTrue(revived.session.holdsTurn(resumed))
+			revived.session.abort("user", { messageId: resumed, mayStopProbe: true })
+			assert.isFalse(revived.session.running())
 			assert.equal(await Effect.runPromise(revived.session.settleProposal(decision)), "settled")
 		},
 	)

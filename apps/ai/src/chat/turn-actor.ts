@@ -14,12 +14,14 @@ import {
 import { type OrgId, UserId } from "@maple/primitives"
 import { chatConnectorAgentName } from "@maple/domain/system-agents"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { StopProbe } from "@maple/domain/http/probes"
 import type { ActorDocument, TenantContext } from "@maple/domain/http"
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
 import * as Policy from "@maple/domain/policy"
 import { RoleName } from "@maple/primitives"
 import { Array as Arr, Cause, Effect, Option, Schema } from "effect"
+import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import { probeApprovalDenial } from "./approval-permission"
 
 /**
@@ -184,6 +186,47 @@ export const probeFollowUpTenant = Effect.fn("ChatTurnActor.probeFollowUpTenant"
 		if (revoked) return yield* new LinkedUserNotPermitted({ reason: "not_permitted", message: revoked })
 	}
 	return { ...tenant, permissions }
+})
+
+// Keep the directory service, never its answer. The polling loop and the
+// follow-up agent both execute reads through this boundary. Only compensation
+// for the already approved revision survives loss of read authority.
+export const probeFollowUpExecute = Effect.fnUntraced(function* (
+	execute: McpToolExecutorApi["execute"],
+	origin: ChatTurnOrigin,
+	approved: StopProbe,
+) {
+	const directory = yield* OrgMembershipService
+	const checked: McpToolExecutorApi["execute"] = (tenant, name, input, surface) => {
+		if (name === "stop_probe") {
+			const stop = Schema.decodeUnknownOption(StopProbe)(input)
+			if (
+				Option.isSome(stop) &&
+				stop.value.service === approved.service &&
+				stop.value.environment === approved.environment &&
+				stop.value.revision === approved.revision
+			)
+				return execute(tenant, name, stop.value, surface)
+			return Effect.succeed({
+				isError: true,
+				failureCategory: "permission",
+				content: [{ type: "text", text: "Cleanup can only stop the approved probe revision." }],
+			})
+		}
+		return probeFollowUpTenant(tenant, origin).pipe(
+			Effect.provideService(OrgMembershipService, directory),
+			Effect.matchEffect({
+				onSuccess: (current) => execute(current, name, input, surface),
+				onFailure: (refusal) =>
+					Effect.succeed({
+						isError: true,
+						failureCategory: refusal.reason === "unavailable" ? "unavailable" : "permission",
+						content: [{ type: "text" as const, text: refusal.message }],
+					}),
+			}),
+		)
+	}
+	return checked
 })
 
 const decodeUserId = Schema.decodeUnknownOption(UserId)

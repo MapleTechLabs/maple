@@ -379,14 +379,20 @@ export const ChatSessionsRouter = HttpRouter.use((router) =>
 			Effect.gen(function* () {
 				const resolved = yield* resolveSession(request)
 				if (!resolved.ok) return resolved.failure
-				// No message id from the caller: the Durable Object knows which message holds the
-				// turn, and a caller-supplied one named a message that never existed — so the
-				// `turn-end` it recorded matched nothing and no client ever cleared its streaming
-				// state.
-				const aborted = yield* sessionCall("abort", resolved.session.stub.abort("user")).pipe(
-					Effect.result,
-				)
+				const { tenant, stub, url } = resolved.session
+				const aborted = yield* sessionCall(
+					"abort",
+					stub.abort("user", {
+						messageId: url.searchParams.get("messageId"),
+						mayStopProbe:
+							tenant.namespaces === undefined &&
+							Policy.can(tenant.permissions, "probes:manage"),
+					}),
+				).pipe(Effect.result)
 				if (Result.isFailure(aborted)) return yield* unavailable(aborted.failure)
+				if (aborted.success === "forbidden")
+					return problem(Policy.denialFor("probes:manage").message, 403)
+				if (aborted.success === "stale") return problem("The active turn has changed.", 409)
 				return HttpServerResponse.empty({ status: 204 })
 			}),
 		)

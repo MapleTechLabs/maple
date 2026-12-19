@@ -82,7 +82,7 @@ import { AGENTS, type AgentDefinition, isAutonomousTurn, probeFollowUpAgent, ses
 import { profileForTurn } from "./profiles"
 import type { SessionRepositoryScope } from "./maple-toolkit"
 import { runChatTurn } from "./run"
-import { probeFollowUpTenant, toTenantContext, turnTenant } from "./turn-actor"
+import { probeFollowUpExecute, probeFollowUpTenant, toTenantContext, turnTenant } from "./turn-actor"
 import { dataSourcesPromptSection } from "../mcp/lib/data-sources"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import { mayQueryDataSources, queryCallerOf } from "@maple/backend/services/data-sources/query-caller"
@@ -431,10 +431,12 @@ export const runChatSessionTurn = (
 				// Shared by the kickoff's clone, every pass of the turn and its review_files children.
 				const mcpToolExecutor = yield* McpToolExecutor
 				const rawToolExecutor = yield* withSandboxBreaker(mcpToolExecutor)
+				const execute = input.probe
+					? yield* probeFollowUpExecute(rawToolExecutor.execute, origin, input.probe)
+					: rawToolExecutor.execute
 				const toolExecutor: McpToolExecutorApi = {
 					...rawToolExecutor,
-					execute: (t, name, params, surf) =>
-						withDbBurst(rawToolExecutor.execute(t, name, params, surf)),
+					execute: (t, name, params, surf) => withDbBurst(execute(t, name, params, surf)),
 					listDataSources: (t) => withDbBurst(rawToolExecutor.listDataSources(t)),
 				}
 				const tags = {
@@ -961,6 +963,19 @@ export const runChatSessionTurn = (
 						probeCleanup.onCleanup,
 					)
 					if (!holdsTurn()) return
+					if (
+						evidence.failure_reason === "access_denied" ||
+						evidence.failure_reason === "unavailable"
+					) {
+						observability.outcome = "error"
+						observability.failureReason = "ProbeReadUnavailable"
+						input.session.endTurn(input.messageId, {
+							reason: "error",
+							error: "Maple could not access the probe evidence.",
+						})
+						yield* annotateTurn()
+						return
+					}
 					observability.compactions = (yield* run({
 						history: spoken,
 						text: yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({

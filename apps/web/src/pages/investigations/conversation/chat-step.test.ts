@@ -73,6 +73,15 @@ test("chat conversation", () => {
 			]),
 		).model
 		expect.soft(streamed.status).toBe("streaming")
+		const stop = step(streamed, Message.ClickedStop())
+		expect(stop.commands[0]).toMatchObject({ args: { messageId: "msg_reply" } })
+		const refused = step(
+			stop.model,
+			Message.CompletedAbort({ generation: streamed.generation, error: "Not permitted" }),
+		)
+		expect(refused.toast).toEqual({ type: "error", title: "Not permitted" })
+		expect(refused.model.stream).toEqual(streamed.stream)
+		expect(refused.model.status).toBe("streaming")
 		expect
 			.soft(Arr.map(streamed.messages[1]?.parts ?? [], (part) => part._tag))
 			.toEqual(["dynamic-tool", "text"])
