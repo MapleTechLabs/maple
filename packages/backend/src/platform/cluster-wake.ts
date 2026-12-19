@@ -178,7 +178,7 @@ export const AlertingClusterTrigger = Schema.Union([
 export type AlertingClusterTrigger = typeof AlertingClusterTrigger.Type
 
 export interface AlertingClusterWakeApi {
-	readonly trigger: (payload: AlertingClusterTrigger) => Effect.Effect<void>
+	readonly trigger: (payload: AlertingClusterTrigger) => Effect.Effect<boolean>
 }
 
 export class AlertingClusterWake extends Context.Service<AlertingClusterWake, AlertingClusterWakeApi>()(

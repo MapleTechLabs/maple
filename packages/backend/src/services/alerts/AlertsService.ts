@@ -211,7 +211,6 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 															destinationId: item.destinationId,
 														})
 														.pipe(
-															Effect.as(true),
 															Effect.catchCause((cause) =>
 																Cause.hasInterruptsOnly(cause)
 																	? Effect.interrupt
@@ -266,7 +265,6 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 												orgId,
 											})
 											.pipe(
-												Effect.as(true),
 												Effect.catchCause((cause) =>
 													Cause.hasInterruptsOnly(cause)
 														? Effect.interrupt

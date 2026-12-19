@@ -580,7 +580,10 @@ export class SearchConsoleImportService extends Context.Service<
 			return { ...summary, connected } satisfies SearchConsoleOrgImportSummary
 		})
 
-		const nextSiteWakeAt = (row: SearchConsoleSiteRow, now: number): number => {
+		const nextSiteWakeAt = (
+			row: Pick<SearchConsoleSiteRow, "nextAttemptAt" | "watermarkDate" | "backfillDate" | "lastSyncedAt">,
+			now: number,
+		): number => {
 			if (row.nextAttemptAt !== null && row.nextAttemptAt > now) return row.nextAttemptAt
 			const nextPlan = planImport(
 				{
@@ -644,9 +647,22 @@ export class SearchConsoleImportService extends Context.Service<
 			const afterNow = yield* Clock.currentTimeMillis
 			const [refreshed] = yield* dbExecute((db) =>
 				db.run(
-					PG.from(SearchConsoleSites)
-						.select()
-						.where(($) => [$.id.eq(siteId), $.orgId.eq(orgId), $.enabled.eq(true)])
+					PG.from(SearchConsoleSites, "s")
+						.innerJoin(OAuthConnections, "c", (site, connection) =>
+							connection.id.eq(site.oauthConnectionId),
+						)
+						.select(($) => ({
+							nextAttemptAt: $.nextAttemptAt,
+							watermarkDate: $.watermarkDate,
+							backfillDate: $.backfillDate,
+							lastSyncedAt: $.lastSyncedAt,
+						}))
+						.where(($) => [
+							$.id.eq(siteId),
+							$.orgId.eq(orgId),
+							$.enabled.eq(true),
+							$.c.revokedAt.isNull(),
+						])
 						.limit(1),
 				),
 			)

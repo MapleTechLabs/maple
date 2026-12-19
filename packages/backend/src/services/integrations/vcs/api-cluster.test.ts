@@ -129,6 +129,76 @@ describe("api-cluster entities", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("cancels a pending debounced review on PR close without leaking state", () => {
+		const reviewed: Array<string> = []
+		const layer = makeApiClusterLayers({
+			runDeferredReview: (_orgId, jobJson) =>
+				Effect.sync(() => {
+					reviewed.push(jobJson)
+					return { retryAfterMs: null }
+				}),
+			runBackfillJob: () => Effect.succeed({ retryAfterMs: null }),
+		}).pipe(Layer.provideMerge(TestRunner.layer))
+
+		return Effect.gen(function* () {
+			yield* dispatchApiClusterTrigger({
+				_tag: "PrReviewPushDebounce",
+				orgId: ORG_1,
+				repositoryId: REPO_1,
+				prNumber: 88,
+				headSha: SHA_1,
+				dueAt: 90_000,
+				jobJson: JSON.stringify({ headSha: SHA_1 }),
+			})
+			yield* TestClock.adjust("10 seconds")
+			yield* dispatchApiClusterTrigger({
+				_tag: "PrReviewPushCancel",
+				orgId: ORG_1,
+				repositoryId: REPO_1,
+				prNumber: 88,
+			})
+			yield* TestClock.adjust("1 second")
+			yield* TestClock.adjust("95 seconds")
+			assert.deepStrictEqual(reviewed, [])
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("settles a deferred review when max retries are exhausted", () => {
+		let attempts = 0
+		const settled: Array<string> = []
+		const layer = makeApiClusterLayers({
+			runDeferredReview: () =>
+				Effect.sync(() => {
+					attempts = Num.increment(attempts)
+					return { retryAfterMs: 60_000 }
+				}),
+			onDeferredReviewExhausted: (input) =>
+				Effect.sync(() => {
+					settled.push(`${input.prNumber}:${input.headSha}`)
+				}),
+			runBackfillJob: () => Effect.succeed({ retryAfterMs: null }),
+		}).pipe(Layer.provideMerge(TestRunner.layer))
+
+		return Effect.gen(function* () {
+			yield* dispatchApiClusterTrigger({
+				_tag: "PrReviewPushDebounce",
+				orgId: ORG_1,
+				repositoryId: REPO_1,
+				prNumber: 99,
+				headSha: SHA_RETRY,
+				dueAt: 90_000,
+				jobJson: JSON.stringify({ headSha: SHA_RETRY }),
+			})
+			yield* TestClock.adjust("95 seconds")
+			for (let i = 0; i < 8; i = Num.increment(i)) {
+				yield* TestClock.adjust("65 seconds")
+			}
+			// 1 initial attempt + 5 retries = 6 total, then calls onDeferredReviewExhausted once.
+			assert.strictEqual(attempts, 6)
+			assert.deepStrictEqual(settled, [`99:${SHA_RETRY}`])
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect(
 		"serializes VCS backfill jobs, reschedules rate-limits, and keeps distinct jobs in the same slot",
 		() => {

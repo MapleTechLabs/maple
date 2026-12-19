@@ -59,7 +59,7 @@ export const dispatchClusterTrigger = <A, I>(options: {
 	readonly host: string
 	readonly schema: Schema.Codec<A, I>
 	readonly payload: A
-}): Effect.Effect<void> =>
+}): Effect.Effect<boolean> =>
 	Effect.gen(function* () {
 		const encoded = yield* Schema.encodeEffect(options.schema)(options.payload).pipe(
 			Effect.mapError((error) => `encode failed: ${String(error)}`),
@@ -94,7 +94,8 @@ export const dispatchClusterTrigger = <A, I>(options: {
 					),
 			}),
 		)
-		if (response === undefined || response.status === 204 || response.status === 202) return
+		if (response === undefined) return false
+		if (response.status === 204 || response.status === 202) return true
 		const body = yield* readBoundedFailureBody(response)
 		yield* Effect.logWarning("Cluster trigger returned unexpected status").pipe(
 			Effect.annotateLogs({
@@ -103,6 +104,7 @@ export const dispatchClusterTrigger = <A, I>(options: {
 				...(body === "" ? undefined : { "maple.cluster.body": body }),
 			}),
 		)
+		return false
 	}).pipe(
 		Effect.catch((reason) =>
 			Effect.logWarning("Cluster trigger failed before send").pipe(
@@ -110,6 +112,7 @@ export const dispatchClusterTrigger = <A, I>(options: {
 					"maple.cluster.binding": options.bindingName,
 					"maple.cluster.reason": String(reason),
 				}),
+				Effect.as(false),
 			),
 		),
 		Effect.withSpan("cluster.trigger.dispatch", {

@@ -476,6 +476,49 @@ const make: Effect.Effect<
 					return { nextAtMs: Num.sum(nowMs, 60_000) }
 				}
 				const { verdict, reason } = verdictFromRun(inv.status)
+				if (verdict !== "not_fixed") {
+					// Re-check post-merge occurrences before settling to `verified` / `inconclusive`
+					// so a recurrence that arrived while the investigation ran still refutes the fix.
+					const [issue] = yield* dbExecute((db) =>
+						db.run(
+							PG.from(ErrorIssues)
+								.select("fingerprintHash")
+								.where(($) => [$.orgId.eq(orgId), $.id.eq(row.issueId)])
+								.limit(1),
+						),
+					)
+					if (issue !== undefined) {
+						const split = yield* occurrenceSplit(row, issue.fingerprintHash, nowMs).pipe(
+							Effect.map(Option.some),
+							Effect.catchCause((cause) =>
+								Cause.hasInterruptsOnly(cause)
+									? Effect.interrupt
+									: Effect.logWarning(
+											"[FixVerification] post-merge re-check unavailable before verdict",
+										).pipe(
+											Effect.annotateLogs({
+												orgId,
+												verificationId,
+												error: summarizeCause(cause),
+											}),
+											Effect.as(Option.none()),
+										),
+							),
+						)
+						if (Option.isNone(split)) {
+							return { nextAtMs: Num.sum(nowMs, 60_000) }
+						}
+						if (split.value.postMerge > 0) {
+							yield* verification.applyVerdict(
+								row,
+								"not_fixed",
+								`${split.value.postMerge} occurrence(s) since the merge came from builds that were not running when the fix landed.`,
+								nowMs,
+							)
+							return yield* nextAfterRow(orgId, verificationId)
+						}
+					}
+				}
 				const summary =
 					typeof inv.reportJson === "object" &&
 					inv.reportJson !== null &&

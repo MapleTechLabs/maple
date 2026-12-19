@@ -29,6 +29,8 @@ import {
 } from "@maple/primitives"
 import { makeScheduledEntity } from "@maple/backend/platform/cluster-entity"
 import type { AlertingClusterTrigger } from "@maple/backend/platform/cluster-wake"
+import { ESCALATION_CLAIM_LEASE_MS } from "./EscalationService"
+import { PG_WORKFLOW_LEASE_MS } from "./pg-workflow-engine"
 import { Array as Arr, Clock, Effect, Layer, Number as Num, Schema } from "effect"
 
 const fixVerification = makeScheduledEntity(
@@ -177,13 +179,33 @@ export const dispatchAlertingClusterTrigger = (trigger: AlertingClusterTrigger) 
 					trigger.dueAt ?? now,
 				)
 			case "SmartAlertsNotify":
-				return yield* smartAlerts.dispatch(
-					trigger.orgId,
-					{ orgId: trigger.orgId },
-					trigger.dueAt ?? now,
-				)
+				// Producer commits omit `dueAt` and get a unique immediate wake key so a notification
+				// arriving right after a completed drain in the same 15s bucket is never deduplicated.
+				return trigger.dueAt !== undefined
+					? yield* smartAlerts.dispatch(trigger.orgId, { orgId: trigger.orgId }, trigger.dueAt)
+					: yield* smartAlerts.dispatchNow(trigger.orgId, { orgId: trigger.orgId })
 		}
 	})
+
+const SEED_PAGE_SIZE = 250
+const SEED_MAX_ROWS = 5_000
+
+const paginateSeed = <Row, E>(
+	fetchPage: (offset: number, limit: number) => Effect.Effect<ReadonlyArray<Row>, E>,
+): Effect.Effect<ReadonlyArray<Row>, E> => {
+	const step = (offset: number, acc: ReadonlyArray<Row>): Effect.Effect<ReadonlyArray<Row>, E> =>
+		acc.length >= SEED_MAX_ROWS
+			? Effect.succeed(acc)
+			: fetchPage(offset, SEED_PAGE_SIZE).pipe(
+					Effect.flatMap((page) => {
+						const next = [...acc, ...page]
+						return page.length < SEED_PAGE_SIZE
+							? Effect.succeed(next)
+							: step(Num.sum(offset, page.length), next)
+					}),
+				)
+	return step(0, [])
+}
 
 /**
  * Discovers active/pending Alerting rows in Postgres so the hourly `cluster_reconcile` tick can
@@ -193,35 +215,44 @@ export const listAlertingSeedTriggers = (db: MapleDb, nowMs: number) =>
 	Effect.gen(function* () {
 		const [verifications, domains, flowRuns, deliveries, members, escalations, smartAlerts] =
 			yield* Effect.all([
-				db.run(
-					PG.from(ErrorIssueVerifications)
-						.select("id", "orgId", "attempt", "verifyAfter")
-						.where(($) => [$.status.in_("waiting", "running")])
-						.orderBy(($) => [
-							[$.verifyAfter, "asc"],
-							[$.id, "asc"],
-						])
-						.limit(200),
+				paginateSeed((offset, limit) =>
+					db.run(
+						PG.from(ErrorIssueVerifications)
+							.select("id", "orgId", "attempt", "verifyAfter")
+							.where(($) => [$.status.in_("waiting", "running")])
+							.orderBy(($) => [
+								[$.verifyAfter, "asc"],
+								[$.id, "asc"],
+							])
+							.limit(limit)
+							.offset(offset),
+					),
 				),
-				db.run(
-					PG.from(StatusPageCustomDomains)
-						.select("orgId", "pageId", "hostname")
-						.orderBy(($) => [
-							[PG.asBoolean($.lastCheckedAt.isNotNull()), "asc"],
-							[$.lastCheckedAt, "asc"],
-							[$.pageId, "asc"],
-						])
-						.limit(500),
+				paginateSeed((offset, limit) =>
+					db.run(
+						PG.from(StatusPageCustomDomains)
+							.select("orgId", "pageId", "hostname")
+							.orderBy(($) => [
+								[PG.asBoolean($.lastCheckedAt.isNotNull()), "asc"],
+								[$.lastCheckedAt, "asc"],
+								[$.pageId, "asc"],
+							])
+							.limit(limit)
+							.offset(offset),
+					),
 				),
-				db.run(
-					PG.from(AlertFlowRuns)
-						.select("id", "orgId", "nextWakeAt")
-						.where(($) => [$.status.in_("running", "incident_open"), $.nextWakeAt.isNotNull()])
-						.orderBy(($) => [
-							[$.nextWakeAt, "asc"],
-							[$.id, "asc"],
-						])
-						.limit(200),
+				paginateSeed((offset, limit) =>
+					db.run(
+						PG.from(AlertFlowRuns)
+							.select("id", "orgId", "nextWakeAt")
+							.where(($) => [$.status.in_("running", "incident_open"), $.nextWakeAt.isNotNull()])
+							.orderBy(($) => [
+								[$.nextWakeAt, "asc"],
+								[$.id, "asc"],
+							])
+							.limit(limit)
+							.offset(offset),
+					),
 				),
 				db.run(
 					PG.from(AlertDeliveryEvents)
@@ -333,12 +364,16 @@ export const listAlertingSeedTriggers = (db: MapleDb, nowMs: number) =>
 	})
 
 /**
- * Lightweight 1-minute outbox scan for overdue alert flow runs and unclaimed queued escalations
- * (including rows written by `apps/ai` diagnoses, which cannot directly bind `AlertingWorker`).
+ * Lightweight 1-minute outbox scan for overdue alert flow runs, queued escalations (including
+ * expired leases and rows written by `apps/ai` diagnoses), and recent unnotified Smart Alerts
+ * decisions so failed producer wakes recover well inside the 15-minute notification window.
  */
 export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 	Effect.gen(function* () {
-		const [flowRuns, escalations] = yield* Effect.all([
+		const flowLeaseCutoff = Num.subtract(nowMs, PG_WORKFLOW_LEASE_MS)
+		const escalationLeaseCutoff = Num.subtract(nowMs, ESCALATION_CLAIM_LEASE_MS)
+		const smartAlertsCutoff = Num.subtract(nowMs, Num.multiply(15, 60_000))
+		const [flowRuns, escalations, smartAlerts] = yield* Effect.all([
 			db.run(
 				PG.from(AlertFlowRuns)
 					.select("id", "orgId")
@@ -346,7 +381,7 @@ export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 						$.status.in_("running", "incident_open"),
 						$.nextWakeAt.isNotNull(),
 						$.nextWakeAt.lte(nowMs),
-						$.claimedAt.isNull(),
+						PG.or($.claimedAt.isNull(), $.claimedAt.lt(flowLeaseCutoff)),
 					])
 					.orderBy(($) => [
 						[$.nextWakeAt, "asc"],
@@ -357,12 +392,26 @@ export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 			db.run(
 				PG.from(IssueEscalations)
 					.select("id", "orgId")
-					.where(($) => [$.status.eq("queued"), $.claimedAt.isNull()])
+					.where(($) => [
+						$.status.eq("queued"),
+						PG.or($.claimedAt.isNull(), $.claimedAt.lt(escalationLeaseCutoff)),
+					])
 					.orderBy(($) => [
 						[$.createdAt, "asc"],
 						[$.id, "asc"],
 					])
 					.limit(50),
+			),
+			db.run(
+				PG.from(SmartAlertsShadowDecisions)
+					.select(($) => ({ orgId: $.orgId }))
+					.where(($) => [
+						$.decision.in_("page", "update", "warn"),
+						$.notifiedAt.isNull(),
+						$.minute.gte(smartAlertsCutoff),
+					])
+					.groupBy("orgId")
+					.limit(100),
 			),
 		])
 		return Arr.flatten([
@@ -376,6 +425,11 @@ export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 				_tag: "IssueEscalation",
 				orgId: row.orgId,
 				escalationId: row.id,
+				dueAt: nowMs,
+			})),
+			Arr.map(smartAlerts, (row): AlertingClusterTrigger => ({
+				_tag: "SmartAlertsNotify",
+				orgId: row.orgId,
 				dueAt: nowMs,
 			})),
 		])

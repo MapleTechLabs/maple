@@ -266,6 +266,9 @@ export class SearchConsoleService extends Context.Service<SearchConsoleService, 
 								_tag: "SearchConsoleSite",
 								orgId,
 								siteId: site.id,
+								// Never-imported sites run through the prime path; previously synced
+								// sites use scheduled ticks so ordinary retry backoff is preserved.
+								...(site.lastSyncedAt === null ? { prime: true } : undefined),
 							}),
 						{ concurrency: 4, discard: true },
 					)

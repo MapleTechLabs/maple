@@ -73,7 +73,7 @@ describe("alerting Effect root", () => {
 	it.effect("exposes AlertingClusterWake to alert, alert_long_query, and error cron lanes", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
-				const fakeWake = Option.some({ trigger: () => Effect.void })
+				const fakeWake = Option.some({ trigger: () => Effect.succeed(true) })
 				for (const lane of ["alert", "alert_long_query", "error"] as const) {
 					const ctx = yield* Layer.build(
 						layerTick(

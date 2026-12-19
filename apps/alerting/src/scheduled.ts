@@ -70,7 +70,7 @@ import type {
 	OrgId,
 	StatusPageId,
 } from "@maple/primitives"
-import { Cause, Clock, Effect, Layer, Number as Num, Option, Record as Rec } from "effect"
+import { Cause, Clock, Effect, Exit, Layer, Number as Num, Option, Record as Rec } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { isLaneOf, scheduleFor, type TickLane } from "./schedule.ts"
 import type { AlertingWorkerEnv } from "./worker.ts"
@@ -269,7 +269,11 @@ const wakeOverdueAiOutbox = Effect.gen(function* () {
 )
 
 const errorTick = makeTick(
-	ErrorsService.use((errors) => errors.runTick).pipe(Effect.tap(() => wakeOverdueAiOutbox)),
+	ErrorsService.use((errors) => errors.runTick).pipe(
+		Effect.onExit((exit) =>
+			Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause) ? Effect.void : wakeOverdueAiOutbox,
+		),
+	),
 	"error",
 	(result) => ({
 		orgsProcessed: result.orgsProcessed,
@@ -584,17 +588,18 @@ export const runSmartAlertsWake = (deps: AlertingClusterEnvDeps, orgId: OrgId) =
 			Layer.provide(Layer.mergeAll(SmartAlertsShadowService.layer, LinearOAuthClientSecret.layer)),
 		),
 		SmartAlertsNotifier.use((notifier) =>
-			notifier
-				.notifyPending(orgId)
-				.pipe(
-					Effect.flatMap((result): Effect.Effect<{ readonly nextAtMs: number | null }> =>
-						result.failed > 0
-							? Clock.currentTimeMillis.pipe(
-									Effect.map((now) => ({ nextAtMs: Num.sum(now, 60_000) })),
-								)
-							: Effect.succeed({ nextAtMs: null }),
-					),
-				),
+			Effect.gen(function* () {
+				const result = yield* notifier.notifyPending(orgId)
+				if (result.failed > 0) {
+					const now = yield* Clock.currentTimeMillis
+					return { nextAtMs: Num.sum(now, 60_000) }
+				}
+				if (yield* notifier.hasPending(orgId)) {
+					const now = yield* Clock.currentTimeMillis
+					return { nextAtMs: Num.sum(now, 15_000) }
+				}
+				return { nextAtMs: null }
+			}),
 		),
 	)
 

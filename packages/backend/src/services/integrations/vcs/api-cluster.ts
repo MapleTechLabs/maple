@@ -104,6 +104,12 @@ export const makePrReviewDebounceEntityLayer = (
 		orgId: OrgId,
 		jobJson: string,
 	) => Effect.Effect<{ readonly retryAfterMs: number | null }>,
+	onDeferredReviewExhausted?: (input: {
+		readonly orgId: OrgId
+		readonly repositoryId: VcsRepositoryId
+		readonly prNumber: number
+		readonly headSha: GitCommitSha
+	}) => Effect.Effect<void, ClusterRescheduleError>,
 ) =>
 	PrReviewDebounceEntity.toLayer(
 		Effect.gen(function* () {
@@ -161,8 +167,18 @@ export const makePrReviewDebounceEntityLayer = (
 						)
 						const latestHeads = yield* Ref.get(latestHeadsRef)
 						const latest = HashMap.get(latestHeads, entityId)
-						// If another push arrived for this PR while the entity stayed warm, skip the superseded head.
-						if (Option.isSome(latest) && latest.value !== payload.headSha) return
+						// If another push or close arrived while the entity stayed warm, skip this head
+						// and remove a one-shot cancel tombstone so closed PRs do not retain map entries.
+						if (Option.isSome(latest) && latest.value !== payload.headSha) {
+							if (latest.value === "__cancelled__") {
+								yield* Ref.update(latestHeadsRef, (current) =>
+									Option.contains(HashMap.get(current, entityId), "__cancelled__")
+										? HashMap.remove(current, entityId)
+										: current,
+								)
+							}
+							return
+						}
 						const { retryAfterMs } = yield* runDeferredReview(payload.orgId, payload.jobJson)
 						if (retryAfterMs !== null) {
 							if (payload.attempt < MAX_DEFERRED_REVIEW_RETRIES) {
@@ -207,7 +223,7 @@ export const makePrReviewDebounceEntityLayer = (
 							}
 							yield* Effect.annotateCurrentSpan({ "maple.pr_review.debounce_exhausted": true })
 							yield* Effect.logError(
-								"[ApiCluster] Dropping deferred PR review after max retries",
+								"[ApiCluster] Settling deferred PR review after max retries",
 							).pipe(
 								Effect.annotateLogs({
 									orgId: payload.orgId,
@@ -217,6 +233,14 @@ export const makePrReviewDebounceEntityLayer = (
 									attempts: Num.increment(payload.attempt),
 								}),
 							)
+							if (onDeferredReviewExhausted !== undefined) {
+								yield* onDeferredReviewExhausted({
+									orgId: payload.orgId,
+									repositoryId: payload.repositoryId,
+									prNumber: payload.prNumber,
+									headSha: payload.headSha,
+								})
+							}
 						}
 						yield* Ref.update(latestHeadsRef, (current) =>
 							Option.contains(HashMap.get(current, entityId), payload.headSha)
@@ -224,14 +248,16 @@ export const makePrReviewDebounceEntityLayer = (
 								: current,
 						)
 					}),
-				Cancel: ({ payload }) =>
-					Ref.update(latestHeadsRef, (current) =>
-						HashMap.set(
-							current,
-							prReviewDebounceEntityId(payload.orgId, payload.repositoryId, payload.prNumber),
-							"__cancelled__",
-						),
-					),
+				Cancel: ({ payload }) => {
+					const entityId = prReviewDebounceEntityId(
+						payload.orgId,
+						payload.repositoryId,
+						payload.prNumber,
+					)
+					return Ref.update(latestHeadsRef, (current) =>
+						HashMap.has(current, entityId) ? HashMap.set(current, entityId, "__cancelled__") : current,
+					)
+				},
 			})
 		}),
 		{ concurrency: 1, maxIdleTime: "5 minutes", disableFatalDefects: true },
@@ -388,11 +414,17 @@ export const API_CLUSTER_ENTITIES = [PrReviewDebounceEntity, VcsBackfillEntity] 
 
 export const makeApiClusterLayers = (handlers: {
 	readonly runDeferredReview: (orgId: OrgId, jobJson: string) => Effect.Effect<VcsClusterJobResult>
+	readonly onDeferredReviewExhausted?: (input: {
+		readonly orgId: OrgId
+		readonly repositoryId: VcsRepositoryId
+		readonly prNumber: number
+		readonly headSha: GitCommitSha
+	}) => Effect.Effect<void, ClusterRescheduleError>
 	readonly runBackfillJob: (jobJson: string) => Effect.Effect<VcsClusterJobResult>
 	readonly onBackfillExhausted?: (jobJson: string) => Effect.Effect<void>
 }) =>
 	Layer.mergeAll(
-		makePrReviewDebounceEntityLayer(handlers.runDeferredReview),
+		makePrReviewDebounceEntityLayer(handlers.runDeferredReview, handlers.onDeferredReviewExhausted),
 		makeVcsBackfillEntityLayer(handlers.runBackfillJob, handlers.onBackfillExhausted),
 	)
 

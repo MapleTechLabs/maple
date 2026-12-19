@@ -181,17 +181,6 @@ export const makeFixVerificationWindows = (
 		)
 		if (opened.length === 0) return
 
-		const alertingWake = yield* Effect.serviceOption(AlertingClusterWake)
-		if (Option.isSome(alertingWake)) {
-			yield* alertingWake.value.trigger({
-				_tag: "FixVerification",
-				orgId,
-				verificationId,
-				attempt: 0,
-				verifyAfter: verifyAfterMs,
-			})
-		}
-
 		yield* workflow.recordEvent(orgId, issue.id, systemActor.id, "verification_started", {
 			payload: {
 				verificationId,
@@ -228,6 +217,18 @@ export const makeFixVerificationWindows = (
 					"@maple/http/errors/ErrorIssueNotFoundError": () => Effect.void,
 				}),
 			)
+
+		// Dispatch after `verifying` commits so an overdue window sees the updated issue state.
+		const alertingWake = yield* Effect.serviceOption(AlertingClusterWake)
+		if (Option.isSome(alertingWake)) {
+			yield* alertingWake.value.trigger({
+				_tag: "FixVerification",
+				orgId,
+				verificationId,
+				attempt: 0,
+				verifyAfter: verifyAfterMs,
+			})
+		}
 
 		return verificationId
 	})

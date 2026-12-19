@@ -28,14 +28,17 @@ import { WORKER_PURE_OPTIONS } from "@maple/infra/worker-build"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { isolateContext } from "@maple/infra/worker-http"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
+import { ClusterRescheduleError } from "@maple/backend/platform/cluster-entity"
 import { type ApiClusterTrigger } from "@maple/backend/platform/cluster-wake"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import {
 	API_CLUSTER_ENTITIES,
 	dispatchApiClusterTrigger,
 	makeApiClusterLayers,
+	prReviewDebounceEntityId,
 } from "@maple/backend/services/integrations/vcs/api-cluster"
 import { PullRequestEventJob } from "@maple/domain/http"
+import type { GitCommitSha, VcsRepositoryId } from "@maple/domain/vcs"
 import type { OrgId } from "@maple/primitives"
 import { PrReviewService } from "@maple/backend/services/pr-review/PrReviewService"
 import { VcsSyncService } from "@maple/backend/services/integrations/vcs/VcsSyncService"
@@ -237,12 +240,69 @@ export default class MapleApi extends Cloudflare.Worker<MapleApi>()(
 				),
 			)
 
+		const settleExhaustedDeferredReview = (input: {
+			readonly orgId: OrgId
+			readonly repositoryId: VcsRepositoryId
+			readonly prNumber: number
+			readonly headSha: GitCommitSha
+		}) =>
+			Effect.gen(function* () {
+				const { PrReviewDeferredLive } = yield* vcsSyncModule
+				const layer = PrReviewDeferredLive.pipe(
+					Layer.provide(vcsSyncCaches),
+					Layer.provideMerge(vcsSyncTelemetry),
+					Layer.provideMerge(ports),
+				)
+				yield* runEvent(
+					PrReviewService.use((reviews) =>
+						reviews.settleExhaustedDeferredReview(
+							input.orgId,
+							input.repositoryId,
+							input.prNumber,
+							input.headSha,
+						),
+					),
+					layer,
+				)
+			}).pipe(
+				Effect.withSpan("api.cluster.pr_review_debounce.exhausted", {
+					attributes: { "maple.org_id": input.orgId },
+				}),
+				Effect.catchCause((cause) =>
+					Cause.hasInterruptsOnly(cause)
+						? Effect.interrupt
+						: Effect.logWarning("[ApiCluster] Failed to settle exhausted deferred PR review").pipe(
+								Effect.annotateLogs({
+									orgId: input.orgId,
+									repositoryId: input.repositoryId,
+									prNumber: input.prNumber,
+									headSha: input.headSha,
+									cause: summarizeCause(cause),
+								}),
+								Effect.andThen(
+									Effect.fail(
+										new ClusterRescheduleError({
+											entityId: prReviewDebounceEntityId(
+												input.orgId,
+												input.repositoryId,
+												input.prNumber,
+											),
+											dueAt: 0,
+											message: "Failed to settle exhausted deferred PR review",
+										}),
+									),
+								),
+							),
+				),
+			)
+
 		// @effect-diagnostics-next-line experimentalApiUsage:off -- Cloudflare adapter pinned alongside Effect
 		const cluster = yield* AlchemyCloudflareCluster.make({
 			entities: [...API_CLUSTER_ENTITIES],
 			jurisdiction,
 			layer: makeApiClusterLayers({
 				runDeferredReview: executeDeferredReview,
+				onDeferredReviewExhausted: settleExhaustedDeferredReview,
 				runBackfillJob: (jobJson) => executeVcsClusterJob(jobJson, "api.cluster.vcs_backfill"),
 				onBackfillExhausted: recordExhaustedBackfill,
 			}),

@@ -373,7 +373,6 @@ const TERMINAL_INTEGRATION_SKIPS: ReadonlySet<string> = new Set([
 	"revoked",
 	"grant revoked",
 	"token rejected",
-	"source paused",
 	"every feature off",
 	"missing analytics scopes",
 ])
@@ -388,7 +387,8 @@ const isTerminalSkipSegment = (segment: string): boolean => {
 
 /**
  * Returns `false` when an integration poll summary reports that every target account/connection
- * is gone, revoked, paused, or disabled so the cluster entity stops re-arming its wake chain.
+ * is gone, revoked, or disabled so the cluster entity stops re-arming its wake chain. Paused
+ * sources intentionally stay active so timed pauses (`pausedUntil`) resume on schedule.
  */
 export const isActivePollSummary = (summary: { readonly skipped: string | null }): boolean => {
 	if (summary.skipped === null) return true

@@ -122,6 +122,16 @@ export interface PrReviewServiceApi {
 		orgId: OrgId,
 		job: PullRequestEventJob,
 	) => Effect.Effect<PrReviewTriggerOutcome>
+	/**
+	 * Marks a still-queued deferred review failed after cluster retry exhaustion, leaving rows
+	 * that already started, completed, or were superseded untouched.
+	 */
+	readonly settleExhaustedDeferredReview: (
+		orgId: OrgId,
+		repositoryId: VcsRepositoryId,
+		prNumber: number,
+		headSha: GitCommitSha,
+	) => Effect.Effect<void, PrReviewPersistenceError>
 	readonly getReview: (
 		orgId: OrgId,
 		reviewId: PrReviewId,
@@ -889,23 +899,25 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					),
 				)
 
-			const { onPullRequestEvent, onCiApproved, reviewNow } = yield* makeReviewAdmission({
-				dbExecute,
-				repositories,
-				upstream,
-				updates,
-				provider,
-				kickoff,
-				history,
-				schedulePostMerge,
-				remindOpenMergeSteps,
-			})
+			const { onPullRequestEvent, onCiApproved, reviewNow, settleExhaustedDeferredReview } =
+				yield* makeReviewAdmission({
+					dbExecute,
+					repositories,
+					upstream,
+					updates,
+					provider,
+					kickoff,
+					history,
+					schedulePostMerge,
+					remindOpenMergeSteps,
+				})
 			return {
 				reviewTarget,
 				reviewModel,
 				onPullRequestEvent,
 				reviewNow,
 				onCiApproved,
+				settleExhaustedDeferredReview,
 				onMergeStepsTicked,
 				getReview,
 				submitReview,

@@ -83,14 +83,14 @@ describe("pollers Effect root", () => {
 		expect(lanes).toContain("cluster_reconcile")
 	})
 
-	it("stops re-arming integration wakes for revoked/paused targets while keeping transient skips active", () => {
+	it("stops re-arming integration wakes for revoked/disconnected targets while keeping transient and paused skips active", () => {
 		expect(isActivePollSummary({ skipped: null })).toBe(true)
 		expect(isActivePollSummary({ skipped: "lease held" })).toBe(true)
 		expect(isActivePollSummary({ skipped: "backoff: rate limited" })).toBe(true)
+		expect(isActivePollSummary({ skipped: "source paused" })).toBe(true)
 		expect(isActivePollSummary({ skipped: "not connected" })).toBe(false)
 		expect(isActivePollSummary({ skipped: "grant revoked" })).toBe(false)
 		expect(isActivePollSummary({ skipped: "token rejected" })).toBe(false)
-		expect(isActivePollSummary({ skipped: "source paused" })).toBe(false)
 		expect(isActivePollSummary({ skipped: "disconnected" })).toBe(false)
 		expect(isActivePollSummary({ skipped: "acctA: revoked; acctB: revoked" })).toBe(false)
 		expect(isActivePollSummary({ skipped: "acctA: revoked; acctB: lease held" })).toBe(true)

@@ -1146,6 +1146,7 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 				const grant = yield* psOAuth.grantStatus(connection.orgId)
 				if (grant.revokedAt !== null) {
 					yield* reportInventoryPoll(connection, DISCONNECTED)
+					yield* syncWebhooks(connection)
 					return { active: false }
 				}
 				yield* pollOrg(connection).pipe(Effect.tap(() => syncWebhooks(connection)))

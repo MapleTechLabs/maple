@@ -837,12 +837,19 @@ export class StatusPageCustomDomainsService extends Context.Service<
 			return result
 		})
 
-		const nextDomainCheckAt = (row: StatusPageCustomDomainRow, nowMs: number): number => {
-			if (row.status === "pending_dns" || row.status === "pending_ssl") {
-				const fresh = Num.subtract(nowMs, row.createdAt) < FRESH_FOR_MS
-				return Num.sum(nowMs, fresh ? FRESH_INTERVAL_MS : PENDING_INTERVAL_MS)
-			}
-			return Num.sum(nowMs, SETTLED_INTERVAL_MS)
+		const nextDomainCheckAt = (row: StatusPageCustomDomainRow, baseMs: number): number => {
+			const normalNext =
+				row.status === "pending_dns" || row.status === "pending_ssl"
+					? Num.sum(
+							baseMs,
+							Num.subtract(baseMs, row.createdAt) < FRESH_FOR_MS
+								? FRESH_INTERVAL_MS
+								: PENDING_INTERVAL_MS,
+						)
+					: Num.sum(baseMs, SETTLED_INTERVAL_MS)
+			return row.activatedAt === null
+				? Num.min(normalNext, Num.sum(row.createdAt, CLAIM_EXPIRES_MS))
+				: normalNext
 		}
 
 		const pollOne = Effect.fn("StatusPageCustomDomainsService.pollOne")(function* (
@@ -899,6 +906,12 @@ export class StatusPageCustomDomainsService extends Context.Service<
 				if (fresh === undefined) return { nextAtMs: null }
 				const afterMs = yield* Clock.currentTimeMillis
 				return { nextAtMs: nextDomainCheckAt(fresh, afterMs) }
+			}
+			if (options?.revalidate !== true && current.lastCheckedAt !== null) {
+				const scheduledAt = nextDomainCheckAt(current, current.lastCheckedAt)
+				if (scheduledAt > nowMs) {
+					return { nextAtMs: scheduledAt }
+				}
 			}
 			const outcome = yield* refresh(current, { revalidate: options?.revalidate === true })
 			const updated = outcome.row

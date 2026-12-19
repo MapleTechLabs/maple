@@ -142,8 +142,8 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 
 		// Mutable ref populated immediately once `AlchemyCloudflareCluster.make` completes, so entity
 		// handlers and cron lanes can wake sibling alerting entities in-process without an HTTP hop.
-		const wakeTriggerRef = yield* Ref.make<(trigger: AlertingClusterTrigger) => Effect.Effect<void>>(
-			() => Effect.void,
+		const wakeTriggerRef = yield* Ref.make<(trigger: AlertingClusterTrigger) => Effect.Effect<boolean>>(
+			() => Effect.succeed(false),
 		)
 		const localClusterWake = {
 			trigger: (payload: AlertingClusterTrigger) =>
