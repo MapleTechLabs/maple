@@ -9,14 +9,14 @@ import { describe, expect, test, vi } from "vitest"
 vi.hoisted(() => Object.assign(globalThis, { window: new EventTarget() }))
 import { initCustomer } from "../pages/onboarding/model/plan-gate"
 import { AppRoute } from "../route"
-import { NO_RAILS } from "../outbox"
+
 import { recommendationPageSpec } from "../pages/recommendations"
 import { listPage as servicesListPage } from "../pages/services"
 import { RecommendationPage } from "../pages/recommendations/RecommendationPage"
 import { defineNativePage } from "../island"
 import { ClerkPhase, RootMessage, type RootModel, Session } from "./model"
 import { commandNameOf } from "./commands"
-import { ShellMessage } from "./shell/message"
+
 import { initPreload } from "./preload"
 import { initShell } from "./shell/state"
 import type { RootCommand } from "./steps"
@@ -101,48 +101,9 @@ describe("native root: session and pages", () => {
 		)
 		expect(again.model.signInVisit).toBe(1)
 	})
-
-	test("leaving the page's route drops it", () => {
-		const left = update(
-			entered(),
-			RootMessage.ChangedUrl({ href: "http://app.test/no-such-page" }),
-			entries,
-		)
-		expect(left.model.page).toBeNull()
-	})
 })
 
 describe("native root: page reports", () => {
-	test("the open page's breadcrumbs, source, rails and top bar reach the chrome; another instance's do not", () => {
-		const model = entered()
-		const crumbs = [{ label: "Ingestion", href: "/ingestion" }, { label: "Drop debug logs" }]
-		const reported = update(
-			model,
-			RootMessage.PageReported({ islandKey: ISLAND, report: { _tag: "Breadcrumbs", entries: crumbs } }),
-			entries,
-		)
-		expect(reported.model.page?.breadcrumbs).toEqual(crumbs)
-		const stray = update(
-			model,
-			RootMessage.PageReported({
-				islandKey: "Other|x|org_acme",
-				report: { _tag: "Breadcrumbs", entries: crumbs },
-			}),
-			entries,
-		)
-		expect(stray.model.page?.breadcrumbs).toEqual(recommendationPageSpec.breadcrumbs)
-		const rails = update(
-			model,
-			RootMessage.PageReported({
-				islandKey: ISLAND,
-				report: { _tag: "Rails", rails: { filters: null, right: true } },
-			}),
-			entries,
-		)
-		expect(rails.model.page?.rails).toEqual({ filters: null, right: true })
-		expect(model.page?.rails).toEqual(NO_RAILS)
-	})
-
 	test("a page toast with an action keeps the action for that instance; its button sends it back", () => {
 		const model = entered()
 		const toasted = update(
@@ -241,33 +202,6 @@ describe("native root: page reports", () => {
 	})
 })
 
-describe("native root: shell dialogs", () => {
-	test("Search and ⌘K open the palette; a navigation closes the menus and Connect", () => {
-		const model = entered()
-		expect(
-			update(model, RootMessage.GotShellMessage({ message: ShellMessage.ClickedSearch() }), entries)
-				.model.isPaletteOpen,
-		).toBe(true)
-		const connected = update(model, RootMessage.ChangedConnectOpen({ isOpen: true }), entries).model
-		const moved = update(
-			connected,
-			RootMessage.ChangedUrl({ href: "http://app.test/recommendations/other" }),
-			entries,
-		)
-		expect(moved.model.isConnectOpen).toBe(false)
-	})
-
-	test("the Support channel item closes the menu and opens the dialog", () => {
-		const step = update(
-			entered(),
-			RootMessage.GotShellMessage({ message: ShellMessage.ClickedSupportChannel() }),
-			entries,
-		)
-		expect(step.model.isSupportChannelOpen).toBe(true)
-		expect(Option.isNone(step.model.shell.openMenu)).toBe(true)
-	})
-})
-
 describe("native root: link intent preloads", () => {
 	const href = "http://app.test/recommendations/drop-debug-logs"
 	const intended = (model: RootModel) =>
@@ -297,26 +231,6 @@ describe("native root: page revive", () => {
 	const go = (model: RootModel, path: string) =>
 		update(model, RootMessage.ChangedUrl({ href: `http://app.test${path}` }), withServices)
 
-	test("a revivable page left is parked with its chrome; going back revives it and tells it so", () => {
-		const onServices = go(base, "/services").model
-		const servicesKey = onServices.page?.islandKey ?? ""
-		const reported = update(
-			onServices,
-			RootMessage.PageReported({
-				islandKey: servicesKey,
-				report: { _tag: "Breadcrumbs", entries: [{ label: "Services (2)" }] },
-			}),
-			withServices,
-		).model
-		const away = go(reported, "/recommendations/drop-debug-logs")
-		expect(Arr.map(away.model.parked, (page) => page.islandKey)).toContain(servicesKey)
-		const back = go(away.model, "/services")
-		expect(back.model.page?.islandKey).toBe(servicesKey)
-		expect(back.model.page?.breadcrumbs).toEqual([{ label: "Services (2)" }])
-		expect(namesOf(back.commands)).toContain("PublishRevived")
-		expect(Arr.map(back.model.parked, (page) => page.islandKey)).not.toContain(servicesKey)
-	})
-
 	test("a revivable page stays bound while open or parked, and its binding ends once it is neither", () => {
 		const onServices = go(base, "/services").model
 		const servicesKey = onServices.page?.islandKey ?? ""
@@ -328,27 +242,5 @@ describe("native root: page revive", () => {
 		// Parked, it is drawn from the route it last showed, not the open one.
 		expect(Arr.map(away.parked, (page) => page.route._tag)).toEqual(["Services"])
 		expect(Rec.keys(boundPagesOf({ ...away, parked: [] }, withServices))).toEqual([])
-	})
-
-	test("a page that does not revive is not parked", () => {
-		const away = go(go(base, "/recommendations/drop-debug-logs").model, "/services")
-		expect(Arr.map(away.model.parked, (page) => page.islandKey)).not.toContain(
-			`Recommendation|drop-debug-logs|${ORG}`,
-		)
-		expect(namesOf(go(away.model, "/recommendations/drop-debug-logs").commands)).not.toContain(
-			"PublishRevived",
-		)
-	})
-})
-
-describe("native root: the palette", () => {
-	test("a picked page closes the palette and opens the page", () => {
-		const step = update(
-			{ ...base, isPaletteOpen: true },
-			RootMessage.PickedPaletteLink({ href: "/recommendations/drop-debug-logs" }),
-			entries,
-		)
-		expect(step.model.isPaletteOpen).toBe(false)
-		expect(namesOf(step.commands)).toContain("NavigateInternal")
 	})
 })

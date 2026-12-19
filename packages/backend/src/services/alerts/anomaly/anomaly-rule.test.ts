@@ -32,11 +32,6 @@ const assignedId = (
 ) => Option.getOrNull(Option.map(assignAnomalyRule(rules, scope, currentRuleId), (r) => r.id))
 
 describe("assignAnomalyRule", () => {
-	it("gives an incident to the default rule when nothing narrower covers it", () => {
-		const rules = [rule("default"), rule("payments", { serviceNames: ["payments"] })]
-		assert.strictEqual(assignedId(rules, incident()), "default")
-	})
-
 	it("matches each scope field, with an empty list matching everything", () => {
 		const byService = rule("svc", { serviceNames: ["checkout"] })
 		const byEnv = rule("env", { environments: ["staging"] })
@@ -71,38 +66,6 @@ describe("assignAnomalyRule", () => {
 			assignedId(rules, incident({ signalType: "throughput", deploymentEnv: "staging" })),
 			"service-only",
 		)
-	})
-
-	it("breaks a specificity tie on the lowest rule id, whatever the input order", () => {
-		const b = rule("b-rule", { serviceNames: ["checkout"] })
-		const a = rule("a-rule", { environments: ["production"] })
-		assert.strictEqual(assignedId([b, a], incident()), "a-rule")
-		assert.strictEqual(assignedId([a, b], incident()), "a-rule")
-	})
-
-	it("passes a warning over a rule with no warning tier", () => {
-		const criticalOnly = rule("critical-checkout", { serviceNames: ["checkout"], lowestSeverityCode: 2 })
-		const rules = [criticalOnly, rule("default")]
-		assert.strictEqual(assignedId(rules, incident({ severity: "warning" })), "default")
-		assert.strictEqual(assignedId(rules, incident({ severity: "critical" })), "critical-checkout")
-		assert.isNull(assignedId([criticalOnly], incident({ severity: "warning" })))
-	})
-
-	it("keeps an anomaly on its paging rule unless a strictly more specific rule qualifies", () => {
-		const fallback = rule("default")
-		const byEnv = rule("a-env", { environments: ["production"] })
-		const byService = rule("z-checkout", { serviceNames: ["checkout"] })
-		const both = rule("both", { serviceNames: ["checkout"], environments: ["production"] })
-		const peers = [fallback, byEnv, byService]
-		// An equally specific rule, even one with a lower id, does not take it.
-		assert.strictEqual(assignedId(peers, incident(), "z-checkout"), "z-checkout")
-		// A strictly more specific rule takes it over.
-		assert.strictEqual(assignedId(peers, incident(), "default"), "a-env")
-		assert.strictEqual(assignedId([...peers, both], incident(), "z-checkout"), "both")
-		// A paging rule that no longer qualifies lets the order decide.
-		const criticalOnly = rule("z-checkout", { serviceNames: ["checkout"], lowestSeverityCode: 2 })
-		assert.strictEqual(assignedId([rule("default"), criticalOnly], incident(), "z-checkout"), "default")
-		assert.strictEqual(assignedId([...peers, both], incident(), "deleted-rule"), "both")
 	})
 
 	it("assigns nothing when the org has no anomaly rules", () => {

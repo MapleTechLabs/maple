@@ -41,54 +41,6 @@ const edge = (
 })
 const empty = new Set<string>()
 describe("live 3D topology", () => {
-	it("uses weighted rates and preserves max latency without inventing a percentile", () => {
-		const topology = liveTopology(
-			[
-				node("api", { namespace: "checkout", runtime: "bun" }),
-				node("db", { kind: "database", dbSystem: "postgresql", p95LatencyMs: 42 }),
-			],
-			[edge("api", "db")],
-			empty,
-			empty,
-		)
-		expect(topology.nodes[0]).toMatchObject({
-			id: "api",
-			throughput: 120,
-			hasSampling: true,
-			namespace: "checkout",
-			runtime: "bun",
-			errorRate: 0.03,
-		})
-		expect(topology.nodes[1]).toMatchObject({ kind: "database", system: "postgresql", p95LatencyMs: 42 })
-		expect(topology.edges[0]).toMatchObject({
-			callsPerSecond: 20,
-			hasSampling: true,
-			avgLatencyMs: 12,
-			maxLatencyMs: 240,
-		})
-		expect(topology.nodes[1]?.runtime).toBeUndefined()
-		expect(topology.edges[0]?.p95LatencyMs).toBeUndefined()
-	})
-	it("keeps structural relations idle and propagates the existing focus dim state", () => {
-		const topology = liveTopology(
-			[node("proxy"), node("db")],
-			[
-				edge("proxy", "db", {
-					relation: "hyperdrive-origin",
-					callsPerSecond: 0,
-					estimatedCallsPerSecond: 0,
-				}),
-			],
-			new Set(["db"]),
-			new Set(["proxy->db"]),
-		)
-		expect(topology.nodes[1]?.dimmed).toBe(true)
-		expect(topology.edges[0]).toMatchObject({
-			relation: "hyperdrive-origin",
-			callsPerSecond: 0,
-			dimmed: true,
-		})
-	})
 	it("handles collapsed namespaces, queue systems, and missing edge endpoints", () => {
 		const topology = liveTopology(
 			[

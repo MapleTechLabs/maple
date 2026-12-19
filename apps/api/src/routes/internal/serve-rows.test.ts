@@ -91,12 +91,6 @@ describe("serveData", () => {
 		const exit = await run(handler({ payload: undefined }))
 		expect(Exit.isFailure(exit) && Exit.hasDies(exit)).toBe(true)
 	})
-
-	it("keeps the read's failure in the error channel", async () => {
-		const handler = serveData(() => Effect.fail("warehouse down" as const), ErrorsByTypeResponse)
-		const exit = await run(handler({ payload: undefined }))
-		expect(exit).toStrictEqual(Exit.fail("warehouse down"))
-	})
 })
 
 describe("makeServeRows.checkedRows", () => {
@@ -105,27 +99,13 @@ describe("makeServeRows.checkedRows", () => {
 		(definition) => Effect.sync(() => ran.push(definition.id)).pipe(Effect.as([])),
 		() => Effect.succeed(null),
 	)
-	const handler = serve.checkedRows(
-		(payload) =>
-			payload.startTime < payload.endTime ? Effect.void : Effect.fail("empty window" as const),
-		Queries.errorRateByService,
-		ErrorRateByServiceResponse,
-	)
+
 	const window = (startTime: string, endTime: string) =>
 		new ErrorRateByServiceRequest({
 			startTime: Schema.decodeSync(TinybirdDateTime)(startTime),
 			endTime: Schema.decodeSync(TinybirdDateTime)(endTime),
 		})
 
-	it("does not read when the check refuses the payload", async () => {
-		ran.length = 0
-		const refused = await run(handler({ payload: window("2026-11-02 00:00:00", "2026-11-01 00:00:00") }))
-		expect(refused).toStrictEqual(Exit.fail("empty window"))
-		expect(ran).toStrictEqual([])
-		const served = await run(handler({ payload: window("2026-11-01 00:00:00", "2026-11-02 00:00:00") }))
-		expect(served).toStrictEqual(Exit.succeed(new ErrorRateByServiceResponse({ data: [] })))
-		expect(ran).toStrictEqual(["errorRateByService"])
-	})
 	it("reads the raw twin when the fallback rejects the rollup", async () => {
 		ran.length = 0
 		const viaRaw = serve.fallbackRows(

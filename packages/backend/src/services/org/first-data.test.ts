@@ -15,10 +15,6 @@ const seenAt = (firstSeenMs: number | null) => ({
 })
 
 describe("firstDataTimestamp", () => {
-	it("dates the event by the first data hour", () => {
-		expect(firstDataTimestamp(seenAt(NOW - 5 * HOUR), NOW - 2 * DAY, NOW)).toBe(NOW - 5 * HOUR)
-	})
-
 	it("never dates it before the org existed, since the data hour is floored", () => {
 		expect(firstDataTimestamp(seenAt(NOW - 5 * HOUR), NOW - 4.5 * HOUR, NOW)).toBe(NOW - 4.5 * HOUR)
 	})

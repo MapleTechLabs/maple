@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { vi } from "vitest"
 import {
 	DateTime,
@@ -28,13 +28,7 @@ import * as Policy from "@maple/domain/policy"
 import { alertChartId } from "@maple/backend/platform/signed-ids"
 import { DashboardPublicId, DashboardTemplatePublicId, MapleApiV2 } from "@maple/domain/http/v2"
 import { Env } from "@maple/backend/platform/Env"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow } from "@maple/backend/testing/test-pglite"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
@@ -55,10 +49,9 @@ import { OrganizationService } from "@maple/backend/services/org/OrganizationSer
 import { nodeExporterDashboard } from "@maple/backend/services/dashboards/grafana-dashboard-import.fixtures"
 import { ShareRateLimiter } from "@maple/backend/services/auth/ShareRateLimiter"
 
-const createdDbs: TestDb[] = []
+const freshDb = useFreshTestDb()
 const encodeDashboardPublicId = Schema.encodeUnknownSync(DashboardPublicId)
 const USER_OTHER = Schema.decodeSync(UserId)("user_other_org")
-afterEach(() => cleanupTestDbs(createdDbs))
 
 const testConfig = () =>
 	ConfigProvider.layer(
@@ -114,7 +107,7 @@ const SharePublicLive = HttpV2SharePublicLive.pipe(
 
 /** `viewer` stands in for a signed-in Clerk session holding those permissions; a self-hosted one holds all. */
 const makeHarness = (viewer?: Policy.Grants) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	// Passthrough unless a test arms a failure: the real store cannot fail a read
 	// on demand, nor keep a share live once its dashboard row is gone.
@@ -422,33 +415,7 @@ describe("v2 dashboards over HTTP", () => {
 		await harness.dispose()
 	})
 
-	it("refuses a PATCH based on a stale expected_version, and keeps last-write-wins without one", async () => {
-		const harness = makeHarness()
-		const key = await harness.bootstrapKey(["dashboards:write"])
-		const created = await harness.request("POST", "/v2/dashboards", key.secret, {
-			name: "v1",
-			widgets: [],
-		})
-		const path = `/v2/dashboards/${created.body.id}`
-
-		// Two editors both loaded version 1: the first save lands, the second is a 409.
-		const first = await harness.request("PATCH", path, key.secret, { name: "first", expected_version: 1 })
-		expect(first.status).toBe(200)
-		const stale = await harness.request("PATCH", path, key.secret, {
-			name: "second",
-			expected_version: 1,
-		})
-		expect(stale.status).toBe(409)
-		expect(stale.body.error.code).toBe("dashboard_concurrent_update")
-		expect((await harness.request("GET", path, key.secret)).body.name).toBe("first")
-
-		const blind = await harness.request("PATCH", path, key.secret, { name: "third" })
-		expect(blind.status).toBe(200)
-		expect((await harness.request("GET", path, key.secret)).body.name).toBe("third")
-		await harness.dispose()
-	})
-
-	it("hands out the version an API client sends back as expected_version", async () => {
+	it("rejects stale dashboard versions without overwriting the first edit and permits blind writes", async () => {
 		const harness = makeHarness()
 		const key = await harness.bootstrapKey(["dashboards:write"])
 		const created = await harness.request("POST", "/v2/dashboards", key.secret, {
@@ -460,6 +427,7 @@ describe("v2 dashboards over HTTP", () => {
 
 		const retrieved = await harness.request("GET", path, key.secret)
 		const listed = await harness.request("GET", "/v2/dashboards", key.secret)
+		expect(retrieved.body.version).toBe(created.body.version)
 		expect(listed.body.data[0].version).toBe(retrieved.body.version)
 
 		const saved = await harness.request("PATCH", path, key.secret, {
@@ -475,6 +443,12 @@ describe("v2 dashboards over HTTP", () => {
 			expected_version: retrieved.body.version,
 		})
 		expect(resent.status).toBe(409)
+		expect(resent.body.error.code).toBe("dashboard_concurrent_update")
+		expect((await harness.request("GET", path, key.secret)).body.name).toBe("edited")
+
+		const blind = await harness.request("PATCH", path, key.secret, { name: "third" })
+		expect(blind.status).toBe(200)
+		expect((await harness.request("GET", path, key.secret)).body.name).toBe("third")
 		await harness.dispose()
 	})
 
@@ -1986,16 +1960,6 @@ describe("v2 raw SQL widgets", () => {
 			reason: "unsupported",
 			message: Policy.denialFor("query:sql").message,
 		})
-		await harness.dispose()
-	})
-
-	it("keeps raw SQL working for a dashboard session", async () => {
-		const harness = makeHarness()
-		const session = await harness.bootstrapSession()
-		const created = await harness.request("POST", "/v2/dashboards", session, board([rawSqlWidget(SQL)]))
-		expect(created.status).toBe(200)
-		const admitted = await widgetData(harness, created.body.id, session)
-		expect(admitted.body.results[0]).toMatchObject({ widget_id: "sql", ok: false, reason: "failed" })
 		await harness.dispose()
 	})
 })

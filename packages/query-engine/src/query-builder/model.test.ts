@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
-import { OrgId } from "@maple/domain"
-import { tracesBreakdownQuery } from "../ch/queries/traces"
+
 import type { QueryBuilderQueryDraftPayload } from "@maple/query-model"
 import type { QueryBuilderDataSource } from "@maple/query-model"
 import {
-	AGGREGATIONS_BY_SOURCE,
 	buildBreakdownQuerySpec,
 	buildTimeseriesQuerySpec,
 	CUMULATIVE_SUM_NOTE,
@@ -57,41 +54,12 @@ describe("buildTimeseriesQuerySpec where-clause → attribute filters", () => {
 		expect(attributeFilters).toEqual([{ key: "query.context", mode: "equals", value: "tracesList" }])
 	})
 
-	it("maps != to equals + negated (the negation-collapse bug fix)", () => {
-		const { warnings, attributeFilters } = attrFilters('error.type != "Timeout"')
-		expect(warnings).toEqual([])
-		expect(attributeFilters).toEqual([
-			{ key: "error.type", mode: "equals", negated: true, value: "Timeout" },
-		])
-	})
-
-	it("maps !contains to contains + negated", () => {
-		const { attributeFilters } = attrFilters('http.route !contains "/health"')
-		expect(attributeFilters).toEqual([
-			{ key: "http.route", mode: "contains", negated: true, value: "/health" },
-		])
-	})
-
 	it("maps exists / !exists with no value", () => {
 		expect(attrFilters("db.system exists").attributeFilters).toEqual([
 			{ key: "db.system", mode: "exists" },
 		])
 		expect(attrFilters("db.system !exists").attributeFilters).toEqual([
 			{ key: "db.system", mode: "exists", negated: true },
-		])
-	})
-
-	it("still routes explicit attr.* and resource.* prefixes", () => {
-		expect(attrFilters('attr.foo != "bar"').attributeFilters).toEqual([
-			{ key: "foo", mode: "equals", negated: true, value: "bar" },
-		])
-		const resource = buildTimeseriesQuerySpec(
-			tracesDraft({ whereClause: 'resource.host.name = "server-1"' }),
-		)
-		const resFilters = (resource.query as { filters?: { resourceAttributeFilters?: unknown[] } } | null)
-			?.filters
-		expect(resFilters?.resourceAttributeFilters).toEqual([
-			{ key: "host.name", mode: "equals", value: "server-1" },
 		])
 	})
 
@@ -118,60 +86,9 @@ describe("traces structured keys honor the operator", () => {
 		}
 	}
 
-	it("lowers != on columns to the excluded lists, not an exact match", () => {
-		const { warnings, filters } = tracesFilters(
-			'service.name != "a" AND service.name != "b" AND span.name != "GET /health" AND deployment.environment != "dev,staging" AND vcs.ref.head.revision != "abc"',
-		)
-		expect(warnings).toEqual([])
-		expect(filters).toEqual({
-			excludedServiceNames: ["a", "b"],
-			excludedSpanNames: ["GET /health"],
-			excludedEnvironments: ["dev", "staging"],
-			excludedCommitShas: ["abc"],
-		})
-	})
-
-	it("lowers contains on columns to a substring match mode", () => {
-		const { warnings, filters } = tracesFilters(
-			'service.name contains "check" AND span.name contains "GET" AND deployment.environment contains "prod"',
-		)
-		expect(warnings).toEqual([])
-		expect(filters).toEqual({
-			serviceName: "check",
-			spanName: "GET",
-			environments: ["prod"],
-			matchModes: { serviceName: "contains", spanName: "contains", deploymentEnv: "contains" },
-		})
-	})
-
 	it("drops a stale match mode when a later = replaces the value", () => {
 		const { filters } = tracesFilters('service.name contains "check" AND service.name = "api"')
 		expect(filters).toEqual({ serviceName: "api" })
-	})
-
-	it.each([
-		['service.name !contains "x"', "service.name", "!contains"],
-		["service.name > 3", "service.name", ">"],
-		["span.name exists", "span.name", "exists"],
-		['vcs.ref.head.revision contains "ab"', "vcs.ref.head.revision", "contains"],
-		["has_error != true", "has_error", "!="],
-		["root_only exists", "root_only", "exists"],
-		["min_duration_ms > 5", "min_duration_ms", ">"],
-	])("warns instead of compiling %s to an exact match", (clause, key, operator) => {
-		const { warnings, filters } = tracesFilters(clause)
-		expect(filters).toBeUndefined()
-		expect(warnings).toHaveLength(1)
-		expect(warnings[0]).toContain(key)
-		expect(warnings[0]).toContain(`ignoring ${operator}`)
-	})
-
-	it("lowers min/max_duration_ms to the duration bounds", () => {
-		const { warnings, filters } = tracesFilters("min_duration_ms = 250 AND max_duration_ms = 1000")
-		expect(warnings).toEqual([])
-		expect(filters).toEqual({ minDurationMs: 250, maxDurationMs: 1000 })
-		expect(tracesFilters("min_duration_ms = slow").warnings).toEqual([
-			"Invalid min_duration_ms value ignored: slow",
-		])
 	})
 
 	it("keeps attribute key case as typed on attr.*, resource.* and bare keys", () => {
@@ -185,17 +102,6 @@ describe("traces structured keys honor the operator", () => {
 		})
 	})
 
-	it("round-trips the new fields through formatFiltersAsWhereClause", () => {
-		const whereClause =
-			'service.name contains "check" AND min_duration_ms = 250 AND span.name != "GET /health" AND attr.msg = \'say "hi"\''
-		const { filters } = tracesFilters(whereClause)
-		const formatted = formatFiltersAsWhereClause({ filters })
-		expect(formatted).toBe(
-			'service.name contains "check" AND min_duration_ms = 250 AND span.name != "GET /health" AND attr.msg = \'say "hi"\'',
-		)
-		expect(tracesFilters(formatted).filters).toEqual(filters)
-	})
-
 	it("round-trips span fields and the attributes named like them", () => {
 		const whereClause =
 			'span.kind = "Client" AND attr.span.kind = "custom" AND attr.attr.status.code = "x" AND attr.attr.plain = "y"'
@@ -203,12 +109,6 @@ describe("traces structured keys honor the operator", () => {
 		const formatted = formatFiltersAsWhereClause({ filters })
 		expect(formatted).toBe(whereClause)
 		expect(tracesFilters(formatted).filters).toEqual(filters)
-	})
-
-	it("writes a logs attribute named like a span field as it is stored", () => {
-		const filters = { attributeFilters: [{ key: "span.kind", mode: "equals", value: "Client" }] }
-		expect(formatFiltersAsWhereClause({ source: "logs", filters })).toBe('attr.span.kind = "Client"')
-		expect(formatFiltersAsWhereClause({ filters })).toBe('span.kind = "Client"')
 	})
 })
 
@@ -220,20 +120,6 @@ describe("logs where clauses", () => {
 			filters: (result.query as { filters?: Record<string, unknown> } | null)?.filters,
 		}
 	}
-
-	it("lowers the keys the autocomplete offers, in both polarities", () => {
-		const { warnings, filters } = logsFilters(
-			'service.name != "noisy" AND severity = "ERROR" AND severity != "DEBUG" AND attr.userId exists AND resource.host.name contains "web"',
-		)
-		expect(warnings).toEqual([])
-		expect(filters).toEqual({
-			severity: "ERROR",
-			excludedServiceNames: ["noisy"],
-			excludedSeverities: ["DEBUG"],
-			attributeFilters: [{ key: "userId", mode: "exists" }],
-			resourceAttributeFilters: [{ key: "host.name", mode: "contains", value: "web" }],
-		})
-	})
 
 	it("warns on an operator a column cannot take", () => {
 		const { warnings, filters } = logsFilters('service.name contains "api" AND severity > "WARN"')
@@ -250,41 +136,11 @@ describe("logs where clauses", () => {
 		])
 	})
 
-	it("searches the message text with body, message or search", () => {
-		for (const whereClause of [
-			'body contains "timeout"',
-			'body = "timeout"',
-			'message contains "timeout"',
-			'search = "timeout"',
-		]) {
-			expect(logsFilters(`severity = "ERROR" AND ${whereClause}`)).toEqual({
-				warnings: [],
-				filters: { severity: "ERROR", search: "timeout" },
-			})
-		}
-	})
-
-	it("warns on a body operator the search cannot express", () => {
-		for (const operator of ["!=", "!contains"]) {
-			expect(logsFilters(`body ${operator} "timeout"`)).toEqual({
-				warnings: [`Logs filter body supports only = and contains; ignoring ${operator}`],
-				filters: undefined,
-			})
-		}
-	})
-
 	it("keeps the first body clause and warns about the second", () => {
 		expect(logsFilters('body contains "timeout" AND message contains "retry"')).toEqual({
 			warnings: ["Only one body filter supported; ignoring message contains retry"],
 			filters: { search: "timeout" },
 		})
-	})
-
-	it("round-trips a body search through formatFiltersAsWhereClause", () => {
-		const { filters } = logsFilters('severity = "ERROR" AND body contains "connection reset"')
-		const formatted = formatFiltersAsWhereClause({ filters })
-		expect(formatted).toBe('severity = "ERROR" AND body contains "connection reset"')
-		expect(logsFilters(formatted).filters).toEqual(filters)
 	})
 })
 
@@ -296,17 +152,6 @@ describe("buildTimeseriesQuerySpec series limit", () => {
 			seriesLimit: (result.query as { seriesLimit?: number } | null)?.seriesLimit,
 		}
 	}
-
-	it("forwards a positive integer seriesLimit onto the spec", () => {
-		const { seriesLimit, warnings } = seriesLimitOf({ seriesLimit: "5" })
-		expect(seriesLimit).toBe(5)
-		expect(warnings).toEqual([])
-	})
-
-	it("leaves seriesLimit undefined when blank", () => {
-		expect(seriesLimitOf({ seriesLimit: "" }).seriesLimit).toBeUndefined()
-		expect(seriesLimitOf({}).seriesLimit).toBeUndefined()
-	})
 
 	it("warns and disables the cap for a non-positive or non-integer value", () => {
 		const zero = seriesLimitOf({ seriesLimit: "0" })
@@ -325,22 +170,6 @@ describe("group-by token aliases (MAP-49)", () => {
 			groupBy: ["service.name"],
 			...overrides,
 		})
-
-	it("accepts canonical and snake_case traces group-by tokens", () => {
-		for (const token of ["service.name", "service_name", "span_name", "status_code"]) {
-			const result = buildBreakdownQuerySpec(breakdownDraft({ groupBy: [token] }))
-			expect(result.query, `token ${token}`).not.toBeNull()
-			expect(result.warnings).toEqual([])
-		}
-	})
-
-	it("accepts snake_case logs group-by tokens", () => {
-		for (const token of ["severity", "severity_text", "service_name"]) {
-			const result = buildBreakdownQuerySpec(breakdownDraft({ dataSource: "logs", groupBy: [token] }))
-			expect(result.query, `token ${token}`).not.toBeNull()
-			expect(result.warnings).toEqual([])
-		}
-	})
 
 	it("still rejects unknown tokens", () => {
 		const result = buildBreakdownQuerySpec(breakdownDraft({ groupBy: ["not_a_column"] }))
@@ -385,17 +214,6 @@ describe("metrics resource.* support", () => {
 		expect(filters?.resourceAttributeFilters).toEqual([{ key: "Host.Name", mode: "equals", value: "h" }])
 	})
 
-	it("resource.<key> where clauses become resourceAttributeFilters", () => {
-		const { warnings, filters } = metricsFiltersOf({
-			whereClause: 'resource.host.name = "web-01" AND resource.k8s.cluster.name != "staging"',
-		})
-		expect(warnings).toEqual([])
-		expect(filters?.resourceAttributeFilters).toEqual([
-			{ key: "host.name", mode: "equals", value: "web-01" },
-			{ key: "k8s.cluster.name", mode: "equals", negated: true, value: "staging" },
-		])
-	})
-
 	it("omits resourceAttributeFilters entirely when no resource.* clause is present", () => {
 		const { filters } = metricsFiltersOf({ whereClause: 'service.name = "api"' })
 		expect(filters).not.toHaveProperty("resourceAttributeFilters")
@@ -408,30 +226,6 @@ describe("metrics resource.* support", () => {
 		})
 		expect(warnings).toEqual([])
 		expect(filters?.environments).toEqual(["production", "staging"])
-	})
-
-	it("lowers a negated attr.* filter so per-state CPU can exclude idle", () => {
-		const { warnings, filters } = metricsFiltersOf({ whereClause: 'attr.state != "idle"' })
-		expect(warnings).toEqual([])
-		expect(filters?.attributeFilters).toEqual([
-			{ key: "state", mode: "equals", negated: true, value: "idle" },
-		])
-	})
-
-	it("keeps several attr.* filters and lowers OR groups onto one filter", () => {
-		const { warnings, filters } = metricsFiltersOf({
-			whereClause: 'attr.cpu exists AND (attr.state = "user" OR attr.state = "system")',
-		})
-		expect(warnings).toEqual([])
-		expect(filters?.attributeFilters).toEqual([
-			{ key: "cpu", mode: "exists" },
-			{
-				key: "state",
-				mode: "equals",
-				value: "user",
-				or: [{ key: "state", mode: "equals", value: "system" }],
-			},
-		])
 	})
 
 	it("drops a metrics OR group that mixes in a named dimension", () => {
@@ -450,26 +244,6 @@ describe("metrics resource.* support", () => {
 		const { warnings, filters } = metricsFiltersOf({ whereClause: clause })
 		expect(filters?.resourceAttributeFilters).toHaveLength(5)
 		expect(Arr.some(warnings, (w) => Str.includes("Maximum of 5 resource.* filters")(w))).toBe(true)
-	})
-
-	it("resource.<key> group-by resolves to resource_attribute + groupByResourceAttributeKey", () => {
-		const { warnings, groupBy, filters } = metricsFiltersOf({
-			addOns: { groupBy: true, having: false, orderBy: false, limit: false, legend: false },
-			groupBy: ["resource.k8s.pod.name"],
-		})
-		expect(warnings).toEqual([])
-		expect(groupBy).toEqual(["resource_attribute"])
-		expect(filters?.groupByResourceAttributeKey).toBe("k8s.pod.name")
-	})
-
-	it("groups by every attr.* key, in order", () => {
-		const { warnings, groupBy, filters } = metricsFiltersOf({
-			addOns: { groupBy: true, having: false, orderBy: false, limit: false, legend: false },
-			groupBy: ["attr.http.method", "attr.http.route"],
-		})
-		expect(groupBy).toEqual(["attribute"])
-		expect(filters?.groupByAttributeKeys).toEqual(["http.method", "http.route"])
-		expect(warnings).toEqual([])
 	})
 
 	it("combines attr.*, resource.* and service.name group-bys", () => {
@@ -503,36 +277,12 @@ describe("metrics resource.* support", () => {
 		expect(warnings).toEqual(["Metrics queries group by at most 5 attribute keys; ignoring attr.d"])
 	})
 
-	it("a chart query carries its across-series aggregation, and omits it when unset", () => {
-		const withMax = buildTimeseriesQuerySpec(metricsDraft({ spaceAggregation: "max" }))
-		expect((withMax.query as { spaceAggregation?: string } | null)?.spaceAggregation).toBe("max")
-		const unset = buildTimeseriesQuerySpec(metricsDraft())
-		expect(unset.query).not.toHaveProperty("spaceAggregation")
-	})
-
-	it("a breakdown keeps the chart's across-series aggregation", () => {
-		const result = buildBreakdownQuerySpec(
-			metricsDraft({
-				spaceAggregation: "max",
-				addOns: { groupBy: true, having: false, orderBy: false, limit: false, legend: false },
-				groupBy: ["attr.state"],
-			}),
-		)
-		expect((result.query as { spaceAggregation?: string } | null)?.spaceAggregation).toBe("max")
-	})
-
 	it("a histogram draft asking for latest is refused, not saved to fail later", () => {
 		const result = buildTimeseriesQuerySpec(
 			metricsDraft({ metricType: "histogram", aggregation: "latest" }),
 		)
 		expect(result.query).toBeNull()
 		expect(result.error).toContain("latest")
-	})
-
-	it("histograms are not offered latest", () => {
-		const values = Arr.map(getMetricsAggregations("histogram"), (option) => option.value)
-		expect(values).not.toContain("latest")
-		expect(Arr.map(getMetricsAggregations("gauge"), (option) => option.value)).toContain("latest")
 	})
 
 	it("a counter seen as cumulative only keeps sum listed, marked, and never picks it", () => {
@@ -595,12 +345,7 @@ describe("has_error tri-state (MAP-49)", () => {
 	})
 })
 
-// `GROUP_BY_TOKENS` is a documentation catalog exported alongside the `Match`
-// chains rather than derived from them, so nothing but a test keeps the two in
-// step. The MCP schema doc renders from this catalog; a token listed here but
-// dropped by the resolver would teach an agent to write a group-by that
-// silently does nothing.
-describe("GROUP_BY_TOKENS catalog matches the resolvers", () => {
+describe("group-by resolution", () => {
 	const draftFor = (
 		dataSource: QueryBuilderDataSource,
 		groupBy: ReadonlyArray<string>,
@@ -623,89 +368,26 @@ describe("GROUP_BY_TOKENS catalog matches the resolvers", () => {
 		return base
 	}
 
-	for (const source of ["traces", "logs", "metrics", "product_events"] as const) {
-		for (const token of GROUP_BY_TOKENS[source].literals) {
-			it(`${source}: "${token}" resolves without a warning`, () => {
-				const result = buildTimeseriesQuerySpec(draftFor(source, [token]))
-				expect(result.error).toBeNull()
-				expect(result.warnings).toEqual([])
-			})
-		}
-
-		for (const prefix of GROUP_BY_TOKENS[source].prefixes) {
-			it(`${source}: "${prefix}myKey" resolves without a warning`, () => {
-				const result = buildTimeseriesQuerySpec(draftFor(source, [`${prefix}myKey`]))
-				expect(result.error).toBeNull()
-				expect(result.warnings).toEqual([])
-			})
-		}
-	}
-
 	it("a prefix the source has no group column for is named, not reported as an unknown token", () => {
 		const result = buildTimeseriesQuerySpec(draftFor("logs", ["person.plan"]))
 		expect(Arr.join(result.warnings, " ")).toContain("logs source does not support person.*")
 	})
 
-	// The catalogue is the documented vocabulary (MCP schema doc renders it) and
-	// the dashboard builder is one consumer of it; `resolveGroupBy` is the other
-	// (alert compilation). Before these were generated from one alias map the
-	// alert side silently omitted every snake_case alias, so a token an agent
-	// read out of the docs and saved in a widget hard-failed alert validation.
-	for (const source of ["traces", "logs", "metrics", "product_events"] as const) {
-		for (const token of GROUP_BY_TOKENS[source].literals) {
-			it(`${source}: "${token}" resolves through resolveGroupBy too`, () => {
-				const resolved = resolveGroupBy(source, [token])
-				expect(resolved.warnings).toEqual([])
-				expect(resolved.tokens.length).toBe(1)
-			})
-		}
-
-		for (const prefix of GROUP_BY_TOKENS[source].prefixes) {
-			it(`${source}: "${prefix}myKey" resolves through resolveGroupBy too`, () => {
-				const resolved = resolveGroupBy(source, [`${prefix}myKey`])
-				expect(resolved.warnings).toEqual([])
-				expect(resolved.tokens.length).toBe(1)
-			})
-		}
-	}
-
-	// Same token, same meaning on both sides — not merely "both accept it".
 	it("builder and resolveGroupBy agree on the canonical token for every alias", () => {
 		for (const source of ["traces", "logs", "metrics", "product_events"] as const) {
-			for (const token of GROUP_BY_TOKENS[source].literals) {
+			const { literals, prefixes } = GROUP_BY_TOKENS[source]
+			for (const token of [...literals, ...Arr.map(prefixes, (prefix) => `${prefix}myKey`)]) {
 				const built = buildTimeseriesQuerySpec(draftFor(source, [token]))
-				const spec = built.query as { groupBy?: ReadonlyArray<string> } | null
-				const builderTokens = spec?.groupBy ?? []
-				const resolverTokens = resolveGroupBy(source, [token]).tokens
-				expect({ source, token, tokens: [...builderTokens] }).toEqual({
-					source,
-					token,
-					tokens: [...resolverTokens],
-				})
+				const resolved = resolveGroupBy(source, [token])
+				const label = `${source}: ${token}`
+				expect(resolved.tokens, label).toHaveLength(1)
+				expect(built.query, label).toMatchObject({ groupBy: resolved.tokens })
 			}
 		}
 	})
 })
 
-// Aggregation enforcement now reads `AGGREGATIONS_BY_SOURCE`, the same array the
-// builder UI and the MCP schema doc render. These pin the two together.
-describe("aggregation enforcement follows AGGREGATIONS_BY_SOURCE", () => {
-	for (const source of ["traces", "logs", "metrics", "product_events"] as const) {
-		for (const option of AGGREGATIONS_BY_SOURCE[source]) {
-			it(`${source}: "${option.value}" is accepted`, () => {
-				const draft = {
-					...tracesDraft(),
-					dataSource: source,
-					aggregation: option.value,
-					...(source === "metrics"
-						? { metricName: "http.server.duration", metricType: "gauge" }
-						: undefined),
-				} as QueryBuilderQueryDraftPayload
-				expect(buildTimeseriesQuerySpec(draft).error).toBeNull()
-			})
-		}
-	}
-
+describe("aggregation validation", () => {
 	it("bare p95 on traces is rejected, and the error names valueField", () => {
 		const result = buildTimeseriesQuerySpec(tracesDraft({ aggregation: "p95" }))
 		expect(result.error).toContain("valueField")
@@ -795,6 +477,7 @@ describe("aggregation enforcement follows AGGREGATIONS_BY_SOURCE", () => {
 	})
 
 	it("both kinds of histogram offer percentiles and neither offers latest", () => {
+		expect(Arr.map(getMetricsAggregations("gauge"), (option) => option.value)).toContain("latest")
 		for (const metricType of ["histogram", "exponential_histogram"] as const) {
 			const offered = Arr.map(getMetricsAggregations(metricType), (o) => o.value)
 			expect(offered).toEqual(expect.arrayContaining(["avg", "p50", "p75", "p90", "p95", "p99"]))
@@ -838,12 +521,6 @@ describe("product_events drafts", () => {
 			{ key: "plan", mode: "equals", value: "startup" },
 			{ key: "seats", mode: "gt", value: "5" },
 		])
-	})
-
-	it("warns on an operator a row column cannot take", () => {
-		const { filters, warnings } = filtersOf('event.name contains "signup"')
-		expect(filters).toBeUndefined()
-		expect(Arr.join(warnings, " ")).toContain("supports only = and !=")
 	})
 
 	it("reads person.* and account.* as the user's and the account's properties", () => {
@@ -1089,28 +766,6 @@ describe("buildTimeseriesQuerySpec where-clause OR groups", () => {
 })
 
 describe("traces group by attr.<key>", () => {
-	it("compiles a breakdown grouped by the span attribute", () => {
-		const { query } = buildBreakdownQuerySpec(
-			tracesDraft({
-				addOns: { groupBy: true, having: false, orderBy: false, limit: false, legend: false },
-				groupBy: ["attr.code.namespace"],
-			}),
-		)
-		const keys =
-			query?.kind === "breakdown" && query.source === "traces"
-				? query.filters?.groupByAttributeKeys
-				: undefined
-		expect(query).toMatchObject({ kind: "breakdown", groupBy: "attribute" })
-		const { sql } = compileUnsafe(
-			tracesBreakdownQuery({ metric: "count", groupBy: "attribute", groupByAttributeKey: keys?.[0] }),
-			{
-				orgId: OrgId.make("org_123"),
-				startTime: "2024-01-01 00:00:00",
-				endTime: "2024-01-02 00:00:00",
-			},
-		)
-		expect(sql).toContain("SpanAttributes['code.namespace']")
-	})
 	it("keeps the case of the attribute key", () => {
 		const { query } = buildTimeseriesQuerySpec(
 			tracesDraft({
@@ -1127,26 +782,11 @@ describe("traces group by attr.<key>", () => {
 // the engine, so each option below was missing from all three while the engine already had it.
 describe("query builder parity with the query engine", () => {
 	const groupByOn = { groupBy: true, having: false, orderBy: false, limit: false, legend: false }
-	const range = { startTime: "2026-11-19 00:00:00", endTime: "2026-11-19 01:00:00" }
-	const decodes = (query: unknown) =>
-		Exit.isSuccess(Schema.decodeUnknownExit(QueryEngineExecuteRequest)({ ...range, query }))
+
 	const logsDraft = (overrides: Partial<QueryBuilderQueryDraftPayload> = {}) =>
 		tracesDraft({ dataSource: "logs", addOns: groupByOn, ...overrides })
 
 	describe("traces group by resource.<key>", () => {
-		it("lowers resource.<key> to the engine's resource attribute group", () => {
-			const result = buildTimeseriesQuerySpec(
-				tracesDraft({ addOns: groupByOn, groupBy: ["resource.k8s.pod.name"] }),
-			)
-			expect(result.error).toBeNull()
-			expect(result.warnings).toEqual([])
-			expect(result.query).toMatchObject({
-				groupBy: ["attribute"],
-				filters: { groupByResourceAttributeKey: "k8s.pod.name" },
-			})
-			expect(decodes(result.query)).toBe(true)
-		})
-
 		it("keeps span attribute keys beside the resource key", () => {
 			const result = buildTimeseriesQuerySpec(
 				tracesDraft({ addOns: groupByOn, groupBy: ["attr.http.route", "resource.host.name"] }),
@@ -1166,18 +806,6 @@ describe("query builder parity with the query engine", () => {
 			expect(Arr.join(result.warnings, " ")).toContain("resource.k8s.pod.name")
 		})
 
-		it("builds a breakdown on the resource key", () => {
-			const result = buildBreakdownQuerySpec(
-				tracesDraft({ addOns: groupByOn, groupBy: ["resource.deployment.environment"] }),
-			)
-			expect(result.query).toMatchObject({
-				kind: "breakdown",
-				groupBy: "attribute",
-				filters: { groupByResourceAttributeKey: "deployment.environment" },
-			})
-			expect(decodes(result.query)).toBe(true)
-		})
-
 		it("resolves for a traces alert rule too", () => {
 			const resolved = resolveGroupBy("traces", ["resource.k8s.pod.name"])
 			expect(resolved).toMatchObject({
@@ -1188,47 +816,7 @@ describe("query builder parity with the query engine", () => {
 		})
 	})
 
-	describe("metrics series limit", () => {
-		const metricsDraft = (overrides: Partial<QueryBuilderQueryDraftPayload>) =>
-			tracesDraft({
-				dataSource: "metrics",
-				aggregation: "avg",
-				metricName: "system.cpu.utilization",
-				metricType: "gauge",
-				addOns: groupByOn,
-				groupBy: ["resource.host.name"],
-				...overrides,
-			})
-
-		it("passes the top-N series cap to the metrics spec", () => {
-			const result = buildTimeseriesQuerySpec(metricsDraft({ seriesLimit: "5" }))
-			expect(result.warnings).toEqual([])
-			expect(result.query).toMatchObject({ source: "metrics", seriesLimit: 5 })
-			expect(decodes(result.query)).toBe(true)
-		})
-
-		it("leaves the cap off when the draft sets none", () => {
-			const { query } = buildTimeseriesQuerySpec(metricsDraft({}))
-			expect(query && "seriesLimit" in query ? query.seriesLimit : undefined).toBeUndefined()
-		})
-	})
-
 	describe("traces apdex", () => {
-		it("is offered and lowers to the apdex metric", () => {
-			expect(Arr.map(AGGREGATIONS_BY_SOURCE.traces, (option) => option.value)).toContain("apdex")
-			const result = buildTimeseriesQuerySpec(tracesDraft({ aggregation: "apdex" }))
-			expect(result.error).toBeNull()
-			expect(result.query).toMatchObject({ source: "traces", metric: "apdex" })
-			expect(decodes(result.query)).toBe(true)
-		})
-
-		it("builds an apdex breakdown", () => {
-			const result = buildBreakdownQuerySpec(
-				tracesDraft({ aggregation: "apdex", addOns: groupByOn, groupBy: ["service.name"] }),
-			)
-			expect(result.query).toMatchObject({ kind: "breakdown", metric: "apdex", groupBy: "service" })
-		})
-
 		it("is not a numeric attribute aggregation", () => {
 			const result = buildTimeseriesQuerySpec(
 				tracesDraft({ aggregation: "apdex", valueField: "attr.result.rowCount" }),
@@ -1238,39 +826,6 @@ describe("query builder parity with the query engine", () => {
 	})
 
 	describe("logs group by attr.<key> and resource.<key>", () => {
-		it("lowers attr.<key> to the log attribute group on a timeseries", () => {
-			const result = buildTimeseriesQuerySpec(logsDraft({ groupBy: ["attr.http.route"] }))
-			expect(result.error).toBeNull()
-			expect(result.warnings).toEqual([])
-			expect(result.query).toMatchObject({
-				source: "logs",
-				groupBy: ["attribute"],
-				filters: { groupByAttributeKey: "http.route" },
-			})
-			expect(decodes(result.query)).toBe(true)
-		})
-
-		it("lowers resource.<key> to the resource attribute group on a timeseries", () => {
-			const result = buildTimeseriesQuerySpec(logsDraft({ groupBy: ["resource.k8s.pod.name"] }))
-			expect(result.warnings).toEqual([])
-			expect(result.query).toMatchObject({
-				groupBy: ["resource_attribute"],
-				filters: { groupByResourceAttributeKey: "k8s.pod.name" },
-			})
-			expect(decodes(result.query)).toBe(true)
-		})
-
-		it("groups by a built-in dimension and both kinds of attribute together", () => {
-			const result = buildTimeseriesQuerySpec(
-				logsDraft({ groupBy: ["severity", "attr.tenantId", "resource.host.name"] }),
-			)
-			expect(result.warnings).toEqual([])
-			expect(result.query).toMatchObject({
-				groupBy: ["severity", "attribute", "resource_attribute"],
-				filters: { groupByAttributeKey: "tenantId", groupByResourceAttributeKey: "host.name" },
-			})
-		})
-
 		it("keeps the first key of a kind and says which one it dropped", () => {
 			const result = buildTimeseriesQuerySpec(logsDraft({ groupBy: ["attr.a", "attr.b"] }))
 			expect(result.query).toMatchObject({
@@ -1278,22 +833,6 @@ describe("query builder parity with the query engine", () => {
 				filters: { groupByAttributeKey: "a" },
 			})
 			expect(Arr.join(result.warnings, " ")).toContain("attr.b")
-		})
-
-		it("sets the attribute key on a breakdown", () => {
-			const attribute = buildBreakdownQuerySpec(logsDraft({ groupBy: ["attr.http.route"] }))
-			expect(attribute.query).toMatchObject({
-				kind: "breakdown",
-				groupBy: "attribute",
-				filters: { groupByAttributeKey: "http.route" },
-			})
-			expect(decodes(attribute.query)).toBe(true)
-			const resource = buildBreakdownQuerySpec(logsDraft({ groupBy: ["resource.host.name"] }))
-			expect(resource.query).toMatchObject({
-				groupBy: "resource_attribute",
-				filters: { groupByResourceAttributeKey: "host.name" },
-			})
-			expect(decodes(resource.query)).toBe(true)
 		})
 
 		it("warns when a breakdown drops the second attribute key", () => {

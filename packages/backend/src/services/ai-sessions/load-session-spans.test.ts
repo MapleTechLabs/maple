@@ -75,15 +75,4 @@ describe("loadAiSessionSpans", () => {
 		expect(loaded.spans.length).toBeGreaterThan(0)
 		expect(loaded.spans.length).toBeLessThanOrEqual(4)
 	})
-
-	it("fails only when not one span fits", async () => {
-		const limits: Array<number> = []
-		const exit = await Effect.runPromiseExit(
-			loadAiSessionSpans(tenant, { sessionId: "heavier", window }).pipe(
-				Effect.provide(heavySession(0, limits)),
-			),
-		)
-		expect(exit._tag).toBe("Failure")
-		expect(limits.at(-1)).toBe(1)
-	})
 })

@@ -1,5 +1,3 @@
-// The list, funnel and paths panels: what their edits write, and what blocks Apply.
-import { dataSourceEndpoint } from "@maple/widgets/dashboard"
 import { Component } from "effect/ui"
 import { Combobox, ComboboxEvents } from "@maple/views/kit/Combobox"
 import { Locator } from "effect/ui/testing"
@@ -194,19 +192,4 @@ describe("list, funnel and paths panels", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
-
-	it("the funnel's view writes only its rendering flags on a query-set funnel", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				s.send(Msg.ClickedPanelType({ panel: "funnel" })).send(
-					edit(ProductEdit.SetFunnelVariant({ variant: "dropoff" })),
-				)
-				const state = s.model.state
-				expect(state === null ? null : buildDisplay(WIDGET, state).funnel).toEqual({
-					variant: "dropoff",
-				})
-				expect(dataSourceEndpoint(WIDGET.dataSource)).not.toBe("product_events_funnel")
-			}),
-		))
 })

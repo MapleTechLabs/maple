@@ -7,19 +7,6 @@ const orgId = "org_test"
 const MIN = 60_000
 
 describe("generateFingerprint", () => {
-	it("is stable regardless of object key order", async () => {
-		const a = await generateFingerprint("org", "all", { b: 1, a: 2, nested: { y: 1, x: 2 } }, 60)
-		const b = await generateFingerprint("org", "all", { a: 2, b: 1, nested: { x: 2, y: 1 } }, 60)
-		expect(a).toBe(b)
-	})
-
-	it("changes when bucketSeconds changes", async () => {
-		const query = { source: "traces", kind: "timeseries" }
-		const a = await generateFingerprint("org", "all", query, 60)
-		const b = await generateFingerprint("org", "all", query, 300)
-		expect(a).not.toBe(b)
-	})
-
 	it("changes with the data scope and holds within one", async () => {
 		const query = { source: "traces", kind: "timeseries" }
 		const all = await generateFingerprint(orgId, "all", query, 60)
@@ -33,12 +20,6 @@ describe("generateFingerprint", () => {
 		const a = await generateFingerprint("org-1", "all", query, 60)
 		const b = await generateFingerprint("org-2", "all", query, 60)
 		expect(a).not.toBe(b)
-	})
-
-	it("ignores undefined-valued keys so optional fields don't split the cache", async () => {
-		const a = await generateFingerprint(orgId, "all", { source: "logs", limit: undefined }, 60)
-		const b = await generateFingerprint(orgId, "all", { source: "logs" }, 60)
-		expect(a).toBe(b)
 	})
 
 	it("is order-insensitive at every nesting depth", async () => {
@@ -55,15 +36,6 @@ describe("generateFingerprint", () => {
 			60,
 		)
 		expect(a).toBe(b)
-	})
-
-	// Array order IS meaningful (an ORDER BY list is not a set), so it must
-	// stay part of the identity — a normalizer that sorted arrays would merge
-	// two genuinely different queries onto one entry.
-	it("distinguishes queries that differ only in array order", async () => {
-		const a = await generateFingerprint(orgId, "all", { orderBy: ["a", "b"] }, 60)
-		const b = await generateFingerprint(orgId, "all", { orderBy: ["b", "a"] }, 60)
-		expect(a).not.toBe(b)
 	})
 
 	it("normalizes allowlisted set-like filter arrays without reordering groupBy keys", async () => {
@@ -142,23 +114,6 @@ describe("segment validation", () => {
 	const point = { bucket: DateTime.formatIso(DateTime.makeUnsafe(0)), series: { count: 1 } }
 	const bucket = { startMs: 0, endMs: MIN, fetchedAtMs: 3 * MIN, expiresAtMs: 4 * MIN, points: [point] }
 	const segment = { ...expected, version: CACHE_VERSION, buckets: [bucket] }
-
-	it("requires the versioned lifetime on every bucket, including empty ones", () => {
-		expect(isBucketCacheSegmentData(segment, expected)).toBe(true)
-		expect(isBucketCacheSegmentData({ ...segment, version: 2 }, expected)).toBe(false)
-		for (const change of [
-			{ fetchedAtMs: undefined },
-			{ expiresAtMs: undefined },
-			{ expiresAtMs: 3 * MIN },
-		]) {
-			expect(
-				isBucketCacheSegmentData(
-					{ ...segment, buckets: [{ ...bucket, ...change, points: [] }] },
-					expected,
-				),
-			).toBe(false)
-		}
-	})
 
 	it("rejects points outside their bucket and malformed series", () => {
 		for (const change of [

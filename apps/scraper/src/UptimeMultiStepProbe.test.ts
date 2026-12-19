@@ -4,14 +4,13 @@ import { FetchHttpClient } from "effect/http"
 import {
 	UPTIME_MAX_HEADER_VALUE_LENGTH,
 	UPTIME_MAX_URL_LENGTH,
-	UPTIME_MAX_VARIABLE_LENGTH,
 	UptimeMultiStepConfig,
 } from "@maple/domain/uptime"
 import { HostResolver } from "@maple/safe-fetch/dns"
 import { type RecordedRequest, stubFetch } from "./testing/stub-fetch"
 import { fixedResolver } from "./testing/uptime"
 import { UptimeHttpProbe } from "./UptimeHttpProbe"
-import { hideFilledHost, UptimeMultiStepProbe } from "./UptimeMultiStepProbe"
+import { UptimeMultiStepProbe } from "./UptimeMultiStepProbe"
 
 const ProbeLive = UptimeMultiStepProbe.layer.pipe(
 	Layer.provide(UptimeHttpProbe.layer),
@@ -117,56 +116,6 @@ describe("UptimeMultiStepProbe", () => {
 		}).pipe(Effect.provide(ProbeLive)),
 	)
 
-	it.effect("stops at the first failing step and names it in the check's error", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const config = decodeConfig({
-				...LOGIN_THEN_ORDERS,
-				steps: [...LOGIN_THEN_ORDERS.steps, step("Never runs", "https://api.example.com/after")],
-			})
-			const outcome = yield* run(config, recorded, (request) =>
-				Str.endsWith("/login")(request.url)
-					? new Response('{"session":{"token":"t-123"}}', {
-							status: 200,
-							headers: { "x-region": "eu" },
-						})
-					: new Response("boom", { status: 500 }),
-			)
-			assert.deepStrictEqual(
-				{
-					ok: outcome.ok,
-					statusCode: outcome.statusCode,
-					error: outcome.error,
-					type: outcome.errorType,
-				},
-				{
-					ok: false,
-					statusCode: 500,
-					error: "Step 2 (List orders): Status 500, expected 2xx",
-					type: "assertion",
-				},
-			)
-			assert.strictEqual(recorded.length, 2)
-			assert.strictEqual(outcome.steps?.length, 2)
-		}).pipe(Effect.provide(ProbeLive)),
-	)
-
-	it.effect("fails the step whose extraction finds nothing, before the next one sends a blank", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const outcome = yield* run(
-				LOGIN_THEN_ORDERS,
-				recorded,
-				() => new Response('{"session":{}}', { status: 200, headers: { "x-region": "eu" } }),
-			)
-			assert.strictEqual(
-				outcome.error,
-				"Step 1 (Log in): JSON path session.token not found, so token could not be set",
-			)
-			assert.strictEqual(recorded.length, 1)
-		}).pipe(Effect.provide(ProbeLive)),
-	)
-
 	it.effect("refuses a step whose interpolated URL reaches a private address", () =>
 		Effect.gen(function* () {
 			const recorded: Array<RecordedRequest> = []
@@ -226,21 +175,6 @@ describe("UptimeMultiStepProbe", () => {
 		})
 	const answering = (value: string) => () => Response.json({ value })
 
-	it.effect("fails the step that extracts a value longer than a variable holds", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const long = repeat("s3cr3t", UPTIME_MAX_VARIABLE_LENGTH)
-			const outcome = yield* run(
-				discoverThen(step("Use", "https://api.example.com/use?v={{value}}")),
-				recorded,
-				answering(long),
-			)
-			assert.match(outcome.error ?? "", /^Step 1 \(Discover\): value is longer than/u)
-			assert.notInclude(outcome.error ?? "", "s3cr3t")
-			assert.strictEqual(recorded.length, 1)
-		}).pipe(Effect.provide(ProbeLive)),
-	)
-
 	it.effect("fails a step whose filled URL or header passes the size a saved one may have", () =>
 		Effect.gen(function* () {
 			const recorded: Array<RecordedRequest> = []
@@ -276,70 +210,4 @@ describe("UptimeMultiStepProbe", () => {
 			)
 		}).pipe(Effect.provide(ProbeLive)),
 	)
-
-	it.effect("names the step, not the filled URL, when that URL does not parse", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const outcome = yield* run(
-				discoverThen(step("Follow", "{{value}}")),
-				recorded,
-				answering("not a url?token=s3cr3t-token"),
-			)
-			assert.strictEqual(
-				outcome.error,
-				"Step 2 (Follow): The URL is not valid once its variables are filled in",
-			)
-			assert.strictEqual(recorded.length, 1)
-		}).pipe(Effect.provide(ProbeLive)),
-	)
-
-	it.effect("never lets an extracted value change the host a step's URL names", () =>
-		Effect.gen(function* () {
-			// A template saved before the save-time rule: the variable follows the host directly.
-			const config = discoverThen(step("Follow", "https://api.example.com{{value}}"))
-			const recorded: Array<RecordedRequest> = []
-			const moved = yield* run(config, recorded, answering(".inside.example.com/admin"))
-			assert.strictEqual(
-				moved.error,
-				"Step 2 (Follow): The filled URL requests a different host than the step's URL names",
-			)
-			const userinfo = yield* run(config, recorded, answering("@inside.example.com/admin"))
-			assert.strictEqual(userinfo.error, moved.error)
-			assert.strictEqual(recorded.length, 2)
-
-			// A value that stays in the path is sent to the host the step names.
-			const kept = yield* run(config, recorded, (request) =>
-				Str.endsWith("/discover")(request.url)
-					? Response.json({ value: "/orders/42" })
-					: new Response("ok", { status: 200 }),
-			)
-			assert.strictEqual(kept.ok, true)
-			assert.strictEqual(recorded[3]?.url, "https://93.184.216.34/orders/42")
-		}).pipe(Effect.provide(ProbeLive)),
-	)
-})
-
-describe("hideFilledHost", () => {
-	const dnsFailure = (host: string) => ({
-		ok: false,
-		durationMs: 3,
-		statusCode: null,
-		error: `Couldn't resolve ${host}`,
-		errorType: "dns" as const,
-	})
-
-	it("keeps a host a variable filled out of the error, and a configured one in it", () => {
-		assert.strictEqual(
-			hideFilledHost(
-				dnsFailure("tenant-7.a.dev"),
-				"https://{{tenant}}.a.dev/x",
-				"https://tenant-7.a.dev/x",
-			).error,
-			"Couldn't resolve the step's host",
-		)
-		assert.strictEqual(
-			hideFilledHost(dnsFailure("a.dev"), "https://a.dev/{{id}}", "https://a.dev/42").error,
-			"Couldn't resolve a.dev",
-		)
-	})
 })

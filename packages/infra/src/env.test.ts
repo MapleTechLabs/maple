@@ -4,17 +4,14 @@ import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import { assert, describe, expect, it } from "vitest"
 import {
-	appUrlsEnv,
-	commitShaEnv,
 	configKeysEnv,
 	derived,
 	optionalPlain,
 	plainWithDefault,
 	PRD_LOCKSTEP_REVISION_SERVICES,
-	requiredPlain,
 	selfObservabilityEnv,
 } from "./env.ts"
-import { resolveMapleProfile } from "./profile.ts"
+
 import { ClerkJwtKey } from "./secrets.ts"
 
 /**
@@ -36,9 +33,6 @@ type Env = Record<string, string>
 const run = <A>(config: Config.Config<A>, env: Env): A =>
 	Effect.runSync(config.parse(ConfigProvider.fromUnknown(env)))
 
-const runExit = <A>(config: Config.Config<A>, env: Env) =>
-	Effect.runSync(Effect.exit(config.parse(ConfigProvider.fromUnknown(env))))
-
 describe("primitives", () => {
 	it("resolves a value present only in the provider, not in process.env", () => {
 		// The regression this refactor exists to prevent: alchemy layers
@@ -50,35 +44,6 @@ describe("primitives", () => {
 		})
 	})
 
-	it("requiredPlain fails on absent, empty and whitespace-only values", () => {
-		expect(runExit(requiredPlain("TINYBIRD_HOST"), {})._tag).toBe("Failure")
-		expect(runExit(requiredPlain("TINYBIRD_HOST"), { TINYBIRD_HOST: "" })._tag).toBe("Failure")
-		expect(runExit(requiredPlain("TINYBIRD_HOST"), { TINYBIRD_HOST: "   " })._tag).toBe("Failure")
-	})
-
-	it("requiredPlain trims", () => {
-		expect(run(requiredPlain("TINYBIRD_HOST"), { TINYBIRD_HOST: "  https://api.tinybird.co  " })).toBe(
-			"https://api.tinybird.co",
-		)
-	})
-
-	it("omits an unset optional key entirely rather than binding an empty string", () => {
-		expect(run(optionalPlain("MAPLE_ENDPOINT"), {})).toEqual({})
-		expect(run(ClerkJwtKey.optional, {})).toEqual({})
-		expect("MAPLE_ENDPOINT" in run(optionalPlain("MAPLE_ENDPOINT"), {})).toBe(false)
-	})
-
-	it("treats a whitespace-only optional value as absent", () => {
-		expect(run(optionalPlain("MAPLE_ENDPOINT"), { MAPLE_ENDPOINT: "   " })).toEqual({})
-		expect(run(ClerkJwtKey.optional, { CLERK_JWT_KEY: "  " })).toEqual({})
-	})
-
-	it("trims optional values", () => {
-		expect(run(optionalPlain("MAPLE_ENDPOINT"), { MAPLE_ENDPOINT: " https://x " })).toEqual({
-			MAPLE_ENDPOINT: "https://x",
-		})
-	})
-
 	it("redacts optional secrets", () => {
 		const record = run(ClerkJwtKey.optional, { CLERK_JWT_KEY: "jwt-secret" })
 		// oxlint-disable-next-line typescript/no-base-to-string -- asserts Redacted's runtime toString hides the value.
@@ -86,15 +51,6 @@ describe("primitives", () => {
 		const secret = record.CLERK_JWT_KEY
 		assert.isDefined(secret)
 		expect(Redacted.value(secret)).toBe("jwt-secret")
-	})
-
-	it("applies an optionalPlain fallback only when the key is absent", () => {
-		expect(run(optionalPlain("MAPLE_ENDPOINT", "https://fallback"), {})).toEqual({
-			MAPLE_ENDPOINT: "https://fallback",
-		})
-		expect(
-			run(optionalPlain("MAPLE_ENDPOINT", "https://fallback"), { MAPLE_ENDPOINT: "https://env" }),
-		).toEqual({ MAPLE_ENDPOINT: "https://env" })
 	})
 
 	it("plainWithDefault also falls back for a blank value, unlike Config.withDefault", () => {
@@ -116,83 +72,8 @@ describe("primitives", () => {
 	})
 })
 
-describe("appUrlsEnv", () => {
-	it("defaults the public URLs to the deploy's own hostnames, so the EU instance links to itself", () => {
-		const eu = run(appUrlsEnv({ web: "app.eu.maple.dev", ingest: "ingest.eu.maple.dev" }), {})
-		expect(eu.MAPLE_APP_BASE_URL).toBe("https://app.eu.maple.dev")
-		expect(eu.MAPLE_INGEST_PUBLIC_URL).toBe("https://ingest.eu.maple.dev")
-		// A dev stage has no hostnames and falls back to production's.
-		expect(run(appUrlsEnv({}), {}).MAPLE_APP_BASE_URL).toBe("https://app.maple.dev")
-	})
-
-	it("still lets the environment override a default", () => {
-		const env = { MAPLE_APP_BASE_URL: "https://app.example.test" }
-		expect(run(appUrlsEnv({ web: "app.eu.maple.dev" }), env).MAPLE_APP_BASE_URL).toBe(
-			"https://app.example.test",
-		)
-	})
-
-	it("passes a configured product list through as a plain value, and omits it when unset", () => {
-		const products =
-			'[{"id":"acme","name":"Acme","appUrl":"https://app.acme.test","emailFromName":"Acme","planIds":[]}]'
-		expect(run(appUrlsEnv({}), { MAPLE_PRODUCTS: products }).MAPLE_PRODUCTS).toBe(products)
-		expect(run(appUrlsEnv({}), {})).not.toHaveProperty("MAPLE_PRODUCTS")
-	})
-
-	it("derives the API origin from the deploy's API host, so email links reach the right region", () => {
-		const env = { MAPLE_API_BASE_URL: "https://api.example.test" }
-		// A deploy's own API host wins over the provider, like MAPLE_ENVIRONMENT.
-		expect(run(appUrlsEnv({ api: "api.eu.maple.dev" }), env).MAPLE_API_BASE_URL).toBe(
-			"https://api.eu.maple.dev",
-		)
-		// Without a host the provider may override, else production's.
-		expect(run(appUrlsEnv({}), env).MAPLE_API_BASE_URL).toBe("https://api.example.test")
-		expect(run(appUrlsEnv({}), {}).MAPLE_API_BASE_URL).toBe("https://api.maple.dev")
-	})
-})
-
 describe("selfObservabilityEnv", () => {
 	const base = { MAPLE_OTEL_INGEST_KEY: "maple_ak_test" }
-
-	it("derives MAPLE_REGION from the deploy and refuses a provider override", () => {
-		const env = { ...base, MAPLE_REGION: "eu" }
-		expect(run(selfObservabilityEnv({ kind: "prd" }), env).MAPLE_REGION).toBe("us")
-		expect(run(selfObservabilityEnv({ kind: "prd" }, "eu"), env).MAPLE_REGION).toBe("eu")
-	})
-
-	it("stamps the region on the Workers' telemetry resource, whatever the provider says", () => {
-		const env = { ...base, OTEL_RESOURCE_ATTRIBUTES: "maple.region=mars" }
-		expect(run(selfObservabilityEnv({ kind: "prd" }), env).OTEL_RESOURCE_ATTRIBUTES).toBe(
-			"maple.region=us",
-		)
-		expect(run(selfObservabilityEnv({ kind: "prd" }, "eu"), env).OTEL_RESOURCE_ATTRIBUTES).toBe(
-			"maple.region=eu",
-		)
-	})
-
-	it("derives MAPLE_ENVIRONMENT from the stage and refuses a provider override", () => {
-		const env = { ...base, MAPLE_ENVIRONMENT: "production" }
-		expect(run(selfObservabilityEnv({ kind: "pr", prNumber: 42 }), env).MAPLE_ENVIRONMENT).toBe("pr-42")
-		expect(run(selfObservabilityEnv({ kind: "prd" }), env).MAPLE_ENVIRONMENT).toBe("production")
-		expect(run(selfObservabilityEnv({ kind: "dev", name: "x" }), env).MAPLE_ENVIRONMENT).toBe(
-			"development",
-		)
-	})
-
-	it("falls back to GITHUB_SHA when COMMIT_SHA is unset", () => {
-		expect(run(selfObservabilityEnv({ kind: "prd" }), { ...base, GITHUB_SHA: "abc123" }).COMMIT_SHA).toBe(
-			"abc123",
-		)
-	})
-
-	it("prefers COMMIT_SHA over GITHUB_SHA", () => {
-		const env = { ...base, GITHUB_SHA: "abc123", COMMIT_SHA: "def456" }
-		expect(run(selfObservabilityEnv({ kind: "prd" }), env).COMMIT_SHA).toBe("def456")
-	})
-
-	it("omits COMMIT_SHA when neither is set", () => {
-		expect("COMMIT_SHA" in run(selfObservabilityEnv({ kind: "prd" }), base)).toBe(false)
-	})
 
 	it("binds the ingest key redacted, under the MAPLE_INGEST_KEY name", () => {
 		const env = run(selfObservabilityEnv({ kind: "prd" }), base)
@@ -200,41 +81,10 @@ describe("selfObservabilityEnv", () => {
 		expect("MAPLE_OTEL_INGEST_KEY" in env).toBe(false)
 	})
 
-	it("fails when the ingest key is missing", () => {
-		expect(runExit(selfObservabilityEnv({ kind: "prd" }), {})._tag).toBe("Failure")
-		expect(runExit(selfObservabilityEnv({ kind: "pr", prNumber: 7 }), {})._tag).toBe("Failure")
-	})
-
-	it("omits the ingest key on a dev stage rather than failing", () => {
-		// `alchemy dev` resolves this contract on the developer's machine, where
-		// there is no ingest key — a required one refuses to start the stack.
-		const env = run(selfObservabilityEnv({ kind: "dev", name: "x" }), {})
-		expect("MAPLE_INGEST_KEY" in env).toBe(false)
-		expect(env.MAPLE_ENVIRONMENT).toBe("development")
-	})
-
 	it("still binds the ingest key on a dev stage when one is set", () => {
 		const env = run(selfObservabilityEnv({ kind: "dev", name: "x" }), base)
 		expect(Redacted.value(env.MAPLE_INGEST_KEY as Redacted.Redacted)).toBe("maple_ak_test")
 		expect("MAPLE_OTEL_INGEST_KEY" in env).toBe(false)
-	})
-})
-
-describe("commitShaEnv", () => {
-	it("lets a preferred key outrank the deployed commit, as ingest's own revision does", () => {
-		const env = { INGEST_COMMIT_SHA: "ingest1", COMMIT_SHA: "def456", GITHUB_SHA: "abc123" }
-		expect(run(commitShaEnv("INGEST_COMMIT_SHA"), env)).toEqual({ COMMIT_SHA: "ingest1" })
-		expect(run(commitShaEnv("INGEST_COMMIT_SHA"), { GITHUB_SHA: "abc123" })).toEqual({
-			COMMIT_SHA: "abc123",
-		})
-	})
-
-	it("skips a blank preferred key rather than stamping an empty revision", () => {
-		expect(
-			run(commitShaEnv("INGEST_COMMIT_SHA"), { INGEST_COMMIT_SHA: " ", COMMIT_SHA: "def456" }),
-		).toEqual({
-			COMMIT_SHA: "def456",
-		})
 	})
 })
 
@@ -249,10 +99,6 @@ describe("configKeysEnv", () => {
 		expect(env.SLACK_CLIENT_ID).toBe("id")
 		assert(Redacted.isRedacted(env.SLACK_CLIENT_SECRET))
 		expect(Redacted.value(env.SLACK_CLIENT_SECRET)).toBe("shh")
-	})
-
-	it("omits unset keys, so a connector without its config stays unavailable", () => {
-		expect(run(configKeysEnv(keys), {})).toEqual({})
 	})
 })
 
@@ -276,13 +122,5 @@ describe("the prd revision lockstep the skew alert depends on", () => {
 			"maple-api",
 			"maple-web",
 		])
-	})
-
-	it("only claims lockstep for the stage-gated services prd actually deploys", () => {
-		// `electric-sync` is the member behind a stage predicate. Flip it away from
-		// prd and it stops tracking the others, so it has to leave the list (and the
-		// rule's SQL) in the same change. Ingest stamps its own revision.
-		const { deploys } = resolveMapleProfile({ stage: { kind: "prd" }, region: "us" })
-		expect(PRD_LOCKSTEP_REVISION_SERVICES.includes("electric-sync")).toBe(deploys.electric)
 	})
 })

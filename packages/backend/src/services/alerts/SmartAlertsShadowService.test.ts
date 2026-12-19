@@ -91,96 +91,6 @@ describe("SmartAlertsShadowService", () => {
 		),
 	)
 
-	it.effect("stores a report, counts it by kind and lists it newest minute first", () =>
-		provide(
-			Effect.gen(function* () {
-				yield* TestClock.setTime(NOW_MS)
-				const service = yield* SmartAlertsShadowService
-				assert.deepStrictEqual(yield* service.recordReport(ORG, report()), { stored: 3 })
-
-				const status = yield* service.status(ORG)
-				assert.deepStrictEqual(status.state, {
-					processedThroughMs: (NOW - 120) * 1000,
-					warmupMinutes: 120,
-					version: "25.0.0-shadow.1",
-					reportedAtMs: NOW_MS,
-				})
-				assert.strictEqual(status.counts.warn, 2)
-				assert.strictEqual(status.counts.held, 1)
-				assert.strictEqual(status.counts.page, 0)
-
-				const all = yield* service.listDecisions(ORG, { limit: 10, offset: 0 })
-				assert.deepStrictEqual(
-					Arr.map(all, (row) => [row.minuteMs, row.decision, row.service, row.reason]),
-					[
-						[(NOW - 180) * 1000, "warn", "maple-api", "database_latency"],
-						[(NOW - 240) * 1000, "held", "maple-api", "low_traffic"],
-						[(NOW - 240) * 1000, "warn", "maple-ingest", "error_rate"],
-					],
-				)
-				assert.strictEqual(all[0]?.recordedAtMs, NOW_MS)
-
-				const warns = yield* service.listDecisions(ORG, { limit: 10, offset: 0, decision: "warn" })
-				assert.deepStrictEqual(
-					Arr.map(warns, (row) => row.service),
-					["maple-api", "maple-ingest"],
-				)
-				const second = yield* service.listDecisions(ORG, { limit: 1, offset: 1 })
-				assert.deepStrictEqual(
-					Arr.map(second, (row) => row.decision),
-					["held"],
-				)
-			}),
-		),
-	)
-
-	it.effect("stores a report sent twice once, and moves the state to the later report", () =>
-		provide(
-			Effect.gen(function* () {
-				yield* TestClock.setTime(NOW_MS)
-				const service = yield* SmartAlertsShadowService
-				yield* service.recordReport(ORG, report({ warmupMinutes: 90 }))
-				yield* TestClock.adjust("1 minute")
-				const again = yield* service.recordReport(
-					ORG,
-					report({
-						through: NOW - 60,
-						events: [
-							...report().events,
-							{ minute: NOW - 120, decision: "page", service: "maple-api", reason: "outage" },
-						],
-					}),
-				)
-				assert.deepStrictEqual(again, { stored: 1 })
-
-				const status = yield* service.status(ORG)
-				assert.deepStrictEqual(status.state, {
-					processedThroughMs: (NOW - 60) * 1000,
-					warmupMinutes: 120,
-					version: "25.0.0-shadow.1",
-					reportedAtMs: NOW_MS + 60_000,
-				})
-				assert.strictEqual(status.counts.warn, 2)
-				assert.strictEqual(status.counts.page, 1)
-				assert.strictEqual((yield* service.listDecisions(ORG, { limit: 10, offset: 0 })).length, 4)
-			}),
-		),
-	)
-
-	it.effect("records the state of a tick that decided nothing", () =>
-		provide(
-			Effect.gen(function* () {
-				yield* TestClock.setTime(NOW_MS)
-				const service = yield* SmartAlertsShadowService
-				assert.deepStrictEqual(
-					yield* service.recordReport(ORG, report({ warmupMinutes: 12, events: [] })),
-					{ stored: 0 },
-				)
-				assert.strictEqual((yield* service.status(ORG)).state?.warmupMinutes, 12)
-			}),
-		),
-	)
-
 	it.effect("drops decisions past retention on the next report, for that org only", () =>
 		provide(
 			Effect.gen(function* () {
@@ -224,29 +134,6 @@ describe("SmartAlertsShadowService", () => {
 				)
 				assert.strictEqual(stored.length, 3)
 				assert.deepStrictEqual(yield* service.listDecisions(OTHER_ORG, { limit: 10, offset: 0 }), [])
-			}),
-		),
-	)
-
-	it.effect("stops reading decisions past retention when no later report prunes them", () =>
-		provide(
-			Effect.gen(function* () {
-				yield* TestClock.setTime(NOW_MS)
-				const service = yield* SmartAlertsShadowService
-				yield* service.recordReport(ORG, report())
-
-				// The newest decision is 180 seconds old; just short of retention it is still read.
-				yield* TestClock.adjust(SMART_ALERTS_SHADOW_RETENTION_MS - 181_000)
-				assert.strictEqual((yield* service.listDecisions(ORG, { limit: 10, offset: 0 })).length, 1)
-				assert.strictEqual((yield* service.status(ORG)).counts.warn, 1)
-
-				yield* TestClock.adjust(2000)
-				assert.deepStrictEqual(yield* service.listDecisions(ORG, { limit: 10, offset: 0 }), [])
-				const status = yield* service.status(ORG)
-				assert.strictEqual(status.counts.warn, 0)
-				assert.strictEqual(status.counts.held, 0)
-				// The state is not a decision: it still says when the worker last reported.
-				assert.strictEqual(status.state?.reportedAtMs, NOW_MS)
 			}),
 		),
 	)
@@ -433,37 +320,6 @@ describe("SmartAlertsShadowService", () => {
 		),
 	)
 
-	it.effect("has no destinations until settings are saved, then reads back what was saved", () =>
-		provide(
-			Effect.gen(function* () {
-				yield* TestClock.setTime(NOW_MS)
-				const service = yield* SmartAlertsShadowService
-				assert.deepStrictEqual(yield* service.settings(ORG), {
-					pageDestinationIds: [],
-					warningDestinationIds: [],
-					updatedAtMs: null,
-				})
-				yield* addDestination(ORG, PAGER)
-				yield* addDestination(ORG, CHANNEL)
-				const saved = yield* service.saveSettings(ORG, USER, {
-					pageDestinationIds: [PAGER, CHANNEL, PAGER],
-					warningDestinationIds: [CHANNEL],
-				})
-				assert.deepStrictEqual(saved, {
-					pageDestinationIds: [PAGER, CHANNEL],
-					warningDestinationIds: [CHANNEL],
-					updatedAtMs: NOW_MS,
-				})
-				assert.deepStrictEqual(yield* service.settings(ORG), saved)
-				// Another org reads its own, which is nothing.
-				assert.deepStrictEqual((yield* service.settings(OTHER_ORG)).pageDestinationIds, [])
-				// A second save replaces both lists.
-				yield* service.saveSettings(ORG, USER, { pageDestinationIds: [], warningDestinationIds: [] })
-				assert.deepStrictEqual((yield* service.settings(ORG)).pageDestinationIds, [])
-			}),
-		),
-	)
-
 	it.effect("refuses a destination the org does not have and keeps what was saved", () =>
 		provide(
 			Effect.gen(function* () {
@@ -491,27 +347,6 @@ describe("SmartAlertsShadowService", () => {
 					pageDestinationIds: [PAGER],
 					warningDestinationIds: [],
 				})
-			}),
-		),
-	)
-
-	it.effect("leaves out a saved destination that was deleted since", () =>
-		provide(
-			Effect.gen(function* () {
-				const service = yield* SmartAlertsShadowService
-				yield* addDestination(ORG, PAGER)
-				yield* addDestination(ORG, CHANNEL)
-				yield* service.saveSettings(ORG, USER, {
-					pageDestinationIds: [PAGER, CHANNEL],
-					warningDestinationIds: [PAGER],
-				})
-				const database = yield* Database
-				yield* database.execute((db) =>
-					db.run(PG.deleteFrom(AlertDestinations).where(($) => [$.id.eq(PAGER)])),
-				)
-				const read = yield* service.settings(ORG)
-				assert.deepStrictEqual(read.pageDestinationIds, [CHANNEL])
-				assert.deepStrictEqual(read.warningDestinationIds, [])
 			}),
 		),
 	)

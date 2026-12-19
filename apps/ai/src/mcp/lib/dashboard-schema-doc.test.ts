@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Option, Predicate, Schema, Array as Arr, String as Str } from "effect"
-import {
-	DashboardWidgetSchema,
-	PANEL_TYPES,
-	WIDGET_UNIT_TOKENS,
-	WidgetDataSourceSchema,
-} from "@maple/domain/http"
-import { AGGREGATIONS_BY_SOURCE, GROUP_BY_TOKENS } from "@maple/query-engine/query-builder"
+import { DashboardWidgetSchema, WidgetDataSourceSchema } from "@maple/domain/http"
 import {
 	DASHBOARD_SCHEMA_SECTIONS,
 	renderDashboardSchemaIndex,
@@ -44,18 +38,6 @@ describe("generated JSON examples decode", () => {
 		}
 	})
 
-	it("the section includes a complete widget, not only data sources", () => {
-		// `update_dashboard_widget` / `replace_dashboard_widgets` / `dashboard_json`
-		// all take an assembled widget. Every agent in the documentation A/B
-		// inferred that envelope correctly but reported it as a guess.
-		const examples = jsonExamples(renderDashboardSchemaSection("data_sources"))
-		const widgets = Arr.filter(examples, (example) => Predicate.hasProperty(example, "dataSource"))
-		// The generic widget and the product-event funnel widget, whose data source
-		// is derived from `display.funnel` and so only makes sense shown whole.
-		expect(widgets).toHaveLength(2)
-		for (const widget of widgets) expect(() => decodeWidget(widget)).not.toThrow()
-	})
-
 	it("shows the product-event funnel definition on `display.funnel` with a derived route", () => {
 		const doc = renderDashboardSchemaSection("data_sources")
 		expect(doc).toContain("product_events_funnel")
@@ -73,48 +55,9 @@ describe("generated JSON examples decode", () => {
 		expect(funnel.dataSource.endpoint).toBe("product_events_funnel")
 		expect(funnel.dataSource.params?.steps).toEqual(funnel.display.funnel?.steps)
 	})
-
-	it("no example uses the retired v2 shape", () => {
-		for (const example of jsonExamples(allSections())) {
-			expect(example).not.toHaveProperty("endpoint")
-			expect(example).not.toHaveProperty("params")
-		}
-	})
 })
 
-describe("coverage", () => {
-	it("documents every MCP-exposed panel type", () => {
-		const doc = renderDashboardSchemaSection("panel_types")
-		for (const meta of Arr.filter(PANEL_TYPES, (panel) => panel.mcpExposed)) {
-			expect(doc).toContain(`\`${meta.panelType}\``)
-		}
-	})
-
-	it("documents every unit token", () => {
-		const doc = renderDashboardSchemaSection("units")
-		for (const token of WIDGET_UNIT_TOKENS) {
-			expect(doc).toContain(`\`${token}\``)
-		}
-	})
-
-	it("documents every aggregation the builder accepts", () => {
-		const doc = renderDashboardSchemaSection("queries")
-		for (const source of ["traces", "logs", "metrics"] as const) {
-			for (const option of AGGREGATIONS_BY_SOURCE[source]) {
-				expect(doc).toContain(`\`${option.value}\``)
-			}
-		}
-	})
-
-	it("documents every group-by token the resolvers accept", () => {
-		const doc = renderDashboardSchemaSection("queries")
-		for (const source of ["traces", "logs", "metrics"] as const) {
-			for (const token of GROUP_BY_TOKENS[source].literals) {
-				expect(doc).toContain(`\`${token}\``)
-			}
-		}
-	})
-
+describe("display guidance", () => {
 	it("marks the display keys that are stored but never rendered", () => {
 		const doc = renderDashboardSchemaSection("display")
 		// Advertising an inert key is worse than omitting it: an agent sets

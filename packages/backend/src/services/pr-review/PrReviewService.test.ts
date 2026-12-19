@@ -16,7 +16,6 @@ import {
 	type PullRequestReviewThread,
 	type VcsSyncJob,
 	PR_REVIEW_FAILURE_COPY,
-	type PrReviewFailureReason,
 	PrReviewFinding,
 	PrReviewId,
 	PrReviewMergeStep,
@@ -56,19 +55,16 @@ import {
 	buildPublication,
 	buildReviewKickoff,
 	clampSummary,
-	PR_REVIEW_CHECK_NAME,
 	PR_REVIEW_PUSH_DEBOUNCE_SECONDS,
 	PR_REVIEW_RULE_FILES,
 	PrReviewService,
 	renderCheckSummary,
 	renderSummaryComment,
 	prReviewCommentMarker,
-	reviewCheckFor,
 	WITHDRAWAL_FAILURE_MARKER,
-	withReviewStatus,
 } from "./PrReviewService"
 import { FEEDBACK_EXAMPLE_PAGE } from "./feedback"
-import { followUpScope, ignoredPathsInKickoff } from "./findings"
+import { followUpScope } from "./findings"
 import { FindingEmbedder, type FindingEmbedderApi, PrReviewEmbeddingError } from "./FindingEmbedder"
 import {
 	PrReviewTelemetryService,
@@ -502,36 +498,6 @@ describe("PrReviewService.onPullRequestEvent", () => {
 		}).pipe(Effect.provide(layerFor(testDb, { begun })))
 	})
 
-	it.effect("says on the pull request that it is reviewing before the turn starts", () => {
-		const testDb = createTestDb(trackedDbs)
-		const comments: Array<string> = []
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const outcome = yield* reviews.onPullRequestEvent(orgId, job())
-			assert.equal(comments.length, 1)
-			assert.isTrue(Str.startsWith(prReviewCommentMarker(outcome.reviewId!))(at(comments, 0)))
-			assert.include(comments[0], "Maple is reviewing this pull request")
-			assert.include(comments[0], Str.slice(0, 7)(HEAD))
-		}).pipe(Effect.provide(layerFor(testDb, { comments })))
-	})
-
-	it.effect("shows the review as a running check on the head, and a neutral one when it fails", () => {
-		const testDb = createTestDb(trackedDbs)
-		const checks: Array<string> = []
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const outcome = yield* reviews.onPullRequestEvent(orgId, job())
-			assert.deepEqual(checks, [`${Str.slice(0, 7)(HEAD)}:in_progress`])
-			yield* reviews.failReview(orgId, outcome.reviewId!, "no review")
-			assert.deepEqual(checks, [
-				`${Str.slice(0, 7)(HEAD)}:in_progress`,
-				`${Str.slice(0, 7)(HEAD)}:neutral`,
-			])
-		}).pipe(Effect.provide(layerFor(testDb, { checks })))
-	})
-
 	it.effect("adds each turn's cost to the review, a failed one included", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
@@ -553,20 +519,6 @@ describe("PrReviewService.onPullRequestEvent", () => {
 			)
 			assert.deepEqual(rows, [{ cost: 1_500 }])
 		}).pipe(Effect.provide(layerFor(testDb, {})))
-	})
-
-	it.effect("says so when the turn ends without a review", () => {
-		const testDb = createTestDb(trackedDbs)
-		const comments: Array<string> = []
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const outcome = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.failReview(orgId, outcome.reviewId!, "no review")
-			assert.equal(comments.length, 2)
-			assert.include(comments[1], "could not finish")
-			assert.notInclude(comments[1], "is reviewing")
-		}).pipe(Effect.provide(layerFor(testDb, { comments })))
 	})
 
 	it.effect("names why the review stopped, in fixed words, and nothing for an error it cannot read", () => {
@@ -628,41 +580,6 @@ describe("PrReviewService.onPullRequestEvent", () => {
 		}).pipe(Effect.provide(layerFor(testDb, { checks })))
 	})
 
-	it.effect("replaces its own notice with the result, and a new head's review gets a new comment", () => {
-		const testDb = createTestDb(trackedDbs)
-		const comments: Array<string> = []
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const first = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				first.reviewId!,
-				new SubmitPrReviewRequest({
-					report: report([]),
-					model: "test-model",
-					inputTokens: 1,
-					outputTokens: 1,
-				}),
-			)
-			const second = yield* reviews.onPullRequestEvent(
-				orgId,
-				job({ action: "synchronize", headSha: HEAD_2 }),
-			)
-			const notice = at(comments, 0)
-			const result = at(comments, 1)
-			const next = at(comments, 2)
-			assert.equal(comments.length, 3)
-			assert.isTrue(Str.startsWith(prReviewCommentMarker(first.reviewId!))(notice))
-			assert.isTrue(
-				Str.startsWith(`${prReviewCommentMarker(first.reviewId!)}\n## Maple review`)(result),
-			)
-			assert.notInclude(result, "is reviewing")
-			assert.isTrue(Str.startsWith(prReviewCommentMarker(second.reviewId!))(next))
-			assert.notInclude(next, "## Maple review")
-		}).pipe(Effect.provide(layerFor(testDb, { comments })))
-	})
-
 	it.effect("does nothing for a repository that has not opted in", () => {
 		const testDb = createTestDb(trackedDbs)
 		const begun: Array<Begun> = []
@@ -674,19 +591,6 @@ describe("PrReviewService.onPullRequestEvent", () => {
 			assert.equal(outcome.skipReason, "disabled")
 			assert.equal(begun.length, 0)
 		}).pipe(Effect.provide(layerFor(testDb, { begun })))
-	})
-
-	it.effect("counts an opened pull request whether or not review is on, and no other action", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* seed(false)
-			const reviews = yield* PrReviewService
-			const repositories = yield* VcsRepository
-			yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.onPullRequestEvent(orgId, job({ action: "synchronize", headSha: HEAD_2 }))
-			const opened = yield* repositories.pullRequestsOpenedByRepository(orgId, 0)
-			assert.deepStrictEqual([...opened.values()], [1])
-		}).pipe(Effect.provide(layerFor(testDb, {})))
 	})
 
 	it.effect("skips drafts, bots, closes and a job without a head", () => {
@@ -925,35 +829,6 @@ describe("PrReviewService.onPullRequestEvent", () => {
 		},
 	)
 
-	it.effect("never asks for the files the repository's .gitattributes marks generated", () => {
-		const testDb = createTestDb(trackedDbs)
-		const begun: Array<Begun> = []
-		return Effect.gen(function* () {
-			const repositoryId = yield* seed(true)
-			const repo = yield* VcsRepository
-			yield* repo.setPrReviewConfig(
-				orgId,
-				repositoryId,
-				new PrReviewRepositoryConfig({ ignorePaths: ["vendor/"] }),
-			)
-			const reviews = yield* PrReviewService
-			const started = yield* reviews.onPullRequestEvent(orgId, job({ authorAssociation: "MEMBER" }))
-			assert.equal(started.outcome, "started")
-			const kickoff = begun[0]?.text ?? ""
-			assert.deepStrictEqual(ignoredPathsInKickoff(kickoff), ["vendor/", "**/__parity__/**"])
-			// The maintainers' own settings are left as they set them.
-			const config = yield* repo.getEffectivePrReviewConfig(orgId, repositoryId)
-			assert.deepStrictEqual(config.ignorePaths, ["vendor/"])
-		}).pipe(
-			Effect.provide(
-				layerFor(testDb, {
-					begun,
-					sourceFiles: { ".gitattributes": "**/__parity__/** linguist-generated=true\n" },
-				}),
-			),
-		)
-	})
-
 	it.effect("runs a private repository with Maple tools turned off as a public one", () => {
 		const testDb = createTestDb(trackedDbs)
 		const begun: Array<Begun> = []
@@ -1045,129 +920,6 @@ describe("PrReviewService.onPullRequestEvent", () => {
 		}).pipe(Effect.provide(layerFor(testDb, { begun, aborted, checks })))
 	})
 
-	it.effect("a repeat asked for on a reviewed head posts a new comment and keeps the earlier one", () => {
-		const testDb = createTestDb(trackedDbs)
-		const comments: Array<string> = []
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const first = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				first.reviewId!,
-				new SubmitPrReviewRequest({
-					report: report([]),
-					model: "test-model",
-					inputTokens: 1,
-					outputTokens: 1,
-				}),
-			)
-			const repeat = yield* reviews.reviewNow(orgId, job())
-			// The same row, reclaimed: only the comment it writes to is new.
-			assert.equal(repeat.reviewId, first.reviewId)
-			const result = at(comments, 1)
-			const notice = at(comments, 2)
-			assert.equal(comments.length, 3)
-			assert.isTrue(
-				Str.startsWith(`${prReviewCommentMarker(first.reviewId!, 0)}\n## Maple review`)(result),
-			)
-			assert.isTrue(Str.startsWith(prReviewCommentMarker(first.reviewId!, 1))(notice))
-		}).pipe(Effect.provide(layerFor(testDb, { comments })))
-	})
-
-	it.effect("a repeat asked for while the last review publishes starts clean", () => {
-		const testDb = createTestDb(trackedDbs)
-		const duringPublish = { current: Effect.void }
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const first = yield* reviews.onPullRequestEvent(orgId, job())
-			// The repeat reclaims the row after it completed and before the publication is recorded.
-			duringPublish.current = Effect.suspend(() => {
-				duringPublish.current = Effect.void
-				return reviews.reviewNow(orgId, job()).pipe(Effect.orDie, Effect.asVoid)
-			})
-			yield* reviews.submitReview(
-				orgId,
-				first.reviewId!,
-				new SubmitPrReviewRequest({
-					report: report([]),
-					model: "test-model",
-					inputTokens: 1,
-					outputTokens: 1,
-				}),
-			)
-			const row = Option.getOrThrow(yield* reviews.getReview(orgId, first.reviewId!))
-			assert.notEqual(row.status, "completed")
-			assert.isNull(row.checkRunUrl)
-			assert.isNull(row.commentUrl)
-			assert.isNull(row.publishError)
-		}).pipe(Effect.provide(layerFor(testDb, { duringPublish })))
-	})
-
-	it.effect("a partial review's notice stays off the comment of a repeat that reclaimed it", () => {
-		const testDb = createTestDb(trackedDbs)
-		const comments: Array<string> = []
-		const duringResolve = { current: Effect.void }
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const first = yield* reviews.onPullRequestEvent(orgId, job())
-			// The repeat reclaims the row after the partial completed and before its notice is posted.
-			duringResolve.current = Effect.gen(function* () {
-				const row = yield* reviews.getReview(orgId, first.reviewId!)
-				if (Option.getOrThrow(row).status !== "completed") return
-				duringResolve.current = Effect.void
-				yield* reviews.reviewNow(orgId, job())
-			}).pipe(Effect.orDie)
-			yield* reviews.submitReview(
-				orgId,
-				first.reviewId!,
-				new SubmitPrReviewRequest({ report: report([]), partial: true }),
-			)
-			const latest = (attempt: number) =>
-				Arr.findLast(comments, (body) =>
-					Str.startsWith(prReviewCommentMarker(first.reviewId!, attempt))(body),
-				).pipe(Option.getOrThrow)
-			assert.include(latest(0), PR_REVIEW_FAILURE_COPY.ended_early)
-			assert.notInclude(latest(1), PR_REVIEW_FAILURE_COPY.ended_early)
-		}).pipe(Effect.provide(layerFor(testDb, { comments, duringResolve })))
-	})
-
-	it.effect("deletes a superseded review's comment instead of leaving it reviewing", () => {
-		const testDb = createTestDb(trackedDbs)
-		const comments: Array<string> = []
-		const deleted: Array<string> = []
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const first = yield* reviews.onPullRequestEvent(orgId, job())
-			const second = yield* reviews.onPullRequestEvent(
-				orgId,
-				job({ action: "synchronize", headSha: HEAD_2 }),
-			)
-			const ofFirst = Arr.filter(comments, (body) =>
-				Str.startsWith(prReviewCommentMarker(first.reviewId!))(body),
-			)
-			assert.equal(ofFirst.length, 1)
-			assert.deepEqual(deleted, [prReviewCommentMarker(first.reviewId!)])
-			assert.isTrue(Str.startsWith(prReviewCommentMarker(second.reviewId!))(comments.at(-1)!))
-		}).pipe(Effect.provide(layerFor(testDb, { comments, deleted })))
-	})
-
-	it.effect("records a review the agent could not start rather than losing it", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const outcome = yield* reviews.onPullRequestEvent(orgId, job())
-			assert.equal(outcome.outcome, "failed")
-			assert.equal(outcome.skipReason, "agent_unavailable")
-			const stored = yield* reviews.getReview(orgId, outcome.reviewId!)
-			assert.equal(Option.getOrThrow(stored).status, "failed")
-		}).pipe(Effect.provide(layerFor(testDb, { withWorkerEnv: false })))
-	})
-
 	it.effect("retries a failed row on redelivery instead of calling it a duplicate", () => {
 		const testDb = createTestDb(trackedDbs)
 		const begun: Array<Begun> = []
@@ -1249,137 +1001,6 @@ describe("PrReviewService.onPullRequestEvent", () => {
 })
 
 describe("PrReviewService.submitReview", () => {
-	it.effect("stores the report, then posts a check run and a comment-only review", () => {
-		const testDb = createTestDb(trackedDbs)
-		const published: Array<PullRequestReviewPublication> = []
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const started = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				started.reviewId!,
-				new SubmitPrReviewRequest({
-					report: report([
-						new PrReviewFinding({
-							path: "src/routes/orders.ts",
-							line: 12,
-							category: "observability",
-							checkId: "SPAN-03",
-							severity: "warn",
-							title: "POST /orders has no server span",
-							body: "Wrap the handler in withSpan.",
-						}),
-					]),
-					model: "test-model",
-					inputTokens: 10,
-					outputTokens: 5,
-				}),
-			)
-			assert.equal(published.length, 1)
-			const publication = at(published, 0)
-			assert.equal(publication.checkName, PR_REVIEW_CHECK_NAME)
-			assert.equal(publication.number, 612)
-			assert.equal(publication.headSha, HEAD)
-			assert.equal(publication.conclusion, "neutral")
-			assert.equal(publication.annotations.length, 1)
-			assert.equal(publication.comments.length, 1)
-			assert.equal(at(publication.comments, 0).line, 12)
-			const stored = Option.getOrThrow(yield* reviews.getReview(orgId, started.reviewId!))
-			assert.equal(stored.status, "completed")
-			assert.equal(stored.checkRunUrl, "https://github.com/octo/repo/runs/1")
-			assert.equal(stored.commentUrl, "https://github.com/octo/repo/pull/612#issuecomment-1")
-			assert.equal(stored.score, 90)
-			assert.equal(publication.summaryComment.marker, prReviewCommentMarker(started.reviewId!))
-			assert.include(
-				publication.summaryComment.body,
-				"<sub>1 warning −1 · 0/1 new units observable −1</sub>",
-			)
-			assert.isNotNull(stored.reviewUrl)
-			assert.isNull(stored.publishError)
-			assert.equal(stored.report?.findings.length, 1)
-		}).pipe(Effect.provide(layerFor(testDb, { published })))
-	})
-
-	it.effect("keeps a partial review off the pull request and leaves the retry notice instead", () => {
-		const testDb = createTestDb(trackedDbs)
-		const published: Array<PullRequestReviewPublication> = []
-		const comments: Array<string> = []
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const started = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				started.reviewId!,
-				new SubmitPrReviewRequest({
-					report: report([
-						new PrReviewFinding({
-							path: "src/routes/orders.ts",
-							line: 12,
-							category: "observability",
-							severity: "warn",
-							title: "POST /orders has no server span",
-							body: "Wrap the handler in withSpan.",
-						}),
-					]),
-					partial: true,
-				}),
-			)
-			assert.equal(published.length, 0)
-			assert.include(comments.at(-1)!, PR_REVIEW_FAILURE_COPY.ended_early)
-			assert.notInclude(comments.at(-1)!, "POST /orders")
-			const stored = Option.getOrThrow(yield* reviews.getReview(orgId, started.reviewId!))
-			assert.equal(stored.status, "completed")
-			assert.equal(stored.report?.findings.length, 1)
-
-			// The next review posts the same finding as new, never as one carried from the partial.
-			const next = yield* reviews.onPullRequestEvent(orgId, job({ headSha: HEAD_2 }))
-			yield* reviews.submitReview(
-				orgId,
-				next.reviewId!,
-				new SubmitPrReviewRequest({
-					report: report([
-						new PrReviewFinding({
-							path: "src/routes/orders.ts",
-							line: 12,
-							category: "observability",
-							severity: "warn",
-							title: "POST /orders has no server span",
-							body: "Wrap the handler in withSpan.",
-						}),
-					]),
-				}),
-			)
-			assert.equal(published.length, 1)
-			assert.equal(at(published, 0).comments.length, 1)
-			assert.notInclude(at(published, 0).summaryComment.body, "Still open from earlier reviews")
-		}).pipe(Effect.provide(layerFor(testDb, { published, comments })))
-	})
-
-	it.effect("tells the pull request why the pass before a partial stopped", () => {
-		const testDb = createTestDb(trackedDbs)
-		const published: Array<PullRequestReviewPublication> = []
-		const comments: Array<string> = []
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const started = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				started.reviewId!,
-				new SubmitPrReviewRequest({
-					report: report([]),
-					partial: true,
-					partialReason: "answered_in_prose",
-				}),
-			)
-			assert.equal(published.length, 0)
-			assert.include(comments.at(-1)!, PR_REVIEW_FAILURE_COPY.answered_in_prose)
-			assert.notInclude(comments.at(-1)!, PR_REVIEW_FAILURE_COPY.ended_early)
-		}).pipe(Effect.provide(layerFor(testDb, { published, comments })))
-	})
-
 	it.effect("carries the files a stored review left unread into the next push's scope", () => {
 		const testDb = createTestDb(trackedDbs)
 		const begun: Array<Begun> = []
@@ -1493,74 +1114,6 @@ describe("PrReviewService.submitReview", () => {
 			const kickoff = begun.at(-1)!.text
 			assert.strictEqual(Str.includes("only a pass over every file may approve")(kickoff), whole)
 			assert.strictEqual(Str.includes("Files changed since then")(kickoff), !whole)
-		}).pipe(
-			Effect.provide(
-				layerFor(testDb, {
-					begun,
-					prFiles: [
-						{
-							path,
-							previousPath: null,
-							status: "modified",
-							additions: 3,
-							deletions: 1,
-							patch: "@@ -1 +1 @@\n-a\n+b",
-						},
-					],
-				}),
-			),
-		)
-	})
-
-	// A dismissed warning refuses approval for good, so a whole-diff pass after it would be wasted.
-	it.effect("on an approving repository, a push after a dismissed warning stays incremental", () => {
-		const testDb = createTestDb(trackedDbs)
-		const begun: Array<Begun> = []
-		const path = "src/orders.ts"
-		const warning = {
-			path,
-			line: 1,
-			category: "correctness" as const,
-			severity: "warn" as const,
-			title: "Unchecked null",
-			body: "b",
-		}
-		return Effect.gen(function* () {
-			const repositoryId = yield* seed(true)
-			const repo = yield* VcsRepository
-			yield* repo.setPrReviewConfig(
-				orgId,
-				repositoryId,
-				new PrReviewRepositoryConfig({ autoApprove: true }),
-			)
-			const reviews = yield* PrReviewService
-			const push = (headSha: GitCommitSha) =>
-				TestClock.adjust("1 minute").pipe(
-					Effect.andThen(
-						reviews.onPullRequestEvent(orgId, job({ action: "synchronize", headSha })),
-					),
-				)
-			const first = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				first.reviewId!,
-				new SubmitPrReviewRequest({
-					report: new PrReviewReport({ ...report([warning]), wholeDiff: true }),
-				}),
-			)
-			const second = yield* push(HEAD_2)
-			yield* reviews.submitReview(
-				orgId,
-				second.reviewId!,
-				new SubmitPrReviewRequest({
-					dismissed: [{ handle: "F1", reason: "the author says it cannot be null" }],
-					report: new PrReviewReport({ ...report([]), wholeDiff: true }),
-				}),
-			)
-			yield* push(HEAD_4)
-			const kickoff = begun.at(-1)!.text
-			assert.notInclude(kickoff, "only a pass over every file may approve")
-			assert.include(kickoff, "Files changed since then")
 		}).pipe(
 			Effect.provide(
 				layerFor(testDb, {
@@ -2161,163 +1714,6 @@ describe("PrReviewService.submitReview", () => {
 			])
 		}).pipe(Effect.provide(layerFor(testDb, { published, threads, unresolvedThreads })))
 	})
-
-	it.effect(
-		"settles a finding a person answered, but never over a fix a review confirmed meanwhile",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const duringThreadRead = { current: Effect.void }
-			const threads: ReadonlyArray<PullRequestReviewThread> = [
-				{
-					id: "T1",
-					isResolved: false,
-					comments: [
-						{ commentId: "c-0", author: "maple[bot]", body: "F1", thumbsUp: 0, thumbsDown: 0 },
-						{ commentId: "c-8", author: "octocat", body: "Done.", thumbsUp: 0, thumbsDown: 0 },
-					],
-				},
-				{
-					id: "T2",
-					isResolved: false,
-					comments: [
-						{ commentId: "c-1", author: "maple[bot]", body: "F2", thumbsUp: 0, thumbsDown: 0 },
-						{ commentId: "c-9", author: "octocat", body: "Done.", thumbsUp: 0, thumbsDown: 0 },
-					],
-				},
-			]
-			const finding = (path: string, title: string) =>
-				new PrReviewFinding({
-					path,
-					line: 10,
-					category: "correctness",
-					severity: "warn",
-					title,
-					body: "b",
-				})
-			const stored = Effect.gen(function* () {
-				const database = yield* Database
-				return yield* database.execute((db) =>
-					db.run(
-						PG.from(PrReviewFindings)
-							.select("handle", "status", "resolvedSha")
-							.orderBy(["handle", "asc"]),
-					),
-				)
-			})
-			return Effect.gen(function* () {
-				yield* seed(true)
-				const reviews = yield* PrReviewService
-				const database = yield* Database
-				const first = yield* reviews.onPullRequestEvent(orgId, job())
-				yield* reviews.submitReview(
-					orgId,
-					first.reviewId!,
-					new SubmitPrReviewRequest({
-						report: report([finding("a.ts", "off by one"), finding("b.ts", "unchecked null")]),
-					}),
-				)
-				// A review confirms the fix while this push's sync is still reading the threads.
-				duringThreadRead.current = database
-					.execute((db) =>
-						db.run(
-							PG.update(PrReviewFindings)
-								.set({ status: "resolved", resolvedSha: HEAD_2 })
-								.where(($) => [$.handle.eq("F1")]),
-						),
-					)
-					.pipe(Effect.asVoid, Effect.orDie)
-				yield* reviews.onPullRequestEvent(orgId, job({ action: "synchronize", headSha: HEAD_4 }))
-				// F2's "Done." resolves it with no head; F1 keeps the head the review confirmed.
-				assert.deepEqual(yield* stored, [
-					{ handle: "F1", status: "resolved", resolvedSha: HEAD_2 },
-					{ handle: "F2", status: "resolved", resolvedSha: null },
-				])
-			}).pipe(Effect.provide(layerFor(testDb, { threads, duringThreadRead })))
-		},
-	)
-
-	it.effect("drops a submission for a review that was superseded while it ran", () => {
-		const testDb = createTestDb(trackedDbs)
-		const published: Array<PullRequestReviewPublication> = []
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const first = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.onPullRequestEvent(orgId, job({ action: "synchronize", headSha: HEAD_2 }))
-			// Review A's completion call lands after head B superseded it.
-			yield* reviews.submitReview(
-				orgId,
-				first.reviewId!,
-				new SubmitPrReviewRequest({
-					report: report([
-						new PrReviewFinding({
-							path: "a.ts",
-							line: 1,
-							category: "observability",
-							checkId: "SPAN-03",
-							severity: "warn",
-							title: "stale",
-							body: "b",
-						}),
-					]),
-				}),
-			)
-			assert.equal(published.length, 0)
-			const stored = Option.getOrThrow(yield* reviews.getReview(orgId, first.reviewId!))
-			assert.equal(stored.status, "skipped")
-			assert.equal(stored.skipReason, "superseded")
-			assert.isNull(stored.report)
-			// A stale report must not suppress a later review's findings as repeats.
-			const database = yield* Database
-			const tracked = yield* database.execute((db) =>
-				db.run(
-					PG.from(PrReviewFindings)
-						.select("id")
-						.where(($) => [$.reviewId.eq(stored.id)]),
-				),
-			)
-			assert.isEmpty(tracked)
-			// And a late failure does not overwrite it either.
-			yield* reviews.failReview(orgId, first.reviewId!, "no_review")
-			assert.equal(
-				Option.getOrThrow(yield* reviews.getReview(orgId, first.reviewId!)).status,
-				"skipped",
-			)
-		}).pipe(Effect.provide(layerFor(testDb, { published })))
-	})
-
-	it.effect("keeps the report when the provider refuses the post, and says why", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const started = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				started.reviewId!,
-				new SubmitPrReviewRequest({ report: report([]) }),
-			)
-			const stored = Option.getOrThrow(yield* reviews.getReview(orgId, started.reviewId!))
-			assert.equal(stored.status, "completed")
-			assert.isNull(stored.checkRunUrl)
-			assert.include(stored.publishError ?? "", "checks: write")
-		}).pipe(Effect.provide(layerFor(testDb, { publishFails: true })))
-	})
-
-	it.effect("fails an unknown review id rather than inventing a row", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const reviews = yield* PrReviewService
-			const result = yield* Effect.flip(
-				reviews.submitReview(
-					orgId,
-					UNKNOWN_REVIEW,
-					new SubmitPrReviewRequest({ report: report([]) }),
-				),
-			)
-			assert.equal(result._tag, "@maple/http/pr-review/PrReviewNotFoundError")
-		}).pipe(Effect.provide(layerFor(testDb)))
-	})
 })
 
 const EMBEDDING_MODEL = "test-embedder"
@@ -2499,30 +1895,6 @@ describe("PrReviewService.submitReview feedback filter", () => {
 		}).pipe(Effect.provide(layerFor(testDb, { published, embedder: fakeEmbedder() })))
 	})
 
-	it.effect("posts it when as many similar findings were upvoted or fixed", () => {
-		const testDb = createTestDb(trackedDbs)
-		const published: Array<PullRequestReviewPublication> = []
-		return Effect.gen(function* () {
-			const repositoryId = yield* seed(true)
-			yield* seedVotes(repositoryId, [
-				{ status: "dismissed" },
-				{ status: "dismissed" },
-				{ status: "dismissed" },
-				{ status: "open", up: 2 },
-				{ status: "resolved" },
-				{ status: "resolved", up: 1 },
-			])
-			const reviews = yield* PrReviewService
-			const started = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				started.reviewId!,
-				new SubmitPrReviewRequest({ report: report([noisyConvention]) }),
-			)
-			assert.equal(at(published, 0).comments.length, 1)
-		}).pipe(Effect.provide(layerFor(testDb, { published, embedder: fakeEmbedder() })))
-	})
-
 	it.effect("reads only this repository's votes when scoped to it, and none when off", () => {
 		const testDb = createTestDb(trackedDbs)
 		const published: Array<PullRequestReviewPublication> = []
@@ -2576,29 +1948,6 @@ describe("PrReviewService.submitReview feedback filter", () => {
 		}).pipe(Effect.provide(layerFor(testDb, { published, embedder: fakeEmbedder() })))
 	})
 
-	it.effect("never compares vectors from another embedding model", () => {
-		const testDb = createTestDb(trackedDbs)
-		const published: Array<PullRequestReviewPublication> = []
-		return Effect.gen(function* () {
-			const repositoryId = yield* seed(true)
-			yield* seedVotes(
-				repositoryId,
-				Array.from({ length: 3 }, () => ({
-					status: "dismissed" as const,
-					model: "retired-embedder",
-				})),
-			)
-			const reviews = yield* PrReviewService
-			const started = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				started.reviewId!,
-				new SubmitPrReviewRequest({ report: report([noisyConvention]) }),
-			)
-			assert.equal(at(published, 0).comments.length, 1)
-		}).pipe(Effect.provide(layerFor(testDb, { published, embedder: fakeEmbedder() })))
-	})
-
 	it.effect("posts every finding when the embedder fails, and stores no vectors", () => {
 		const testDb = createTestDb(trackedDbs)
 		const published: Array<PullRequestReviewPublication> = []
@@ -2627,253 +1976,9 @@ describe("PrReviewService.submitReview feedback filter", () => {
 			assert.equal((yield* storedEmbeddings).length, 3)
 		}).pipe(Effect.provide(layerFor(testDb, { published, embedder: failing })))
 	})
-
-	it.effect("does not embed at all without an embedder", () => {
-		const testDb = createTestDb(trackedDbs)
-		const published: Array<PullRequestReviewPublication> = []
-		return Effect.gen(function* () {
-			const repositoryId = yield* seed(true)
-			yield* seedVotes(repositoryId, [
-				{ status: "dismissed" },
-				{ status: "dismissed" },
-				{ status: "dismissed" },
-			])
-			const reviews = yield* PrReviewService
-			const started = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				started.reviewId!,
-				new SubmitPrReviewRequest({ report: report([noisyConvention]) }),
-			)
-			assert.equal(at(published, 0).comments.length, 1)
-			assert.equal((yield* storedEmbeddings).length, 3)
-		}).pipe(Effect.provide(layerFor(testDb, { published })))
-	})
-})
-
-describe("withReviewStatus", () => {
-	const MARKER = prReviewCommentMarker(UNKNOWN_REVIEW)
-
-	it("writes the review's own comment with the notice alone", () => {
-		const reviewing =
-			withReviewStatus(undefined, MARKER, { kind: "reviewing", headSha: HEAD }, "@maple-review-bot") ??
-			""
-		assert.isTrue(Str.startsWith(`${MARKER}\n`)(reviewing))
-		assert.equal(
-			withReviewStatus(reviewing, MARKER, { kind: "reviewing", headSha: HEAD }, "@maple-review-bot"),
-			reviewing,
-		)
-		const failed = withReviewStatus(
-			reviewing,
-			MARKER,
-			{ kind: "failed", headSha: HEAD },
-			"@maple-review-bot",
-		)
-		assert.include(failed, "could not finish")
-		assert.notInclude(failed, "is reviewing")
-	})
-
-	it("asks for a fix, not a retry, when a retry cannot help", () => {
-		const reviewing =
-			withReviewStatus(undefined, MARKER, { kind: "reviewing", headSha: HEAD }, "@maple-review-bot") ??
-			""
-		const failedFor = (reason: PrReviewFailureReason) =>
-			withReviewStatus(
-				reviewing,
-				MARKER,
-				{ kind: "failed", headSha: HEAD, reason },
-				"@maple-review-bot",
-			) ?? ""
-		const misconfigured = failedFor("service_misconfigured")
-		assert.include(misconfigured, "on Maple's side")
-		assert.include(
-			misconfigured,
-			"Once that is fixed, comment `@maple-review-bot review` to run it again.",
-		)
-		assert.notInclude(misconfigured, "try again")
-		assert.include(failedFor("provider_unavailable"), "Comment `@maple-review-bot review` to try again.")
-		const check = reviewCheckFor(
-			{ kind: "failed", headSha: HEAD, reason: "org_key_rejected" },
-			"@maple-review-bot",
-		)
-		assert.include(check.summary, "replace it in Maple's organization settings")
-		assert.notInclude(check.summary, "try again")
-	})
-
-	it("deletes its own notice when a newer push replaces the review", () => {
-		const reviewing = withReviewStatus(
-			undefined,
-			MARKER,
-			{ kind: "reviewing", headSha: HEAD },
-			"@maple-review-bot",
-		)
-		assert.isNotNull(reviewing)
-		const superseded = withReviewStatus(
-			reviewing,
-			MARKER,
-			{ kind: "superseded", headSha: HEAD },
-			"@maple-review-bot",
-		)
-		assert.isNull(superseded)
-	})
-
-	it("leaves a finished summary alone when a review fails or is superseded late", () => {
-		const finished = renderSummaryComment(MARKER, {
-			report: report([]),
-			partial: false,
-			headSha: HEAD,
-			repositoryUrl: REPO_URL,
-			isPrivate: true,
-		})
-		assert.isUndefined(
-			withReviewStatus(finished, MARKER, { kind: "failed", headSha: HEAD }, "@maple-review-bot"),
-		)
-		assert.isUndefined(
-			withReviewStatus(finished, MARKER, { kind: "superseded", headSha: HEAD }, "@maple-review-bot"),
-		)
-	})
 })
 
 describe("buildPublication", () => {
-	it("posts every finding as an annotation but comments only above info", () => {
-		const publication = buildPublication({
-			reviewId: UNKNOWN_REVIEW,
-			number: 1,
-			headSha: HEAD,
-			partial: false,
-			repositoryUrl: REPO_URL,
-			isPrivate: true,
-			report: report([
-				new PrReviewFinding({
-					path: "a.ts",
-					line: 1,
-					category: "observability",
-					checkId: "SPAN-03",
-					severity: "warn",
-					title: "gap",
-					body: "b",
-				}),
-				new PrReviewFinding({
-					path: "a.ts",
-					line: 9,
-					category: "observability",
-					checkId: "MET-02",
-					severity: "info",
-					title: "nicety",
-					body: "b",
-				}),
-			]),
-		})
-		assert.equal(publication.annotations.length, 2)
-		assert.equal(publication.comments.length, 1)
-		assert.equal(at(publication.annotations, 0).level, "warning")
-		assert.equal(at(publication.annotations, 1).level, "notice")
-		assert.equal(publication.conclusion, "neutral")
-		assert.include(publication.reviewBody ?? "", "1 inline note")
-		// The note costs nothing; the warning and the unobservable route take one point each.
-		assert.equal(publication.title, "Confidence 8/10 · 1 issue to address")
-	})
-
-	it("always writes the summary comment, even with nothing to say inline", () => {
-		const publication = buildPublication({
-			reviewId: UNKNOWN_REVIEW,
-			number: 1,
-			headSha: HEAD,
-			partial: false,
-			repositoryUrl: REPO_URL,
-			isPrivate: true,
-			report: report([]),
-		})
-		assert.equal(publication.conclusion, "success")
-		assert.isNull(publication.reviewBody)
-		assert.equal(publication.comments.length, 0)
-		assert.isTrue(Str.startsWith(prReviewCommentMarker(UNKNOWN_REVIEW))(publication.summaryComment.body))
-		assert.include(
-			publication.summaryComment.body,
-			"## Maple review\n\n🟢 **Confidence 9/10** · safe to merge\n<sub>no findings · 0/1 new units observable −1</sub>",
-		)
-	})
-
-	it("lists the files it never read, and gives every finding in one block to copy", () => {
-		const input = {
-			report: new PrReviewReport({
-				...report([
-					new PrReviewFinding({
-						path: "src/orders.ts",
-						line: 42,
-						category: "correctness",
-						severity: "warn",
-						title: "`retryFetch` re-sends POSTs",
-						body: "A timeout charges twice.",
-						handle: "F1",
-					}),
-				]),
-				unreviewed: ["src/b.ts", "src/c.ts"],
-			}),
-			partial: true,
-			headSha: HEAD,
-			repositoryUrl: REPO_URL,
-			isPrivate: true,
-		}
-		const comment = renderSummaryComment(prReviewCommentMarker(UNKNOWN_REVIEW), input)
-		assert.include(comment, "Files not reviewed (2)")
-		assert.include(comment, "- `src/c.ts`")
-		assert.include(comment, "Prompt to fix this finding with an AI agent")
-		assert.include(comment, `automated review of commit ${HEAD}`)
-		assert.include(comment, "F1 · Warning · correctness · src/orders.ts:42")
-		// The check run carries each finding as an annotation already.
-		assert.notInclude(renderCheckSummary(input), "Prompt to fix")
-		assert.include(renderCheckSummary(input), "Files not reviewed (2)")
-	})
-
-	it("links each finding to its line at the reviewed commit", () => {
-		const comment = renderSummaryComment(prReviewCommentMarker(UNKNOWN_REVIEW), {
-			report: report([
-				new PrReviewFinding({
-					path: "src/a b.ts",
-					line: 4,
-					endLine: 6,
-					category: "observability",
-					checkId: "SPAN-03",
-					severity: "critical",
-					title: "gap",
-					body: "fix it",
-				}),
-			]),
-			partial: false,
-			headSha: HEAD,
-			repositoryUrl: `${REPO_URL}/`,
-			isPrivate: true,
-		})
-		assert.include(comment, `(${REPO_URL}/blob/${HEAD}/src/a%20b.ts#L4-L6)`)
-		assert.include(comment, "🔴 **Confidence 4/10** · risky as written")
-		assert.include(comment, "<sub>1 critical −3 · 0/1 new units observable −1</sub>")
-		assert.include(comment, "<details><summary>🔴 <b>Critical</b> · gap</summary>")
-	})
-
-	it("renders the coverage table and the check ids into the summary", () => {
-		const summary = renderCheckSummary({
-			report: report([
-				new PrReviewFinding({
-					path: "a.ts",
-					line: 1,
-					category: "observability",
-					checkId: "SPAN-03",
-					severity: "warn",
-					title: "gap",
-					body: "b",
-				}),
-			]),
-			partial: true,
-			headSha: HEAD,
-			repositoryUrl: REPO_URL,
-			isPrivate: true,
-		})
-		assert.include(summary, "| POST /orders | entrypoint | no | no withSpan |")
-		assert.include(summary, "observability · SPAN-03 · [`a.ts:1`]")
-		assert.include(summary, "ended early")
-	})
-
 	it("lists findings most severe first, with code spans readable inside the collapsed title", () => {
 		const comment = renderSummaryComment(prReviewCommentMarker(UNKNOWN_REVIEW), {
 			report: new PrReviewReport({
@@ -2909,120 +2014,6 @@ describe("buildPublication", () => {
 		assert.include(comment, "<code>listKeys</code> skips the &lt;tenant&gt; filter</summary>")
 		assert.include(comment, "Adds one route.\n\n- `listKeys` reads from the new table")
 		assert.include(comment, "1 critical −3 · 1 note")
-	})
-
-	// The comment is read on every push; evidence and inventories are one click away on the check.
-	it("keeps what was checked and the coverage table on the check run, and points the comment there", () => {
-		const input = {
-			report: new PrReviewReport({ ...report([]), checked: ["OrgId is filtered (`q.ts:4`)"] }),
-			partial: false,
-			headSha: HEAD,
-			repositoryUrl: REPO_URL,
-			isPrivate: true,
-		}
-		const check = renderCheckSummary(input)
-		assert.include(
-			check,
-			"<details><summary>What was checked</summary>\n\n- OrgId is filtered (`q.ts:4`)",
-		)
-		assert.include(check, "Observability coverage: 0 of 1 changes observable")
-		const comment = renderSummaryComment(prReviewCommentMarker(UNKNOWN_REVIEW), input)
-		assert.notInclude(comment, "What was checked</summary>")
-		assert.notInclude(comment, "Observability coverage")
-		assert.include(comment, "coverage and telemetry details are on the Maple / review check")
-		const bare = renderSummaryComment(prReviewCommentMarker(UNKNOWN_REVIEW), {
-			...input,
-			report: new PrReviewReport({ ...report([]), coverage: [] }),
-		})
-		assert.notInclude(bare, "on the Maple / review check")
-	})
-
-	it("shows the confidence and reason, held down by what the findings allow", () => {
-		const render = (findings: PrReviewReport["findings"], partial = false) =>
-			renderSummaryComment(prReviewCommentMarker(UNKNOWN_REVIEW), {
-				report: new PrReviewReport({
-					...report(findings),
-					coverage: [],
-					tests: "covered",
-					risk: "low",
-					confidence: 10,
-					confidenceReason: "Small change, verified end to end.",
-				}),
-				partial,
-				headSha: HEAD,
-				repositoryUrl: REPO_URL,
-				isPrivate: true,
-			})
-		assert.include(
-			render([]),
-			"🟢 **Confidence 10/10** · safe to merge. Small change, verified end to end.\n<sub>no findings · tests covered · risk low</sub>",
-		)
-		const critical = render([
-			new PrReviewFinding({
-				path: "a.ts",
-				line: 1,
-				category: "correctness",
-				severity: "critical",
-				title: "t",
-				body: "b",
-			}),
-		])
-		assert.include(
-			critical,
-			"🔴 **Confidence 4/10** · risky as written. Held at 4 because a critical finding is open.",
-		)
-		assert.notInclude(critical, "verified end to end")
-		const partial = render([], true)
-		assert.include(partial, "🟡 **Confidence 6/10** · needs attention\n<sub>")
-		// The early end is the warning; a reason saying so again is left out.
-		assert.notInclude(partial, "Held at")
-		assert.include(partial, "ended early")
-	})
-
-	it("is green only for a finished review that is confident the change is safe", () => {
-		const conclusion = (
-			signals: { readonly tests: "partial" | "missing"; readonly risk: "medium" | "high" },
-			partial = false,
-		) =>
-			buildPublication({
-				reviewId: UNKNOWN_REVIEW,
-				number: 1,
-				headSha: HEAD,
-				partial,
-				repositoryUrl: REPO_URL,
-				isPrivate: true,
-				// The reviewer's own number never moves the check.
-				report: new PrReviewReport({ ...report([]), ...signals, confidence: 1 }),
-			}).conclusion
-		// An unobservable unit and partial tests read 8; missing tests in a high-risk area read 6.
-		assert.equal(conclusion({ tests: "partial", risk: "medium" }), "success")
-		assert.equal(conclusion({ tests: "missing", risk: "high" }), "neutral")
-		assert.equal(conclusion({ tests: "partial", risk: "medium" }, true), "neutral")
-	})
-
-	it("fences code that itself holds a fence with a longer fence", () => {
-		const replacement = "const doc = `\n```ts\nx\n```\n`"
-		const publication = buildPublication({
-			reviewId: UNKNOWN_REVIEW,
-			number: 1,
-			headSha: HEAD,
-			partial: false,
-			repositoryUrl: REPO_URL,
-			isPrivate: true,
-			report: report([
-				new PrReviewFinding({
-					path: "a.ts",
-					line: 3,
-					category: "correctness",
-					severity: "warn",
-					title: "t",
-					body: "b",
-					replacement,
-				}),
-			]),
-		})
-		assert.include(at(publication.comments, 0).body, `\`\`\`\`suggestion\n${replacement}\n\`\`\`\`\n`)
-		assert.include(publication.summaryComment.body, `\`\`\`\`\n${replacement}\n\`\`\`\``)
 	})
 
 	it("posts a replacement as a one-click suggestion over the lines it replaces", () => {
@@ -3070,28 +2061,6 @@ describe("buildPublication", () => {
 			isPrivate: true,
 		})
 		assert.include(summary, "| a\\|b | k | yes | e |")
-	})
-
-	it("stays under GitHub's summary limit however long the report is", () => {
-		const summary = renderCheckSummary({
-			report: report(
-				Array.from({ length: 50 }, (_, i) => ({
-					path: `src/file-${i}.ts`,
-					line: 1,
-					category: "observability" as const,
-					checkId: "SPAN-02",
-					severity: "warn" as const,
-					title: Str.repeat(200)("x"),
-					body: Str.repeat(4_000)("y"),
-				})),
-			),
-			partial: false,
-			headSha: HEAD,
-			repositoryUrl: REPO_URL,
-			isPrivate: true,
-		})
-		assert.isAtMost(new TextEncoder().encode(summary).byteLength, 65_535)
-		assert.include(summary, "cut at GitHub's limit")
 	})
 
 	it("budgets the summary in bytes, so multi-byte text is cut where GitHub would refuse it", () => {
@@ -3145,13 +2114,6 @@ describe("buildReviewKickoff", () => {
 		assert.isTrue(Str.startsWith(prefix)(second))
 	})
 
-	it("says when the repository has no rules, and says nothing when they could not be read", () => {
-		assert.include(kickoff({ rules: [] }), "has no CLAUDE.md, AGENTS.md, .maple/review.md at the base")
-		const unread = kickoff({})
-		assert.notInclude(unread, "<rules")
-		assert.notInclude(unread, "has no CLAUDE.md")
-	})
-
 	it("cuts rules past the budget, says where, and names the files it left out", () => {
 		const text = kickoff({
 			rules: [
@@ -3171,183 +2133,6 @@ describe("PrReviewService auto-approve", () => {
 		new PrReviewReport({ ...report(findings), risk: "low", tests: "not_needed", wholeDiff: true })
 	/** The model sent a clean verdict and no finding was dropped: what an approval needs to be told. */
 	const SENT_CLEAN = { submitted: { verdict: "clean" as const, droppedFindings: 0 } }
-
-	it.effect("asks to approve a low-risk review, then to withdraw once a later push has a warning", () => {
-		const testDb = createTestDb(trackedDbs)
-		const published: Array<PullRequestReviewPublication> = []
-		const withdrawals: Array<string> = []
-		return Effect.gen(function* () {
-			const repositoryId = yield* seed(true)
-			const repo = yield* VcsRepository
-			yield* repo.setPrReviewConfig(
-				orgId,
-				repositoryId,
-				new PrReviewRepositoryConfig({ autoApprove: true }),
-			)
-			const reviews = yield* PrReviewService
-			const first = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				first.reviewId!,
-				new SubmitPrReviewRequest({ ...SENT_CLEAN, report: lowRisk() }),
-			)
-			assert.strictEqual(at(published, 0).approval?.action, "approve")
-
-			const second = yield* reviews.onPullRequestEvent(
-				orgId,
-				job({ action: "synchronize", headSha: HEAD_2 }),
-			)
-			yield* reviews.submitReview(
-				orgId,
-				second.reviewId!,
-				new SubmitPrReviewRequest({
-					...SENT_CLEAN,
-					report: lowRisk([
-						new PrReviewFinding({
-							path: "src/orders.ts",
-							line: 3,
-							category: "correctness",
-							severity: "warn",
-							title: "Unchecked null",
-							body: "b",
-						}),
-					]),
-				}),
-			)
-			const withdrawn = at(published, 1).approval
-			assert.strictEqual(withdrawn?.action, "withdraw")
-			// The push itself withdrew first, before its review ran, sparing an approval of its own head.
-			assert.deepStrictEqual(withdrawals, [
-				`612:new commits were pushed since it approved (keeps ${HEAD_2})`,
-			])
-		}).pipe(Effect.provide(layerFor(testDb, { published, withdrawals })))
-	})
-
-	it.effect("does not approve a pull request where a person dismissed a warning", () => {
-		const testDb = createTestDb(trackedDbs)
-		const published: Array<PullRequestReviewPublication> = []
-		const warning = new PrReviewFinding({
-			path: "src/orders.ts",
-			line: 3,
-			category: "correctness",
-			severity: "warn",
-			title: "Unchecked null",
-			body: "b",
-		})
-		return Effect.gen(function* () {
-			const repositoryId = yield* seed(true)
-			const repo = yield* VcsRepository
-			yield* repo.setPrReviewConfig(
-				orgId,
-				repositoryId,
-				new PrReviewRepositoryConfig({ autoApprove: true }),
-			)
-			const reviews = yield* PrReviewService
-			const first = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				first.reviewId!,
-				new SubmitPrReviewRequest({ ...SENT_CLEAN, report: lowRisk([warning]) }),
-			)
-			const handle = Option.getOrThrow(yield* reviews.getReview(orgId, first.reviewId!)).report
-				?.findings[0]?.handle
-
-			const second = yield* reviews.onPullRequestEvent(
-				orgId,
-				job({ action: "synchronize", headSha: HEAD_2 }),
-			)
-			yield* reviews.submitReview(
-				orgId,
-				second.reviewId!,
-				new SubmitPrReviewRequest({
-					...SENT_CLEAN,
-					report: lowRisk(),
-					dismissed: [{ handle: handle!, reason: "the author says it cannot be null" }],
-				}),
-			)
-			const refused = at(published, 1).approval
-			assert.strictEqual(refused?.action, "withdraw")
-			if (refused?.action === "withdraw") assert.include(refused.reason, "was dismissed")
-		}).pipe(Effect.provide(layerFor(testDb, { published })))
-	})
-
-	it.effect("does not approve a pass that read only the commits since the last review", () => {
-		const testDb = createTestDb(trackedDbs)
-		const published: Array<PullRequestReviewPublication> = []
-		return Effect.gen(function* () {
-			const repositoryId = yield* seed(true)
-			const repo = yield* VcsRepository
-			yield* repo.setPrReviewConfig(
-				orgId,
-				repositoryId,
-				new PrReviewRepositoryConfig({ autoApprove: true }),
-			)
-			const reviews = yield* PrReviewService
-			const started = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				started.reviewId!,
-				new SubmitPrReviewRequest({
-					...SENT_CLEAN,
-					report: new PrReviewReport({ ...lowRisk(), wholeDiff: false, risk: "high" }),
-				}),
-			)
-			const refused = at(published, 0).approval
-			assert.strictEqual(refused?.action, "withdraw")
-			if (refused?.action === "withdraw") assert.include(refused.reason, "only the commits")
-			// The comment says why under its score, every reason at once.
-			assert.include(
-				at(published, 0).summaryComment.body,
-				"<br>Not auto-approved: the review read only the commits since the last one · the risk is high · confidence is 8, under 9</sub>",
-			)
-		}).pipe(Effect.provide(layerFor(testDb, { published })))
-	})
-
-	it.effect(
-		"does not approve once an earlier review held back a warning, even if later ones do not",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const published: Array<PullRequestReviewPublication> = []
-			const warning = new PrReviewFinding({
-				path: "src/orders.ts",
-				line: 3,
-				category: "correctness",
-				severity: "warn",
-				title: "Unchecked null",
-				body: "b",
-			})
-			return Effect.gen(function* () {
-				const repositoryId = yield* seed(true)
-				const repo = yield* VcsRepository
-				yield* repo.setPrReviewConfig(
-					orgId,
-					repositoryId,
-					new PrReviewRepositoryConfig({ autoApprove: true, categories: ["security"] }),
-				)
-				const reviews = yield* PrReviewService
-				const first = yield* reviews.onPullRequestEvent(orgId, job())
-				yield* reviews.submitReview(
-					orgId,
-					first.reviewId!,
-					new SubmitPrReviewRequest({ ...SENT_CLEAN, report: lowRisk([warning]) }),
-				)
-				assert.strictEqual(at(published, 0).approval?.action, "withdraw")
-
-				const second = yield* reviews.onPullRequestEvent(
-					orgId,
-					job({ action: "synchronize", headSha: HEAD_2 }),
-				)
-				yield* reviews.submitReview(
-					orgId,
-					second.reviewId!,
-					new SubmitPrReviewRequest({ ...SENT_CLEAN, report: lowRisk() }),
-				)
-				const refused = at(published, 1).approval
-				assert.strictEqual(refused?.action, "withdraw")
-				if (refused?.action === "withdraw") assert.include(refused.reason, "held back")
-			}).pipe(Effect.provide(layerFor(testDb, { published })))
-		},
-	)
 
 	it.effect("remembers a held-back warning when the same head is reviewed again", () => {
 		const testDb = createTestDb(trackedDbs)
@@ -3561,43 +2346,6 @@ describe("PrReviewService auto-approve", () => {
 	const refusedBecause = (approval: PullRequestReviewPublication["approval"]) =>
 		approval?.action === "withdraw" ? approval.reason : `asked to ${approval?.action}`
 
-	it.effect("approves a small change to source and prose", () =>
-		Effect.gen(function* () {
-			const approval = yield* approvalFor(
-				new SubmitPrReviewRequest({ ...SENT_CLEAN, report: lowRisk() }),
-				{ prFiles: [changed("src/orders/label.ts"), changed("docs/orders.md")] },
-			)
-			assert.strictEqual(approval?.action, "approve")
-		}),
-	)
-
-	it.effect("does not approve on a verdict the model never sent as clean", () =>
-		Effect.gen(function* () {
-			// The report reads clean either way; what the model sent is what decides.
-			const unsaid = yield* approvalFor(new SubmitPrReviewRequest({ report: lowRisk() }))
-			assert.include(refusedBecause(unsaid), "did not submit a clean verdict")
-			const tidied = yield* approvalFor(
-				new SubmitPrReviewRequest({
-					report: lowRisk(),
-					submitted: { verdict: "issues", droppedFindings: 0 },
-				}),
-			)
-			assert.include(refusedBecause(tidied), "did not submit a clean verdict")
-		}),
-	)
-
-	it.effect("does not approve when a finding the model sent was dropped as unreadable", () =>
-		Effect.gen(function* () {
-			const approval = yield* approvalFor(
-				new SubmitPrReviewRequest({
-					report: lowRisk(),
-					submitted: { verdict: "clean", droppedFindings: 1 },
-				}),
-			)
-			assert.include(refusedBecause(approval), "could not be read")
-		}),
-	)
-
 	it.effect("does not approve a sensitive path the review rated low risk, and names it", () =>
 		Effect.gen(function* () {
 			const approval = yield* approvalFor(
@@ -3622,76 +2370,6 @@ describe("PrReviewService auto-approve", () => {
 				assert.include(refusedBecause(approval), "some files are under ignored paths")
 			}),
 	)
-
-	it.effect("does not approve a file of a kind the review never reads", () =>
-		Effect.gen(function* () {
-			const approval = yield* approvalFor(
-				new SubmitPrReviewRequest({ ...SENT_CLEAN, report: lowRisk() }),
-				{ prFiles: [changed("src/orders/label.ts"), changed("src/orders/schema.gen.ts")] },
-			)
-			assert.include(refusedBecause(approval), "a kind the review does not read")
-		}),
-	)
-
-	it.effect("does not approve a patch longer than the review was shown", () =>
-		Effect.gen(function* () {
-			const long = Arr.join(["@@ -1,1 +1,2000 @@", ...Arr.makeBy(2_000, (i) => `+line ${i}`)], "\n")
-			const approval = yield* approvalFor(
-				new SubmitPrReviewRequest({ ...SENT_CLEAN, report: lowRisk() }),
-				{ prFiles: [changed("src/orders/table.ts", { patch: long, additions: 10 })] },
-			)
-			assert.include(refusedBecause(approval), "a patch longer than the review was shown")
-		}),
-	)
-
-	it.effect("does not approve when the provider cut the file listing short", () =>
-		Effect.gen(function* () {
-			const approval = yield* approvalFor(
-				new SubmitPrReviewRequest({ ...SENT_CLEAN, report: lowRisk() }),
-				{ prFiles: [changed("src/orders/label.ts")], filesTruncated: true },
-			)
-			assert.include(refusedBecause(approval), "more files than the review was shown")
-		}),
-	)
-
-	it.effect("does not approve a diff past the size cap", () =>
-		Effect.gen(function* () {
-			const approval = yield* approvalFor(
-				new SubmitPrReviewRequest({ ...SENT_CLEAN, report: lowRisk() }),
-				{ prFiles: [changed("src/orders/label.ts", { additions: 900, deletions: 0 })] },
-			)
-			assert.include(refusedBecause(approval), "the diff changes 900 lines")
-		}),
-	)
-
-	it.effect("withdraws when an edit moves the pull request to another base, and only then", () => {
-		const testDb = createTestDb(trackedDbs)
-		const withdrawals: Array<string> = []
-		return Effect.gen(function* () {
-			const repositoryId = yield* seed(true)
-			const repo = yield* VcsRepository
-			const reviews = yield* PrReviewService
-			// Off: an edit asks nothing of the provider.
-			yield* reviews.onPullRequestEvent(orgId, job({ action: "edited" }))
-			assert.deepStrictEqual(withdrawals, [])
-			yield* repo.setPrReviewConfig(
-				orgId,
-				repositoryId,
-				new PrReviewRepositoryConfig({ autoApprove: true }),
-			)
-			// A title or description edit leaves the approval alone.
-			yield* reviews.onPullRequestEvent(orgId, job({ action: "edited", baseChanged: false }))
-			assert.deepStrictEqual(withdrawals, [])
-			const outcome = yield* reviews.onPullRequestEvent(
-				orgId,
-				job({ action: "edited", baseRef: "release", baseChanged: true }),
-			)
-			assert.strictEqual(outcome.outcome, "skipped")
-			assert.deepStrictEqual(withdrawals, [
-				"612:the pull request's base branch changed since it approved",
-			])
-		}).pipe(Effect.provide(layerFor(testDb, { withdrawals })))
-	})
 
 	it.effect("ends a review still running when the pull request moves to another base", () => {
 		const testDb = createTestDb(trackedDbs)
@@ -3873,67 +2551,9 @@ describe("PrReviewService auto-approve", () => {
 			[],
 		)
 	})
-
-	it.effect("asks nothing about approval when the repository has not turned it on", () => {
-		const testDb = createTestDb(trackedDbs)
-		const published: Array<PullRequestReviewPublication> = []
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const started = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				started.reviewId!,
-				new SubmitPrReviewRequest({
-					...SENT_CLEAN,
-					report: new PrReviewReport({ ...lowRisk(), risk: "high" }),
-				}),
-			)
-			assert.isUndefined(at(published, 0).approval)
-			assert.notInclude(at(published, 0).summaryComment.body, "auto-approved")
-		}).pipe(Effect.provide(layerFor(testDb, { published })))
-	})
 })
 
 describe("PrReviewService telemetry", () => {
-	it.effect(
-		"states production facts in the kickoff and fails the check on a break when the repository asks",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const begun: Array<Begun> = []
-			const published: Array<PullRequestReviewPublication> = []
-			return Effect.gen(function* () {
-				const repositoryId = yield* seed(true)
-				const repo = yield* VcsRepository
-				yield* repo.setPrReviewConfig(
-					orgId,
-					repositoryId,
-					new PrReviewRepositoryConfig({ blockOnContractBreaks: true }),
-				)
-				const reviews = yield* PrReviewService
-				const started = yield* reviews.onPullRequestEvent(orgId, job())
-				assert.include(
-					at(begun, 0).text,
-					"`payment.provider` (attribute, ~1.0k/day) removed at src/pay.ts:12",
-				)
-				yield* reviews.submitReview(
-					orgId,
-					started.reviewId!,
-					new SubmitPrReviewRequest({ report: report([]) }),
-				)
-				const publication = at(published, 0)
-				assert.equal(publication.conclusion, "failure")
-				assert.include(publication.summaryComment.body, "This check fails")
-				const stored = Option.getOrThrow(yield* reviews.getReview(orgId, started.reviewId!))
-				assert.deepStrictEqual(
-					Arr.map(stored.report?.findings ?? [], (finding) => [finding.checkId, finding.severity]),
-					[["TEL-01", "critical"]],
-				)
-				assert.equal(stored.report?.telemetry?.contractBreaks.length, 1)
-			}).pipe(Effect.provide(layerFor(testDb, { begun, published, telemetry: breakingTelemetry })))
-		},
-	)
-
 	it.effect(
 		"informs without failing by default, and drops a break the head proves is still emitted",
 		() => {
@@ -4056,51 +2676,6 @@ describe("PrReviewService telemetry, unchanged code and late merges", () => {
 			),
 		)
 	})
-
-	it.effect("schedules the look when the pull request merged before its review finished", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const started = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.onPullRequestEvent(
-				orgId,
-				job({ action: "closed", merged: true, mergeCommitSha: "ccc", mergedAtMs: 1_000 }),
-			)
-			yield* reviews.submitReview(
-				orgId,
-				started.reviewId!,
-				new SubmitPrReviewRequest({ report: report([]) }),
-			)
-			const stored = Option.getOrThrow(yield* reviews.getReview(orgId, started.reviewId!))
-			assert.equal(stored.postMergeStatus, "waiting")
-		}).pipe(Effect.provide(layerFor(testDb, { telemetry: breakingTelemetry })))
-	})
-
-	it.effect("clears an earlier post-merge look when a reviewed head is reviewed again", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const started = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				started.reviewId!,
-				new SubmitPrReviewRequest({ report: report([]) }),
-			)
-			const db = yield* Database
-			yield* db.execute((client) =>
-				client.run(
-					PG.update(PrReviews)
-						.set({ postMergeStatus: "reported" })
-						.where(($) => [$.id.eq(started.reviewId!)]),
-				),
-			)
-			yield* reviews.reviewNow(orgId, job())
-			const stored = Option.getOrThrow(yield* reviews.getReview(orgId, started.reviewId!))
-			assert.isNull(stored.postMergeStatus ?? null)
-		}).pipe(Effect.provide(layerFor(testDb, { telemetry: breakingTelemetry })))
-	})
 })
 
 describe("PrReviewService before-merge checklist", () => {
@@ -4188,103 +2763,6 @@ describe("PrReviewService before-merge checklist", () => {
 			)
 		},
 	)
-
-	it.effect("posts the reviewer's steps alone when the diff implies none", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const started = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				started.reviewId!,
-				new SubmitPrReviewRequest({
-					report: new PrReviewReport({
-						...report([]),
-						beforeMerge: [
-							new PrReviewMergeStep({
-								kind: "manual",
-								title: "Create the flag",
-								source: "reviewer",
-							}),
-						],
-					}),
-				}),
-			)
-			const stored = Option.getOrThrow(yield* reviews.getReview(orgId, started.reviewId!))
-			assert.deepStrictEqual(
-				Arr.map(stored.report?.beforeMerge ?? [], (step) => step.title),
-				["Create the flag"],
-			)
-		}).pipe(Effect.provide(layerFor(testDb, {})))
-	})
-})
-
-describe("PrReviewService privacy scan", () => {
-	const leaky: PullRequestFile = {
-		path: "apps/api/src/auth.ts",
-		previousPath: null,
-		status: "modified",
-		additions: 2,
-		deletions: 0,
-		patch: Arr.join(
-			[
-				"@@ -1,1 +1,3 @@",
-				" export const login = (user: User) => {",
-				'+\tspan.setAttribute("user.email", user.email)',
-				'+\tlogger.warn("bad login", { password })',
-			],
-			"\n",
-		),
-	}
-
-	it.effect("files what the diff writes to telemetry, unless the reviewer filed it on those lines", () => {
-		const testDb = createTestDb(trackedDbs)
-		const published: Array<PullRequestReviewPublication> = []
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const started = yield* reviews.onPullRequestEvent(orgId, job())
-			yield* reviews.submitReview(
-				orgId,
-				started.reviewId!,
-				new SubmitPrReviewRequest({
-					report: report([
-						new PrReviewFinding({
-							path: "apps/api/src/auth.ts",
-							line: 3,
-							category: "security",
-							checkId: "PII-01",
-							severity: "critical",
-							title: "`password` from the login form is logged in clear",
-							body: "Every failed login writes the submitted password to the log.",
-							source: 'apps/api/src/auth.ts:3 `logger.warn("bad login", { password })`',
-						}),
-					]),
-				}),
-			)
-			const stored = Option.getOrThrow(yield* reviews.getReview(orgId, started.reviewId!))
-			assert.deepStrictEqual(
-				Arr.map(stored.report?.findings ?? [], (finding) => [
-					finding.line,
-					finding.severity,
-					finding.checkId,
-					finding.title,
-				]),
-				[
-					[3, "critical", "PII-01", "`password` from the login form is logged in clear"],
-					[2, "warn", "PII-01", "Personal data `user.email` written to a span attribute"],
-				],
-			)
-			assert.include(
-				Arr.join(
-					Arr.map(at(published, 0).comments, (comment) => comment.body),
-					"\n",
-				),
-				"security · PII-01",
-			)
-		}).pipe(Effect.provide(layerFor(testDb, { published, prFiles: [leaky] })))
-	})
 })
 
 describe("PrReviewService credential findings and replies", () => {

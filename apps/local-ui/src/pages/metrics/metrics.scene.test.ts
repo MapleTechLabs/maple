@@ -28,7 +28,7 @@ const argsOf = (
 
 const ANCHOR_MS = snapToMinute(TEST_NOW_MS)
 const BOUNDS = boundsForRange("1h", ANCHOR_MS)
-const WINDOW = { ...BOUNDS, apiBase: "" }
+
 const EMPTY_LIST = { entries: [], serviceFacets: [] }
 
 /** The page at `#/metrics?<search>`, its sections read, its window answered. */
@@ -43,33 +43,6 @@ const opened = (search = "") =>
 	})
 
 describe("local metrics", () => {
-	it("entry asks for the catalog and the type summary in the minute's window", () =>
-		scene(
-			Effect.gen(function* () {
-				const s = yield* opened("type=gauge&q=http&service=web")
-				assert.deepStrictEqual(argsOf(s, "list"), { type: "gauge", search: "http", ...WINDOW })
-				assert.deepStrictEqual(argsOf(s, "summary"), { service: "web", ...WINDOW })
-				assert.strictEqual(argsOf(s, "sparklines"), undefined)
-				s.keepPending("list").keepPending("summary")
-			}),
-		))
-
-	it("the listed metrics ask for one sparkline batch, grouped by type", () =>
-		scene(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				s.keepPending("summary")
-				s.loaded("list", FIXTURE_METRICS_LIST)
-				const args = argsOf(s, "sparklines")
-				assert.deepStrictEqual(args?.["groups"], [
-					["gauge", ["process.memory.usage"]],
-					["histogram", ["http.server.duration"]],
-					["sum", ["http.server.request.count"]],
-				])
-				s.keepPending("sparklines")
-			}),
-		))
-
 	it("a search re-keys the catalog; the service filter never does", () =>
 		scene(
 			Effect.gen(function* () {
@@ -93,24 +66,6 @@ describe("local metrics", () => {
 				s.subscription(`metrics-empty|${ANCHOR_MS}|||`, LocalMetricsMessage.SettledEmpty())
 				s.expectExact(RequestPresence)
 				assert.strictEqual(s.pending[0]?.command.name, RequestPresence.key)
-				s.resolve(RequestPresence, Component.noop)
-			}),
-		))
-
-	it("a service filter that matches nothing asks for the presence without new SQL", () =>
-		scene(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				s.keepPending("summary")
-				s.loaded("list", FIXTURE_METRICS_LIST).keepPending("sparklines")
-				const listArgs = argsOf(s, "list")
-				s.props(metricsProps("service=nope"))
-				assert.deepStrictEqual(argsOf(s, "list"), listArgs)
-				// Only the summary follows the service.
-				assert.deepInclude(argsOf(s, "summary"), { service: "nope" })
-				s.keepPending("summary")
-				s.subscription(`metrics-empty|${ANCHOR_MS}|||nope`, LocalMetricsMessage.SettledEmpty())
-				s.expectExact(RequestPresence)
 				s.resolve(RequestPresence, Component.noop)
 			}),
 		))

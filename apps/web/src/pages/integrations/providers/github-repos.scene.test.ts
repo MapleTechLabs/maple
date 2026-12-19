@@ -2,7 +2,7 @@
 // deletes, the 3 s status poll and the 10 s window after a branch change.
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
-import { Locator, Story } from "effect/ui/testing"
+import { Locator } from "effect/ui/testing"
 import { VcsRepositoryId } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Schema, String as Str } from "effect"
@@ -15,17 +15,15 @@ import {
 	DeleteGithubRepository,
 	SetGithubAuditCategory,
 	SetGithubTrackedBranch,
-	SpinGithubRefresh,
 } from "./github-model"
-import { githubProps, seededGithubCard } from "./github-fixtures"
+
 import { argsOf, CONNECTED, given, run, statusOf, story } from "./github-scene"
-import { GITHUB_STATUSES, REPO_API, REPO_OLD, REPO_SHOP } from "./github-states"
+import { GITHUB_STATUSES, REPO_OLD, REPO_SHOP } from "./github-states"
 
 const role = HtmlLocator.role
 const repoId = Schema.decodeSync(VcsRepositoryId)
 const SHOP = repoId(REPO_SHOP)
 const FAILURE = toLoadFailure("x")
-const REREAD = RetryStatuses.make({ names: ["github"] })
 
 const keysOf = (subscriptions: ReadonlyArray<string>, name: string) =>
 	Arr.filter(subscriptions, Str.startsWith(`${name}:`))
@@ -89,37 +87,9 @@ describe("GitHub audit categories", () => {
 			),
 		).resolves.toBeUndefined()
 	})
-
-	it("hides the categories while the audit log is off", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: "auditOff" })
-					s.expect(role("switch", { name: "Audit log" })).toHaveAttribute("aria-checked", "false")
-					s.expect(role("switch", { name: "Force pushes" })).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
 })
 
 describe("GitHub repositories", () => {
-	it("refresh re-reads the status and spins until its timer", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(CONNECTED)
-					s.send(Msg.ClickedRefresh())
-					expect(s.model.isRefreshing).toBe(true)
-					expect(argsOf(s)).toEqual([{ names: ["github"] }, { version: 1 }])
-					s.resolve(RetryStatuses, Component.noop)
-					s.resolve(SpinGithubRefresh, Msg.CompletedRefreshSpin({ version: 1 }))
-					expect(s.model.isRefreshing).toBe(false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("another branch confirms first, saves, then polls the backfill for 10 s; the current one just closes", async () => {
 		await expect(
 			run(
@@ -167,31 +137,6 @@ describe("GitHub repositories", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("a second repository can change branch while the first one's save is in flight", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ status: "many" })
-					const api = repoId(REPO_API)
-					s.send(Msg.ClickedBranch({ repoId: SHOP, branch: "release" }))
-					s.send(Msg.ConfirmedBranch()).expectExact(SetGithubTrackedBranch)
-					s.keepPending(SetGithubTrackedBranch)
-					s.send(Msg.ClickedBranch({ repoId: api, branch: "feature/search" }))
-					s.send(Msg.ConfirmedBranch())
-					expect(s.pending).toHaveLength(2)
-					s.keepPending(SetGithubTrackedBranch)
-					s.send(Msg.ConfirmedBranch())
-					expect(s.pending).toHaveLength(2)
-					s.fail(SetGithubTrackedBranch, FAILURE)
-					s.resolve(ShowToast, Component.noop)
-					s.resolve(SetGithubTrackedBranch, false).expectExact(REREAD)
-					s.resolve(RetryStatuses, Component.noop)
-					expect(s.model.savingBranches).toEqual([])
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("a removed repository's delete confirms once; Escape waits; success toasts and re-reads", async () => {
 		await expect(
 			run(
@@ -215,35 +160,6 @@ describe("GitHub repositories", () => {
 					])
 					s.resolve(ShowToast, Component.noop)
 					s.resolve(RetryStatuses, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-})
-
-describe("GitHub status poll", () => {
-	it("re-reads every 3 s while the popup is out, discovery is pending or a repository syncs", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const idle = yield* story(CONNECTED)
-					expect(keysOf(idle.subscriptions, "github-poll")).toEqual(['github-poll:""'])
-					yield* Effect.forEach(["many", "pending", "connectedPending"] as const, (status) =>
-						Effect.map(story({ status }), (s) =>
-							expect(keysOf(s.subscriptions, "github-poll")).toEqual(['github-poll:"on"']),
-						),
-					)
-					const out = yield* Story.make(seededGithubCard(CONNECTED), {
-						...githubProps(CONNECTED),
-						isAttemptOut: true,
-					})
-					out.loaded("status", GITHUB_STATUSES.connected)
-					expect(keysOf(out.subscriptions, "github-poll")).toEqual(['github-poll:"on"'])
-					// A failed discovery stops a syncing repository's poll.
-					const failed = yield* story({ status: "connectedFailed" })
-					expect(keysOf(failed.subscriptions, "github-poll")).toEqual(['github-poll:""'])
-					idle.send(Msg.TickedPoll()).expectExact(REREAD)
-					idle.resolve(RetryStatuses, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()

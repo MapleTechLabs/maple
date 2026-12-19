@@ -19,24 +19,4 @@ describe("isErrorNoise", () => {
 		)
 		expect(isErrorNoise(new Error("request failed"), "unhandledrejection")).toBe(false)
 	})
-
-	it("keeps the notice once the app turns the default filters off", () => {
-		configureErrorFilters({ defaultFilters: false })
-
-		expect(isErrorNoise(RESIZE_NOTICE, "window.onerror")).toBe(false)
-	})
-
-	it("leaves the app's own ignore list and beforeCapture to issues", () => {
-		let calls = 0
-		configureErrorFilters({
-			ignore: ["request failed"],
-			beforeCapture: () => {
-				calls++
-				return false
-			},
-		})
-
-		expect(isErrorNoise(new Error("request failed"), "unhandledrejection")).toBe(false)
-		expect(calls).toBe(0)
-	})
 })

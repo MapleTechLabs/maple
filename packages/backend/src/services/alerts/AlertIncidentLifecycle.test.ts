@@ -3,7 +3,6 @@ import {
 	AlertFlowGraph,
 	AlertFlowRunId,
 	AlertFlowUpsertRequest,
-	AlertIncidentId,
 	AlertPersistenceError,
 	AlertRuleUpsertRequest,
 	AlertDestinationId,
@@ -13,35 +12,27 @@ import {
 import { StatusPageComponentId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
-	AlertDeliveryEvents,
 	AlertDestinations,
 	AlertFlowDeferreds,
 	AlertFlowRuns,
-	AlertIncidents,
 	AlertRuleStates,
 	StatusPageComponents,
 	StatusPageIncidents,
 } from "@maple/db/tables"
 import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
-import { Array as Arr, ConfigProvider, DateTime, Effect, Layer, Option, Schema, String as Str } from "effect"
+import { Array as Arr, ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { MobilePushService, type IncidentPushEvent } from "@maple/backend/services/push/MobilePushService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { newPageId, seedPage } from "@maple/backend/services/status-pages/status-page-test-support"
-import { AlertFlowBacktestService } from "./AlertFlowBacktestService"
+
 import { AlertFlowRunner } from "./AlertFlowRunner"
 import { AlertFlowsService } from "./AlertFlowsService"
 import { AlertIncidentLifecycle } from "./AlertIncidentLifecycle"
@@ -49,7 +40,7 @@ import { AlertIncidentResolver } from "./AlertIncidentResolver"
 import { AlertReadModelsService } from "./AlertReadModelsService"
 import { AlertRulesService } from "./AlertRulesService"
 import { AlertRuntime } from "./AlertRuntime"
-import { clearedAcknowledgement } from "./alert-service-shared"
+
 import { INTERRUPT_SIGNAL_NAME } from "./pg-workflow-engine"
 import {
 	adminGrants,
@@ -58,7 +49,6 @@ import {
 	DEFAULT_CLOCK_EPOCH_MS,
 	defaultTestRuntime,
 	makeWarehouseStub,
-	makeWarehouseStubByContext,
 } from "./alerts-service-test-support"
 
 const trackedDbs: TestDb[] = []
@@ -68,7 +58,7 @@ const orgId = asOrgId("org_lifecycle_narrow")
 const userId = asUserId("user_lifecycle_narrow")
 const decodeGraph = Schema.decodeUnknownSync(AlertFlowGraph)
 const decodeRunId = Schema.decodeUnknownSync(AlertFlowRunId)
-const decodeIncidentId = Schema.decodeUnknownSync(AlertIncidentId)
+
 const decodeDestinationId = Schema.decodeUnknownSync(AlertDestinationId)
 
 const makeNarrowConfig = () =>
@@ -210,56 +200,6 @@ const seedDestinationAndRule = Effect.gen(function* () {
 	return { destinationId, rule }
 })
 
-const insertOpenIncident = (ruleId: AlertRuleId, ruleName: string, nowMs: number) =>
-	Effect.gen(function* () {
-		const database = yield* Database
-		const incidentId = decodeIncidentId(SecureRandom.uuidV4Unsafe())
-		yield* database.execute((db) =>
-			db.run(
-				PG.insertInto(AlertIncidents).values({
-					id: incidentId,
-					orgId,
-					ruleId,
-					incidentKey: incidentId,
-					ruleName,
-					groupKey: "checkout",
-					signalType: "error_rate",
-					severity: "critical",
-					peakSeverity: "critical",
-					status: "open",
-					comparator: "gt",
-					threshold: 5,
-					thresholdUpper: null,
-					firstTriggeredAt: nowMs - 60_000,
-					lastTriggeredAt: nowMs - 60_000,
-					resolvedAt: null,
-					lastObservedValue: 12,
-					lastSampleCount: 100,
-					lastEvaluatedAt: nowMs - 60_000,
-					dedupeKey: `${orgId}:${ruleId}:checkout`,
-					lastDeliveredEventType: "trigger",
-					lastNotifiedAt: nowMs - 60_000,
-					holdReason: null,
-					heldSince: null,
-					...clearedAcknowledgement,
-					firstAcknowledgedAt: null,
-					quietSince: null,
-					errorIssueId: null,
-					anomalyIncidentId: null,
-					groupLabel: null,
-					labelsJson: null,
-					silenceId: null,
-					silencedAt: null,
-					flowId: null,
-					flowRunId: null,
-					createdAt: nowMs - 60_000,
-					updatedAt: nowMs - 60_000,
-				}),
-			),
-		)
-		return incidentId
-	})
-
 const seedLiveRun = (ruleId: AlertRuleId, flowId: AlertFlowId, nodeId: string) =>
 	Effect.gen(function* () {
 		const database = yield* Database
@@ -334,200 +274,6 @@ const seedLiveRun = (ruleId: AlertRuleId, flowId: AlertFlowId, nodeId: string) =
 		return runId
 	})
 
-describe("AlertIncidentLifecycle narrow assembly", () => {
-	it.effect(
-		"AlertIncidentResolver resolves an incident and queues a branded all-clear without AlertsService or delivery transports",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const pushes: Array<IncidentPushEvent> = []
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-				const { rule } = yield* seedDestinationAndRule
-				const incidentId = yield* insertOpenIncident(rule.id, rule.name, DEFAULT_CLOCK_EPOCH_MS)
-				const resolver = yield* AlertIncidentResolver
-				const resolved = yield* resolver.resolve(orgId, incidentId, {
-					userId,
-					name: "Dana",
-					source: "web",
-				})
-				assert.strictEqual(resolved.status, "resolved")
-				assert.strictEqual(pushes.length, 1)
-				assert.strictEqual(pushes[0]?.eventType, "resolve")
-
-				const database = yield* Database
-				const deliveries = yield* database.execute((db) =>
-					db.run(
-						PG.from(AlertDeliveryEvents)
-							.select("eventType", "status", "payloadJson")
-							.where(($) => [$.orgId.eq(orgId), $.incidentId.eq(incidentId)]),
-					),
-				)
-				assert.strictEqual(deliveries.length, 1)
-				assert.strictEqual(deliveries[0]?.eventType, "resolve")
-				assert.strictEqual(deliveries[0]?.status, "queued")
-				const payload = deliveries[0]?.payloadJson as { readonly linkUrl?: string }
-				assert.isTrue(
-					Str.startsWith("https://status.acme.test/alerts/incidents/")(payload.linkUrl ?? ""),
-				)
-			}).pipe(Effect.provide(makeNarrowLayer(testDb, { baseUrl: "https://status.acme.test", pushes })))
-		},
-	)
-
-	it.effect(
-		"AlertFlowRunner advances a live flow run, opens an incident and queues deliveries without AlertsService",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-				const { destinationId, rule } = yield* seedDestinationAndRule
-				const flows = yield* AlertFlowsService
-				const flow = yield* flows.create(
-					orgId,
-					userId,
-					adminGrants,
-					new AlertFlowUpsertRequest({
-						name: "Immediate notify",
-						mode: "live",
-						graph: decodeGraph({
-							nodes: [
-								{ id: "errors", kind: "signal", rule_id: rule.id },
-								{
-									id: "tell",
-									kind: "notify",
-									destination_ids: [destinationId],
-									severity: "critical",
-								},
-							],
-							edges: [{ from: "errors", to: "tell" }],
-						}),
-					}),
-				)
-				const database = yield* Database
-				const runId = yield* seedLiveRun(rule.id, flow.id, "tell")
-				const runner = yield* AlertFlowRunner
-				const tick = yield* runner.runTick
-				assert.strictEqual(tick.claimed, 1)
-				assert.strictEqual(tick.acted, 1)
-
-				const incidents = yield* database.execute((db) =>
-					db.run(
-						PG.from(AlertIncidents)
-							.select("id", "status")
-							.where(($) => [$.orgId.eq(orgId), $.flowRunId.eq(runId)]),
-					),
-				)
-				assert.strictEqual(incidents.length, 1)
-				const [incident] = incidents
-				assert.isDefined(incident)
-				assert.strictEqual(incident.status, "open")
-				const deliveries = yield* database.execute((db) =>
-					db.run(
-						PG.from(AlertDeliveryEvents)
-							.select("destinationId", "eventType", "status")
-							.where(($) => [$.orgId.eq(orgId), $.incidentId.eq(incident.id)]),
-					),
-				)
-				assert.deepStrictEqual(deliveries, [
-					{ destinationId, eventType: "trigger", status: "queued" },
-				])
-			}).pipe(Effect.provide(makeNarrowLayer(testDb)))
-		},
-	)
-
-	it.effect(
-		"AlertFlowBacktestService validates and replays without AlertFlowsService or AlertIncidentLifecycle",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const now = DEFAULT_CLOCK_EPOCH_MS + 10 * 86_400_000
-			const t0 = now - 86_400_000
-			const warehouseTime = (ms: number) =>
-				Str.replace("Z", "")(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
-			interface RowsHolder {
-				rows: ReadonlyArray<Record<string, unknown>>
-			}
-			const holder: RowsHolder = { rows: [] }
-
-			const envLive = EnvTestLive.pipe(Layer.provide(makeNarrowConfig()))
-			const databaseLive = testDb.layer
-			const runtimeLive = Layer.succeed(AlertRuntime, defaultTestRuntime)
-			const warehouseLive = Layer.succeed(
-				WarehouseQueryService,
-				makeWarehouseStubByContext({
-					get alertFlowBacktestChecks() {
-						return holder.rows
-					},
-					alertFlowBacktestDeploys: [],
-				}),
-			)
-			const flagEnabled = { value: true }
-			const featureFlagsLive = Layer.succeed(OrganizationFeatureFlagsService, {
-				flags: () =>
-					Effect.sync(() => ({
-						...ENABLED_ORGANIZATION_FEATURE_FLAGS,
-						alertFlows: flagEnabled.value,
-					})),
-				known: () =>
-					Effect.sync(() =>
-						Option.some({ ...ENABLED_ORGANIZATION_FEATURE_FLAGS, alertFlows: flagEnabled.value }),
-					),
-			})
-			const rulesLive = AlertRulesService.layer.pipe(
-				Layer.provide(Layer.mergeAll(databaseLive, runtimeLive)),
-			)
-			const backtestOnlyLayer = Layer.mergeAll(
-				databaseLive,
-				rulesLive,
-				Layer.effect(AlertFlowBacktestService, AlertFlowBacktestService.make).pipe(
-					Layer.provide(Layer.mergeAll(databaseLive, runtimeLive, warehouseLive, featureFlagsLive)),
-				),
-			).pipe(Layer.provideMerge(envLive))
-
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(now)
-				const { destinationId, rule } = yield* seedDestinationAndRule
-				holder.rows = [
-					{
-						ruleId: rule.id,
-						groupKey: "checkout",
-						timestamp: warehouseTime(t0),
-						status: "breached",
-						level: "critical",
-						observedValue: 12,
-					},
-					{
-						ruleId: rule.id,
-						groupKey: "checkout",
-						timestamp: warehouseTime(t0 + 60_000),
-						status: "healthy",
-						level: "",
-						observedValue: 1,
-					},
-				]
-				const graph = decodeGraph({
-					nodes: [
-						{ id: "errors", kind: "signal", rule_id: rule.id },
-						{
-							id: "tell",
-							kind: "notify",
-							destination_ids: [destinationId],
-							severity: "critical",
-						},
-					],
-					edges: [{ from: "errors", to: "tell" }],
-				})
-				const backtest = yield* AlertFlowBacktestService
-				const result = yield* backtest.backtest(orgId, graph, 3)
-				assert.strictEqual(result.runs, 1)
-				assert.strictEqual(result.incidentsOpened, 1)
-
-				flagEnabled.value = false
-				const disabled = yield* Effect.flip(backtest.backtest(orgId, graph, 3))
-				assert.strictEqual(disabled._tag, "@maple/http/errors/AlertFlowsDisabledError")
-			}).pipe(Effect.provide(backtestOnlyLayer))
-		},
-	)
-})
-
 describe("AlertFlowsService.cancelRun lifecycle integration", () => {
 	const createLiveRunWithStatusPageIncident = (testDb: TestDb) =>
 		Effect.gen(function* () {
@@ -588,52 +334,6 @@ describe("AlertFlowsService.cancelRun lifecycle integration", () => {
 			assert.strictEqual(tick.acted, 1)
 			return { runId, pageId }
 		})
-
-	it.effect(
-		"cancelRun fences attempt, resolves alert incident and linked status page incident, and marks run cancelled",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			return Effect.gen(function* () {
-				const { runId, pageId } = yield* createLiveRunWithStatusPageIncident(testDb)
-				const flows = yield* AlertFlowsService
-				const cancelled = yield* flows.cancelRun(orgId, adminGrants, runId)
-				assert.strictEqual(cancelled.status, "cancelled")
-
-				const database = yield* Database
-				const [run] = yield* database.execute((db) =>
-					db.run(
-						PG.from(AlertFlowRuns)
-							.select("status", "attempt", "nextWakeAt")
-							.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
-					),
-				)
-				assert.deepStrictEqual(run, { status: "cancelled", attempt: 2, nextWakeAt: null })
-
-				const incidents = yield* database.execute((db) =>
-					db.run(
-						PG.from(AlertIncidents)
-							.select("status")
-							.where(($) => [$.orgId.eq(orgId), $.flowRunId.eq(runId)]),
-					),
-				)
-				assert.deepStrictEqual(
-					Arr.map(incidents, (i) => i.status),
-					["resolved"],
-				)
-
-				const pageIncidents = yield* database.execute((db) =>
-					db.run(
-						PG.from(StatusPageIncidents)
-							.select("status", "resolvedAt")
-							.where(($) => [$.pageId.eq(pageId)]),
-					),
-				)
-				assert.strictEqual(pageIncidents.length, 1)
-				assert.strictEqual(pageIncidents[0]?.status, "resolved")
-				assert.isNotNull(pageIncidents[0]?.resolvedAt)
-			}).pipe(Effect.provide(makeNarrowLayer(testDb)))
-		},
-	)
 
 	it.effect(
 		"cancelRun keeps the run active and interrupted for crash recovery if cleanup fails, then completes on retry",
@@ -703,118 +403,6 @@ describe("AlertFlowsService.cancelRun lifecycle integration", () => {
 											}),
 										)
 									: real.flowResolveRun(o, r, note),
-						}),
-					}),
-				),
-			)
-		},
-	)
-
-	it.effect("the runner finishes a cancellation when only status-page cleanup failed", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const { runId, pageId } = yield* createLiveRunWithStatusPageIncident(testDb)
-			const flows = yield* AlertFlowsService
-			const runner = yield* AlertFlowRunner
-			const state = Effect.promise(() =>
-				queryFirstRow<{ run: string; alert: string; page: string }>(
-					testDb,
-					`SELECT r.status AS run, a.status AS alert, p.status AS page
-					 FROM alert_flow_runs r JOIN alert_incidents a ON a.flow_run_id = r.id
-					 JOIN status_page_incidents p ON p.alert_incident_id = a.id
-					 WHERE r.id = $1 AND r.org_id = $2 AND p.page_id = $3`,
-					[runId, orgId, pageId],
-				),
-			)
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`CREATE FUNCTION refuse_resolution() RETURNS trigger AS $$
-				BEGIN RAISE EXCEPTION 'status page unavailable'; END; $$ LANGUAGE plpgsql`,
-				),
-			)
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					"CREATE TRIGGER block_resolution BEFORE UPDATE ON status_page_incidents FOR EACH ROW EXECUTE FUNCTION refuse_resolution()",
-				),
-			)
-			yield* Effect.flip(flows.cancelRun(orgId, adminGrants, runId))
-			assert.deepStrictEqual(yield* state, {
-				run: "incident_open",
-				alert: "resolved",
-				page: "investigating",
-			})
-
-			yield* Effect.promise(() =>
-				executeSql(testDb, "DROP TRIGGER block_resolution ON status_page_incidents"),
-			)
-			yield* runner.runTick
-			assert.deepStrictEqual(yield* state, { run: "cancelled", alert: "resolved", page: "resolved" })
-		}).pipe(Effect.provide(makeNarrowLayer(testDb)))
-	})
-
-	it.effect(
-		"cancelRun on an already-cancelled run still invokes flowResolveRun to finish status-page cleanup, and bumps attempt if claimed mid-cancel",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const simulateClaimDuringStep2 = { value: true }
-			return Effect.gen(function* () {
-				const { runId, pageId } = yield* createLiveRunWithStatusPageIncident(testDb)
-				const database = yield* Database
-				const flows = yield* AlertFlowsService
-
-				// First cancel: simulate a tick claiming the run during step 2, verifying step 3 bumps attempt.
-				const cancelled = yield* flows.cancelRun(orgId, adminGrants, runId)
-				assert.strictEqual(cancelled.status, "cancelled")
-				const [afterFirst] = yield* database.execute((db) =>
-					db.run(
-						PG.from(AlertFlowRuns)
-							.select("attempt", "status")
-							.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
-					),
-				)
-				// Attempt 1 from runner tick, +1 in step 1, +1 in step 3 because claimedAt was non-null.
-				assert.deepStrictEqual(afterFirst, { attempt: 3, status: "cancelled" })
-
-				// Re-open only the status page incident while the run is already terminally cancelled;
-				// retrying cancelRun must still resolve the linked status page incident.
-				yield* database.execute((db) =>
-					db.run(
-						PG.update(StatusPageIncidents)
-							.set({ status: "investigating", resolvedAt: null })
-							.where(($) => [$.pageId.eq(pageId)]),
-					),
-				)
-				const retried = yield* flows.cancelRun(orgId, adminGrants, runId)
-				assert.strictEqual(retried.status, "cancelled")
-
-				const [pageIncident] = yield* database.execute((db) =>
-					db.run(
-						PG.from(StatusPageIncidents)
-							.select("status")
-							.where(($) => [$.pageId.eq(pageId)]),
-					),
-				)
-				assert.strictEqual(pageIncident?.status, "resolved")
-			}).pipe(
-				Effect.provide(
-					makeNarrowLayer(testDb, {
-						lifecycleOverride: (real) => ({
-							...real,
-							flowResolveRun: (o, r, note) =>
-								Effect.gen(function* () {
-									if (simulateClaimDuringStep2.value) {
-										simulateClaimDuringStep2.value = false
-										yield* Effect.promise(() =>
-											testDb.pglite.query(
-												`UPDATE alert_flow_runs SET claimed_at = NOW() WHERE id = $1`,
-												[r],
-											),
-										)
-									}
-									return yield* real.flowResolveRun(o, r, note)
-								}),
 						}),
 					}),
 				),

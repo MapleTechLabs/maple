@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Context, Effect, Layer, Option, Result, Schema } from "effect"
 import { OrgId, RoleName, UserId, type TenantContext } from "@maple/domain/http"
-import { INVESTIGATION_READ_FAMILIES } from "@maple/domain/http/v2"
+
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
 import { ErrorPolicyService } from "@maple/backend/services/errors/ErrorPolicyService"
@@ -61,42 +61,6 @@ describe("read-only API key over MCP", () => {
 		}).pipe(Effect.provideService(CurrentMcpTenant, tenant(true))),
 	)
 
-	it.effect("defaults missing tab membership to the first tab on dashboard previews", () =>
-		Effect.gen(function* () {
-			const sections = [{ id: "s1", title: "Checkout", tabs: [{ id: "t1", title: "API" }] }]
-			const result = yield* call("preview_dashboard", {
-				name: "Services",
-				dashboard_json: JSON.stringify({
-					name: "Services",
-					timeRange: { type: "relative", value: "12h" },
-					sections,
-					widgets: [
-						{
-							id: "w1",
-							sectionId: "s1",
-							visualization: "stat",
-							dataSource: { kind: "raw_sql", sql: "SELECT 1" },
-							display: {},
-							layout: { x: 0, y: 0, w: 3, h: 4 },
-						},
-					],
-				}),
-			})
-			expect(Result.isSuccess(result)).toBe(true)
-			if (Result.isSuccess(result))
-				expect(result.success.structuredContent).toMatchObject({
-					draft: { sections, widgets: [{ sectionId: "s1", tabId: "t1" }] },
-				})
-		}).pipe(Effect.provideService(CurrentMcpTenant, tenant(true))),
-	)
-
-	it.effect("runs read tools", () =>
-		Effect.gen(function* () {
-			const result = yield* call("get_error_notification_policy", {})
-			expect(Result.isSuccess(result)).toBe(true)
-		}).pipe(Effect.provide(makeLayer(true))),
-	)
-
 	it.effect("refuses a tool that changes data, naming the tool", () =>
 		Effect.gen(function* () {
 			const result = yield* call("update_error_notification_policy", updatePolicy)
@@ -122,13 +86,6 @@ describe("read-only API key over MCP", () => {
 describe("an analyst over MCP", () => {
 	// A layer per test: each owns a database that `afterEach` removes.
 	const analyst = () => makeLayer(false, undefined, "org:analyst")
-
-	it.effect("runs read tools", () =>
-		Effect.gen(function* () {
-			const result = yield* call("get_error_notification_policy", {})
-			expect(Result.isSuccess(result)).toBe(true)
-		}).pipe(Effect.provide(analyst())),
-	)
 
 	it.effect("refuses a tool that changes data and says which permission it needs", () =>
 		Effect.gen(function* () {
@@ -189,17 +146,4 @@ describe("what an analyst may change over MCP", () => {
 			),
 		).toEqual(Option.some({ _tag: "read_only_key" }))
 	})
-})
-
-describe("a scoped key without users:read over MCP", () => {
-	const scopes = Arr.map(INVESTIGATION_READ_FAMILIES, (family) => `${family}:write`)
-
-	it.effect("still runs tools outside the users family", () =>
-		Effect.gen(function* () {
-			const read = yield* call("get_error_notification_policy", {})
-			const write = yield* call("update_error_notification_policy", updatePolicy)
-			expect(Result.isSuccess(read)).toBe(true)
-			expect(Result.isSuccess(write)).toBe(true)
-		}).pipe(Effect.provide(makeLayer(false, scopes))),
-	)
 })

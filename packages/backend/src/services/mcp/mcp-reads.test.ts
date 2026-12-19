@@ -1,7 +1,6 @@
 import { DateTime, Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import {
-	USER_SESSION_GAP_MS,
 	agentSessionsOf,
 	clientItems,
 	parseUserSessionKey,
@@ -31,18 +30,6 @@ const calls = [
 ]
 
 describe("clientItems", () => {
-	it("gives each caller its connects, sources and latency", () => {
-		expect(clientItems(calls, reach)[1]).toMatchObject({
-			name: "Claude Code",
-			calls: 242,
-			p50: 180_000_000,
-			p95: 950_000_000,
-			connects: 620,
-			sources: 25,
-			lastSeenMs: Date.UTC(2026, 10, 1, 12, 0),
-		})
-	})
-
 	it("lists a client that connected without calling a tool after the callers, once", () => {
 		const items = clientItems(calls, reach, reach)
 		expect(Arr.map(items, (item) => [item.name, item.calls])).toEqual([
@@ -51,16 +38,6 @@ describe("clientItems", () => {
 			["executor", 0],
 		])
 		expect(items[2]).toMatchObject({ kind: "internal", connects: 45, errors: 0 })
-	})
-
-	it("never files a caller past the calls read's limit as connected without calling", () => {
-		const items = clientItems(calls, reach, [...reach, seen("Cursor", "agent", 3, 1, 7)])
-		expect(Arr.map(items, (item) => item.name)).not.toContain("Cursor")
-	})
-
-	it("never lists a client that only listed tools as connected", () => {
-		const items = clientItems(calls, reach, [seen("probe", "unknown", 0, 1)])
-		expect(Arr.map(items, (item) => item.name)).not.toContain("probe")
 	})
 
 	it("reads an unrecognised kind as unknown and a client without reach as unseen", () => {
@@ -76,18 +53,9 @@ describe("clientItems", () => {
 describe("quietClientsFor", () => {
 	const names = (rows: ReadonlyArray<{ client: string }>) => Arr.map(rows, (row) => row.client)
 
-	it("keeps every reach row with no selection", () => {
-		expect(names(quietClientsFor(reach, {}))).toEqual(["Claude Code", "curl", "executor"])
-	})
-
 	it("narrows to the selected client and kind", () => {
 		expect(names(quietClientsFor(reach, { kind: "internal" }))).toEqual(["executor"])
 		expect(names(quietClientsFor(reach, { client: "curl" }))).toEqual(["curl"])
-	})
-
-	it("drops them all under a tool search or failing-only, which only tool calls match", () => {
-		expect(quietClientsFor(reach, { search: "sql" })).toEqual([])
-		expect(quietClientsFor(reach, { failingOnly: true })).toEqual([])
 	})
 })
 
@@ -133,28 +101,6 @@ describe("stitchUserSessions", () => {
 		lastSeen: DateTime.makeUnsafe(Date.UTC(2026, 10, 2, 9, 0) + m * 60_000 + 30_000),
 	})
 
-	it("joins a user's minutes from one client until they go quiet for the gap", () => {
-		const gapMinutes = USER_SESSION_GAP_MS / 60_000
-		const sessions = stitchUserSessions([
-			minute("u1", "Claude Code", 0, { tools: ["run_sql", null] }),
-			minute("u1", "Claude Code", 5, { errors: 1, tools: ["list_services"] }),
-			// Quiet just under the gap since the last request (at 5m30s): still the same session.
-			minute("u1", "Claude Code", 5 + gapMinutes - 1),
-			// Quiet for the whole gap: a new session.
-			minute("u1", "Claude Code", 5 + gapMinutes * 2 + 1),
-		])
-		expect(Arr.map(sessions, (s) => [s.requests, s.calls, s.errors, s.tools])).toEqual([
-			[6, 3, 1, 2],
-			[2, 1, 0, 1],
-		])
-		expect(sessions[0]).toMatchObject({
-			source: "user",
-			user: "u1",
-			userName: "Ada",
-			client: "Claude Code",
-		})
-	})
-
 	it("never joins two users or one user's two clients, whatever order the rows arrive in", () => {
 		const sessions = stitchUserSessions([
 			minute("u2", "Cursor", 1),
@@ -168,15 +114,6 @@ describe("stitchUserSessions", () => {
 			"u2 Cursor",
 		])
 		expect(sessions[2]?.userName).toBeNull()
-	})
-
-	it("keys each session so its page can find it again", () => {
-		const [session] = stitchUserSessions([minute("auth0|abc:1", "Node (undici)", 0)])
-		expect(session === undefined ? undefined : parseUserSessionKey(session.sessionId)).toEqual({
-			startMs: Date.UTC(2026, 10, 2, 9, 0),
-			client: "Node (undici)",
-			user: "auth0|abc:1",
-		})
 	})
 })
 

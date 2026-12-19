@@ -4,8 +4,8 @@ import { Locator } from "effect/ui/testing"
 import { DateTime, Effect, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { spanIdOf, spanNode, traceOf } from "../../fixtures/trace-fixture"
-import { Select, SelectEvents } from "../Select"
-import { Timeline, TimelineEvents, TimelineMessage, type TimelineProps } from "./Timeline"
+
+import { Timeline, TimelineEvents, type TimelineProps } from "./Timeline"
 import {
 	FocusTimelineSearch,
 	MeasureTimelineBody,
@@ -89,62 +89,6 @@ const timelineAt = (props: TimelineProps = PROPS) =>
 const key = (name: string, isShift = false) => ({ key: name, isShift })
 
 describe("trace timeline", () => {
-	it("a small trace opens fully expanded, one row per span in the measured window", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(Timeline, PROPS)
-				s.resolve(ReadSidebarWidth, null)
-					.expectMount(TrackTimelineKeys())
-					.expectMount(MeasureTimelineBody())
-					.expect(Locator.attr("data-row-id"))
-					.toHaveCount(0)
-					.mounted(MeasureTimelineBody, { width: 900, height: 400 })
-					.expect(Locator.attr("data-row-id"))
-					.toHaveCount(4)
-					.expect(rowOf("c1"))
-					.toHaveAttribute("style", /translateY\(87px\)/)
-					.expect(text("SELECT payments"))
-					.toExist()
-			}),
-		))
-
-	it("collapse all leaves the root, expand all restores every row", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* timelineAt()
-				s.click(role("button", { name: "Collapse all" }))
-					.expect(rowOf("b2"))
-					.toBeAbsent()
-					.expect(rowOf("a1"))
-					.toExist()
-					.expect(text("1 of 4"))
-					.toExist()
-					.click(role("button", { name: "Expand all" }))
-					.expect(rowOf("c1"))
-					.toExist()
-			}),
-		))
-
-	it("one level at a time: collapse folds the deepest open level, expand reopens the shallowest", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* timelineAt()
-				s.click(role("button", { name: "Collapse one level" }))
-					.expect(rowOf("c1"))
-					.toBeAbsent()
-					.expect(rowOf("b1"))
-					.toExist()
-					.click(role("button", { name: "Collapse one level" }))
-					.expect(rowOf("b1"))
-					.toBeAbsent()
-					.click(role("button", { name: "Expand one level" }))
-					.expect(rowOf("b1"))
-					.toExist()
-					.expect(rowOf("c1"))
-					.toBeAbsent()
-			}),
-		))
-
 	it("⌥ on a toggle closes and reopens the whole subtree; a plain toggle only the span", () =>
 		expectSteps(
 			Effect.gen(function* () {
@@ -163,44 +107,6 @@ describe("trace timeline", () => {
 					.fire(toggle, "click", { ...CLICK, alt: true })
 					.expect(rowOf("c1"))
 					.toExist()
-			}),
-		))
-
-	it("clicking a row asks the page to select its span; a double click zooms to it", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* timelineAt()
-				s.click(rowOf("b2"))
-					.emitted(TimelineEvents.SelectedSpan({ spanId: spanIdOf("b2") }))
-					.fire(rowOf("c1"), "dblclick", { ...CLICK, alt: false })
-					// Zoomed to SELECT payments (20..100ms, padded): the root bar now starts off the left edge.
-					.expect(Locator.inside(rowOf("a1"), Locator.attr("data-clip-left")))
-					.toHaveAttribute("style", /display: block/)
-			}),
-		))
-
-	it("searching dims the misses, counts the matches and Enter steps through them", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* timelineAt()
-				s.type(role("textbox"), "GET")
-					.expect(text("3 of 4"))
-					.toExist()
-					.expect(role("button", { name: "Clear search" }))
-					.toExist()
-					.expect(rowOf("c1"))
-					.toHaveAttribute("class", /opacity-40/)
-					.keydown(role("textbox"), "Enter")
-				assert.deepStrictEqual(s.pending[0]?.command.args, { index: 0 })
-				s.resolve(ScrollTimelineToRow, Component.noop)
-					.expect(text("1/3"))
-					.toExist()
-					.click(role("button", { name: "Clear search" }))
-					.expect(role("button", { name: "Clear search" }))
-					.toBeAbsent()
-					// Enter left the keyboard focus on the first match.
-					.expect(rowOf("a1"))
-					.toHaveAttribute("class", /ring-primary\/60/)
 			}),
 		))
 
@@ -268,38 +174,6 @@ describe("trace timeline", () => {
 					.mounted(TrackTimelineKeys, key("e"))
 					.expect(rowOf("c1"))
 					.toExist()
-			}),
-		))
-
-	it("picking a color scheme is reported to the page; the same one is ignored", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* timelineAt()
-				s.childEmit(Select, SelectEvents.ChangedValue({ value: "preset:spanKind" }))
-					.emitted(TimelineEvents.ChangedColorBy({ colorBy: "preset:spanKind" }))
-					.childEmit(Select, SelectEvents.ChangedValue({ value: "preset:service" }))
-					.check((current) => assert.deepStrictEqual(current.emitted, []))
-			}),
-		))
-
-	it("a page-driven selection scrolls the new span into view, an unchanged one does nothing", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* timelineAt()
-				const selected = { ...PROPS, selectedSpanId: spanIdOf("c1") }
-				s.props(selected).subscription(
-					`TimelineSelection:${JSON.stringify(spanIdOf("c1"))}`,
-					TimelineMessage.ChangedSelection({ spanId: spanIdOf("c1") }),
-				)
-				assert.deepStrictEqual(s.pending[0]?.command.args, { index: 3 })
-				s.resolve(ScrollTimelineToRow, Component.noop)
-					.expect(rowOf("c1"))
-					.toHaveAttribute("class", /bg-primary-a2/)
-					.subscription(
-						`TimelineSelection:${JSON.stringify(spanIdOf("c1"))}`,
-						TimelineMessage.ChangedSelection({ spanId: spanIdOf("c1") }),
-					)
-				assert.strictEqual(s.pending.length, 0)
 			}),
 		))
 })

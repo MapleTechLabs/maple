@@ -37,19 +37,21 @@ describe("validateClickHouseConnection", () => {
 		})
 	})
 
-	it.each([
-		"http://localhost:8123",
-		"http://127.0.0.1:8123",
-		"http://10.0.0.5:8123",
-		"http://169.254.169.254/",
-		"http://[::1]:8123",
-		"ftp://ch.example.com",
-		"ch.example.com:8123",
-		"https://user:pw@ch.example.com",
-		"https://ch.example.com/?user=x",
-	])("refuses %s on the url field", (url) => {
-		const message = failure(validateClickHouseConnection(input(url), null))
-		expect(message).toContain('"field":"url"')
+	it("reports invalid endpoints on the URL field", () => {
+		for (const url of [
+			"http://localhost:8123",
+			"http://127.0.0.1:8123",
+			"http://10.0.0.5:8123",
+			"http://169.254.169.254/",
+			"http://[::1]:8123",
+			"ftp://ch.example.com",
+			"ch.example.com:8123",
+			"https://user:pw@ch.example.com",
+			"https://ch.example.com/?user=x",
+		]) {
+			const message = failure(validateClickHouseConnection(input(url), null))
+			expect(message, String(url)).toContain('"field":"url"')
+		}
 	})
 
 	it("refuses a user name with ':' since it would split Basic auth", () => {

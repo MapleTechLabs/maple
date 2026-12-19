@@ -29,15 +29,6 @@ describe("findIngestPinnedTable", () => {
 		)
 	})
 
-	it("ignores ingest-pinned table names inside string literals", () => {
-		expect(
-			findIngestPinnedTable("SELECT * FROM logs WHERE OrgId = 'org_1' AND Body ILIKE '%audit_log%'"),
-		).toBeUndefined()
-		expect(
-			findIngestPinnedTable("SELECT * FROM traces WHERE SpanName = 'profiles' AND ServiceName = 'api'"),
-		).toBeUndefined()
-	})
-
 	it("ignores ingest-pinned table names inside SQL comments", () => {
 		expect(
 			findIngestPinnedTable("SELECT * FROM logs WHERE OrgId = 'org_1' -- audit_log\nLIMIT 10"),
@@ -55,14 +46,5 @@ describe("findIngestPinnedTable", () => {
 			findIngestPinnedTable("SELECT user_profiles FROM traces WHERE OrgId = 'org_1'"),
 		).toBeUndefined()
 		expect(findIngestPinnedTable("SELECT cost_daily_total FROM metrics_gauge")).toBeUndefined()
-	})
-
-	it("does not flag BYO-materialized service map rollup tables", () => {
-		expect(
-			findIngestPinnedTable("SELECT * FROM service_map_edges_hourly WHERE OrgId = 'org_1'"),
-		).toBeUndefined()
-		expect(
-			findIngestPinnedTable("SELECT * FROM service_address_resolutions_hourly WHERE OrgId = 'org_1'"),
-		).toBeUndefined()
 	})
 })

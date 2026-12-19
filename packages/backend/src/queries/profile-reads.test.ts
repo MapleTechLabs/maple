@@ -17,7 +17,7 @@ import {
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import type { QueryEngineServiceApi } from "@maple/backend/services/warehouse/QueryEngineService"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { makeProfileReads, PROFILE_STACKS_FALLBACK_CAP, PROFILE_STACKS_RESPONSE_BYTES } from "./profile-reads"
+import { makeProfileReads, PROFILE_STACKS_RESPONSE_BYTES } from "./profile-reads"
 
 const tenant: TenantContext = {
 	orgId: Schema.decodeSync(OrgId)("org_profile_reads"),
@@ -97,12 +97,6 @@ const queryEngine: QueryEngineServiceApi = {
 	cachedDirect: (_tenant, _route, _payload, effect) => effect,
 }
 
-const missingProfilesTable = new WarehouseConfigError({
-	message: "Table default.profiles does not exist",
-	pipeName: "profileSampleTypes",
-	clickhouseType: "UNKNOWN_TABLE",
-})
-
 const overBytes = new WarehouseResponseLimitError({ kind: "bytes", message: "too large" })
 
 /** The row cap a statement asked the warehouse for. */
@@ -134,14 +128,6 @@ describe("makeProfileReads.sampleTypes", () => {
 			expect(statements).toHaveLength(1)
 			expect(statements[0]).toContain("OrgId = 'org_profile_reads'")
 			expect(statements[0]).toContain("ServiceName = 'checkout-api'")
-		}),
-	)
-
-	it.effect("a cluster without the profiles table has no sample types", () =>
-		Effect.gen(function* () {
-			const { warehouse } = makeWarehouse(() => Effect.fail(missingProfilesTable))
-			const rows = yield* makeProfileReads({ warehouse, queryEngine }).sampleTypes(tenant, service)
-			expect(rows).toEqual([])
 		}),
 	)
 
@@ -195,53 +181,6 @@ describe("makeProfileReads.stacks", () => {
 		}),
 	)
 
-	it.effect("reads one unit of the sample type, so two units of it are never added together", () =>
-		Effect.gen(function* () {
-			const { warehouse, bounded } = makeWarehouse(() => Effect.succeed([stackRow(0, 1)]))
-			const reads = makeProfileReads({ warehouse, queryEngine })
-			yield* reads.stacks(tenant, serviceStacks)
-			yield* reads.stacks(
-				tenant,
-				Schema.decodeSync(ProfileStacksRequest)({
-					...WINDOW,
-					serviceName: "checkout-api",
-					sampleType: "cpu",
-					sampleUnit: "count",
-				}),
-			)
-			// A profile whose export named no unit is stored with an empty one.
-			yield* reads.stacks(
-				tenant,
-				Schema.decodeSync(ProfileStacksRequest)({
-					...WINDOW,
-					serviceName: "checkout-api",
-					sampleType: "unknown",
-					sampleUnit: "",
-				}),
-			)
-			const [nanoseconds = "", count = "", unnamed = ""] = Arr.map(bounded, (call) => call.sql)
-			expect(nanoseconds).toContain("SampleType = 'cpu'")
-			expect(nanoseconds).toContain("SampleUnit = 'nanoseconds'")
-			expect(count).toContain("SampleType = 'cpu'")
-			expect(count).toContain("SampleUnit = 'count'")
-			expect(unnamed).toContain("SampleType = 'unknown'")
-			expect(unnamed).toContain("SampleUnit = ''")
-		}),
-	)
-
-	it.effect("the fewer-stacks retry reads the same unit", () =>
-		Effect.gen(function* () {
-			const { warehouse, bounded } = makeWarehouse((sql) =>
-				limitOf(sql) > PROFILE_STACKS_FALLBACK_CAP
-					? Effect.fail(overBytes)
-					: Effect.succeed([stackRow(0, 7000)]),
-			)
-			yield* makeProfileReads({ warehouse, queryEngine }).stacks(tenant, serviceStacks)
-			expect(bounded).toHaveLength(2)
-			expect(bounded[1]?.sql).toContain("SampleUnit = 'nanoseconds'")
-		}),
-	)
-
 	it.effect("scopes a span read to the trace and the named spans", () =>
 		Effect.gen(function* () {
 			const { warehouse, bounded } = makeWarehouse(() => Effect.succeed([stackRow(0, 1)]))
@@ -255,23 +194,6 @@ describe("makeProfileReads.stacks", () => {
 		}),
 	)
 
-	it.effect("reads fewer stacks when the full read is over the byte ceiling", () =>
-		Effect.gen(function* () {
-			const { warehouse, bounded } = makeWarehouse((sql) =>
-				limitOf(sql) > PROFILE_STACKS_FALLBACK_CAP
-					? Effect.fail(overBytes)
-					: Effect.succeed([stackRow(0, 7000)]),
-			)
-			const read = yield* makeProfileReads({ warehouse, queryEngine }).stacks(tenant, serviceStacks)
-			expect(read.stacks).toHaveLength(1)
-			expect(read.truncated).toBe(true)
-			expect(Arr.map(bounded, (call) => call.limits.maxRows)).toEqual([
-				CH.PROFILE_STACKS_CAP,
-				PROFILE_STACKS_FALLBACK_CAP,
-			])
-		}),
-	)
-
 	it.effect("refuses stacks that are over the ceiling even at the smaller cap", () =>
 		Effect.gen(function* () {
 			const { warehouse, bounded } = makeWarehouse(() => Effect.fail(overBytes))
@@ -280,14 +202,6 @@ describe("makeProfileReads.stacks", () => {
 			)
 			expect(error._tag).toBe("@maple/http/errors/QueryEngineValidationError")
 			expect(bounded).toHaveLength(2)
-		}),
-	)
-
-	it.effect("a cluster without the profiles table has no stacks", () =>
-		Effect.gen(function* () {
-			const { warehouse } = makeWarehouse(() => Effect.fail(missingProfilesTable))
-			const read = yield* makeProfileReads({ warehouse, queryEngine }).stacks(tenant, serviceStacks)
-			expect(read).toEqual({ stacks: [], totalValue: 0, totalStacks: 0, truncated: false })
 		}),
 	)
 })

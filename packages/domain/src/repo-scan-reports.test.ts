@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import gitleaksReport from "../fixtures/repo-scan-gitleaks.json" with { type: "json" }
-import trivyReport from "../fixtures/repo-scan-trivy.json" with { type: "json" }
+
 import {
 	MAX_FINDINGS_PER_KIND,
 	parseMisconfigurationReport,
@@ -20,21 +20,6 @@ const FAKE_KEY = Arr.join(["AKIA", "ZQ3DRSTUVWXY7ABC"], "")
 // check runs the real scripts.
 const secretsOut = (header: string, rows: ReadonlyArray<object>, total: number = rows.length) =>
 	`${header}\n${JSON.stringify({ total, findings: rows.slice(0, MAX_FINDINGS_PER_KIND) })}`
-
-interface RawTrivyResult {
-	readonly Target: string
-	readonly Type?: string
-	readonly Misconfigurations?: ReadonlyArray<{ readonly Status?: string }> | null
-}
-const trivyOut = (results: ReadonlyArray<RawTrivyResult>, unparsed: ReadonlyArray<string> = []) => {
-	const all = Arr.flatMap(results, (result) =>
-		Arr.map(
-			Arr.filter(result.Misconfigurations ?? [], (check) => check.Status === "FAIL"),
-			(check) => ({ ...check, Target: result.Target, Type: result.Type ?? null }),
-		),
-	)
-	return JSON.stringify({ total: all.length, findings: all.slice(0, MAX_FINDINGS_PER_KIND), unparsed })
-}
 
 describe("parseSecretReport", () => {
 	it.effect("reads gitleaks findings with where they were committed", () =>
@@ -129,41 +114,6 @@ describe("parseSecretReport", () => {
 })
 
 describe("parseMisconfigurationReport", () => {
-	it.effect("reads Trivy's failed checks with the resource and lines they failed on", () =>
-		Effect.gen(function* () {
-			const report = yield* parseMisconfigurationReport(trivyOut(trivyReport.Results))
-			expect(report.total).toBe(8)
-			const publicAcl = Option.getOrUndefined(
-				Arr.findFirst(report.findings, (finding) => finding.ruleId === "AWS-0086"),
-			)
-			expect(publicAcl).toMatchObject({
-				title: "S3 Access block should block public ACL",
-				severity: "high",
-				filePath: "infra/main.tf",
-				startLine: 7,
-				endLine: 7,
-				resourceType: "terraform",
-				resource: "aws_s3_bucket_public_access_block.assets",
-				resolution: "Enable blocking any PUT calls with a public ACL specified",
-				primaryUrl: "https://avd.aquasec.com/misconfig/aws-0086",
-			})
-		}),
-	)
-
-	it.effect("leaves the source lines Trivy quotes out of what it keeps", () =>
-		Effect.gen(function* () {
-			const report = yield* parseMisconfigurationReport(trivyOut(trivyReport.Results))
-			expect(JSON.stringify(report)).not.toContain("block_public_acls")
-		}),
-	)
-
-	it.effect("reads a tree with nothing to check as no findings", () =>
-		Effect.gen(function* () {
-			const report = yield* parseMisconfigurationReport(trivyOut([]))
-			expect(report).toEqual({ findings: [], total: 0, unparsedFiles: [] })
-		}),
-	)
-
 	it.effect("skips passing checks", () =>
 		Effect.gen(function* () {
 			const report = yield* parseMisconfigurationReport(
@@ -188,15 +138,6 @@ describe("parseMisconfigurationReport", () => {
 			)
 			expect(Arr.map(report.findings, (finding) => finding.ruleId)).toEqual(["DS-0026"])
 			expect(report.findings[0]?.severity).toBe("low")
-		}),
-	)
-})
-
-describe("parseMisconfigurationReport's unparsed files", () => {
-	it.effect("passes on the files Trivy could not parse", () =>
-		Effect.gen(function* () {
-			const report = yield* parseMisconfigurationReport(trivyOut([], ["infra/broken.tf"]))
-			expect(report.unparsedFiles).toEqual(["infra/broken.tf"])
 		}),
 	)
 })

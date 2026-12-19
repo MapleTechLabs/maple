@@ -21,7 +21,6 @@ import {
 	String as Str,
 } from "effect"
 import type { CostGroupBy } from "../pages/cost/shared/derive"
-import { CredentialProvider, isCredentialProvider } from "../pages/cost/shared/providers"
 
 // Synthetic cost for `/lab/cost`: invented services, regions and amounts on one made-up account.
 // Nothing here is read by the product.
@@ -604,15 +603,6 @@ const morphSource = source({
 	requestsThisMonth: 0,
 })
 
-/** The source each credential provider's add brings in. */
-const CREDENTIAL_SOURCE_OF = {
-	openrouter: openRouterSource,
-	cloudflare: cloudflareSource,
-	anthropic: anthropicSource,
-	openai: openAiSource,
-	morph: morphSource,
-} as const satisfies Record<CredentialProvider, SourceWire>
-
 /** The PlanetScale source: invoices back to the twelfth month before this one, and no billed requests. */
 const planetScaleSource = source({
 	id: "0190f2b3-0000-7000-8000-00000000c065",
@@ -623,120 +613,6 @@ const planetScaleSource = source({
 	lastSyncedAt: Num.subtract(LAB_NOW_MS, Num.multiply(90, 60_000)),
 	requestsThisMonth: 0,
 })
-
-/** A source that was just added: it waits for its first sync. */
-const justAdded = (entry: SourceWire): SourceWire => ({
-	...entry,
-	status: "pending",
-	watermarkDate: null,
-	backfillDate: null,
-	historyComplete: false,
-	lastSyncedAt: null,
-})
-
-/** The organizations the lab's reader can add and remove, each with the source it gets. */
-const LAB_GITHUB_ORGS = [
-	{ installationId: LAB_GITHUB_INSTALLATION, login: LAB_GITHUB_ORG, sourceId: githubSource.id },
-	{
-		installationId: LAB_GITHUB_OTHER_INSTALLATION,
-		login: LAB_GITHUB_OTHER_ORG,
-		sourceId: "0190f2b3-0000-7000-8000-00000000c062",
-	},
-]
-
-/**
-/**
- * What happened to a pasted-credential source: `added` (or its credential replaced), `removed`, or
- * `readded` after a removal, which is a new source with none of the old one's cost.
- */
-export const LabCredentialChange = Schema.Literals(["added", "removed", "readded"])
-export type LabCredentialChange = typeof LabCredentialChange.Type
-
-/** The change a save (`isSource`) or a removal makes to a provider's `previous` one. */
-export const credentialChangeAfter = (
-	previous: LabCredentialChange | undefined,
-	isSource: boolean,
-): LabCredentialChange =>
-	!isSource ? "removed" : previous === "removed" || previous === "readded" ? "readded" : "added"
-
-/**
- * What the lab's reader did since the state loaded. `credentials`: a pasted-credential provider's
- * change, absent for none; `vercel` and `planetScale`: added (true), removed (false) or neither
- * (null). `github`: an installation's id to whether it is a source now.
- */
-export type LabSourceChanges = Readonly<{
-	credentials: Readonly<Partial<Record<CredentialProvider, LabCredentialChange>>>
-	github: Readonly<Record<string, boolean>>
-	vercel: boolean | null
-	planetScale: boolean | null
-	/** The org's service links as the reader left them; the lab's own when absent. */
-	links?: ReadonlyArray<CostServiceLink>
-}>
-
-/**
- * The providers whose cost is in no read any more. GitHub's cost is all `example-org`'s: it leaves
- * when that source is removed, and stays out while a source added again waits for its first sync.
- */
-export const labRemovedProviders = (changes: LabSourceChanges): ReadonlyArray<CostProvider> =>
-	Arr.filter(
-		CostProvider.literals,
-		(provider) =>
-			(isCredentialProvider(provider) &&
-				(changes.credentials[provider] === "removed" ||
-					changes.credentials[provider] === "readded")) ||
-			(provider === "github" && Rec.has(changes.github, LAB_GITHUB_INSTALLATION)) ||
-			// A team added again is a new source: it has no cost until a sync the lab does not model.
-			(provider === "vercel" && changes.vercel !== null) ||
-			// The same holds for a PlanetScale organization added again.
-			(provider === "planetscale" && changes.planetScale !== null),
-	)
-
-/**
- * `sources` after what the lab's reader did: a source that was added waits for its first sync, one
- * that was removed is gone.
- */
-export const labSourcesWith = (
-	sources: CostSourcesResponse,
-	changes: LabSourceChanges,
-): CostSourcesResponse => {
-	const kept = Arr.filter(Schema.encodeSync(CostSourcesResponse)(sources).sources, (entry) =>
-		isCredentialProvider(entry.provider)
-			? changes.credentials[entry.provider] === undefined ||
-				changes.credentials[entry.provider] === "added"
-			: entry.provider === "vercel"
-				? changes.vercel === null
-				: entry.provider === "planetscale"
-					? changes.planetScale === null
-					: entry.provider !== "github" || !Rec.has(changes.github, entry.connectionRef),
-	)
-	const has = (provider: CostProvider) => Arr.some(kept, (entry) => entry.provider === provider)
-	return decodeSources({
-		sources: [
-			...kept,
-			...Arr.map(
-				Arr.filter(
-					CredentialProvider.literals,
-					(provider) =>
-						changes.credentials[provider] === "readded" ||
-						(changes.credentials[provider] === "added" && !has(provider)),
-				),
-				(provider) => justAdded(CREDENTIAL_SOURCE_OF[provider]),
-			),
-			...(changes.vercel === true ? [justAdded(vercelSource)] : []),
-			...(changes.planetScale === true ? [justAdded(planetScaleSource)] : []),
-			...Arr.map(
-				Arr.filter(LAB_GITHUB_ORGS, (org) => changes.github[org.installationId] === true),
-				(org) =>
-					justAdded({
-						...githubSource,
-						id: org.sourceId,
-						connectionRef: org.installationId,
-						accountId: org.login,
-					}),
-			),
-		],
-	})
-}
 
 type InstallationWire = (typeof GithubCostInstallations.Encoded)["installations"][number]
 

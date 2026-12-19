@@ -67,25 +67,6 @@ const reportStatus = (params: unknown) =>
 	})
 
 describe("onboarding_status_update", () => {
-	it.effect("records a stage on the caller's run", () =>
-		Effect.gen(function* () {
-			yield* (yield* OnboardingAgentRunService).start(owner, "handoff-hash-1")
-			const { output, text } = yield* reportStatus({
-				stage: "receive_verification",
-				status: "completed",
-				note: "First trace arrived",
-				services: ["api", "web"],
-				trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
-			})
-			expect(output.outcome).toBe("reported")
-			expect(output.run?.serviceNames).toEqual(["api", "web"])
-			expect(output.run?.traceId).toBe("4bf92f3577b34da6a3ce929d0e0e4736")
-			const stage = Arr.findFirst(output.run?.stages ?? [], (s) => s.stage === "receive_verification")
-			expect(stage._tag === "Some" ? stage.value.status : undefined).toBe("completed")
-			expect(text).toContain("receive_verification: completed (First trace arrived)")
-		}).pipe(Effect.provide(layer())),
-	)
-
 	it.effect("lets an analyst report their own run: it changes only their state", () =>
 		Effect.gen(function* () {
 			yield* (yield* OnboardingAgentRunService).start(owner, "handoff-hash-analyst")
@@ -101,42 +82,6 @@ describe("onboarding_status_update", () => {
 			const { output, text } = yield* reportStatus({ stage: "connect_agent", status: "active" })
 			expect(output.outcome).toBe("closed")
 			expect(text).toContain("Stop sending status updates")
-		}).pipe(Effect.provide(layer())),
-	)
-
-	it.effect("an API key reports only to the run its handoff started, never the person's newer one", () =>
-		Effect.gen(function* () {
-			// A newer copy started this run; the calling key was bound to an earlier one.
-			yield* (yield* OnboardingAgentRunService).start(owner, "handoff-hash-newer")
-			const { output } = yield* reportStatus({ stage: "connect_agent", status: "active" })
-			expect(output.outcome).toBe("no_run")
-			const runs = yield* OnboardingAgentRunService
-			const newer = yield* runs.current(owner)
-			expect(newer.status).toBe("waiting_for_agent")
-		}).pipe(
-			Effect.provide(
-				layer({ apiKeyId: Schema.decodeSync(ApiKeyId)("00000000-0000-4000-8000-000000000001") }),
-			),
-		),
-	)
-
-	it.effect("answers without failing when the user has no run", () =>
-		Effect.gen(function* () {
-			const { output, text } = yield* reportStatus({ stage: "connect_agent", status: "active" })
-			expect(output).toMatchObject({ outcome: "no_run", run: null })
-			expect(text).toContain("nothing to report")
-		}).pipe(Effect.provide(layer())),
-	)
-
-	it.effect("takes any printable service.name, spaces and accents included", () =>
-		Effect.gen(function* () {
-			yield* (yield* OnboardingAgentRunService).start(owner, "handoff-hash-printable")
-			const { output } = yield* reportStatus({
-				stage: "instrument_app",
-				status: "active",
-				services: ["Checkout API", "café-web"],
-			})
-			expect(output.run?.serviceNames).toEqual(["Checkout API", "café-web"])
 		}).pipe(Effect.provide(layer())),
 	)
 

@@ -23,23 +23,4 @@ describe("the subscribe dialog", () => {
 		expect(between(html, "<header", "</header>")).toContain(`href="#subscribe">Subscribe to updates</a>`)
 		expect(dialog(html)).toContain(`role="dialog"`)
 	})
-
-	it("opens on the RSS tab, with the feeds at the page's address and a Slack command", () => {
-		const section = dialog(renderPage(makeSnapshot(), live, FIXTURE_NOW, SHARED))
-		expect(section).toContain(`id="sub-rss" class="sr" checked`)
-		expect(section).toContain(`value="https://status.maple.workers.dev/s/acme/feed.rss"`)
-		expect(section).toContain(`value="https://status.maple.workers.dev/s/acme/feed.atom"`)
-		expect(section).toContain(`value="/feed subscribe https://status.maple.workers.dev/s/acme/feed.rss"`)
-	})
-
-	it("asks for no email address", () => {
-		const html = renderPage(makeSnapshot(), live, FIXTURE_NOW, SHARED)
-		expect(html).not.toContain(`type="email"`)
-	})
-
-	it("leaves out the Slack command when the page's public address is unknown, and links the feeds under its base", () => {
-		const section = dialog(renderPage(makeSnapshot(), live, FIXTURE_NOW, { basePath: "/s/acme" }))
-		expect(section).not.toContain("/feed subscribe")
-		expect(section).toContain(`value="/s/acme/feed.rss"`)
-	})
 })

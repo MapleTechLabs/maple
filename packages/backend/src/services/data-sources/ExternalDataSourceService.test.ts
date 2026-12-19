@@ -1,6 +1,6 @@
 import { at } from "../../testing/indexed"
 import * as Policy from "@maple/domain/policy"
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { registerDriver, type QueryRequest, type DriverConnection } from "@maple/data-sources"
 import {
 	DataSourceConnectionError,
@@ -31,7 +31,7 @@ import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { DataSourceCallBudget, DataSourceDrivers } from "./DataSourceDrivers"
 import {
 	ExternalDataSourceService,
@@ -40,8 +40,7 @@ import {
 	type QueryCaller,
 } from "./ExternalDataSourceService"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_sources")
 const OTHER_ORG = Schema.decodeSync(OrgId)("org_other")
@@ -252,7 +251,7 @@ const config = ConfigProvider.layer(
 
 const makeLayer = (
 	world: World,
-	testDb: TestDb = createTestDb(createdDbs),
+	testDb: TestDb = freshDb(),
 	budget: Layer.Layer<DataSourceCallBudget> = DataSourceCallBudget.unlimited,
 ) =>
 	Layer.mergeAll(
@@ -647,7 +646,7 @@ describe("ExternalDataSourceService", () => {
 			// The very next call goes through: the refusal was Maple's, not the source's.
 			yield* ask
 			expect(world.apiCalls).toBe(1)
-		}).pipe(Effect.provide(makeLayer(world, createTestDb(createdDbs), budget)))
+		}).pipe(Effect.provide(makeLayer(world, freshDb(), budget)))
 	})
 
 	it.effect("keeps field notes on an entry that drops out of the source and comes back", () => {

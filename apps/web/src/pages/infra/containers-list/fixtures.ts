@@ -2,7 +2,7 @@
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
-import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import {
 	ListContainerFacets,
 	ListInfraContainers,
@@ -11,7 +11,7 @@ import {
 	RetryInfraContainers,
 } from "../../../queries/infra"
 import { fixtureInfraWindow, fixtureIngestKey } from "../hosts-list/fixtures"
-import type { ContainersAnswers, ContainersSearch } from "./fixture-data"
+import type { ContainersAnswers } from "./fixture-data"
 
 type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }> | undefined
 
@@ -37,10 +37,3 @@ const containersData = (answers: ContainersAnswers) =>
 /** The reads with the real app requests, for the shell lab's island. */
 export const containersIslandLayers = (answers: ContainersAnswers) =>
 	[containersData(answers), ...appRequestsLayer] as const
-
-/** The page's props on `search`, in UTC, on a desktop viewport. */
-export const containersFixtureProps = (orgId: string, search: ContainersSearch) => ({
-	search,
-	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),
-	media: DESKTOP_MEDIA,
-})

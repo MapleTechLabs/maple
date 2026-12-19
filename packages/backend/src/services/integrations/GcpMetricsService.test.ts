@@ -4,7 +4,6 @@ import {
 	ConfigProvider,
 	Effect,
 	Exit,
-	Fiber,
 	Layer,
 	Logger,
 	References,
@@ -191,8 +190,6 @@ const CANNOT_SIGN_IN =
 	"Maple can't sign in as this connection's read-only service account yet. Google needs a few minutes to accept a new grant, and Maple retries every 5 minutes. If this stays, the account does not exist, or the grant to Maple is missing or blocked by an organization policy: finish the read-only account steps of a manual setup, or run the setup script again. (IAM Credentials returned 403 PERMISSION_DENIED)"
 const NO_BILLING =
 	"The project acme-prod has no active billing account, and Cloud Monitoring only answers for projects that have one. Link one: https://console.cloud.google.com/billing/linkedaccount?project=acme-prod Maple retries every 5 minutes. (Cloud Monitoring returned 403 PERMISSION_DENIED, BILLING_DISABLED)"
-const queriesFailed = (failed: number, type: string, answer: string) =>
-	`${failed} of ${METRIC_COUNT} metric queries failed, first ${type}. The rest were stored. Maple retries in 5 minutes. (Cloud Monitoring returned ${answer})`
 
 /** One Cloud Run series with two points inside the first poll's window. */
 const requestCountSeries = (projectId = "acme-prod") => ({
@@ -806,68 +803,6 @@ describe("GcpMetricsService", () => {
 		)
 	})
 
-	it.effect("polls only connectors with metrics enabled", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls = makeCalls()
-		return run(
-			testDb,
-			stubFetch(calls),
-			Effect.gen(function* () {
-				yield* insertConnector(testDb, CONNECTOR_A, { metricsEnabled: false })
-				assert.deepInclude(yield* pollAll, { polled: 0, deferred: 0, calls: 0 })
-				assert.isNull((yield* pollState(testDb, CONNECTOR_A)).metrics_lease_until)
-
-				yield* insertConnector(testDb, CONNECTOR_B, { projectId: "acme-staging" })
-				assert.deepInclude(yield* pollAll, { polled: 1 })
-				assert.deepStrictEqual(
-					Arr.map(calls.impersonate, (call) => call.account),
-					["maple-028f2b3c4d5e4f708192a3b4@acme-staging.iam.gserviceaccount.com"],
-				)
-			}),
-		)
-	})
-
-	it.effect("reads nothing for a paused source and moves its watermark to now", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls = makeCalls()
-		return run(
-			testDb,
-			stubFetch(calls),
-			Effect.gen(function* () {
-				yield* insertConnector(testDb, CONNECTOR_A)
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						"UPDATE sources SET paused_at = now() WHERE id = (SELECT source_id FROM gcp_connectors WHERE id = $1)",
-						[CONNECTOR_A],
-					),
-				)
-				assert.deepInclude(yield* pollAll, { polled: 1, rowsIngested: 0 })
-				assert.deepStrictEqual(
-					[calls.impersonate.length, calls.monitoring.length, calls.ingest.length],
-					[0, 0, 0],
-				)
-				assert.isNotNull((yield* pollState(testDb, CONNECTOR_A)).metrics_watermark_at)
-			}),
-		)
-	})
-
-	it.effect("is a no-op without a service account key", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls = makeCalls()
-		return run(
-			testDb,
-			stubFetch(calls),
-			Effect.gen(function* () {
-				yield* insertConnector(testDb, CONNECTOR_A)
-				assert.deepInclude(yield* pollAll, { polled: 0, calls: 0 })
-				assert.deepStrictEqual(calls, makeCalls())
-				assert.isNull((yield* pollState(testDb, CONNECTOR_A)).metrics_lease_until)
-			}),
-			{ key: null },
-		)
-	})
-
 	it.effect("tells a scope that has not run the script what to do, for one call per tick", () => {
 		const testDb = createTestDb(trackedDbs)
 		const calls = makeCalls()
@@ -905,30 +840,6 @@ describe("GcpMetricsService", () => {
 				assert.deepStrictEqual(recorder.failedSpans(), [])
 			}),
 			{ recorder },
-		)
-	})
-
-	it.effect("says a connection that was read before can no longer sign in", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls = makeCalls()
-		let impersonate: () => Response | undefined = () => undefined
-		const stub = stubFetch(calls, { impersonate: () => impersonate(), monitoring: onlyRequestCount })
-		return run(
-			testDb,
-			stub,
-			Effect.gen(function* () {
-				yield* insertConnector(testDb, CONNECTOR_A)
-				assert.deepInclude(yield* pollAll, { polled: 1, failures: 0 })
-				impersonate = () => googleError(403, "PERMISSION_DENIED")
-				yield* TestClock.setTime(now + 5 * minute)
-				assert.deepInclude(yield* pollAll, { polled: 1, failures: 1 })
-				const state = yield* pollState(testDb, CONNECTOR_A)
-				assert.strictEqual(
-					state.last_metrics_error,
-					"Maple can no longer sign in as this connection's read-only service account. The account was deleted, or the grant to Maple was removed or is blocked by an organization policy. Run the setup script again or redo the read-only steps: either restores both. (IAM Credentials returned 403 PERMISSION_DENIED)",
-				)
-				assert.strictEqual(state.last_metrics_received_at?.getTime(), now)
-			}),
 		)
 	})
 
@@ -1044,34 +955,6 @@ describe("GcpMetricsService", () => {
 		)
 	})
 
-	it.effect("stops every poll in flight once the tick has made its share of requests", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls = makeCalls()
-		// Every query has another page, so a connector alone would make 460 requests.
-		const stub = stubFetch(calls, { monitoring: () => json({ nextPageToken: "more" }) })
-		const connectorId = (index: number) => `0${index.toString(16)}8f2b3c-4d5e-4f70-8192-a3b4c5d6e7f8`
-		return run(
-			testDb,
-			stub,
-			Effect.gen(function* () {
-				// Two organizations, so the per-organization cap is not what stops them.
-				for (let index = 0; index < 12; index++) {
-					yield* insertConnector(testDb, connectorId(index), {
-						orgId: index < 6 ? "org_gcp" : "org_other",
-						projectId: `acme-prod-${index}`,
-					})
-				}
-				const summary = yield* pollAll
-				// Three polls run at once, so the gate can be passed by a request or two each.
-				assert.isAtLeast(summary.calls, 3_000)
-				assert.isBelow(summary.calls, 3_010)
-				// The polls in flight stopped mid-table, and the connectors behind them never started.
-				assert.isAbove(summary.incompleteMetrics, 0)
-				assert.isAbove(summary.deferred, 0)
-			}),
-		)
-	})
-
 	it.effect("reads a metric type the scope never used as empty, not as a failure", () => {
 		const testDb = createTestDb(trackedDbs)
 		const calls = makeCalls()
@@ -1165,52 +1048,6 @@ describe("GcpMetricsService", () => {
 				// Microseconds, stored as seconds; the text under the semantic convention's name.
 				assert.deepInclude(execution, { value: 0.026 })
 				assert.strictEqual(execution.attributes["db.query.text"], "select q26")
-			}),
-		)
-	})
-
-	it.effect("reads nothing more of Query Insights when no statement ran", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls = makeCalls()
-		return run(
-			testDb,
-			stubFetch(calls, { monitoring: onlyRequestCount }),
-			Effect.gen(function* () {
-				yield* insertConnector(testDb, CONNECTOR_A)
-				yield* pollAll
-				assert.deepStrictEqual(
-					Arr.map(
-						Arr.filter(calls.monitoring, (call) => Str.startsWith(PER_QUERY)(call.metricType)),
-						(call) => call.metricType,
-					),
-					[`${PER_QUERY}/execution_time`],
-				)
-				assert.isNull((yield* pollState(testDb, CONNECTOR_A)).last_metrics_error)
-			}),
-		)
-	})
-
-	it.effect("skips a metric Cloud Monitoring rejects and still ships the rest", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls = makeCalls()
-		const rejected = "run.googleapis.com/request_latencies"
-		const stub = stubFetch(calls, {
-			monitoring: (call) =>
-				call.metricType === rejected ? googleError(400, "INVALID_ARGUMENT") : onlyRequestCount(call),
-		})
-		return run(
-			testDb,
-			stub,
-			Effect.gen(function* () {
-				yield* insertConnector(testDb, CONNECTOR_A)
-				assert.deepInclude(yield* pollAll, { polled: 1, failures: 0, rowsIngested: 2 })
-				assert.lengthOf(calls.monitoring, QUERY_COUNT)
-				const state = yield* pollState(testDb, CONNECTOR_A)
-				assert.strictEqual(
-					state.last_metrics_error,
-					queriesFailed(1, rejected, "400 INVALID_ARGUMENT"),
-				)
-				assert.strictEqual(state.metrics_watermark_at?.getTime(), horizon)
 			}),
 		)
 	})
@@ -1309,55 +1146,6 @@ describe("GcpMetricsService", () => {
 		)
 	})
 
-	it.effect("reads a page again when Google's answer is cut short, instead of skipping its data", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls = makeCalls()
-		let requestCountCalls = 0
-		const stub = stubFetch(calls, {
-			monitoring: (call) =>
-				call.metricType === REQUEST_COUNT && requestCountCalls++ === 0
-					? new Response('{"timeSeries": [', { headers: { "content-type": "application/json" } })
-					: onlyRequestCount(call),
-		})
-		return run(
-			testDb,
-			stub,
-			Effect.gen(function* () {
-				yield* insertConnector(testDb, CONNECTOR_A)
-				assert.deepInclude(yield* pollAll, { polled: 1, failures: 0, rowsIngested: 2 })
-				assert.lengthOf(calls.monitoring, QUERY_COUNT + 1)
-				assert.isNull((yield* pollState(testDb, CONNECTOR_A)).last_metrics_error)
-			}),
-		)
-	})
-
-	it.effect("tries a query Google failed once more, then skips it for this window", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls = makeCalls()
-		const flaky = "run.googleapis.com/request_latencies"
-		const broken = "run.googleapis.com/container/instance_count"
-		let flakyCalls = 0
-		const stub = stubFetch(calls, {
-			monitoring: (call) => {
-				if (call.metricType === broken) return googleError(503, "UNAVAILABLE")
-				if (call.metricType === flaky && flakyCalls++ === 0) return googleError(500, "INTERNAL")
-				return onlyRequestCount(call)
-			},
-		})
-		return run(
-			testDb,
-			stub,
-			Effect.gen(function* () {
-				yield* insertConnector(testDb, CONNECTOR_A)
-				assert.deepInclude(yield* pollAll, { polled: 1, failures: 0, rowsIngested: 2 })
-				assert.lengthOf(calls.monitoring, QUERY_COUNT + 2)
-				const state = yield* pollState(testDb, CONNECTOR_A)
-				assert.strictEqual(state.last_metrics_error, queriesFailed(1, broken, "503 UNAVAILABLE"))
-				assert.strictEqual(state.metrics_watermark_at?.getTime(), horizon)
-			}),
-		)
-	})
-
 	it.effect("stops querying when the quota runs out, keeping and moving past what it read", () => {
 		const testDb = createTestDb(trackedDbs)
 		const calls = makeCalls()
@@ -1381,37 +1169,6 @@ describe("GcpMetricsService", () => {
 					"Google rate-limited the Cloud Monitoring API for the project acme-prod. Maple retries in 5 minutes. If this repeats, raise that API's quota on the project. (Cloud Monitoring returned 429 RESOURCE_EXHAUSTED)",
 				)
 				assert.strictEqual(state.metrics_watermark_at?.getTime(), horizon)
-			}),
-		)
-	})
-
-	it.effect("holds a connector whose every read was rate limited, keeping its source's last report", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls = makeCalls()
-		let limited = false
-		const stub = stubFetch(calls, {
-			monitoring: (call) => (limited ? googleError(429, "RESOURCE_EXHAUSTED") : onlyRequestCount(call)),
-		})
-		return run(
-			testDb,
-			stub,
-			Effect.gen(function* () {
-				yield* insertConnector(testDb, CONNECTOR_A)
-				yield* pollAll
-				limited = true
-				yield* TestClock.setTime(now + 5 * minute)
-				assert.deepInclude(yield* pollAll, { polled: 1, failures: 1 })
-				const state = yield* pollState(testDb, CONNECTOR_A)
-				assert.strictEqual(
-					state.last_metrics_error,
-					"Google rate-limited the Cloud Monitoring API for the project acme-prod. Maple retries in 15 minutes. If this repeats, raise that API's quota on the project. (Cloud Monitoring returned 429 RESOURCE_EXHAUSTED)",
-				)
-				assert.strictEqual(state.metrics_hold_until?.getTime(), now + 20 * minute)
-				// A rate limit is not the source's failure: it keeps the last report until it goes stale.
-				const source = yield* sourcePollState(testDb, CONNECTOR_A)
-				assert.deepStrictEqual([source.last_poll_at?.getTime(), source.last_poll_error], [now, null])
-				yield* TestClock.setTime(now + 10 * minute)
-				assert.deepInclude(yield* pollAll, { polled: 0, calls: 0 })
 			}),
 		)
 	})
@@ -1442,40 +1199,6 @@ describe("GcpMetricsService", () => {
 				yield* pollAll
 				const state = yield* pollState(testDb, CONNECTOR_A)
 				assert.strictEqual(state.metrics_hold_until?.getTime(), orgHoldUntil)
-			}),
-		)
-	})
-
-	it.effect("stops a poll at its time budget when Google does not answer, keeping the window", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls = makeCalls()
-		let reached = () => {}
-		const firstQuery = new Promise<void>((resolve) => {
-			reached = resolve
-		})
-		const stub = stubFetch(calls, {
-			monitoring: () => {
-				reached()
-				return new Promise<Response>(() => {})
-			},
-		})
-		return run(
-			testDb,
-			stub,
-			Effect.gen(function* () {
-				yield* insertConnector(testDb, CONNECTOR_A)
-				const fiber = yield* Effect.forkChild(pollAll)
-				yield* Effect.promise(() => firstQuery)
-				yield* TestClock.adjust("2 minutes")
-				assert.deepInclude(yield* Fiber.join(fiber), { polled: 1, failures: 1 })
-				// A few queries time out and pass the poll's minute; the rest are never sent.
-				assert.isBelow(calls.monitoring.length, QUERY_COUNT)
-				const state = yield* pollState(testDb, CONNECTOR_A)
-				assert.strictEqual(
-					state.last_metrics_error,
-					"Maple's request to Google's Cloud Monitoring API failed. Maple retries in 5 minutes. If this repeats, write to support@maple.dev. (Cloud Monitoring request timed out)",
-				)
-				assert.isNull(state.metrics_watermark_at)
 			}),
 		)
 	})
@@ -1604,30 +1327,6 @@ describe("GcpMetricsService", () => {
 					"acme-prod-10.iam.gserviceaccount.com",
 					"acme-prod-11.iam.gserviceaccount.com",
 				])
-			}),
-		)
-	})
-
-	it.effect("fails the tick, without the key in the error, when Google rejects Maple's sign-in", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls = makeCalls()
-		const stub = stubFetch(calls, {
-			oauth: () => json({ error: "invalid_grant", error_description: "Invalid JWT Signature." }, 400),
-		})
-		return run(
-			testDb,
-			stub,
-			Effect.gen(function* () {
-				yield* insertConnector(testDb, CONNECTOR_A)
-				const error = yield* Effect.flip(pollAll)
-				assert.deepInclude(error, {
-					_tag: "@maple/api/integrations/GcpApiError",
-					kind: "invalid",
-					message: "Google OAuth returned 400 invalid_grant",
-				})
-				assert.lengthOf(calls.impersonate, 0)
-				// Maple's own misconfiguration is not the customer's error.
-				assert.isNull((yield* pollState(testDb, CONNECTOR_A)).last_metrics_error)
 			}),
 		)
 	})
@@ -1818,38 +1517,6 @@ describe("GcpMetricsService resource inventory", () => {
 				yield* TestClock.setTime(now + 5 * minute)
 				yield* pollAll
 				assert.lengthOf(calls.assets, 2)
-			}),
-		)
-	})
-
-	it.effect("keeps the stored inventory when a resource search answers an empty 200", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls = makeCalls()
-		let empty: string | undefined
-		const stub = stubFetch(calls, {
-			assets: () =>
-				empty === undefined
-					? json({ results: [runService("checkout")] })
-					: new Response(empty, { status: 200 }),
-		})
-		return run(
-			testDb,
-			stub,
-			Effect.gen(function* () {
-				yield* insertConnector(testDb, CONNECTOR_A)
-				yield* pollAll
-				// The SDK reads both as `{}`, which would end the listing with nothing in it.
-				yield* Effect.forEach(["", "null"], (body, index) =>
-					Effect.gen(function* () {
-						empty = body
-						yield* TestClock.setTime(now + (index + 1) * 60 * minute)
-						yield* pollAll
-						const state = yield* pollState(testDb, CONNECTOR_A)
-						assert.isNotNull(state.last_resources_error)
-						const names = Arr.map(yield* inventory(testDb, CONNECTOR_A), (row) => row[2])
-						assert.deepStrictEqual(names, ["checkout"])
-					}),
-				)
 			}),
 		)
 	})

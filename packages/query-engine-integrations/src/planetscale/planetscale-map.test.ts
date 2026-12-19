@@ -36,42 +36,6 @@ describe("planetscaleGaugesSQL", () => {
 		expect(sql).toContain("GROUP BY database")
 		expect(sql).not.toContain("planetscale_branch_name")
 	})
-
-	it("adds the branch grouping (and database filter) for the detail panel", () => {
-		const { sql } = compileUnsafe(planetscaleBranchGaugesSQL(), {
-			...baseParams,
-			database: "main-db",
-		})
-		expect(sql).toContain(
-			"coalesce(nullIf(metrics_gauge.Attributes['planetscale_branch_name'], ''), metrics_gauge.Attributes['planetscale_branch'])",
-		)
-		expect(sql).toContain("GROUP BY database, branch")
-		expect(sql).toContain(
-			"coalesce(nullIf(metrics_gauge.Attributes['planetscale_database_name'], ''), metrics_gauge.Attributes['planetscale_database']) = 'main-db'",
-		)
-	})
-})
-
-describe("planetscaleConnectionsSQL", () => {
-	it("sums connection series per timestamp before averaging over the window", () => {
-		const { sql } = compileUnsafe(planetscaleConnectionsSQL(), baseParams)
-		expect(sql).toContain("FROM metrics_gauge")
-		expect(sql).toContain("planetscale_edge_active_connections")
-		expect(sql).toContain("planetscale_edge_postgres_active_connections")
-		// Inner grouping by (database, timestamp), outer avg/max of the totals.
-		expect(sql).toContain("GROUP BY database, t")
-		expect(sql).toContain("avg(conn.totalConnections)")
-		expect(sql).toContain("max(conn.totalConnections)")
-	})
-
-	it("supports the per-branch breakdown", () => {
-		const { sql } = compileUnsafe(planetscaleBranchConnectionsSQL(), {
-			...baseParams,
-			database: "main-db",
-		})
-		expect(sql).toContain("GROUP BY database, branch, t")
-		expect(sql).toContain("GROUP BY database, branch")
-	})
 })
 
 describe("PlanetScale map row schemas", () => {

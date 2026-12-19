@@ -37,7 +37,9 @@ const samples = [
 ]
 
 describe("isSafeScopePath", () => {
-	it.each(samples)("agrees with the skill's validator on %j", (sample) => {
-		expect(isSafeScopePath(sample)).toBe(isSafeRelativePath(sample))
+	it("agrees with the skill validator for every sample", () => {
+		for (const sample of samples) {
+			expect(isSafeScopePath(sample), sample).toBe(isSafeRelativePath(sample))
+		}
 	})
 })

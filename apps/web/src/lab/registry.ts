@@ -1,4 +1,3 @@
-import { Array as Arr, String as Str } from "effect"
 /**
  * The catalogue of dev-only lab surfaces under `/lab`.
  *
@@ -6,10 +5,6 @@ import { Array as Arr, String as Str } from "effect"
  * family over fixture data (widgets, provenance nodes, trace views), **benches**
  * are synthetic perf harnesses. Each has a lazy module in `entries/`, so none of
  * them reaches the startup bundle.
- *
- * `registry.test.ts` asserts this list and `entries/` agree, so adding an entry
- * module without a line here fails the test rather than silently missing from
- * the `/lab` index page.
  */
 export const LAB_ROOT = "/lab"
 
@@ -1440,17 +1435,3 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 ]
-
-/** Anything under the `/lab` tree, index included. */
-export function isLabPath(pathname: string): boolean {
-	return pathname === LAB_ROOT || Str.startsWith(`${LAB_ROOT}/`)(pathname)
-}
-
-/**
- * Lab surfaces that render without a session: the index plus every entry
- * marked `session: "none"`. Used by the auth and plan gates.
- */
-export function isSessionlessLabPath(pathname: string): boolean {
-	if (pathname === LAB_ROOT || pathname === `${LAB_ROOT}/`) return true
-	return Arr.some(LAB_ENTRIES, (entry) => entry.session === "none" && entry.path === pathname)
-}

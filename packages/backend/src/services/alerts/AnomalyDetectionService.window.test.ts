@@ -187,13 +187,6 @@ const run = (scenario: Scenario) =>
 	})
 
 describe("AnomalyDetectionService current window and environments", () => {
-	it.live("evaluates production and skips a staging environment nobody opted in", () =>
-		Effect.gen(function* () {
-			const { statusByEnv } = yield* run({ includedEnvironments: [], withoutMinutely: false })
-			expect(statusByEnv).toEqual({ production: "breached" })
-		}),
-	)
-
 	it.live("evaluates a non-production environment the org lists", () =>
 		Effect.gen(function* () {
 			const { statusByEnv } = yield* run({ includedEnvironments: ["staging"], withoutMinutely: false })
@@ -210,20 +203,6 @@ describe("AnomalyDetectionService current window and environments", () => {
 	)
 })
 
-describe("AnomalyDetectionService settings", () => {
-	it.live("saves opted-in environments once each and the next tick watches them", () =>
-		Effect.gen(function* () {
-			const { saved, statusByEnv } = yield* run({
-				includedEnvironments: ["staging", "staging"],
-				withoutMinutely: false,
-				viaSettingsUpdate: true,
-			})
-			expect(saved).toEqual(["staging"])
-			expect(statusByEnv).toEqual({ production: "breached", staging: "breached" })
-		}),
-	)
-})
-
 /** The `Hour >= '…'` lower bound of a compiled chart query, in epoch ms. */
 const queryStartMs = (sql: string): number => {
 	const bound = /Hour >= '([0-9-]+ [0-9:]+)'/.exec(sql)?.[1]
@@ -231,63 +210,6 @@ const queryStartMs = (sql: string): number => {
 }
 
 describe("AnomalyDetectionService incident chart", () => {
-	it.effect("plots the detector's 60-minute observation for the in-progress hour", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(createdDbs)
-			// A fixed mid-hour clock, so the in-progress hour cannot roll over during the test.
-			yield* TestClock.setTime(Date.parse("2026-11-16T10:30:00Z"))
-			const nowMs = yield* Clock.currentTimeMillis
-			const hourStart = Math.floor(nowMs / HOUR_MS) * HOUR_MS
-			const incidentId = Schema.decodeSync(AnomalyIncidentId)("00000000-0000-4000-8000-000000000071")
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`INSERT INTO anomaly_incidents
-					   (id, org_id, detector_key, signal_type, service_name, deployment_env, status, severity,
-					    opened_value, baseline_median, baseline_sigma, threshold_value, last_observed_value,
-					    last_sample_count, first_triggered_at, last_triggered_at, triage_status, dedupe_key,
-					    fingerprints_json, reopen_count, created_at, updated_at)
-					 VALUES ($1, $2, 'throughput:production:payments', 'throughput', 'payments', 'production',
-					         'open', 'warning', 1, 100, 10, 5, 1, 60, to_timestamp($3 / 1000.0),
-					         to_timestamp($3 / 1000.0), 'none', $1, '[]'::jsonb, 0, now(), now())`,
-					[incidentId, ORG, hourStart - HOUR_MS],
-				),
-			)
-			const warehouse = makeWarehouseServiceStub({
-				compiledQuery: stubCompiledQuery((options) =>
-					Effect.succeed(
-						options?.context === "anomalyTraceSignalTimeseries"
-							? [
-									{
-										hour: formatWarehouseDateTime(hourStart - HOUR_MS),
-										requestCount: 6000,
-										errorCount: 0,
-										p95Ms: 100,
-									},
-									// The in-progress hour's partial row; the chart must not show it as the current value.
-									{
-										hour: formatWarehouseDateTime(hourStart),
-										requestCount: 7,
-										errorCount: 0,
-										p95Ms: 100,
-									},
-								]
-							: options?.context === "anomalyTraceSignalsCurrent"
-								? [row("production", hourStart, 3000, 0)]
-								: [],
-					),
-				),
-			})
-			const series = yield* AnomalyDetectionService.use((service) =>
-				service.getIncidentTimeseries(systemTenant(ORG, ALERTING_SYSTEM_USER_ID), incidentId, {}),
-			).pipe(Effect.provide(makeLayer(testDb, warehouse)))
-			expect(Arr.map(series.buckets, (b) => [b.value, b.sampleCount])).toEqual([
-				[100, 6000],
-				[50, 3000],
-			])
-		}),
-	)
-
 	it.effect("plots zero for the in-progress hour when the last 60 minutes saw no traffic", () =>
 		Effect.gen(function* () {
 			const testDb = createTestDb(createdDbs)

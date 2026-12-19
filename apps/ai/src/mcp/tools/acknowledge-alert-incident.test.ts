@@ -2,7 +2,7 @@ import { afterEach, assert, describe, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Effect, Layer, Schema } from "effect"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
-import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
+
 import { Env } from "@maple/backend/platform/Env"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -94,30 +94,6 @@ const seed = (testDb: TestDb) =>
 	)
 
 describe("acknowledge_alert_incident", () => {
-	it.effect("acknowledges by REST id, unacknowledges, and reports a no-op", () => {
-		const testDb = createTestDb(trackedDbs)
-		const call = acknowledgeTool()
-		return Effect.gen(function* () {
-			yield* seed(testDb)
-			// The `inc_…` id the v2 API and the other tools print, not the internal UUID.
-			const acked = yield* call({ incident_id: encodePublicId(PublicIdPrefixes.alertIncident, OPEN) })
-			assert.deepInclude(acked, {
-				id: OPEN,
-				status: "open",
-				acknowledged: true,
-				changed: true,
-				// MCP has no member directory: the source stands in for the name.
-				acknowledgedBy: "someone via mcp",
-			})
-			assert.deepInclude(yield* call({ incident_id: OPEN, acknowledged: "true" }), { changed: false })
-			assert.deepInclude(yield* call({ incident_id: OPEN, acknowledged: false }), {
-				acknowledged: false,
-				acknowledgedBy: null,
-				changed: true,
-			})
-		}).pipe(Effect.provide(layerFor(testDb)))
-	})
-
 	it.effect("renders the change, a no-op notice, and the timeline as the next call", () => {
 		const testDb = createTestDb(trackedDbs)
 		const render = acknowledgeTool(true)

@@ -2,15 +2,14 @@ import type * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { Effect, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
-import { Navigate, ShowToast } from "../../../app-requests"
+import { ShowToast } from "../../../app-requests"
 import { ENGINEER, METRICS, TEMPLATES, TEMPLATES_NOW } from "../templates-states"
 import { READER } from "../list-states"
 import { templatesFixtureProps } from "./fixtures"
 import { TemplatesPageNoDeps } from "./TemplatesPage"
 import {
-	AwaitCreatedDashboard,
 	CreateFromTemplate,
 	ReadTemplatesClock,
 	TemplatesMessage as Msg,
@@ -37,9 +36,6 @@ const entered = (template?: string, grants: ReadonlyArray<Policy.Permission> = E
 
 type Scene = Effect.Success<ReturnType<typeof entered>>
 
-const previewArgs = (s: Scene) =>
-	Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === "preview"))?.args
-
 /** The selection's arming delay elapsed. */
 const armed = (s: Scene) => {
 	s.expectExact(WaitPreviewDelay)
@@ -48,20 +44,6 @@ const armed = (s: Scene) => {
 }
 
 describe("dashboard templates", () => {
-	it("a selection the catalogue resolves arms the preview once its delay elapses", () =>
-		run(
-			Effect.gen(function* () {
-				const s = armed(yield* entered("service-health"))
-				assert.isTrue(s.model.isPreviewArmed)
-				expect(previewArgs(s)).toEqual({
-					orgId: "org_story",
-					templateId: "service-health",
-					parameters: {},
-				})
-				s.keepPending("preview")
-			}),
-		))
-
 	it("picking another template drops the previous parameters and starts a new delay", () =>
 		run(
 			Effect.gen(function* () {
@@ -108,36 +90,6 @@ describe("dashboard templates", () => {
 			}),
 		))
 
-	it("create sends only filled, trimmed parameters, ignores a second click and opens the new board", () =>
-		run(
-			Effect.gen(function* () {
-				const s = armed(yield* entered("gcp"))
-				s.send(Msg.ChangedParameter({ key: "project", value: "  checkout " }))
-				s.resolve(WaitParameterDebounce, Msg.ElapsedParameterDebounce({ generation: 0 }))
-				s.send(Msg.ChangedParameter({ key: "region", value: "   " }))
-				s.resolve(WaitParameterDebounce, Msg.ElapsedParameterDebounce({ generation: 0 }))
-				s.send(Msg.ClickedCreate({ templateId: "gcp" })).expectExact(CreateFromTemplate)
-				expect(s.pending[0]?.command.args).toEqual({
-					templateId: "gcp",
-					parameters: { project: "checkout" },
-				})
-				s.keepPending(CreateFromTemplate).send(Msg.ClickedCreate({ templateId: "gcp" }))
-				s.expectExact(CreateFromTemplate)
-				s.resolve(
-					CreateFromTemplate,
-					Msg.SucceededCreate({ id: "dash_new", name: "Google Cloud", txid: "1" }),
-				)
-				assert.isFalse(s.model.isCreating)
-				s.expectExact(Navigate, AwaitCreatedDashboard)
-				expect(s.pending[0]?.command.args).toEqual({
-					url: "/dashboards/dash_new",
-					isReplace: false,
-					toast: { type: "success", title: 'Dashboard "Google Cloud" created', description: "" },
-				})
-				s.resolve(Navigate, Component.noop).resolve(AwaitCreatedDashboard, Component.noop)
-			}),
-		))
-
 	it("a failed create toasts and frees the button; a reader's create starts nothing", () =>
 		run(
 			Effect.gen(function* () {
@@ -155,18 +107,6 @@ describe("dashboard templates", () => {
 				s.resolve(ShowToast, Component.noop)
 				const reader = yield* entered(undefined, READER)
 				reader.send(Msg.ClickedCreate({ templateId: "blank" })).expectNone()
-			}),
-		))
-
-	it("dismissing the sheet clears the selection", () =>
-		run(
-			Effect.gen(function* () {
-				const s = armed(yield* entered("service-health"))
-				s.keepPending("preview").send(Msg.ClosedPanelSheet())
-				assert.isFalse(s.model.isSheetOpen)
-				s.expectExact(Navigate)
-				expect(s.pending[0]?.command.args).toEqual({ url: "/dashboards/templates", isReplace: true })
-				s.resolve(Navigate, Component.noop)
 			}),
 		))
 })

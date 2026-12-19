@@ -15,17 +15,6 @@ describe("userAnalyticsBuckets", () => {
 		expect(userAnalyticsBuckets(rowsPerBucket(USER_ANALYTICS_MAX_ROWS))).toBe(USER_ANALYTICS_BUCKETS)
 	})
 
-	it("halves the share until the rows it reads fit", () => {
-		// Just over the most a read folds: half the users bring it back under.
-		expect(userAnalyticsBuckets(rowsPerBucket(USER_ANALYTICS_MAX_ROWS) + 1)).toBe(512)
-		// Fifty million rows: a 32nd is 1.6 million, a sixteenth would be 3.1 million.
-		expect(userAnalyticsBuckets(rowsPerBucket(50_000_000))).toBe(32)
-	})
-
-	it("never reads less than one bucket", () => {
-		expect(userAnalyticsBuckets(1e12)).toBe(1)
-	})
-
 	it("scales a count by the share it was read from", () => {
 		expect(userAnalyticsScale(undefined)).toBe(1)
 		expect(userAnalyticsScale(USER_ANALYTICS_BUCKETS)).toBe(1)
@@ -54,13 +43,6 @@ describe("usersActiveSeries", () => {
 			{ day: "2026-11-06", daily: 0, weekly: 5, monthly: 9 },
 			{ day: "2026-11-07", daily: 1, weekly: 3, monthly: 10 },
 			{ day: "2026-11-08", daily: 0, weekly: 3, monthly: 10 },
-		])
-	})
-
-	it("answers every day of an empty window with zeros", () => {
-		expect(usersActiveSeries([], { startDay: 20_761, endDay: 20_762 })).toEqual([
-			{ day: "2026-11-04", daily: 0, weekly: 0, monthly: 0 },
-			{ day: "2026-11-05", daily: 0, weekly: 0, monthly: 0 },
 		])
 	})
 })

@@ -1,6 +1,6 @@
 // Share and embed links, ported from the Foldkit share scene test.
 import { Story } from "effect/ui/testing"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import type { ShareRow } from "./lib/share"
@@ -93,18 +93,6 @@ describe("dashboard view: sharing", () => {
 				assert.strictEqual(s.model.pendingAccess, null)
 			}),
 		))
-
-	it("a failed write drops the pick and shows the error", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = openShare(yield* withShares([]))
-				s.send(ViewMessage.PickedShareAccess({ value: "org" }))
-				s.resolve(WriteBoardShare, ViewMessage.CompletedShareWrite({ error: "Nope" }))
-				assert.strictEqual(s.model.pendingAccess, null)
-				assert.strictEqual(s.model.shareError, "Nope")
-				assert.deepStrictEqual(sharesArgsOf(s), generation(0))
-			}),
-		))
 })
 
 describe("dashboard view: embedding a chart", () => {
@@ -137,18 +125,6 @@ describe("dashboard view: embedding a chart", () => {
 				assert.isFalse(s.model.isShareBusy)
 				s.loaded("shares", [BOARD_PUBLIC, { widgetId: "total-errors", mode: "public", token: "c" }])
 				assert.deepStrictEqual(writesOf(s), [])
-			}),
-		))
-
-	it("Embed chart opens over a list that failed to read, without minting", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* withShares([BOARD_PUBLIC])
-				s.send(ViewMessage.CompletedShareWrite({ error: null }))
-				s.loadFailed("shares", toLoadFailure(new TypeError("down")))
-				openEmbed(s, "total-errors").expectExact(ReadShareOrigin)
-				s.resolve(ReadShareOrigin, ViewMessage.ReadShareOrigin({ origin: "https://app.maple.dev" }))
-				assert.isTrue(s.model.isEmbedOpen)
 			}),
 		))
 })

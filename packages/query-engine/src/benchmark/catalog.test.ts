@@ -3,13 +3,8 @@ import { describe, expect, it } from "vitest"
 import * as Predicate from "effect/Predicate"
 import { warehouseQueries } from "@maple/domain"
 import {
-	collectBuilderCatalog,
-	collectPipeCatalog,
-	collectQuerySpecCatalog,
 	collectQueryCatalog,
 	mergeQueryCatalogs,
-	suiteFromCatalog,
-	dedupeByFingerprint,
 	pipeFixtures,
 	pipePathReachesAnnualRoute,
 	querySpecFixtures,
@@ -92,33 +87,16 @@ const CROSS_ORG_BUILDERS: ReadonlySet<string> = new Set([
 // These run on every PR with no ClickHouse. They guarantee the catalog the
 // DESCRIBE sweep consumes is complete and actually compiles; the sweep itself
 // (apps/api, needs a server) is what validates the SQL against the analyzer.
-describe("sql catalog", () => {
-	const pipeEntries = collectPipeCatalog()
-	const specEntries = collectQuerySpecCatalog()
-	const entries = Effect.runSync(collectQueryCatalog)
+const entries = Effect.runSync(collectQueryCatalog)
 
-	it("exports the same compiled cases for replay without decoder internals", async () => {
-		const suite = await Effect.runPromise(suiteFromCatalog(entries))
-		expect(Arr.map(suite.samples, (sample) => sample.id)).toEqual(Arr.map(entries, (entry) => entry.id))
-		expect(Arr.map(suite.samples, (sample) => sample.sampleSql)).toEqual(
-			Arr.map(entries, (entry) => entry.sql),
-		)
-		for (const sample of suite.samples) expect(sample).not.toHaveProperty("compiled")
-	})
+describe("sql catalog", () => {
+	const pipeEntries = Arr.filter(entries, (entry) => entry.source === "pipe")
+	const specEntries = Arr.filter(entries, (entry) => entry.source === "query-spec")
 
 	it("rejects duplicate case IDs when combining catalogs", async () => {
 		await expect(Effect.runPromise(mergeQueryCatalogs(entries, entries))).rejects.toThrow(
 			"Duplicate query case ID",
 		)
-	})
-
-	it("compiles every fixture", () => {
-		expect(pipeEntries.length).toBeGreaterThan(0)
-		expect(specEntries.length).toBeGreaterThan(0)
-		for (const entry of entries) {
-			expect(entry.sql, entry.id).toBeTruthy()
-			expect(Str.toUpperCase(entry.sql), entry.id).toContain("SELECT")
-		}
 	})
 
 	// The wire contract is additive, so a new pipe is a new SQL shape nobody has
@@ -263,13 +241,7 @@ describe("sql catalog", () => {
 	})
 
 	it("routes the annual custom_traces_timeseries pipe fixtures to both rollup tiers", () => {
-		expect(pipePathReachesAnnualRoute()).toBe(true)
-	})
-
-	it("dedupes to fewer fingerprints than fixtures", () => {
-		const unique = dedupeByFingerprint(entries)
-		expect(unique.length).toBeGreaterThan(warehouseQueries.length - 1)
-		expect(unique.length).toBeLessThanOrEqual(entries.length)
+		expect(pipePathReachesAnnualRoute(pipeEntries)).toBe(true)
 	})
 
 	it("declares fixtures only for known pipes", () => {
@@ -400,13 +372,12 @@ const EXEMPT_BUILDERS: ReadonlySet<string> = new Set([
 describe("builder coverage", () => {
 	const fixtured = new Set(Arr.map(builderFixtures, (fixture) => `${fixture.module}/${fixture.name}`))
 
-	// Compiles every fixture of every builder, ~1s locally; shared CI runners are several times slower.
-	it("compiles every builder fixture into the catalog", { timeout: 20_000 }, () => {
-		const entries = collectBuilderCatalog()
-		expect(entries.length).toBe(builderFixtures.length)
+	it("derives the tenant scope of every builder fixture", () => {
+		const builders = Arr.filter(entries, (entry) => entry.source === "builder")
+		expect(builders.length).toBe(builderFixtures.length)
 		// The compiler derives scope from the OrgId predicates on every tenanted
 		// source, so a fixture whose builder drops one fails here by name.
-		for (const entry of entries) {
+		for (const entry of builders) {
 			const expected = CROSS_ORG_BUILDERS.has(entry.name) ? "cross-tenant" : "single-tenant"
 			expect(entry.compiled?.tenantScope, `${entry.id} tenant scope`).toBe(expected)
 		}

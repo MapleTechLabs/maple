@@ -318,13 +318,13 @@ describe("prReviewAutoApproval", () => {
 		],
 	]
 
-	for (const [what, input, refusal] of refusals) {
-		it(`refuses ${what}`, () => {
+	it("refuses each ineligible review for the expected reason", () => {
+		for (const [what, input, refusal] of refusals) {
 			const decision = decide(input)
-			assert.isFalse(decision.approve)
-			if (!decision.approve) assert.equal(decision.refusal, refusal)
-		})
-	}
+			assert.isFalse(decision.approve, what)
+			if (!decision.approve) assert.equal(decision.refusal, refusal, what)
+		}
+	})
 
 	it("names an unscored review's verdict once, not again as a missing score", () => {
 		const decision = decide({ report: approvable({ verdict: "not_applicable" }) })

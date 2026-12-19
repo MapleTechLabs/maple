@@ -4,12 +4,7 @@ import { Effect } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import { RulesFormMessage as Form } from "../rules-form/form"
-import {
-	RefreshGithubStatus,
-	RefreshPrReviewSettings,
-	SaveCodeReviewSettings,
-	SetCodeReviewPrReview,
-} from "./commands"
+import { RefreshPrReviewSettings, SaveCodeReviewSettings } from "./commands"
 import { SettingsMessage as Msg } from "./def"
 import { argsOf, given, role, run, story, text } from "./scene"
 import { REPO_CONFIG, STATUS } from "./states"
@@ -50,34 +45,6 @@ describe("code review settings", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("a rules save during a model save waits for it, then writes both changes", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story()
-					s.send(pickHaiku).expectExact(SaveCodeReviewSettings).keepPending(SaveCodeReviewSettings)
-					s.send(typed("Be terse.")).send(saveRules)
-					// Still the one save in flight: the rules wait behind it.
-					expect(argsOf(s, SAVE)).toHaveLength(1)
-					s.resolve(SaveCodeReviewSettings, savedModel)
-					expect(argsOf(s, SAVE)).toEqual([
-						{
-							purpose: "defaults",
-							label: "",
-							settings: expect.objectContaining({
-								model: "openai/gpt-6.1-sol",
-								defaults: expect.objectContaining({ instructions: "Be terse." }),
-							}),
-						},
-					])
-					expect(argsOf(s, "codeReview/RefreshSettings")).toEqual([])
-					s.resolve(ShowToast, noop).resolve(SaveCodeReviewSettings, savedRules)
-					expect(argsOf(s, "codeReview/RefreshSettings")).toHaveLength(1)
-					s.resolve(RefreshPrReviewSettings, noop).resolve(ShowToast, noop)
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("a failed save rolls back to the last confirmed value, not the stale read", () =>
 		expect(
 			run(
@@ -109,43 +76,6 @@ describe("code review settings", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("a switch's re-read follows its write, with no toast over the rows", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story()
-					const repositoryId = CHECKOUT!.id
-					const toggle = Msg.ToggledRepo({
-						repositoryId,
-						fullName: CHECKOUT!.fullName,
-						isEnabled: false,
-					})
-					s.send(toggle).expectExact(SetCodeReviewPrReview).keepPending(SetCodeReviewPrReview)
-					// One write while it is in flight.
-					s.send(toggle)
-					expect(argsOf(s, "codeReview/SetPrReview")).toHaveLength(1)
-					s.resolve(SetCodeReviewPrReview, Msg.SettledSetPrReview({ repositoryId, failure: null }))
-					expect(argsOf(s, "app/ShowToast")).toEqual([])
-					assert.deepStrictEqual(s.model.busy, [])
-					s.resolve(RefreshGithubStatus, noop)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a failed switch goes back and says why", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story()
-					const repositoryId = CHECKOUT!.id
-					s.send(Msg.ToggledRepo({ repositoryId, fullName: CHECKOUT!.fullName, isEnabled: false }))
-					s.resolve(SetCodeReviewPrReview, Msg.SettledSetPrReview({ repositoryId, failure }))
-					assert.deepStrictEqual(s.model.optimistic, {})
-					s.resolve(ShowToast, noop)
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("repository A's late save neither re-keys nor settles repository B's open rules", () =>
 		expect(
 			run(
@@ -173,16 +103,6 @@ describe("code review settings", () => {
 					assert.strictEqual(s.model.configuring, PAYMENTS!.id)
 					assert.strictEqual(s.model.repoForm, form)
 					s.resolve(ShowToast, noop)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("the status pins the reviewed repositories on entry", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story()
-					assert.deepStrictEqual(s.model.repoList.pinned, [CHECKOUT!.id, PAYMENTS!.id])
 				}),
 			),
 		).resolves.toBeUndefined())

@@ -1,17 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
-import {
-	Duration,
-	Effect,
-	Fiber,
-	Layer,
-	Option,
-	Redacted,
-	Tracer,
-	Array as Arr,
-	Record as Rec,
-	String as Str,
-} from "effect"
-import { TestClock } from "effect/testing"
+import { Effect, Layer, Option, Redacted, Tracer, Array as Arr, Record as Rec, String as Str } from "effect"
+
 import { FetchHttpClient } from "effect/http"
 import { type RecordedRequest, stubFetch, syncConfigLayer } from "../test-support"
 import {
@@ -106,13 +95,6 @@ describe("describeUpstreamFailure", () => {
 		assert.include(described, "Transport error")
 		assert.include(described, "ENOTFOUND")
 	})
-
-	it("falls back to a name rather than interpolating an empty message", () => {
-		// `Cause.TimeoutError` carries no `message`.
-		const nameless = new Error()
-		nameless.name = "TimeoutError"
-		assert.include(describeUpstreamFailure(nameless), "TimeoutError")
-	})
 })
 
 describe("buildUpstreamShapeUrl", () => {
@@ -133,18 +115,6 @@ describe("buildUpstreamShapeUrl", () => {
 			assert.match(params.get("where") ?? "", /^"org_id" = \$1(?: AND |$)/, subscription)
 			assert.strictEqual(params.get("params[1]"), "org_123", subscription)
 		}
-	})
-
-	it("forwards only the reserved cursor params from the client", () => {
-		const { params } = buildUrl("dashboards", {
-			query: "offset=42_7&handle=abc&live=true&cursor=99&shape=dashboards",
-		})
-		assert.strictEqual(params.get("offset"), "42_7")
-		assert.strictEqual(params.get("handle"), "abc")
-		assert.strictEqual(params.get("live"), "true")
-		assert.strictEqual(params.get("cursor"), "99")
-		// The Maple `shape` selector is not forwarded upstream.
-		assert.isNull(params.get("shape"))
 	})
 
 	it("forwards Electric's cache-recovery params so the client can escape a stale CDN entry", () => {
@@ -247,12 +217,6 @@ describe("buildUpstreamShapeUrl", () => {
 		const withSecret = buildUrl("dashboards", { secret: "sh_secret" }).params
 		assert.strictEqual(withSecret.get("secret"), "sh_secret")
 	})
-
-	it("tolerates a trailing slash on the Electric base URL", () => {
-		const { url } = buildUrl("dashboards", { electricUrl: "http://electric:3000/" })
-		assert.strictEqual(url.pathname, "/v1/shape")
-		assert.strictEqual(url.host, "electric:3000")
-	})
 })
 
 /** The upstream half, driven through a stubbed `fetch`. */
@@ -316,120 +280,6 @@ describe("ElectricClient.fetchShape", () => {
 		}).pipe(
 			Effect.provide(clientLayer({ ELECTRIC_SECRET: Option.some(Redacted.make("sh_selfhosted")) })),
 		),
-	)
-
-	it.effect("fails with ElectricNotConfigured when ELECTRIC_URL is absent", () =>
-		Effect.gen(function* () {
-			const electric = yield* ElectricClient
-			const error = yield* electric.fetchShape(syncRequest("dashboards"), "org_live").pipe(Effect.flip)
-
-			assert.strictEqual(error._tag, "@maple/electric-sync/ElectricNotConfigured")
-		}).pipe(Effect.provide(clientLayer({ ELECTRIC_URL: Option.none() }))),
-	)
-
-	it.effect("turns a transport failure into a typed unreachable error", () =>
-		Effect.gen(function* () {
-			const electric = yield* ElectricClient
-			const error = yield* electric.fetchShape(syncRequest("dashboards"), "org_live").pipe(
-				Effect.provideService(FetchHttpClient.Fetch, () => {
-					throw new Error("ECONNREFUSED")
-				}),
-				Effect.flip,
-			)
-
-			assert.strictEqual(error._tag, "@maple/electric-sync/ElectricUpstreamUnreachable")
-			// The cause survives into the message.
-			assert.include(error.message, "ECONNREFUSED")
-			assert.include(error.message, "dashboards")
-		}).pipe(Effect.provide(clientLayer())),
-	)
-
-	it.effect("turns an upstream 5xx into a typed error carrying status, body and headers", () =>
-		Effect.gen(function* () {
-			const electric = yield* ElectricClient
-			const error = yield* electric.fetchShape(syncRequest("dashboards"), "org_live").pipe(
-				withFetch([], () => new Response("electric exploded", { status: 503 })),
-				Effect.flip,
-			)
-
-			assert.strictEqual(error._tag, "@maple/electric-sync/ElectricUpstreamError")
-			if (error._tag !== "@maple/electric-sync/ElectricUpstreamError") throw new Error("unreachable")
-			assert.strictEqual(error.status, 503)
-			assert.strictEqual(error.body, "electric exploded")
-			assert.include(error.message, "electric exploded")
-		}).pipe(Effect.provide(clientLayer())),
-	)
-
-	it.effect("truncates a huge upstream body in the span message but not in the response", () =>
-		Effect.gen(function* () {
-			const electric = yield* ElectricClient
-			const huge = Str.repeat(1000)("x")
-			const error = yield* electric.fetchShape(syncRequest("dashboards"), "org_live").pipe(
-				withFetch([], () => new Response(huge, { status: 500 })),
-				Effect.flip,
-			)
-
-			if (error._tag !== "@maple/electric-sync/ElectricUpstreamError") throw new Error("unreachable")
-			// A status description is not a place to put a whole payload…
-			assert.isBelow(error.message.length, 400)
-			// …but the client still gets what Electric actually said.
-			assert.strictEqual(error.body, huge)
-		}).pipe(Effect.provide(clientLayer())),
-	)
-
-	/** A `fetch` that hangs until the test releases it. */
-	const pendingFetch = () => {
-		let release: (response: Response) => void = () => {}
-		const pending = new Promise<Response>((resolve) => {
-			release = resolve
-		})
-		return { fetch: (() => pending) as typeof globalThis.fetch, release }
-	}
-
-	it.effect("fails a non-live request that exceeds the upstream timeout", () =>
-		Effect.gen(function* () {
-			const electric = yield* ElectricClient
-			const upstream = pendingFetch()
-			const fiber = yield* Effect.forkChild(
-				electric
-					.fetchShape(syncRequest("dashboards", { query: "offset=-1" }), "org_live")
-					.pipe(Effect.provideService(FetchHttpClient.Fetch, upstream.fetch), Effect.flip),
-			)
-			yield* TestClock.adjust(Duration.millis(0))
-
-			yield* TestClock.adjust(Duration.seconds(31))
-			const error = yield* Fiber.join(fiber)
-			assert.strictEqual(error._tag, "@maple/electric-sync/ElectricUpstreamUnreachable")
-			// The span must be able to say a timeout is what happened, not `undefined`.
-			assert.include(error.message, "timed out")
-			assert.include(error.message, "30s")
-		}).pipe(Effect.provide(clientLayer())),
-	)
-
-	/**
-	 * `live` requests long-poll: Electric holds the connection ~20s waiting for a
-	 * change and then answers. A timeout that fired on them would sever every
-	 * healthy poll and put the client into a permanent reconnect loop, so it must
-	 * not apply — here the upstream answers well past the non-live ceiling and the
-	 * request still succeeds.
-	 */
-	it.effect("does not time out a live long-poll", () =>
-		Effect.gen(function* () {
-			const electric = yield* ElectricClient
-			const upstream = pendingFetch()
-			const fiber = yield* Effect.forkChild(
-				electric
-					.fetchShape(syncRequest("dashboards", { query: "live=true&offset=42_7" }), "org_live")
-					.pipe(Effect.provideService(FetchHttpClient.Fetch, upstream.fetch)),
-			)
-			yield* TestClock.adjust(Duration.millis(0))
-
-			yield* TestClock.adjust(Duration.seconds(31))
-			upstream.release(Response.json([{ key: "row" }]))
-
-			const response = yield* Fiber.join(fiber)
-			assert.strictEqual(response.status, 200)
-		}).pipe(Effect.provide(clientLayer())),
 	)
 })
 

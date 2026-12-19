@@ -17,40 +17,45 @@ describe("clickHouseSqlIssue", () => {
 		expect(clickHouseSqlIssue("WITH t AS (SELECT 1 AS a) SELECT a FROM t;")).toBeNull()
 	})
 
-	it.each([
-		["INSERT INTO shop.payments VALUES (1)", "'INSERT' is not allowed"],
-		["ALTER TABLE shop.payments DELETE WHERE 1", "'ALTER' is not allowed"],
-		["SELECT 1; DROP TABLE shop.payments", "one statement"],
-		["SELECT * FROM shop.payments INTO OUTFILE 'x.csv'", "INTO OUTFILE"],
-		["SELECT * FROM url('http://169.254.169.254/', CSV)", "Table function 'url'"],
-		["SELECT * FROM s3('https://bucket/x.csv')", "Table function 's3'"],
-		["SELECT 1 SETTINGS readonly = 0", "SETTINGS is managed by Maple"],
-		["SELECT * FROM url\u200B('http://169.254.169.254/', CSV)", "plain ASCII"],
-		["SELECT \u2018'\u2019 AS a, 1 SETTINGS readonly = 0, log_comment = \u2018'\u2019", "plain ASCII"],
-		["SELECT $1$ ' $1$ AS a, 1 SETTINGS readonly = 0, log_comment = $1$ ' $1$", "Heredoc strings"],
-		["SELECT 1 /* /* */ '*/ SETTINGS readonly = 0, log_comment = '", "Nested /* */ comments"],
-		["SELECT 1 // '\n, (SELECT 2 SETTINGS readonly = 0) AS h -- '", "'//' comments"],
-		[
-			"SELECT 1 /*/*/ 'x */ ' != '*/ , (SELECT 2 SETTINGS readonly = 0) AS h -- '",
-			"Nested /* */ comments",
-		],
-		["SELECT `getClientHTTPHe\\x61der`('Authorization')", "Backslashes are not supported"],
-		["SELECT 1) UNION ALL (SELECT 2", "Unbalanced"],
-		["SELECT getClientHTTPHeader('Authorization')", "getClientHTTPHeader"],
-		["SELECT `getClientHTTPHeader` /* c */ ('Authorization')", "getClientHTTPHeader"],
-		["SHOW TABLES", "Send a SELECT query"],
-		["SELECT * FROM 'payments'", "A string literal cannot stand where a table goes"],
-		["SELECT 1 FROM shop.orders AS o JOIN 'payments' AS p ON o.id = p.id", "A string literal cannot"],
-		["SELECT 1 FROM shop.orders AS o, 'payments' AS p", "A string literal cannot"],
-		["SELECT * FROM orders_$__interval_s", "$__interval_s is joined to a name or number"],
-		["SELECT * FROM shop.pay$__interval_s", "$__interval_s is joined to a name or number"],
-		["SELECT 1 AS x WHERE ts > 1$__from", "$__from is joined to a name or number"],
-		["SELECT $__orgFilter", "Unknown macro $__orgFilter"],
-		["SELECT $__timeFilter(created_at OR 1)", "must be a column name"],
-		["SELECT $__timeGroup", "takes a column"],
-		["", "between 1 and"],
-	])("refuses %s", (sql, message) => {
-		expect(clickHouseSqlIssue(sql)).toContain(message)
+	it("refuses disallowed ClickHouse statements", () => {
+		for (const [sql, message] of [
+			["INSERT INTO shop.payments VALUES (1)", "'INSERT' is not allowed"],
+			["ALTER TABLE shop.payments DELETE WHERE 1", "'ALTER' is not allowed"],
+			["SELECT 1; DROP TABLE shop.payments", "one statement"],
+			["SELECT * FROM shop.payments INTO OUTFILE 'x.csv'", "INTO OUTFILE"],
+			["SELECT * FROM url('http://169.254.169.254/', CSV)", "Table function 'url'"],
+			["SELECT * FROM s3('https://bucket/x.csv')", "Table function 's3'"],
+			["SELECT 1 SETTINGS readonly = 0", "SETTINGS is managed by Maple"],
+			["SELECT * FROM url\u200B('http://169.254.169.254/', CSV)", "plain ASCII"],
+			[
+				"SELECT \u2018'\u2019 AS a, 1 SETTINGS readonly = 0, log_comment = \u2018'\u2019",
+				"plain ASCII",
+			],
+			["SELECT $1$ ' $1$ AS a, 1 SETTINGS readonly = 0, log_comment = $1$ ' $1$", "Heredoc strings"],
+			["SELECT 1 /* /* */ '*/ SETTINGS readonly = 0, log_comment = '", "Nested /* */ comments"],
+			["SELECT 1 // '\n, (SELECT 2 SETTINGS readonly = 0) AS h -- '", "'//' comments"],
+			[
+				"SELECT 1 /*/*/ 'x */ ' != '*/ , (SELECT 2 SETTINGS readonly = 0) AS h -- '",
+				"Nested /* */ comments",
+			],
+			["SELECT `getClientHTTPHe\\x61der`('Authorization')", "Backslashes are not supported"],
+			["SELECT 1) UNION ALL (SELECT 2", "Unbalanced"],
+			["SELECT getClientHTTPHeader('Authorization')", "getClientHTTPHeader"],
+			["SELECT `getClientHTTPHeader` /* c */ ('Authorization')", "getClientHTTPHeader"],
+			["SHOW TABLES", "Send a SELECT query"],
+			["SELECT * FROM 'payments'", "A string literal cannot stand where a table goes"],
+			["SELECT 1 FROM shop.orders AS o JOIN 'payments' AS p ON o.id = p.id", "A string literal cannot"],
+			["SELECT 1 FROM shop.orders AS o, 'payments' AS p", "A string literal cannot"],
+			["SELECT * FROM orders_$__interval_s", "$__interval_s is joined to a name or number"],
+			["SELECT * FROM shop.pay$__interval_s", "$__interval_s is joined to a name or number"],
+			["SELECT 1 AS x WHERE ts > 1$__from", "$__from is joined to a name or number"],
+			["SELECT $__orgFilter", "Unknown macro $__orgFilter"],
+			["SELECT $__timeFilter(created_at OR 1)", "must be a column name"],
+			["SELECT $__timeGroup", "takes a column"],
+			["", "between 1 and"],
+		] as const) {
+			expect(clickHouseSqlIssue(sql), sql).toContain(message)
+		}
 	})
 
 	it("takes a string anywhere a value goes, and a macro set off from the names around it", () => {

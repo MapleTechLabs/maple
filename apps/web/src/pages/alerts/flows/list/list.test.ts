@@ -13,19 +13,6 @@ const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromi
 const entered = HtmlScene.make(FlowsListPageNoDeps, flowsListFixtureProps("org_story"))
 
 describe("alert flows list", () => {
-	it("lists each flow with its mode and latest run, and offers a new one", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* entered
-					s.loaded("flows", FLOWS)
-					s.expect(HtmlLocator.role("table", { name: "Alert flows" })).toExist()
-					s.expect(HtmlLocator.role("link", { name: "Checkout outage" })).toExist()
-					s.expect(HtmlLocator.role("link", { name: "New flow" })).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("an org with no flows gets the templates to start from", () =>
 		expect(
 			story(

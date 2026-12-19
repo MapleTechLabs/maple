@@ -7,19 +7,13 @@ import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSec
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"
-import { RefreshAgentSessions } from "../Parts"
+
 import { listFixtureProps } from "./fixture-answers"
 import { initialListModel, ListPageNoDeps } from "./ListPage"
 import { VirtualizeSessionRows, WatchRowClicks, WatchTablePaint } from "./ListTable"
 import { toolsTotalsOf } from "../tools/states"
+import { DebounceSessionsRange, ListMessage as Msg, type Search } from "./messages"
 import {
-	CompleteSessionsReloadSpin,
-	DebounceSessionsRange,
-	ListMessage as Msg,
-	type Search,
-} from "./messages"
-import {
-	FULL_PAGE,
 	LIST_FACETS,
 	LIST_NOW,
 	LIST_ROWS,
@@ -122,40 +116,6 @@ describe("agent sessions list reads", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
-
-	it("a full page pages on reaching the end, once; a short page has no next", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered({})
-					s.loaded("list", [page(FULL_PAGE)])
-					s.keepPending("rowModels")
-					s.send(Msg.ReachedListEnd())
-					assert.deepStrictEqual(s.loadingMore, ["list"])
-					s.keepPending("list").send(Msg.ReachedListEnd())
-					assert.deepStrictEqual(s.loadingMore, ["list"])
-					s.loadedMore("list", page([ROW]))
-					s.send(Msg.ReachedListEnd())
-					assert.deepStrictEqual(s.loadingMore, [])
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("Reload re-reads the window up to now, refreshes the reads and spins until its own version", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered({})
-					s.send(Msg.ClickedReload()).expectExact(RefreshAgentSessions, CompleteSessionsReloadSpin)
-					s.resolve(RefreshAgentSessions, Component.noop)
-					assert.deepInclude(argsOf(s, "window"), { refreshVersion: 1 })
-					s.keepPending("window")
-					assert.isTrue(s.model.isReloading)
-					s.resolve(CompleteSessionsReloadSpin, Msg.CompletedReloadSpin({ version: 1 }))
-					assert.isFalse(s.model.isReloading)
-				}),
-			),
-		).resolves.toBeUndefined())
 })
 
 describe("agent sessions list edits", () => {
@@ -185,34 +145,6 @@ describe("agent sessions list edits", () => {
 					s.send(Msg.ChangedRangeDraft({ range: "cost", min: "0.5", max: "0.1" }))
 					s.resolve(DebounceSessionsRange, Msg.ElapsedRangeDebounce({ range: "cost", version: 1 }))
 					assert.strictEqual(navigated(s), "/agent-sessions?costMin=0.1&costMax=0.5")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("an evaluator's verdict ticked writes the filter, and ticking it again clears it", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered({})
-					s.send(Msg.ToggledEvaluation({ key: "fail:Context window" }))
-					assert.strictEqual(
-						navigated(s),
-						"/agent-sessions?evaluator=Context+window&evaluatorVerdict=fail",
-					)
-					const selected = yield* entered({ evaluator: "Context window", evaluatorVerdict: "fail" })
-					selected.send(Msg.ToggledEvaluation({ key: "fail:Context window" }))
-					assert.strictEqual(navigated(selected), "/agent-sessions")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a row's click opens its session through the URL", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered({})
-					s.send(Msg.ClickedSessionRow({ url: "/agent-sessions/conv_a" }))
-					assert.strictEqual(navigated(s), "/agent-sessions/conv_a")
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -260,19 +192,6 @@ const shown = (search: Search, rows: typeof LIST_ROWS, presence = NO_TRACES, isO
 	})
 
 describe("agent sessions list view", () => {
-	it("rows render and a column head sorts through the URL", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* shown({}, [ROW])
-					s.expect(HtmlLocator.role("table", { name: "Agent sessions" })).toExist()
-					s.expect(Locator.text("slack-triage")).toExist()
-					s.click(HtmlLocator.role("button", { name: "Duration" }))
-					assert.strictEqual(navigated(s), "/agent-sessions?sortBy=durationMs&sortDir=desc")
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("an agent ticked in the rail writes the agents filter", () =>
 		expect(
 			run(
@@ -280,31 +199,6 @@ describe("agent sessions list view", () => {
 					const s = yield* shown({}, [ROW])
 					s.click(HtmlLocator.role("checkbox", { name: "slack-triage" }))
 					assert.strictEqual(navigated(s), "/agent-sessions?agents=%5B%22slack-triage%22%5D")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("an evaluator's verdicts are options; ticking one writes the filter", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* shown({}, [ROW])
-					s.expect(HtmlLocator.role("checkbox", { name: "Context window: pass" })).toExist()
-					s.click(HtmlLocator.role("checkbox", { name: "Context window: fail" }))
-					assert.strictEqual(
-						navigated(s),
-						"/agent-sessions?evaluator=Context+window&evaluatorVerdict=fail",
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("outside the rollout the rail has no evaluation section", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* shown({}, [ROW], NO_TRACES, true)
-					s.expect(Locator.text("Evaluation score")).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined())

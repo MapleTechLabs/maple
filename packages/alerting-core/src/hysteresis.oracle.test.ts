@@ -375,7 +375,7 @@ Oracle.test({
 	statement:
 		"For every breachesToOpen and healthyToResolve, cooldown, stored row and sequence of breached, healthy and skipped checks, foldObservation returns open on a breached check, with no incident standing, that ends breachesToOpen breached checks in a row (skipped ones ignored) outside [lastResolvedAt, lastResolvedAt + cooldownMs); continue on a breached check while one stands; resolve on a healthy check that ends healthyToResolve healthy checks in a row while one stands; noop otherwise. A deferred open leaves the run counting.",
 	authority:
-		"hysteresis.ts header (open on N breaching ticks, resolve on M healthy ones, re-open only after a cooldown) and HysteresisConfig JSDoc (cooldown: quiet period after a resolve, 0 disables it); HysteresisRow JSDoc (a fold that says open can still be deferred); rule-evaluation.md, Windows and checks; incidents.md, Incident lifecycle; hysteresis.test.ts frozen predecessors (only a breached check opens, the quiet period ends at resolvedAt + cooldownMs).",
+		"hysteresis.ts header (open on N breaching ticks, resolve on M healthy ones, re-open only after a cooldown) and HysteresisConfig JSDoc (cooldown: quiet period after a resolve, 0 disables it); HysteresisRow JSDoc (a fold that says open can still be deferred); rule-evaluation.md, Windows and checks; incidents.md, Incident lifecycle.",
 	limits: "Requirements 0 to 4, cooldowns -3, 0 and 1 to 6 ms, checks 0 to 3 ms apart, up to 30 checks; one config per history; a check before the stored resolve only with the cooldown off.",
 	owns: ["src/hysteresis.ts#foldObservation"],
 	histories: foldHistories,

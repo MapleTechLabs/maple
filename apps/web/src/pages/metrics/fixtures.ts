@@ -5,9 +5,8 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { Effect, Layer, Result, Stream } from "effect"
 import type { MetricsSearch } from "../../route/search"
-import { appRequestsLayer, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
-import { Outbox } from "../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
 import {
 	GetMetricSparklines,
@@ -87,14 +86,6 @@ const browseData = (answers: MetricsBrowseAnswers) =>
 		savedViewsFixtureLayer(answers.savedViews),
 		setupPromptFixture(),
 	)
-
-/** Every app request dropped: no root to answer them. */
-export const silentRequests = Layer.mergeAll(
-	ShowToast.toLayer(() => Effect.void),
-	Navigate.toLayer(() => Effect.void),
-	PinNamespace.toLayer(() => Effect.void),
-	Outbox.silent,
-)
 
 /** The explorer's reads with the real app requests, for the shell lab's island. */
 export const metricsBrowseIslandLayers = (answers: MetricsBrowseAnswers) =>

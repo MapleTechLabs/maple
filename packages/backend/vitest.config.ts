@@ -4,7 +4,15 @@ export default defineConfig({
 	test: {
 		environment: "node",
 		include: ["src/**/*.test.ts"],
-		exclude: [...configDefaults.exclude, "**/.claude/**", "**/.context/**", "**/worktrees/**"],
+		exclude: [
+			...configDefaults.exclude,
+			// These entire files skip without a warehouse. Avoid loading their dependency graphs.
+			...(process.env.CLICKHOUSE_E2E === "1" ? [] : ["**/*.clickhouse.e2e.test.ts"]),
+			...(process.env.TINYBIRD_LOCAL_E2E === "1" ? [] : ["**/*.tinybird.e2e.test.ts"]),
+			"**/.claude/**",
+			"**/.context/**",
+			"**/worktrees/**",
+		],
 		// Forked processes, not worker threads. Threads measured ~3s faster on the
 		// full suite, but on Linux CI the one process hosting every thread grew past
 		// the runner's 16 GB over ~140 files of PGlite instances and was SIGKILLed

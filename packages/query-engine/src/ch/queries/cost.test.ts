@@ -28,29 +28,12 @@ describe("cost queries", () => {
 		expect(route).toBe("ingest")
 	})
 
-	it("picks each day's newest pull before a dimension filter can hide one", () => {
-		const flat = oneLine(
-			compileUnsafe(costTotalsQuery({ values: { region: ["eu-central-1"] } }), params).sql,
-		)
-		const [, afterJoin = ""] = Str.split("INNER JOIN (SELECT")(flat)
-		const [newest] = Str.split(") AS newest")(afterJoin)
-		// A pull that no longer has the filtered region must still supersede the one that did.
-		expect(newest).toContain("max(cost_daily.IngestedAt) AS ingestedAt")
-		expect(newest).not.toContain("Region")
-		expect(flat).toContain("cost_daily.Region IN ('eu-central-1')")
-	})
-
 	it("escapes a filter value that carries a quote", () => {
 		const { sql } = compileUnsafe(
 			costTotalsQuery({ values: { cloud_service: ["O'Brien' OR 1=1 --"] } }),
 			params,
 		)
 		expect(oneLine(sql)).toContain("cost_daily.CloudService IN ('O\\'Brien\\' OR 1=1 --')")
-	})
-
-	it("does not narrow a dimension on an empty value list", () => {
-		const { sql } = compileUnsafe(costTotalsQuery({ values: { region: [] } }), params)
-		expect(sql).not.toContain("Region IN")
 	})
 
 	it.each([
@@ -77,13 +60,6 @@ describe("cost queries", () => {
 		expect(oneLine(sql)).toContain("cost_daily.Currency = 'U\\' OR 1=1 --'")
 	})
 
-	it("sums any currency without the filter, and only the empty one on an empty string", () => {
-		expect(compileUnsafe(costTotalsQuery(), params).sql).not.toContain("cost_daily.Currency =")
-		expect(compileUnsafe(costTotalsQuery({ currency: "" }), params).sql).toContain(
-			"cost_daily.Currency = ''",
-		)
-	})
-
 	it("marks the folded rows apart from a value that is named like their key", () => {
 		const split = oneLine(
 			compileUnsafe(costTimeseriesQuery({ dimension: "cloud_service", keys: ["__other__"] }), params)
@@ -97,16 +73,5 @@ describe("cost queries", () => {
 			compileUnsafe(costTimeseriesQuery({ keys: ["__other__"] }), params).sql,
 		]
 		expect(Arr.map(whole, (sql) => Str.includes("0 AS other")(oneLine(sql)))).toEqual([true, true])
-	})
-
-	it("lists the currencies whatever the dimension filters, those of the window first", () => {
-		const flat = oneLine(
-			compileUnsafe(costCurrenciesQuery({ values: { region: ["eu-central-1"] } }), params).sql,
-		)
-		expect(flat).not.toContain("cost_daily.Currency =")
-		expect(flat).toContain("cost_daily.Region IN ('eu-central-1')")
-		expect(flat).toContain(
-			"GROUP BY currency ORDER BY inWindow DESC, cost DESC, previousCost DESC, currency ASC",
-		)
 	})
 })

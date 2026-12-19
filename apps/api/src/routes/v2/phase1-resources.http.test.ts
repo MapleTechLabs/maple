@@ -1,5 +1,5 @@
 import * as Policy from "@maple/domain/policy"
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import {
 	ConfigProvider,
 	Context,
@@ -59,7 +59,7 @@ import {
 import { INVESTIGATION_READ_FAMILIES, MapleApiV2, encodePublicId } from "@maple/domain/http/v2"
 import type { ManualStarter } from "@maple/backend/services/errors/InvestigationService"
 import { WarehouseResponseLimitError, compiledQueryOf } from "@maple/query-engine/execution"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIssues } from "@maple/db/tables"
@@ -113,8 +113,7 @@ import { HttpV2UsersLive } from "./users.http"
  * envelope) and error mapping the handlers produce.
  */
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const decodeInvId = Schema.decodeSync(InvestigationId)
 const decodeAnomId = Schema.decodeSync(AnomalyIncidentId)
@@ -446,7 +445,7 @@ const makeHarness = (
 	investigationStartMode: InvestigationStartMode = "success",
 	organization: { readonly smartAlertsShadow?: boolean } = {},
 ) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 
 	// Functional stubs for the groups under test — provided first so they win

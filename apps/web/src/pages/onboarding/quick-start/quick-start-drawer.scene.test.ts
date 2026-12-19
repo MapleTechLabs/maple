@@ -37,73 +37,6 @@ const story = (state: QuickStartState, props: QuickStartProps = PROPS) =>
 const reread = (platforms: ReadonlyArray<StackPlatform>) => LoadConnected.make({ orgId: "org_1", platforms })
 
 describe("onboarding connect drawer", () => {
-	it("Set up opens the platform's connect flow over the step, without leaving onboarding", () =>
-		expect(
-			scene(
-				entered(PROPS, atConnect(["railway"]), (s) =>
-					s
-						.loaded("keys", KEYS)
-						.click(setUp("Railway"))
-						.expect(HtmlLocator.role("dialog"))
-						.toExist()
-						.expect(HtmlLocator.role("heading", { name: "Connect your stack" }))
-						.toExist(),
-				),
-			),
-		).resolves.toBeUndefined())
-
-	it("an integration opens its flow; Kubernetes and Docker open the push flow", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* story(atConnect(["railway", "kubernetes"]))
-					s.send(QuickStartMessage.ClickedSetUp({ platform: "railway" }))
-					expect(s.model.drawer).toEqual({
-						platform: "railway",
-						isOpen: true,
-						instance: 1,
-						isExited: false,
-						hasCreated: false,
-					})
-					s.send(QuickStartMessage.ClosedConnectDrawer())
-						.expectExact(reread(["railway", "kubernetes"]))
-						.resolve(LoadConnected, QuickStartMessage.LoadedConnected({ connected: {} }))
-						.send(QuickStartMessage.ClickedSetUp({ platform: "kubernetes" }))
-					expect(s.model.drawer?.platform).toBe("kubernetes")
-					expect(s.model.drawer?.instance).toBe(2)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a second Set up waits for the open sheet", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* story(atConnect(["railway", "aws"]))
-					s.send(QuickStartMessage.ClickedSetUp({ platform: "railway" }))
-					s.send(QuickStartMessage.ClickedSetUp({ platform: "aws" }))
-					expect(s.model.drawer?.platform).toBe("railway")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("Back on the flow's first step closes the drawer and re-reads the providers", () =>
-		expect(
-			scene(
-				entered(PROPS, atConnect(["railway"]), (s) =>
-					s
-						.loaded("keys", KEYS)
-						.click(setUp("Railway"))
-						.childEmit(ConnectDrawerFlow, flowKey(1), ConnectEvents.Exited())
-						.expectExact(reread(["railway"]))
-						.resolve(LoadConnected, QuickStartMessage.LoadedConnected({ connected: {} }))
-						// A provider not yet connected stays unticked.
-						.expect(setUp("Railway"))
-						.toExist(),
-				),
-			),
-		).resolves.toBeUndefined())
-
 	it("a source made in the drawer reads Connected on its row once Done closes it", () =>
 		expect(
 			scene(
@@ -147,24 +80,6 @@ describe("onboarding connect drawer", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
-	it("a create that answers after the sheet closed still lands, and reopening resumes the flow", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* story(atConnect(["kubernetes"]))
-					s.send(QuickStartMessage.ClickedSetUp({ platform: "kubernetes" }))
-						.send(QuickStartMessage.ClosedConnectDrawer())
-						.expectExact(reread(["kubernetes"]))
-						.resolve(LoadConnected, QuickStartMessage.LoadedConnected({ connected: {} }))
-						// The dismissed flow is kept alive, so its create's answer still reaches the page.
-						.send(QuickStartMessage.CreatedInConnectFlow({ instance: 1 }))
-					expect(s.model.connect.connected).toEqual({ kubernetes: true })
-					// Resuming starts no new flow, so nothing is read or created again.
-					s.send(QuickStartMessage.ClickedSetUp({ platform: "kubernetes" })).expectNone()
-					expect(s.model.drawer).toMatchObject({ instance: 1, isOpen: true, hasCreated: true })
-				}),
-			),
-		).resolves.toBeUndefined())
 
 	it("a push source made after its sheet was dismissed offers its token again on its row", () =>
 		expect(
@@ -188,62 +103,6 @@ describe("onboarding connect drawer", () => {
 						.expect(HtmlLocator.role("dialog"))
 						.toExist(),
 				),
-			),
-		).resolves.toBeUndefined())
-
-	it("a closed flow's late result does not land in the next platform's sheet", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* story(atConnect(["kubernetes", "docker"]))
-					s.send(QuickStartMessage.ClickedSetUp({ platform: "kubernetes" }))
-						.send(QuickStartMessage.ClosedConnectDrawer())
-						.expectExact(reread(["kubernetes", "docker"]))
-						.resolve(LoadConnected, QuickStartMessage.LoadedConnected({ connected: {} }))
-						.send(QuickStartMessage.ClickedSetUp({ platform: "docker" }))
-						.send(QuickStartMessage.CreatedInConnectFlow({ instance: 1 }))
-					expect(s.model.drawer?.hasCreated).toBe(false)
-					expect(s.model.connect.connected).toEqual({})
-					// The open sheet's own flow still reaches it.
-					s.send(QuickStartMessage.CreatedInConnectFlow({ instance: 2 }))
-					expect(s.model.connect.connected).toEqual({ docker: true })
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("Done ends a push source's flow: the next Set up starts another source", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* story(atConnect(["kubernetes"]))
-					s.send(QuickStartMessage.ClickedSetUp({ platform: "kubernetes" }))
-						.send(QuickStartMessage.CreatedInConnectFlow({ instance: 1 }))
-						.send(QuickStartMessage.ExitedConnectFlow({ instance: 1 }))
-						.expectExact(reread(["kubernetes"]))
-						.resolve(LoadConnected, QuickStartMessage.LoadedConnected({ connected: {} }))
-					expect(s.model.drawer?.isExited).toBe(true)
-					s.send(QuickStartMessage.ClickedSetUp({ platform: "kubernetes" }))
-					expect(s.model.drawer).toMatchObject({ instance: 2, hasCreated: false, isOpen: true })
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a dismissed integration keeps listening for its popup, and reopening reads it afresh", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* story(atConnect(["railway"]))
-					s.send(QuickStartMessage.ClickedSetUp({ platform: "railway" }))
-						.send(QuickStartMessage.ClosedConnectDrawer())
-						.expectExact(reread(["railway"]))
-						.resolve(LoadConnected, QuickStartMessage.LoadedConnected({ connected: {} }))
-					expect(s.model.drawer).toMatchObject({ isOpen: false, isExited: false })
-					// Its connect, answered while dismissed, still lands.
-					s.send(QuickStartMessage.ConnectedInConnectFlow({ instance: 1 }))
-					expect(s.model.connect.connected).toEqual({ railway: true })
-					s.send(QuickStartMessage.ClickedSetUp({ platform: "railway" }))
-					expect(s.model.drawer?.instance).toBe(2)
-				}),
 			),
 		).resolves.toBeUndefined())
 

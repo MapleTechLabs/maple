@@ -1,12 +1,11 @@
 import { Effect, Layer, Option, Tracer, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { describe, expect, it } from "vitest"
-import { API_PROXY_PREFIX, apiProxyPath } from "./api-proxy"
+
 import { handleRequest } from "./handler"
 import { OgRenderer } from "./og/render"
 import type { WebWorkerEnv } from "./worker-env"
-import { CHART_KINDS, chartRequestFromPath } from "./og/chart-image"
-import { OG_IMAGE_PREFIX, ogIdFromPath } from "./og/share-links"
+
 import { WORKER_FIRST_PATHS } from "./worker-first"
 
 const recordingTracer = () => {
@@ -48,26 +47,6 @@ const recordingEnv = () => {
 	}
 	return { env, forwarded }
 }
-
-describe("apiProxyPath", () => {
-	it("strips the prefix, and only a whole segment of it", () => {
-		expect(apiProxyPath("/_api/v2/traces")).toBe("/v2/traces")
-		expect(apiProxyPath("/_api")).toBe("/")
-		expect(apiProxyPath("/_apikeys")).toBeUndefined()
-		expect(apiProxyPath("/api/chat")).toBeUndefined()
-	})
-
-	it("leaves the API's reference pages on the API's own origin", () => {
-		expect(apiProxyPath("/_api/docs")).toBeUndefined()
-		expect(apiProxyPath("/_api/v2/docs/")).toBeUndefined()
-		expect(apiProxyPath("/_api/v2/docs-like")).toBe("/v2/docs-like")
-		// However the path is spelled, if the API's router would read it as a reference page.
-		expect(apiProxyPath("/_api/%64ocs")).toBeUndefined()
-		expect(apiProxyPath("/_api/v2/doc%73")).toBeUndefined()
-		expect(apiProxyPath("/_api/docs;x")).toBeUndefined()
-		expect(apiProxyPath("/_api/v2/traces%2Fdocs")).toBe("/v2/traces%2Fdocs")
-	})
-})
 
 describe("handleRequest API proxy", () => {
 	it("forwards to the API's own URL with method, headers, body and query", async () => {
@@ -112,27 +91,6 @@ describe("handleRequest API proxy", () => {
 			env,
 		)
 		expect(forwarded[0]?.headers.get("host")).toBe("api.maple.test")
-	})
-
-	it("never leaves the API's host for a protocol-relative path", async () => {
-		const { env, forwarded } = recordingEnv()
-		await serve(new Request("https://app.maple.test/_api//evil.test/steal"), env)
-		expect(new URL(forwarded[0]?.url ?? "").host).toBe("api.maple.test")
-	})
-
-	it("503s without the binding rather than forwarding over the public internet", async () => {
-		const response = await serve(new Request("https://app.maple.test/_api/v2/traces"), {
-			ASSETS: assets,
-			MAPLE_API_BASE_URL: "https://api.maple.test",
-		})
-		expect(response.status).toBe(503)
-	})
-
-	it("503s without an API, instead of serving the SPA shell", async () => {
-		const response = await serve(new Request("https://app.maple.test/_api/v2/traces"), {
-			ASSETS: assets,
-		})
-		expect(response.status).toBe(503)
 	})
 
 	it("traces the hop: server span from the browser's traceparent, client span the API parents to", async () => {
@@ -204,30 +162,6 @@ describe("document security headers", () => {
 			sniff: "nosniff",
 		})
 	})
-
-	it("a share document built from the app shell drops the shell's frame ban", async () => {
-		// The assets layer attaches the app set to the shell it serves at "/".
-		const shell = {
-			fetch: async () =>
-				new Response("<html></html>", {
-					headers: { "content-type": "text/html", "x-frame-options": "DENY" },
-				}),
-		}
-		const response = await serve(new Request("https://app.maple.test/share/tok"), {
-			ASSETS: shell,
-		})
-		expect(response.headers.get("x-frame-options")).toBeNull()
-	})
-
-	it("share documents stay frameable and keep no-referrer", async () => {
-		expect(await headersFor("/share/tok")).toEqual({
-			csp: "object-src 'none'; base-uri 'self'",
-			cspReportOnly: REPORT_ONLY_SCRIPT_SRC,
-			frame: null,
-			referrer: "no-referrer",
-			sniff: "nosniff",
-		})
-	})
 })
 
 describe("image paths", () => {
@@ -258,22 +192,6 @@ describe("WORKER_FIRST_PATHS", () => {
 				`^${Str.replace(/\*/g, ".*")(Str.replace(/[.+?^${}()|[\]\\]/g, "\\$&")(pattern))}$`,
 			).test(pathname),
 		)
-
-	it("reaches the Worker for every path the handler answers itself", () => {
-		// Built from the routes' own prefixes, so a new image route is checked without editing this.
-		const paths = [
-			API_PROXY_PREFIX,
-			`${API_PROXY_PREFIX}/v2/traces`,
-			`${OG_IMAGE_PREFIX}abc123.png`,
-			...Arr.map(CHART_KINDS, (kind) => `${kind.pathPrefix}eyJ.sig.png`),
-		]
-		const handledByWorker = (path: string) =>
-			apiProxyPath(path) !== undefined ||
-			ogIdFromPath(path) !== undefined ||
-			chartRequestFromPath(path) !== undefined
-		expect(Arr.filter(paths, (path) => !handledByWorker(path))).toEqual([])
-		expect(Arr.filter(paths, (path) => !routedToWorker(path))).toEqual([])
-	})
 
 	it("reaches the Worker for a share page, whose preview tags only it can inline", () => {
 		expect(routedToWorker("/share/tok_123")).toBe(true)

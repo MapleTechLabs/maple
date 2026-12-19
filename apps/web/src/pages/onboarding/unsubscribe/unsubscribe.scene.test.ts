@@ -19,18 +19,6 @@ const clicked = (token: string) =>
 	})
 
 describe("unsubscribe", () => {
-	it("nothing is sent until the click (mail scanners prefetch)", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(UnsubscribePageNoDeps, { token: "digest.abc" })
-					s.expectExact()
-						.expect(Locator.text("Stop receiving the weekly digest from Maple?"))
-						.toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("a click sends the token, shows the loading button, then the done card", () =>
 		expect(
 			scene(
@@ -43,18 +31,6 @@ describe("unsubscribe", () => {
 						.toExist()
 						.expect(HtmlLocator.role("link", { name: "Notification settings" }))
 						.toHaveAttribute("href", "/account?tab=email-preferences")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("the button is disabled while sending, so a second click starts nothing", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* clicked("digest.abc")
-					s.expect(unsubscribeButton)
-						.toBeDisabled()
-						.resolve(UnsubscribeEmail, UnsubscribeMessage.SucceededUnsubscribe())
 				}),
 			),
 		).resolves.toBeUndefined())

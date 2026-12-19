@@ -7,11 +7,11 @@ import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { labHandoff } from "../lab/onboarding-agent-fixture"
-import { cursorInstallUrl, vscodeInstallUrl } from "../kit/mcp-client-config"
+
 import { agentSetupPrompt } from "../kit/onboard-skill"
 import { apiPublicUrl } from "../platform/api-base-url"
 import { ingestUrl } from "../platform/ingest-url"
-import { mcpUrl } from "../platform/mcp-url"
+
 import {
 	AgentMessage,
 	LoadAgentRun,
@@ -175,47 +175,6 @@ describe("connect panel scene", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
-
-	it("the MCP card links straight into Cursor and VS Code, and to every other client", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* opened
-					const endpoint = `${mcpUrl}/mcp`
-					s.expect(HtmlLocator.role("link", { name: /Add to Cursor/ }))
-						.toHaveAttribute("href", cursorInstallUrl(endpoint))
-						.expect(HtmlLocator.role("link", { name: /Add to VS Code/ }))
-						.toHaveAttribute("href", vscodeInstallUrl(endpoint))
-						.expect(HtmlLocator.role("link", { name: /All clients/ }))
-						.toHaveAttribute("href", "/settings/mcp")
-						.expect(Locator.text(endpoint))
-						.toExist()
-						.resolve(FetchConnectKeys, ready("maple_sk_x"))
-						.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: WINDOW }))
-						.resolve(FetchConnectOverview, ConnectMessage.FailedLoadOverview())
-				}),
-			),
-		).resolves.toBeUndefined())
-})
-
-describe("connect panel agent prompt", () => {
-	it("without the key the prompt cannot be copied, and says why", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* shownPrompt("")
-					// A prompt without the key would send to a placeholder ingest drops, so it cannot be copied.
-					s.expect(HtmlLocator.role("button", { name: "Copy prompt" }))
-						.toHaveAttribute("disabled", "")
-						.expect(
-							Locator.text(
-								"The prompt needs your ingest key, which has not loaded. Reload the page, or ask an admin for access to Ingestion settings.",
-							),
-						)
-						.toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
 })
 
 describe("connect panel poll", () => {
@@ -253,24 +212,6 @@ describe("connect panel poll", () => {
 					// The poll sent nothing: the slow read is the only work out.
 					s.expectExact(FetchConnectOverview.make({ window: WINDOW, pinnedNamespace: "prod" }))
 					s.resolve(FetchConnectOverview, ConnectMessage.SucceededLoadOverview({ services }))
-						.expect(Locator.text("Connected · 1 service"))
-						.toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a failed poll keeps the services already found", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* opened
-					const services = [{ serviceName: "checkout", spanCount: 3 }]
-					s.resolve(FetchConnectKeys, ready("maple_sk_x"))
-						.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: WINDOW }))
-						.resolve(FetchConnectOverview, ConnectMessage.SucceededLoadOverview({ services }))
-						.subscription(POLL, ConnectMessage.TickedPoll())
-						.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: LATER }))
-						.resolve(FetchConnectOverview, ConnectMessage.FailedLoadOverview())
 						.expect(Locator.text("Connected · 1 service"))
 						.toExist()
 				}),

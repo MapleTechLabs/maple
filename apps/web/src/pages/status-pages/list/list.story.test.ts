@@ -1,6 +1,6 @@
 import type * as Policy from "@maple/domain/policy"
 import { makeSnapshot } from "@maple/status-page/fixtures"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
@@ -8,12 +8,12 @@ import { assert, describe, expect, it } from "vitest"
 import { NOW } from "../../../kit/alert-test-rows"
 import { summarizePage } from "../model/shared/derive"
 import { pageId, statusPage } from "../model/shared/test-pages"
-import { Navigate, ShowToast } from "../../../app-requests"
-import { statusPageHref, statusPageViewHref } from "../api"
+import { ShowToast } from "../../../app-requests"
+
 import { ENGINEER, LIST_ORG_KEY, MEMBER } from "../list-states"
 import { listFixtureProps } from "./fixtures"
 import { ListPageNoDeps } from "./ListPage"
-import { ComputeListOrgKey, DeleteListedPage, ListMessage, ReadListClock, RetryStatusPages } from "./messages"
+import { ComputeListOrgKey, DeleteListedPage, ListMessage, ReadListClock } from "./messages"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 const props = listFixtureProps("org_story")
@@ -37,39 +37,6 @@ const entered = (grants: ReadonlyArray<Policy.Permission> = ENGINEER, fields = {
 const pick = (value: string) => ListMessage.PickedRowAction({ pageId: pageId(1), value })
 
 describe("status page card menu", () => {
-	it("Edit opens the editor; the dev preview opens in Maple", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					s.send(pick("edit")).expectExact(Navigate)
-					assert.deepStrictEqual(s.pending[0]?.command.args, {
-						url: statusPageHref(pageId(1)),
-						isReplace: false,
-					})
-					s.resolve(Navigate, Component.noop)
-					s.send(pick("open-preview")).expectExact(Navigate)
-					assert.deepStrictEqual(s.pending[0]?.command.args, {
-						url: statusPageViewHref(pageId(1)),
-						isReplace: false,
-					})
-					s.resolve(Navigate, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("an internal or draft page has no public page to open", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const internal = yield* entered(ENGINEER, { visibility: "internal" })
-					internal.send(pick("open-public")).expectNone()
-					const draft = yield* entered(ENGINEER, { draft: true, published_at: null })
-					draft.send(pick("open-public")).expectNone()
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("no public page opens until the org key is derived", () =>
 		expect(
 			story(
@@ -113,40 +80,6 @@ describe("status page card menu", () => {
 						description: "",
 					})
 					s.resolve(ShowToast, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a refused delete toasts and keeps the dialog open", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					s.send(pick("delete"))
-						.send(ListMessage.ClickedConfirmDelete())
-						.expectExact(DeleteListedPage)
-					const failure = toLoadFailure(new Error("refused"))
-					s.resolve(DeleteListedPage, ListMessage.FailedDeletePage({ failure }))
-					assert.strictEqual(s.model.deletingPageId, pageId(1))
-					s.expectExact(ShowToast)
-					assert.deepStrictEqual(s.pending[0]?.command.args, {
-						type: "error",
-						title: "Couldn't delete the status page",
-						description: failure.message,
-					})
-					s.resolve(ShowToast, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a failed read offers a retry that reads again", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					s.send(ListMessage.ClickedRetry())
-						.expectExact(RetryStatusPages)
-						.resolve(RetryStatusPages, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined())

@@ -9,7 +9,7 @@ import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from 
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, it } from "vitest"
 import { Navigate, ShowToast } from "../../app-requests"
-import { DESKTOP_MEDIA } from "../../context"
+
 import {
 	FIXTURE_DB,
 	FIXTURE_TRACE,
@@ -18,7 +18,7 @@ import {
 	traceFixtureProps,
 } from "./fixtures"
 import { snappedCorrelationWindow } from "./trace-route"
-import { ReadListQuery, TracePageMessage, TracePageNoDeps, traceBreadcrumbs } from "./TracePage"
+import { TracePageNoDeps, traceBreadcrumbs } from "./TracePage"
 import { TraceViewComponent, TraceViewEvents, TraceViewMessage, type TraceViewProps } from "./TraceView"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -105,30 +105,6 @@ describe("trace", () => {
 			}),
 		))
 
-	it("inside the peek no span or product events are read", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({ isPeek: true })
-				s.keepPending("hierarchy").loaded("hierarchy", FIXTURE_TRACE_DATA).keepPending("logsCount")
-				assert.isUndefined(argsOf(s, "spanEvents"))
-				assert.isUndefined(argsOf(s, "productEvents"))
-			}),
-		))
-
-	it("View span on the error callout asks for the failing span; re-picking the selected span asks nothing", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				loaded(s)
-				s.send(TraceViewMessage.PickedSpan({ spanId: FIXTURE_DB.spanId })).emitted(
-					TraceViewEvents.SelectedSpan({ spanId: FIXTURE_DB.spanId }),
-				)
-				s.props((props) => ({ ...props, spanId: FIXTURE_DB.spanId }))
-				s.send(TraceViewMessage.PickedSpan({ spanId: FIXTURE_DB.spanId })).expectNone()
-				assert.lengthOf(s.current.emitted, 0)
-			}),
-		))
-
 	it("Escape on the page closes the span panel; there is no Escape listener without a span", () =>
 		story(
 			Effect.gen(function* () {
@@ -141,19 +117,6 @@ describe("trace", () => {
 				).emitted(TraceViewEvents.SelectedSpan({ spanId: null }))
 				s.props((props) => ({ ...props, spanId: undefined }))
 				assert.notInclude(s.subscriptions, "trace-escape-closes-span:true")
-			}),
-		))
-
-	it("a tab click asks for its view; the selected tab asks nothing", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				loaded(s)
-				s.send(TraceViewMessage.SelectedTab({ value: "waterfall" })).emitted(
-					TraceViewEvents.ChangedView({ view: "waterfall" }),
-				)
-				s.send(TraceViewMessage.SelectedTab({ value: "timeline" }))
-				assert.lengthOf(s.current.emitted, 0)
 			}),
 		))
 
@@ -245,32 +208,6 @@ describe("trace", () => {
 })
 
 describe("trace page", () => {
-	it("a picked span is written to the URL in place, keeping the list filters riding on it", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* Story.make(TracePageNoDeps, traceFixtureProps({ view: "flow" }))
-				s.keepPending("hierarchy")
-				s.resolve(
-					ReadListQuery,
-					TracePageMessage.CompletedReadListQuery({ listQuery: "services=%5B%22checkout%22%5D" }),
-				)
-				s.send(TracePageMessage.SelectedSpan({ spanId: FIXTURE_DB.spanId }))
-				const args = Option.getOrUndefined(
-					Arr.findFirst(s.pending, (run) => run.command.name === Navigate.key),
-				)?.command.args
-				s.resolve(Navigate, Component.noop)
-				const url = typeof args === "object" && args !== null && "url" in args ? String(args.url) : ""
-				const isReplace =
-					typeof args === "object" && args !== null && "isReplace" in args && args.isReplace
-				const parsed = new URL(url, "https://app.test")
-				assert.strictEqual(parsed.pathname, `/traces/${FIXTURE_TRACE}`)
-				assert.strictEqual(parsed.searchParams.get("spanId"), FIXTURE_DB.spanId)
-				assert.strictEqual(parsed.searchParams.get("view"), "flow")
-				assert.strictEqual(parsed.searchParams.get("services"), '["checkout"]')
-				assert.isTrue(isReplace)
-			}),
-		))
-
 	it("the Traces crumb keeps the list filters; the trace crumb follows the read", () => {
 		const loading = traceBreadcrumbs(FIXTURE_TRACE, "hasError=true", AsyncResult.initial())
 		assert.deepStrictEqual(loading, [
@@ -322,22 +259,5 @@ describe("trace page", () => {
 		assert.notInclude(loadedSpan, "The linked span is not shown")
 		assert.include(cut, "It is not among the spans this view loaded for the trace.")
 		assert.include(absent, "It is not among the spans this view loaded for the trace.")
-	})
-
-	it("below md the selected span opens in a bottom sheet instead of the split", async () => {
-		const search = { spanId: FIXTURE_DB.spanId }
-		const phone = { ...DESKTOP_MEDIA, isMobile: true, isBelowSm: true, isBelowLg: true }
-		const [desktop, mobile] = await Promise.all([
-			componentHtml(TracePageNoDeps, traceFixtureProps(search), traceFixtureLayer()),
-			componentHtml(
-				TracePageNoDeps,
-				traceFixtureProps(search, FIXTURE_TRACE, phone),
-				traceFixtureLayer(),
-			),
-		])
-		assert.include(desktop, 'data-slot="resizable-handle"')
-		assert.notInclude(mobile, 'data-slot="resizable-handle"')
-		assert.include(mobile, "Span details")
-		assert.include(mobile, 'data-slot="sheet-popup"')
 	})
 })

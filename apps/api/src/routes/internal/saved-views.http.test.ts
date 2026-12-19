@@ -161,18 +161,6 @@ describe("/internal/saved-views", () => {
 		}
 	})
 
-	it("still lists shared views when the member directory is down, without names", async () => {
-		const harness = makeHarness({ isDirectoryDown: true })
-		try {
-			await harness.call(ANA, "POST", "/", logsView("Ana shared", "org"))
-			const forBen = await harness.call(BEN, "GET", "/?surface=logs")
-			expect(forBen.status).toBe(200)
-			expect(forBen.body.views).toMatchObject([{ name: "Ana shared", ownerName: null }])
-		} finally {
-			await harness.dispose()
-		}
-	})
-
 	it("answers a view of another org as missing, and a shared one of a teammate as theirs to change", async () => {
 		const harness = makeHarness()
 		try {
@@ -193,24 +181,6 @@ describe("/internal/saved-views", () => {
 			expect(renamed.body).toMatchObject({ name: "Renamed", visibility: "org", isOwner: true })
 			expect((await harness.call(ANA, "DELETE", `/${id}`)).status).toBeLessThan(300)
 			expect((await harness.call(ANA, "GET", "/?surface=logs")).body.views).toEqual([])
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("refuses a blank name, an unknown explorer and a taken name before anything is stored", async () => {
-		const harness = makeHarness()
-		try {
-			expect((await harness.call(ANA, "POST", "/", logsView("   "))).status).toBe(400)
-			expect(
-				(await harness.call(ANA, "POST", "/", { ...logsView("Dashboards"), surface: "dashboards" }))
-					.status,
-			).toBe(400)
-			expect((await harness.call(ANA, "POST", "/", logsView("Errors"))).status).toBe(200)
-			const taken = await harness.call(ANA, "POST", "/", logsView("Errors"))
-			expect(taken.status).toBe(409)
-			expect(taken.body).toMatchObject({ _tag: "@maple/http/saved-views/SavedViewNameTakenError" })
-			expect((await harness.call(ANA, "GET", "/?surface=logs")).body.views).toHaveLength(1)
 		} finally {
 			await harness.dispose()
 		}

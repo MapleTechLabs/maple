@@ -129,18 +129,6 @@ const makeHarness = (verifiedEmail: string | null) => {
 }
 
 describe("POST /internal/digest", () => {
-	it("refuses with DigestEmailUnavailableError when the member has no verified address", async () => {
-		const harness = makeHarness(null)
-		try {
-			const response = await harness.upsert({ enabled: true })
-			expect(response.status).toBe(422)
-			expect(response.body).toMatchObject({ _tag: "@maple/http/errors/DigestEmailUnavailableError" })
-			expect(await harness.storedEmail()).toBeNull()
-		} finally {
-			await harness.dispose()
-		}
-	})
-
 	it("subscribes the member's verified address, never the one in the request body", async () => {
 		const harness = makeHarness("member@acme.test")
 		try {

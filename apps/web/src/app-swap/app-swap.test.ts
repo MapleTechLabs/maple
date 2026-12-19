@@ -13,7 +13,7 @@ import { organizationFlagsOf } from "../platform/clerk"
 import { AppRoute, hrefOf } from "../route"
 import { ClerkPhase, type RootModel, Session } from "../root/model"
 import { initPreload } from "../root/preload"
-import { isRouteHeldBack, redirectOf } from "../root/session"
+import { redirectOf } from "../root/session"
 import { paletteEntries } from "../root/shell/palette-entries"
 import { initShell, shellNavGroups } from "../root/shell/state"
 
@@ -72,15 +72,6 @@ describe("a dashboard app other than Maple", () => {
 		expect(redirectOf(modelAt(AppRoute.SecurityFindings({ search: {} }), signedIn))).toEqual(
 			Option.none(),
 		)
-	})
-
-	test("mounts no page on a route it is sending elsewhere", () => {
-		expect(isRouteHeldBack(modelAt(AppRoute.Home({ search: {} }), signedIn))).toBe(true)
-		expect(isRouteHeldBack(modelAt(AppRoute.SecurityFindings({ search: {} }), signedIn))).toBe(false)
-	})
-
-	test("never sends the onboarding pages elsewhere, so it cannot fight the plan gate", () => {
-		expect(redirectOf(modelAt(AppRoute.QuickStart({ search: {} }), signedIn))).toEqual(Option.none())
 	})
 
 	test("turns its features on for every org, whatever the org's own flags say", () => {

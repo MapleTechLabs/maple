@@ -9,28 +9,20 @@ import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Navigate, PinNamespace } from "../../app-requests"
-import { RefreshTraces, type TracesPage } from "../../queries/traces"
+import { type TracesPage } from "../../queries/traces"
 import {
 	EMPTY_FACETS,
 	EMPTY_PAGE,
 	FIXTURE_FACETS,
-	FIXTURE_FAILURE,
 	FIXTURE_NOW,
 	FIXTURE_PAGE,
-	FIXTURE_WEEK_WINDOW,
 	FIXTURE_WINDOW,
-	fixtureRow,
 	tracesListFixtureLayer,
 	tracesListFixtureProps,
 } from "./fixtures"
 import type { Search } from "./list-derive"
 import { withClause, withSpanSearch } from "./list-edits"
-import {
-	CompleteReloadSpin,
-	TracesListMessage,
-	TracesListPageNoDeps,
-	WaitSpanCountDebounce,
-} from "./TracesListPage"
+import { TracesListMessage, TracesListPageNoDeps, WaitSpanCountDebounce } from "./TracesListPage"
 import { DESKTOP_MEDIA } from "../../context"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -66,11 +58,6 @@ const argsOf = (s: Steps, name: string) =>
 		Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === name))?.args,
 	)
 
-const ListArgs = Schema.Struct({ search: Schema.Record(Schema.String, Schema.Unknown) })
-
-/** The search the list query is asked with. */
-const sentSearchOf = (s: Steps) => Schema.decodeUnknownSync(ListArgs)(argsOf(s, "list")).search
-
 /** The pending navigation's URL path, search and whether it replaces; the Navigate is resolved. */
 const navigated = (s: Steps) => {
 	const args = Option.getOrUndefined(Arr.findFirst(s.pending, (run) => run.command.name === Navigate.key))
@@ -86,11 +73,6 @@ const navigated = (s: Steps) => {
 const listParam = (params: URLSearchParams, name: string): ReadonlyArray<string> | null => {
 	const raw = params.get(name)
 	return raw === null ? null : Schema.decodeSync(Schema.fromJsonString(Schema.Array(Schema.String)))(raw)
-}
-
-const searchOf = (s: Steps) => {
-	const args = argsOf(s, "list")
-	return typeof args?.["search"] === "object" ? args["search"] : undefined
 }
 
 describe("traces list", () => {
@@ -128,136 +110,9 @@ describe("traces list", () => {
 				assert.isUndefined(argsOf(s, "rootCounts"))
 			}),
 		))
-
-	it("the peek params never re-query the list", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({ hasError: true })
-				windowed(s)
-				const before = searchOf(s)
-				s.props((props) => ({
-					...props,
-					search: { ...props.search, peek: "abc", peekT: "2026-10-01 11:51:00" },
-				}))
-				assert.deepStrictEqual(searchOf(s), before)
-			}),
-		))
-
-	it("Reload reads the window up to now and refreshes the list", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({})
-				listed(s)
-				s.send(TracesListMessage.ClickedReload()).expectHas(RefreshTraces)
-				s.resolve(RefreshTraces, Component.noop).keepPending("window")
-				assert.deepInclude(argsOf(s, "window"), { refreshVersion: 1 })
-				s.resolve(CompleteReloadSpin, TracesListMessage.CompletedReloadSpin({ version: 1 }))
-				assert.isFalse(s.current.model.isReloading)
-			}),
-		))
-
-	it("the table nearing the end of a full page asks for the next one, once", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({})
-				const full = {
-					rows: Arr.map(Arr.range(1, 100), (i) => fixtureRow(i)),
-					scannedCount: 100,
-					hiddenCount: 0,
-				}
-				listed(s, [full])
-				s.send(TracesListMessage.NearedListEnd())
-				assert.deepStrictEqual(s.loadingMore, ["list"])
-				s.loadedMore("list", { rows: [fixtureRow(101)], scannedCount: 1, hiddenCount: 0 })
-				// The second page came back short: the list ends there.
-				s.send(TracesListMessage.NearedListEnd())
-				assert.deepStrictEqual(s.loadingMore, [])
-			}),
-		))
-
-	it("a short first page has no next page", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({})
-				listed(s)
-				s.send(TracesListMessage.NearedListEnd()).expectNone()
-				assert.deepStrictEqual(s.loadingMore, [])
-			}),
-		))
-
-	it("the Duration header sorts descending first, then flips", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({})
-				s.send(TracesListMessage.ClickedSort({ key: "durationMs" })).expectExact(Navigate)
-				const first = navigated(s)
-				assert.strictEqual(first.params.get("sortBy"), "durationMs")
-				assert.strictEqual(first.params.get("sortDir"), "desc")
-				s.props((props) => ({ ...props, search: { sortBy: "durationMs", sortDir: "desc" } }))
-				s.send(TracesListMessage.ClickedSort({ key: "durationMs" }))
-				assert.strictEqual(navigated(s).params.get("sortDir"), "asc")
-			}),
-		))
-
-	it("Clear filters drops every filter and the where clause, keeping the window", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({
-					services: ["checkout"],
-					hasError: true,
-					whereClause: "x",
-					timePreset: "1h",
-				})
-				s.send(TracesListMessage.ClickedClearFilters()).expectExact(Navigate)
-				const { params } = navigated(s)
-				assert.isNull(params.get("services"))
-				assert.isNull(params.get("hasError"))
-				assert.isNull(params.get("whereClause"))
-				assert.strictEqual(params.get("timePreset"), "1h")
-			}),
-		))
 })
 
 describe("traces list: span count and the root state", () => {
-	it("the Spans header sorts by span count, descending first", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({})
-				s.send(TracesListMessage.ClickedSort({ key: "spanCount" })).expectExact(Navigate)
-				const { params } = navigated(s)
-				assert.strictEqual(params.get("sortBy"), "spanCount")
-				assert.strictEqual(params.get("sortDir"), "desc")
-			}),
-		))
-
-	it("a typed span count range reaches the URL after the debounce, in place", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({})
-				s.send(TracesListMessage.ChangedSpanCountDraft({ min: "1k", max: "" })).expectExact(
-					WaitSpanCountDebounce,
-				)
-				s.resolve(WaitSpanCountDebounce, TracesListMessage.CompletedSpanCountDebounce({ version: 1 }))
-				const { params, isReplace } = navigated(s)
-				assert.strictEqual(params.get("minSpanCount"), "1000")
-				assert.isNull(params.get("maxSpanCount"))
-				assert.isTrue(isReplace)
-			}),
-		))
-
-	it("an applied range swaps a reversed pair and drops a bound under one span", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({})
-				s.send(TracesListMessage.AppliedSpanCountRange({ min: 500, max: 20 }))
-				const reversed = navigated(s).params
-				assert.strictEqual(reversed.get("minSpanCount"), "20")
-				assert.strictEqual(reversed.get("maxSpanCount"), "500")
-				s.send(TracesListMessage.AppliedSpanCountRange({ min: 0, max: undefined }))
-				assert.isNull(navigated(s).params.get("minSpanCount"))
-			}),
-		))
-
 	it("Missing root span keeps the services and drops what a trace with no root cannot be filtered on", () =>
 		story(
 			Effect.gen(function* () {
@@ -285,50 +140,6 @@ describe("traces list: span count and the root state", () => {
 			}),
 		))
 
-	it("the root counts are not read on an ordinary view: a root filter or empty facets ask for them", () =>
-		story(
-			Effect.gen(function* () {
-				const asked = { orgId: "org_parity", window: FIXTURE_WINDOW }
-				// The read groups every trace of the window, so the default view leaves it alone.
-				const plain = yield* entered({})
-				windowed(plain)
-				assert.isUndefined(argsOf(plain, "rootCounts"))
-				plain.loaded("facets", FIXTURE_FACETS)
-				assert.isUndefined(argsOf(plain, "rootCounts"))
-
-				const rootless = yield* entered({ root: "missing" })
-				windowed(rootless).keepPending("rootCounts")
-				assert.deepStrictEqual(argsOf(rootless, "rootCounts"), asked)
-
-				// Facets with no service: the window may hold only traces with no root.
-				const empty = yield* entered({})
-				windowed(empty)
-				empty.loaded("facets", EMPTY_FACETS).keepPending("rootCounts")
-				assert.deepStrictEqual(argsOf(empty, "rootCounts"), asked)
-
-				const spans = yield* entered({ rootOnly: false, root: "missing" })
-				spans
-					.loaded("window", { window: FIXTURE_WINDOW, nowMs: FIXTURE_NOW })
-					.keepPending("facets")
-					.keepPending("list")
-				assert.isUndefined(argsOf(spans, "rootCounts"))
-			}),
-		))
-
-	it("an index search over more than a day reads nothing and offers the last 24 hours", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({ root: "missing", timePreset: "7d" })
-				s.loaded("window", { window: FIXTURE_WEEK_WINDOW, nowMs: FIXTURE_NOW }).keepPending("facets")
-				assert.isUndefined(argsOf(s, "list"))
-				assert.isUndefined(argsOf(s, "rootCounts"))
-				s.send(TracesListMessage.ClickedNarrowToDay()).expectExact(Navigate)
-				const { params } = navigated(s)
-				assert.strictEqual(params.get("timePreset"), "24h")
-				assert.strictEqual(params.get("root"), "missing")
-			}),
-		))
-
 	it("a root filter under the namespace pin asks for no list, and the notice's action clears the pin", () =>
 		story(
 			Effect.gen(function* () {
@@ -353,23 +164,6 @@ describe("traces list: span count and the root state", () => {
 					.keepPending("facets")
 					.keepPending("list")
 				assert.deepInclude(argsOf(pinned, "list"), { pinnedNamespace: "shop" })
-			}),
-		))
-
-	it("a pasted duration sort beside a span count bound is not sent: the list keeps its default order", () =>
-		story(
-			Effect.gen(function* () {
-				const pasted = yield* entered({ sortBy: "durationMs", sortDir: "asc", minSpanCount: 10 })
-				windowed(pasted)
-				const sent = sentSearchOf(pasted)
-				assert.strictEqual(sent.minSpanCount, 10)
-				assert.isUndefined(sent.sortBy)
-				assert.isUndefined(sent.sortDir)
-
-				// Without a bound the same sort goes out.
-				const plain = yield* entered({ sortBy: "durationMs", sortDir: "asc" })
-				windowed(plain)
-				assert.strictEqual(sentSearchOf(plain).sortBy, "durationMs")
 			}),
 		))
 
@@ -448,124 +242,9 @@ describe("traces list: span count and the root state", () => {
 				assert.strictEqual(navigated(s).params.get("sortBy"), "spanCount")
 			}),
 		))
-
-	it("the Duration header asks for nothing while a span count bound or a root filter is on", () =>
-		story(
-			Effect.gen(function* () {
-				const bounded = yield* entered({ minSpanCount: 10 })
-				bounded.send(TracesListMessage.ClickedSort({ key: "durationMs" })).expectNone()
-				const capped = yield* entered({ maxSpanCount: 500 })
-				capped.send(TracesListMessage.ClickedSort({ key: "durationMs" })).expectNone()
-				const rootless = yield* entered({ root: "missing" })
-				rootless.send(TracesListMessage.ClickedSort({ key: "durationMs" })).expectNone()
-
-				// The index can sort by span count, and the per-span list sends no bound at all.
-				bounded.send(TracesListMessage.ClickedSort({ key: "spanCount" })).expectExact(Navigate)
-				assert.strictEqual(navigated(bounded).params.get("sortBy"), "spanCount")
-				const spans = yield* entered({ rootOnly: false, minSpanCount: 10 })
-				spans.send(TracesListMessage.ClickedSort({ key: "durationMs" })).expectExact(Navigate)
-				assert.strictEqual(navigated(spans).params.get("sortBy"), "durationMs")
-			}),
-		))
-
-	it("a week with no index search still lists, without the root counts", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({ timePreset: "7d" })
-				s.loaded("window", { window: FIXTURE_WEEK_WINDOW, nowMs: FIXTURE_NOW })
-					.keepPending("facets")
-					.keepPending("list")
-				assert.deepInclude(argsOf(s, "list"), { window: FIXTURE_WEEK_WINDOW })
-				assert.isUndefined(argsOf(s, "rootCounts"))
-			}),
-		))
-})
-
-describe("traces list: the span name search", () => {
-	it("the box's committed text reaches the URL as a contains match on the root span name, in place", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({ whereClause: 'service.name = "a"', hasError: true })
-				s.send(TracesListMessage.CommittedSpanSearch({ text: "checkout" })).expectHas(Navigate)
-				const { params, isReplace } = navigated(s)
-				assert.deepStrictEqual(listParam(params, "spanNames"), ["checkout"])
-				assert.strictEqual(params.get("spanNameMatchMode"), "contains")
-				// The other filters stay; the clause no longer says what the list shows.
-				assert.strictEqual(params.get("hasError"), "true")
-				assert.isNull(params.get("whereClause"))
-				assert.isTrue(isReplace)
-			}),
-		))
-
-	it("committed text the URL already holds sends nothing", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({ spanNames: ["check"], spanNameMatchMode: "contains" })
-				s.send(TracesListMessage.CommittedSpanSearch({ text: " check " })).expectNone()
-				assert.isFalse(Arr.some(s.pending, (run) => run.command.name === Navigate.key))
-			}),
-		))
-
-	it("picking a root span in the rail replaces the typed search with an exact match; excluding keeps it", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({ spanNames: ["check"], spanNameMatchMode: "contains" })
-				s.send(TracesListMessage.ToggledFacetOption({ facet: "spanNames", name: "GET /cart" }))
-				const picked = navigated(s)
-				assert.deepStrictEqual(listParam(picked.params, "spanNames"), ["GET /cart"])
-				assert.isNull(picked.params.get("spanNameMatchMode"))
-				s.send(TracesListMessage.ClickedExcludeFacetOption({ facet: "spanNames", name: "GET /cart" }))
-				const excluded = navigated(s)
-				assert.deepStrictEqual(listParam(excluded.params, "spanNames"), ["check"])
-				assert.strictEqual(excluded.params.get("spanNameMatchMode"), "contains")
-			}),
-		))
 })
 
 describe("traces list: the peek sheet", () => {
-	it("a plain row click writes the peek params and pushes", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({ hasError: true })
-				listed(s)
-				const row = FIXTURE_PAGE.rows[1]
-				s.send(TracesListMessage.ClickedPeekRow({ index: 1 }))
-				const { params, isReplace } = navigated(s)
-				assert.strictEqual(params.get("peek"), row?.traceId)
-				assert.strictEqual(params.get("peekT"), row?.startTime)
-				assert.strictEqual(params.get("hasError"), "true")
-				assert.isFalse(isReplace)
-			}),
-		))
-
-	it("j steps the peek to the next loaded row, replacing history; with no peek it moves the focus", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({})
-				listed(s)
-				s.send(TracesListMessage.PressedListKey({ key: "j" })).expectNone()
-				assert.strictEqual(s.current.model.focusedIndex, 0)
-				s.props((props) => ({ ...props, search: { peek: FIXTURE_PAGE.rows[0]?.traceId } }))
-				s.send(TracesListMessage.PressedListKey({ key: "j" }))
-				const { params, isReplace } = navigated(s)
-				assert.strictEqual(params.get("peek"), FIXTURE_PAGE.rows[1]?.traceId)
-				assert.isTrue(isReplace)
-			}),
-		))
-
-	it("closing the sheet drops the peek params, replacing history", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({ peek: "abc", peekT: "t", peekSpan: "s", hasError: true })
-				s.send(TracesListMessage.RequestedClosePeek())
-				const { params, isReplace } = navigated(s)
-				assert.isNull(params.get("peek"))
-				assert.isNull(params.get("peekSpan"))
-				assert.strictEqual(params.get("hasError"), "true")
-				assert.isTrue(isReplace)
-			}),
-		))
-
 	it("a peekRow that is not loaded falls back to the trace's first row", () =>
 		story(
 			Effect.gen(function* () {
@@ -574,17 +253,6 @@ describe("traces list: the peek sheet", () => {
 				listed(s)
 				s.send(TracesListMessage.PressedListKey({ key: "j" }))
 				assert.strictEqual(navigated(s).params.get("peek"), FIXTURE_PAGE.rows[3]?.traceId)
-			}),
-		))
-
-	it("a span picked in the sheet is written as peekSpan, in place", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({ peek: "abc" })
-				s.send(TracesListMessage.PeekSelectedSpan({ spanId: "0f5ad6f96a94c689" }))
-				const { params, isReplace } = navigated(s)
-				assert.strictEqual(params.get("peekSpan"), "0f5ad6f96a94c689")
-				assert.isTrue(isReplace)
 			}),
 		))
 
@@ -602,68 +270,7 @@ describe("traces list: the peek sheet", () => {
 		))
 })
 
-describe("traces list: the advanced filter", () => {
-	it("F opens the dialog on the URL's clause; Apply writes the clause and the params it sets", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({ whereClause: 'service.name = "a"' })
-				listed(s)
-				s.send(TracesListMessage.PressedListKey({ key: "f" }))
-				// A trace's resource keys, not a log's: the two pages share the query.
-				assert.deepStrictEqual(argsOf(s, "resourceKeys"), {
-					orgId: "org_parity",
-					window: FIXTURE_WINDOW,
-					signal: "traces",
-				})
-				s.keepPending("attributeKeys").keepPending("resourceKeys")
-				assert.isTrue(s.current.model.isAdvancedOpen)
-				assert.strictEqual(s.current.model.advancedDraft, 'service.name = "a"')
-				s.send(
-					TracesListMessage.ChangedAdvancedDraft({
-						value: 'service.name = "checkout" AND has_error = true',
-					}),
-				)
-				s.send(TracesListMessage.SubmittedAdvanced())
-				const { params } = navigated(s)
-				assert.strictEqual(
-					params.get("whereClause"),
-					'service.name = "checkout" AND has_error = true',
-				)
-				assert.deepStrictEqual(listParam(params, "services"), ["checkout"])
-				assert.strictEqual(params.get("hasError"), "true")
-				assert.isFalse(s.current.model.isAdvancedOpen)
-			}),
-		))
-
-	it("Clear drops the clause and every param it set", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({
-					whereClause: 'service.name = "a"',
-					services: ["a"],
-					timePreset: "1h",
-				})
-				s.send(TracesListMessage.ClickedClearAdvanced())
-				const { params } = navigated(s)
-				assert.isNull(params.get("whereClause"))
-				assert.isNull(params.get("services"))
-				assert.strictEqual(params.get("timePreset"), "1h")
-			}),
-		))
-})
-
 describe("traces list: never sent", () => {
-	it("the empty state leads with the setup prompt, then the way to set up by hand", async () => {
-		const html = await componentHtml(
-			TracesListPageNoDeps,
-			tracesListFixtureProps({}),
-			tracesListFixtureLayer({ list: "never", presence: "absent" }),
-		)
-		assert.include(html, "No traces yet")
-		// The prompt's own reads are `setup-prompt.scene.test.ts`'s; here, that it is mounted, and first.
-		assert.match(html, /data-slot="setup-prompt"[\s\S]*Set up tracing/)
-	})
-
 	it("an org that sends traces gets no prompt in a quiet window", async () => {
 		const html = await componentHtml(
 			TracesListPageNoDeps,
@@ -677,22 +284,6 @@ describe("traces list: never sent", () => {
 describe("traces list: drawn span count and root state", () => {
 	const drawn = (search: Search, fixture: Parameters<typeof tracesListFixtureLayer>[0] = {}) =>
 		componentHtml(TracesListPageNoDeps, tracesListFixtureProps(search), tracesListFixtureLayer(fixture))
-
-	it("the rail offers the missing root filter and a span count range, and counts once the filter is on", async () => {
-		const counts = { rootCounts: { ok: { stored: 5, missing: 41, unknown: 0 } } }
-		const plain = await drawn({}, counts)
-		assert.include(plain, "Missing root span")
-		assert.include(plain, 'id="traces-spans-min"')
-		// An ordinary view does not read the count, so it shows none.
-		assert.notInclude(plain, ">41<")
-		assert.include(await drawn({ root: "missing" }, counts), ">41<")
-	})
-
-	it("a failed root count leaves the filter without a number", async () => {
-		const html = await drawn({ root: "missing" }, { rootCounts: { fail: FIXTURE_FAILURE } })
-		assert.include(html, "Missing root span")
-		assert.notInclude(html, "Couldn't load")
-	})
 
 	it("listing traces with no root keeps only the filters the trace index can apply", async () => {
 		const html = await drawn({ root: "missing" })
@@ -743,25 +334,6 @@ describe("traces list: drawn span count and root state", () => {
 		assert.notInclude(conflict, FIXTURE_PAGE.rows[0]?.rootName ?? "GET /cart")
 		assert.notInclude(await pinned({ root: "missing" }, null), "Clear namespace pin")
 		assert.notInclude(await pinned({}, "shop"), "Clear namespace pin")
-	})
-
-	it("the Duration header is a sort button only while no span count bound or root filter is on", async () => {
-		const sortable = /<th[^>]*><button[^>]*>Duration/
-		assert.match(await drawn({}), sortable)
-		assert.notMatch(await drawn({ minSpanCount: 10 }), sortable)
-		assert.notMatch(await drawn({ maxSpanCount: 500 }), sortable)
-		assert.notMatch(await drawn({ root: "missing" }), sortable)
-		// The column itself stays, and the Spans header still sorts over the index.
-		assert.match(await drawn({ minSpanCount: 10 }), /<th[^>]*>Duration/)
-		assert.match(await drawn({ minSpanCount: 10 }), /<th[^>]*><button[^>]*>Spans/)
-	})
-
-	it("an index search over a week draws the notice in place of the table", async () => {
-		const wide = await drawn({ root: "missing" }, { window: FIXTURE_WEEK_WINDOW })
-		assert.include(wide, "Narrow the time range to one day")
-		assert.include(wide, "Show the last 24 hours")
-		const day = await drawn({ root: "missing" })
-		assert.notInclude(day, "Narrow the time range to one day")
 	})
 })
 

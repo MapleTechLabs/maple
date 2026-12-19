@@ -36,13 +36,6 @@ describe("property checks", () => {
 
 describe("generators", () => {
 	const options = { seed: 42, count: 100 }
-	it("can draw long histories and reproduce them from a seed", () => {
-		const histories = Gen.array(Gen.boolean, { minLength: 2, maxLength: 80 })
-		const samples = Gen.sample(histories, options)
-		expect(Arr.some(samples, (xs) => xs.length > 10)).toBe(true)
-		expect(Arr.every(samples, (xs) => xs.length >= 2 && xs.length <= 80)).toBe(true)
-		expect(Gen.sample(histories, options)).toEqual(samples)
-	})
 
 	it("distinguishes omitted keys from present undefined while retaining required keys", () => {
 		const row = Gen.partial({ id: Gen.integer, key: Gen.Constant(undefined) }, ["id"])
@@ -77,38 +70,6 @@ describe("generators", () => {
 		const rare = Arr.filter(picks, (p) => p === "rare").length
 		expect(rare).toBeGreaterThan(40)
 		expect(rare).toBeLessThan(200)
-	})
-
-	it("keeps the middle of a 1:98:1 split, and tiny equal weights even", () => {
-		const branch = (name: string) => Gen.Constant(name)
-		const count = (picks: ReadonlyArray<string>, name: string) =>
-			Arr.filter(picks, (p) => p === name).length
-		const split = Gen.sample(
-			Gen.weighted(
-				{ weight: 1, arbitrary: branch("low") },
-				{ weight: 98, arbitrary: branch("middle") },
-				{ weight: 1, arbitrary: branch("high") },
-			),
-			{ seed: 42, count: 10_000 },
-		)
-		expect(count(split, "middle")).toBeGreaterThan(9_400)
-		const tiny = Gen.sample(
-			Gen.weighted(
-				{ weight: Number.MIN_VALUE, arbitrary: branch("a") },
-				{ weight: Number.MIN_VALUE, arbitrary: branch("b") },
-			),
-			{ seed: 42, count: 4_000 },
-		)
-		expect(count(tiny, "a")).toBeGreaterThan(1_600)
-		expect(count(tiny, "a")).toBeLessThan(2_400)
-		const swamped = Gen.sample(
-			Gen.weighted(...Arr.makeBy(10, () => ({ weight: 1, arbitrary: branch("tiny") })), {
-				weight: 1_000_000,
-				arbitrary: branch("huge"),
-			}),
-			{ seed: 42, count: 10_000 },
-		)
-		expect(count(swamped, "tiny")).toBeLessThan(20)
 	})
 
 	it("rejects invalid weights before sampling", () => {

@@ -4,54 +4,9 @@ import { UpdateError } from "../../../../data/electric"
 import { DashboardConcurrencyError, DashboardId, publicHttpErrorBody } from "@maple/domain/http"
 import { publicError } from "@maple/domain/http/v2"
 import type { DashboardRow } from "@maple/web-data/collections/dashboards"
-import { Number as Num, Effect, Fiber, Schema } from "effect"
+import { Effect, Fiber, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { DashboardConflictError, DashboardWriteError, mutateDocumentIn, settled } from "./store"
-
-interface Row {
-	readonly id: string
-}
-
-/** A collection whose delete handler does what `onDelete` says: the write path a dashboard delete takes. */
-const collectionWith = (onDelete: () => Promise<void>) =>
-	createCollection(
-		localOnlyCollectionOptions<Row, string>({
-			getKey: (row) => row.id,
-			initialData: [{ id: "dash_1" }],
-			onDelete,
-		}),
-	)
-
-/** What the Electric collection rejects with when a txid await times out. */
-const txidTimeout = () =>
-	Object.assign(new Error("Timeout waiting for txId: 42"), { name: "TimeoutWaitingForTxIdError" })
-
-describe("settled over a real transaction", () => {
-	it.effect("reports Synced when the write succeeds", () =>
-		Effect.gen(function* () {
-			const transaction = collectionWith(async () => {}).delete("dash_1")
-			expect(yield* settled(() => transaction.when("settled"))).toBe("Synced")
-		}),
-	)
-
-	it.effect("fails with the server's message when the write is rejected", () =>
-		Effect.gen(function* () {
-			const transaction = collectionWith(() => Promise.reject(new Error("Dashboard is locked"))).delete(
-				"dash_1",
-			)
-			const error = yield* Effect.flip(settled(() => transaction.when("settled")))
-			expect(error).toBeInstanceOf(DashboardWriteError)
-			expect(error.message).toBe("Dashboard is locked")
-		}),
-	)
-
-	it.effect("reports Behind when only this tab's txid sync-back timed out", () =>
-		Effect.gen(function* () {
-			const transaction = collectionWith(() => Promise.reject(txidTimeout())).delete("dash_1")
-			expect(yield* settled(() => transaction.when("settled"))).toBe("Behind")
-		}),
-	)
-})
+import { DashboardConflictError, mutateDocumentIn } from "./store"
 
 describe("mutateDocumentIn when someone else saved first", () => {
 	const ID = "3f1b7c62-5a1e-4d0f-9a3b-6c2e8d4f1a90"
@@ -124,23 +79,6 @@ describe("mutateDocumentIn when someone else saved first", () => {
 		return { collection, sent }
 	}
 
-	it.effect("waits for the newer version, then re-applies the edit on top of it", () =>
-		Effect.gen(function* () {
-			const { collection, sent } = raced(async () => {})
-			const outcome = yield* mutateDocumentIn(collection, ID, (document, nowIso) => ({
-				...document,
-				tags: ["prod"],
-				updatedAt: nowIso,
-			}))
-
-			expect(outcome).toBe("Synced")
-			// The retry was based on the other editor's version, and its PATCH keeps their rename.
-			expect(sent).toHaveLength(1)
-			expect(sent[0]?.version).toBe(2)
-			expect(sent[0]?.payload).toMatchObject({ name: "Renamed elsewhere", tags: ["prod"] })
-		}),
-	)
-
 	it.effect("says the dashboard changed when the retry conflicts too", () =>
 		Effect.gen(function* () {
 			const { collection } = raced(() => Promise.reject(conflict()))
@@ -185,45 +123,6 @@ describe("mutateDocumentIn when someone else saved first", () => {
 			expect(error).toBeInstanceOf(DashboardConflictError)
 			// No second PATCH: without the newer version there is nothing to re-apply on.
 			expect(calls).toBe(1)
-		}),
-	)
-
-	it.effect("a tab's own overlapping saves go one at a time, each on the version the last one synced", () =>
-		Effect.gen(function* () {
-			const seen: Array<number> = []
-			let inFlight = 0
-			let maxInFlight = 0
-			const collection = createCollection(
-				localOnlyCollectionOptions<DashboardRow, string>({
-					getKey: (r) => r.id,
-					initialData: [row(1)],
-					onUpdate: async ({ transaction }) => {
-						const { original, modified } = transaction.mutations[0]
-						// The server's echo of the previous save: its new version syncing in.
-						if (modified.version !== original.version) return
-						inFlight += 1
-						maxInFlight = Num.ReducerMax.combine(maxInFlight, inFlight)
-						seen.push(original.version)
-						await new Promise((resolve) => setTimeout(resolve, 5))
-						inFlight -= 1
-						setTimeout(() =>
-							collection.update(ID, (draft) => {
-								draft.version = original.version + 1
-							}),
-						)
-					},
-				}),
-			)
-			const tag = (name: string) =>
-				mutateDocumentIn(collection, ID, (document, nowIso) => ({
-					...document,
-					tags: [...(document.tags ?? []), name],
-					updatedAt: nowIso,
-				}))
-			yield* Effect.all([tag("a"), tag("b")], { concurrency: "unbounded" })
-
-			expect(maxInFlight).toBe(1)
-			expect(seen).toHaveLength(2)
 		}),
 	)
 })

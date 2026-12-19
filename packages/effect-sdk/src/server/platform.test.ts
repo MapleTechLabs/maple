@@ -388,8 +388,10 @@ const cases: ReadonlyArray<DetectCase> = [
 ]
 
 describe("platformAttributesFrom", () => {
-	it.each(cases)("%s", (_name, globals, env, expected) => {
-		expect(platformAttributesFrom({ globals, env: envFromRecord(env) })).toEqual(expected)
+	it("detects the runtime and provider for each environment", () => {
+		for (const [name, globals, env, expected] of cases) {
+			expect(platformAttributesFrom({ globals, env: envFromRecord(env) }), name).toEqual(expected)
+		}
 	})
 })
 

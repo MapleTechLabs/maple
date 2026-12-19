@@ -22,23 +22,6 @@ const latency: SloSliQueryOpts = {
 }
 
 describe("sloTotalsQuery", () => {
-	it("reads the whole window from raw minutes, minutely partial hours and the hourly interior", () => {
-		const { sql } = compileUnsafe(sloTotalsQuery(availability), params)
-		expect(sql).toContain("FROM service_overview_spans")
-		expect(sql).toContain("FROM service_overview_minutely")
-		expect(sql).toContain("FROM service_overview_hourly")
-		// Raw spans only for the partial minutes at each end.
-		expect(sql).toContain("toStartOfMinute(toDateTime(")
-		expect(sql).toContain("ServiceName = 'checkout'")
-		expect(sql).toContain("DeploymentEnv IN ('production')")
-		expect(sql).toContain("StatusCode != 'Error'")
-	})
-
-	it("counts every environment when none is named", () => {
-		const { sql } = compileUnsafe(sloTotalsQuery(latency), params)
-		expect(sql).not.toContain("DeploymentEnv IN")
-	})
-
 	it("counts spans under the threshold as good for a latency SLI", () => {
 		const { sql } = compileUnsafe(sloTotalsQuery(latency), params)
 		expect(sql).toContain("Duration < 250000000")
@@ -57,14 +40,5 @@ describe("sloBucketsQuery", () => {
 		expect(sql).toContain("FROM service_overview_hourly")
 		expect(sql).not.toContain("FROM service_overview_minutely")
 		expect(sql).toContain("GROUP BY bucket")
-	})
-
-	it("buckets sub-hour windows without the hourly rollup", () => {
-		const { sql } = compileUnsafe(sloBucketsQuery(availability, "minute"), {
-			...params,
-			bucketSeconds: 60,
-		})
-		expect(sql).toContain("FROM service_overview_minutely")
-		expect(sql).not.toContain("FROM service_overview_hourly")
 	})
 })

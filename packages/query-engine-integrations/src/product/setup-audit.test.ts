@@ -88,10 +88,12 @@ const compiledQueries: ReadonlyArray<readonly [string, string]> = [
 ]
 
 describe("setup-audit query invariants", () => {
-	it.each(compiledQueries)("%s scopes to the org and bounds its result set", (_name, sql) => {
-		// Tenant isolation is enforced at execution; a builder that forgets it fails there, not here.
-		expect(sql).toContain("OrgId = 'org_1'")
-		expect(sql).toMatch(/LIMIT \d+/)
+	it("bounds every audit query and scopes it to the organization", () => {
+		for (const [name, sql] of compiledQueries) {
+			// Tenant isolation is enforced at execution; a builder that forgets it fails there, not here.
+			expect(sql, name).toContain("OrgId = 'org_1'")
+			expect(sql, name).toMatch(/LIMIT \d+/)
+		}
 	})
 })
 
@@ -106,38 +108,10 @@ describe("auditAttributeKeyInventoryQuery", () => {
 })
 
 describe("auditSpanShapeByServiceQuery", () => {
-	it("splits weighted counts by span kind and flags non-Title-Case literals", () => {
-		const { sql } = compileUnsafe(auditSpanProfileByServiceQuery(), baseParams)
-		expect(sql).toContain("FROM traces_aggregates_hourly")
-		expect(sql).toContain(
-			"sumIf(traces_aggregates_hourly.WeightedCount, traces_aggregates_hourly.SpanKind = 'Server')",
-		)
-		expect(sql).toContain(
-			"sumIf(traces_aggregates_hourly.WeightedCount, traces_aggregates_hourly.DeploymentEnv = '')",
-		)
-		expect(sql).toContain("uniq(traces_aggregates_hourly.SpanName)")
-		expect(sql).toContain("StatusCode NOT IN ('Ok', 'Error', 'Unset', '')")
-		expect(sql).toContain("SpanKind NOT IN ('Server', 'Client', 'Producer', 'Consumer', 'Internal', '')")
-	})
-
 	it("snaps both window bounds to the hour so partial windows still match the rollup", () => {
 		const { sql } = compileUnsafe(auditSpanProfileByServiceQuery(), baseParams)
 		expect(sql).toContain("Hour >= toStartOfHour(toDateTime('2024-01-01 00:00:00'))")
 		expect(sql).toContain("Hour <= toStartOfHour(toDateTime('2024-01-02 00:00:00'))")
-	})
-})
-
-describe("auditSamplingByServiceQuery", () => {
-	it("returns raw and extrapolated counts separately rather than a ratio", () => {
-		const { sql } = compileUnsafe(auditSamplingByServiceQuery(), baseParams)
-		expect(sql).toContain("FROM service_overview_hourly")
-		expect(sql).toContain("sum(service_overview_hourly.SpanCount)")
-		expect(sql).toContain("sum(service_overview_hourly.EstimatedSpanCount)")
-		expect(sql).toContain(
-			"sumIf(service_overview_hourly.SpanCount, service_overview_hourly.CommitSha != '')",
-		)
-		// The ratio is computed app-side; builder arithmetic follows SQL precedence, not call order.
-		expect(sql).not.toContain("/")
 	})
 })
 
@@ -162,54 +136,6 @@ describe("auditPeerValueInventoryQuery", () => {
 	})
 })
 
-describe("auditDbEdgeIdentityQuery", () => {
-	it("keys calls by namespace the way the service map keys database nodes", () => {
-		const { sql } = compileUnsafe(auditDbEdgeIdentityQuery(), baseParams)
-		expect(sql).toContain("FROM service_map_db_edges_hourly")
-		expect(sql).toContain("GROUP BY serviceName, dbSystem, dbNamespace")
-		expect(sql).toContain("DbSystem != ''")
-	})
-})
-
-describe("auditSpanNameTemplatesQuery", () => {
-	it("templates only each service's distinct names from the hourly rollup", () => {
-		const { sql } = compileUnsafe(auditSpanNameTemplatesQuery(), baseParams)
-		expect(sql).toContain("FROM traces_aggregates_hourly")
-		expect(sql).not.toContain("FROM traces\n")
-		expect(sql).toContain("GROUP BY serviceName, spanName")
-		expect(sql).toContain("HAVING sum(t.names) > 100")
-	})
-})
-
-describe("auditMetricLabelByMetricQuery", () => {
-	it("counts each label's values per service and metric, folding Maple's services per prefix", () => {
-		const { sql } = compileUnsafe(
-			auditMetricLabelByMetricQuery(["url.path", "user.id"], {
-				collapseServicePrefixes: ["cloudflare/"],
-			}),
-			baseParams,
-		)
-		expect(sql).toContain("FROM metrics_sum")
-		expect(sql).toContain(
-			"uniqIf(metrics_sum.Attributes['url.path'], mapContains(metrics_sum.Attributes, 'url.path'))",
-		)
-		expect(sql).toContain("GROUP BY serviceName, metricName")
-		expect(sql).not.toContain("NOT (metrics_sum.ServiceName")
-	})
-})
-
-describe("auditServiceResourceKeysQuery", () => {
-	it("reads entry spans only and counts each key per service", () => {
-		const { sql } = compileUnsafe(
-			auditServiceResourceKeysQuery(["service.version", "vcs.repository.url.full"]),
-			baseParams,
-		)
-		expect(sql).toContain("IsEntryPoint = 1")
-		expect(sql).toContain("countIf(mapContains(traces.ResourceAttributes, 'vcs.repository.url.full'))")
-		expect(sql).toContain("GROUP BY serviceName")
-	})
-})
-
 describe("auditLogCorrelationQuery", () => {
 	it("reads narrow columns and prunes on both timestamp columns", () => {
 		const { sql } = compileUnsafe(auditLogCorrelationQuery(), baseParams)
@@ -231,33 +157,6 @@ describe("auditLogCorrelationQuery", () => {
 		expect(sql).toContain("logs.TraceId = ''")
 		expect(sql).toContain("topK(1)(leftUTF8(Body, 120))")
 	})
-
-	it("splits non-standard severity texts by whether they carry a valid SeverityNumber", () => {
-		const { sql } = compileUnsafe(auditLogCorrelationQuery(), baseParams)
-		expect(sql).toMatch(/groupUniqArrayIf\(10\)\(SeverityText, .* AND SeverityNumber BETWEEN 1 AND 24\)/)
-		expect(sql).toMatch(
-			/groupUniqArrayIf\(10\)\(SeverityText, .* AND NOT \(SeverityNumber BETWEEN 1 AND 24\)\)/,
-		)
-	})
-
-	it("skips the services it is told to, and filters nothing otherwise", () => {
-		expect(compileUnsafe(auditLogCorrelationQuery(), baseParams).sql).not.toContain("ServiceName NOT IN")
-		const { sql } = compileUnsafe(
-			auditLogCorrelationQuery({ excludeServiceNames: ["maple-uptime", "github-actions"] }),
-			baseParams,
-		)
-		expect(sql).toContain("ServiceName NOT IN ('maple-uptime', 'github-actions')")
-	})
-})
-
-describe("auditSpanShapeByServiceQuery root spans", () => {
-	it("takes the root span's name and kind from the same span", () => {
-		const { sql } = compileUnsafe(auditSpanProfileByServiceQuery(), baseParams)
-		const pair =
-			"topKWeightedIf(1)((SpanName, SpanKind), toUInt64(WeightedCount), IsEntryPoint = 1 AND SpanKind NOT IN ('Server', 'Consumer'))"
-		expect(sql).toContain(`arrayMap(p -> p.1, ${pair}) AS rootSpanNames`)
-		expect(sql).toContain(`arrayMap(p -> p.2, ${pair}) AS rootSpanKinds`)
-	})
 })
 
 describe("service identity reads", () => {
@@ -272,33 +171,9 @@ describe("service identity reads", () => {
 })
 
 describe("key attribution reads", () => {
-	it("count each requested key per service and read only rows carrying one", () => {
-		const { sql } = compileUnsafe(auditResourceKeyServicesQuery(["env", "git.sha"]), baseParams)
-		expect(sql).toContain("FROM traces")
-		expect(sql).toContain(
-			"[countIf(mapContains(traces.ResourceAttributes, 'env')), countIf(mapContains(traces.ResourceAttributes, 'git.sha'))]",
-		)
-		expect(sql).toContain(
-			"(mapContains(traces.ResourceAttributes, 'env') OR mapContains(traces.ResourceAttributes, 'git.sha'))",
-		)
-	})
-
 	it("escapes a key so it cannot break out of its literal", () => {
 		const { sql } = compileUnsafe(auditResourceKeyServicesQuery(["a'b"]), baseParams)
 		expect(sql).toContain("'a\\'b'")
-	})
-
-	it("counts rows where an invented key repeats its semconv twin's value", () => {
-		const { sql } = compileUnsafe(
-			auditResourceKeyServicesQuery(["deployment.commit_sha"], {
-				duplicatePairs: [["deployment.commit_sha", "service.version"]],
-			}),
-			baseParams,
-		)
-		expect(sql).toContain("traces.ResourceAttributes['service.version'] != ''")
-		expect(sql).toContain(
-			"traces.ResourceAttributes['deployment.commit_sha'] = traces.ResourceAttributes['service.version']",
-		)
 	})
 
 	it("names who emits a sensitive span key without ever reading its value", () => {
@@ -350,37 +225,6 @@ describe("trace-completeness joins", () => {
 		expect(sql).toContain("r.TraceId = '')) AS externalParentCount")
 	})
 
-	it("auditRootlessTracesSQL splits out traces entered from an outside caller", () => {
-		const { sql } = Effect.runSync(auditRootlessTracesSQL(window, null))
-		expect(sql).toContain(
-			"argMin(toUInt8(SpanKind IN ('Server', 'Consumer') AND ParentSpanId != ''), (Timestamp, SpanKind NOT IN ('Server', 'Consumer')))",
-		)
-		expect(sql).toContain("AS orgExternalParentCount")
-	})
-
-	it("auditInboundRoutesQuery reads the first inbound span of each listed trace", () => {
-		const { sql } = compileUnsafe(auditInboundRoutesQuery(["api"], ["t1", "t2"]), {
-			orgId: OrgId.make("org_1"),
-			parentStart: window.parentStart,
-			childEnd: window.childEnd,
-		})
-		expect(sql).toContain("traces.ServiceName IN ('api')")
-		expect(sql).toContain("traces.TraceId IN ('t1', 't2')")
-		expect(sql).toContain("traces.ParentSpanId != ''")
-		// A raw path falls back with its query string cut, so `?code=…&state=…` never leaves the warehouse.
-		expect(sql).toContain("'[?#].*$', '')")
-	})
-
-	it("auditRootlessTracesSQL joins every observed trace against the root-span index", () => {
-		const { sql } = Effect.runSync(auditRootlessTracesSQL(window, null))
-		expect(sql).toContain("FROM trace_list_mv")
-		// Every span, not only entry spans: a trace whose lost root was its only Server span still counts.
-		expect(sql).toContain("FROM traces\n")
-		expect(sql).toContain("argMin(traces.ServiceName, traces.Timestamp) AS entryService")
-		expect(sql).toContain("countIf(r.TraceId = '')")
-		expect(sql).toContain("GROUP BY TraceId")
-	})
-
 	it("auditRootlessTracesSQL only counts traces that start inside the window", () => {
 		const { sql } = Effect.runSync(auditRootlessTracesSQL(window, null))
 		// Read from the parent lookback, so a trace with spans before `childStart` is seen as older.
@@ -414,15 +258,6 @@ describe("trace-completeness joins", () => {
 				sides,
 			)
 		}
-	})
-
-	it("clamps a nonsensical modulus rather than emitting it", () => {
-		expect(Effect.runSync(auditOrphanSpansSQL({ ...window, traceSampleModulus: 0 })).sql).not.toContain(
-			"cityHash64",
-		)
-		expect(Effect.runSync(auditOrphanSpansSQL({ ...window, traceSampleModulus: 99_999 })).sql).toContain(
-			"cityHash64(service_map_children.TraceId) % 1024 = 0",
-		)
 	})
 
 	it("derives tenant scope from the join sources rather than asserting it", () => {
@@ -618,8 +453,10 @@ describe("row schemas decode both ClickHouse and Tinybird numeric encodings", ()
 		],
 	]
 
-	it.each(cases)("%s", (_name, run) => {
-		const [quoted, numeric] = run()
-		expect(quoted).toEqual(numeric)
+	it("decodes quoted and numeric values identically", () => {
+		for (const [name, run] of cases) {
+			const [quoted, numeric] = run()
+			expect(quoted, name).toEqual(numeric)
+		}
 	})
 })

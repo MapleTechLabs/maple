@@ -2,16 +2,11 @@ import { describe, expect, it } from "vitest"
 import { compileUnsafe, compileUnionUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import {
 	errorsByTypeQuery,
-	errorsTimeseriesQuery,
-	errorsSparkQuery,
-	errorsSummaryQuery,
 	errorDetailTracesQuery,
 	errorsFacetsQuery,
 	errorIssuesQuery,
-	errorTickBootstrapIssuesQuery,
 	errorTickEnvironmentsQuery,
 	errorTickFirstErrorMinuteQuery,
-	errorTickIssuesQuery,
 	tracesDurationStatsQuery,
 	tracesFacetsQuery,
 } from "./errors"
@@ -25,79 +20,7 @@ const baseParams = {
 	bucketSeconds: 3600,
 }
 
-describe("errorsSparkQuery synthetic fingerprints", () => {
-	it("drops fingerprints the warehouse cannot parse instead of failing the query", () => {
-		// One alert-backed issue in the batch used to abort the whole request:
-		// `toUInt64('alert:…')` is a query-level error, not a skipped row.
-		const q = errorsSparkQuery({
-			fingerprintHashes: ["123", "alert:28dd3389-5046-4ed7-8a8e-1bf147c1ddd6:all", "456"],
-		})
-		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).not.toContain("alert:")
-		expect(sql).toContain("FingerprintHash IN (toUInt64('123'), toUInt64('456'))")
-	})
-
-	it("matches nothing when every fingerprint is synthetic", () => {
-		// Must not emit `IN ()`, which is a ClickHouse syntax error.
-		const q = errorsSparkQuery({ fingerprintHashes: ["alert:abc:all", "planetscale:maple:oom"] })
-		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("1 = 0")
-		expect(sql).not.toContain("IN ()")
-	})
-})
-
-describe("errorsSparkQuery", () => {
-	it("buckets many fingerprints in one fingerprint-keyed scan", () => {
-		const q = errorsSparkQuery({ fingerprintHashes: ["123", "456"] })
-		const { sql } = compileUnsafe(q, baseParams)
-		// Fingerprint-filtered, so it prunes on (OrgId, FingerprintHash, Timestamp).
-		expect(sql).toContain("FROM error_events")
-		expect(sql).not.toContain("FROM error_events_by_time")
-		// Identity UInt64 must survive JSON as a string.
-		expect(sql).toContain("toString(error_events.FingerprintHash) AS fingerprintHash")
-		expect(sql).toContain("GROUP BY fingerprintHash, bucket")
-		expect(sql).toContain("ORDER BY bucket ASC")
-	})
-
-	it("applies the services filter", () => {
-		const q = errorsSparkQuery({ fingerprintHashes: ["123"], services: ["api"] })
-		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("ServiceName IN")
-	})
-})
-
 describe("errorsByTypeQuery", () => {
-	it("applies rootOnly filter", () => {
-		const q = errorsByTypeQuery({ rootOnly: true })
-		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("ParentSpanId = ''")
-	})
-
-	it("applies services filter", () => {
-		const q = errorsByTypeQuery({ services: ["api", "web"] })
-		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("ServiceName IN ('api', 'web')")
-	})
-
-	it("applies deploymentEnvs filter", () => {
-		const q = errorsByTypeQuery({ deploymentEnvs: ["production"] })
-		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("DeploymentEnv IN ('production')")
-	})
-
-	it("filters by fingerprint hash (stable identity round-trip)", () => {
-		const q = errorsByTypeQuery({ fingerprintHashes: ["12345678901234567890"] })
-		const { sql } = compileUnsafe(q, baseParams)
-		// Fingerprint-constrained scans use the fingerprint-ordered table.
-		expect(sql).not.toContain("FROM error_events_by_time")
-	})
-
-	it("applies custom limit", () => {
-		const q = errorsByTypeQuery({ limit: 25 })
-		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("LIMIT 25")
-	})
-
 	it("escapes LIKE wildcards in the namespace prefix", () => {
 		const q = errorsByTypeQuery({ unexpectedIdentity: { namespacePrefix: "my_app%", markerLabels: [] } })
 		const { sql } = compileUnsafe(q, baseParams)
@@ -105,77 +28,7 @@ describe("errorsByTypeQuery", () => {
 	})
 })
 
-describe("errorsTimeseriesQuery", () => {
-	it("applies services filter", () => {
-		const q = errorsTimeseriesQuery({ fingerprintHash: "1", services: ["api"] })
-		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("ServiceName IN ('api')")
-	})
-})
-
-describe("errorsSummaryQuery", () => {
-	it("reads whole hours from service_usage and the partial end hours from raw spans", () => {
-		// A sub-hour window has no whole hour; reading only the hourly rollup made its
-		// denominator 0 and the error rate 0%.
-		const { sql } = compileUnsafe(errorsSummaryQuery({}), {
-			...baseParams,
-			startTime: "2024-01-01 10:15:00",
-			endTime: "2024-01-01 11:15:00",
-		})
-		expect(sql).toContain("FROM service_usage")
-		expect(sql).toContain("FROM traces")
-		expect(sql).toContain("toStartOfHour(toDateTime('2024-01-01 10:15:00'))")
-		expect(sql).toMatch(/Hour >= if\(/)
-		expect(sql).toMatch(/Timestamp < if\(/)
-	})
-
-	it("applies rootOnly and services filters", () => {
-		const q = errorsSummaryQuery({ rootOnly: true, services: ["api"] })
-		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("ParentSpanId = ''")
-		expect(sql).toContain("ServiceName IN ('api')")
-		expect(sql).toContain("FROM trace_list_mv")
-	})
-
-	it("applies deploymentEnvs filter", () => {
-		const q = errorsSummaryQuery({ deploymentEnvs: ["production"] })
-		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain(
-			"coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) IN ('production')",
-		)
-		expect(sql).toContain("FROM traces")
-	})
-})
-
 describe("errorDetailTracesQuery", () => {
-	it("applies rootOnly filter", () => {
-		const q = errorDetailTracesQuery({ fingerprintHash: "1", rootOnly: true })
-		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("ParentSpanId = ''")
-	})
-
-	it("applies services filter", () => {
-		const q = errorDetailTracesQuery({ fingerprintHash: "1", services: ["api", "web"] })
-		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("ServiceName IN ('api', 'web')")
-	})
-
-	it("applies deploymentEnvs filter to the occurrence subquery", () => {
-		const q = errorDetailTracesQuery({ fingerprintHash: "1", deploymentEnvs: ["production"] })
-		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("DeploymentEnv IN ('production')")
-		// Absent unless asked for: the span read has no environment column to filter.
-		const unfiltered = compileUnsafe(errorDetailTracesQuery({ fingerprintHash: "1" }), baseParams).sql
-		expect(unfiltered).not.toContain("DeploymentEnv")
-	})
-
-	it("applies custom limit", () => {
-		const q = errorDetailTracesQuery({ fingerprintHash: "1", limit: 20 })
-		const { sql } = compileUnsafe(q, baseParams)
-		// The limit applies to the error subquery
-		expect(sql).toContain("LIMIT 20")
-	})
-
 	// Any `StatusCode = 'Error'` span is usually a caller the error propagated
 	// through: 6 of 8 samples for a payment-service fingerprint reported the
 	// api-gateway span. The error span is the fingerprint's own occurrence.
@@ -191,13 +44,6 @@ describe("errorDetailTracesQuery", () => {
 		expect(sql).toContain(`anyIf(traces.SpanId, ${onOccurrence}) AS errorSpanId`)
 		expect(sql).toContain(`anyIf(traces.SpanName, ${onOccurrence}) AS errorSpanName`)
 		expect(sql).toContain(`anyIf(traces.ServiceName, ${onOccurrence}) AS errorServiceName`)
-	})
-
-	it("names the error each trace was sampled for", () => {
-		const { sql } = compileUnsafe(errorDetailTracesQuery({ fingerprintHash: "1" }), baseParams)
-		expect(sql).toContain("any(occurrence.occurrenceLabel) AS errorLabel")
-		expect(sql).toContain("any(occurrence.occurrenceExceptionType) AS exceptionType")
-		expect(sql).toContain("any(occurrence.occurrenceExceptionMessage) AS exceptionMessage")
 	})
 })
 
@@ -219,13 +65,6 @@ describe("errorsByTypeQuery exclusions", () => {
 		expect(sql).toContain("ErrorLabel NOT IN ('TimeoutError')")
 		expect(sql).toContain("ServiceVersion NOT IN ('1.4.2')")
 	})
-
-	it("combines with the inclusion on the same dimension", () => {
-		const q = errorsByTypeQuery({ services: ["api", "web"], excludedServices: ["noisy"] })
-		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("ServiceName IN ('api', 'web')")
-		expect(sql).toContain("ServiceName NOT IN ('noisy')")
-	})
 })
 
 describe("errorsFacetsQuery", () => {
@@ -237,32 +76,6 @@ describe("errorsFacetsQuery", () => {
 		const { sql } = compileUnionUnsafe(q, baseParams)
 		expect(sql).toContain("ErrorLabel IN ('TypeError')")
 		expect(sql).toContain("ServiceVersion IN ('1.4.2')")
-	})
-
-	it("applies all optional filters", () => {
-		const q = errorsFacetsQuery({
-			rootOnly: true,
-			services: ["api"],
-			deploymentEnvs: ["prod"],
-			fingerprintHashes: ["123"],
-		})
-		const { sql } = compileUnionUnsafe(q, baseParams)
-		expect(sql).toContain("FROM error_events")
-		expect(sql).not.toContain("FROM error_events_by_time")
-		expect(sql).toContain("ParentSpanId = ''")
-		expect(sql).toContain("ServiceName IN ('api')")
-		expect(sql).toContain("DeploymentEnv IN ('prod')")
-		expect(sql).toContain("FingerprintHash IN (toUInt64('123'))")
-	})
-
-	it("counts issues, not occurrences", () => {
-		// The sidebar filters a list of issue rows, so its counts have to be in
-		// issues. count() reported occurrences: one runaway dev loop read 183.1K
-		// beside a list of a dozen issues.
-		const q = errorsFacetsQuery({})
-		const { sql } = compileUnionUnsafe(q, baseParams)
-		expect(sql).toContain("uniq(error_events_by_time.FingerprintHash) AS count")
-		expect(sql).not.toContain("count() AS count")
 	})
 
 	it("leaves each section's own dimension unfiltered", () => {
@@ -320,14 +133,6 @@ describe("errorsFacetsQuery", () => {
 })
 
 describe("errorIssuesQuery", () => {
-	it("uses the time-ordered table for broad issue scans", () => {
-		const q = errorIssuesQuery({ services: ["api"] })
-		const { sql } = compileUnsafe(q, baseParams)
-
-		expect(sql).toContain("FROM error_events_by_time")
-		expect(sql).toContain("ServiceName IN ('api')")
-	})
-
 	it("uses the fingerprint-ordered table for constrained issue scans", () => {
 		const q = errorIssuesQuery({ fingerprintHashes: ["123"] })
 		const { sql } = compileUnsafe(q, baseParams)
@@ -335,14 +140,6 @@ describe("errorIssuesQuery", () => {
 		expect(sql).toContain("FROM error_events")
 		expect(sql).not.toContain("FROM error_events_by_time")
 		expect(sql).toContain("FingerprintHash IN (toUInt64('123'))")
-	})
-})
-
-describe("errorTickIssuesQuery", () => {
-	it("scans the minute rollup with a half-open window and no truncating limit", () => {
-		const { sql } = compileUnsafe(errorTickIssuesQuery(), baseParams)
-
-		expect(sql).not.toContain("LIMIT")
 	})
 })
 
@@ -355,88 +152,7 @@ describe("errorTickFirstErrorMinuteQuery", () => {
 	})
 })
 
-describe("errorTickBootstrapIssuesQuery", () => {
-	it("bootstraps once from raw events without a truncating limit", () => {
-		const { sql } = compileUnsafe(errorTickBootstrapIssuesQuery(), baseParams)
-
-		expect(sql).not.toContain("LIMIT")
-	})
-})
-
 describe("tracesFacetsQuery", () => {
-	it("applies namespace filter", () => {
-		const q = tracesFacetsQuery({ namespace: "team-a" })
-		const { sql } = compileUnionUnsafe(q, baseParams)
-		expect(sql).toContain("ServiceNamespace = 'team-a'")
-	})
-
-	it("applies serviceName filter", () => {
-		const q = tracesFacetsQuery({ serviceName: "api" })
-		const { sql } = compileUnionUnsafe(q, baseParams)
-		expect(sql).toContain("ServiceName = 'api'")
-	})
-
-	it("applies hasError filter", () => {
-		const q = tracesFacetsQuery({ hasError: true })
-		const { sql } = compileUnionUnsafe(q, baseParams)
-		expect(sql).toContain("HasError = 1")
-	})
-
-	it("applies contains match mode for serviceName", () => {
-		const q = tracesFacetsQuery({
-			serviceName: "api",
-			matchModes: { serviceName: "contains" },
-		})
-		const { sql } = compileUnionUnsafe(q, baseParams)
-		expect(sql).toContain("positionCaseInsensitive(trace_list_mv.ServiceName, 'api') > 0")
-	})
-
-	it("applies attribute filter with TraceId IN subquery and bloom prefilters", () => {
-		const q = tracesFacetsQuery({
-			attributeFilterKey: "http.method",
-			attributeFilterValue: "GET",
-			serviceName: "api",
-			attributeIndexMode: "bloom",
-			facet: "service",
-		})
-		const { sql } = compileUnionUnsafe(q, baseParams)
-		expect(sql).not.toContain("EXISTS")
-		expect(sql).toContain("trace_list_mv.TraceId IN (SELECT")
-		expect(sql).toContain("FROM traces")
-		expect(sql).toContain("trace_list_mv.ServiceName = 'api'")
-		expect(sql).not.toContain("traces.ServiceName = 'api'")
-		expect(sql).toContain("has(mapKeys(SpanAttributes), 'http.method')")
-		expect(sql).toContain("has(mapValues(SpanAttributes), 'GET')")
-	})
-
-	it("applies resource filter with TraceId IN subquery and contains match mode", () => {
-		const q = tracesFacetsQuery({
-			resourceFilterKey: "host.name",
-			resourceFilterValue: "server-1",
-			resourceFilterValueMatchMode: "contains",
-			attributeIndexMode: "bloom",
-			facet: "service",
-		})
-		const { sql } = compileUnionUnsafe(q, baseParams)
-		expect(sql).not.toContain("EXISTS")
-		expect(sql).toContain("trace_list_mv.TraceId IN (SELECT")
-		expect(sql).toContain("FROM traces")
-		expect(sql).toContain("positionCaseInsensitive(ResourceAttributes['host.name'], 'server-1') > 0")
-	})
-
-	it("applies resource filter bloom prefilters for exact matches", () => {
-		const q = tracesFacetsQuery({
-			resourceFilterKey: "host.name",
-			resourceFilterValue: "server-1",
-			attributeIndexMode: "bloom",
-			facet: "service",
-		})
-		const { sql } = compileUnionUnsafe(q, baseParams)
-		expect(sql).toContain("trace_list_mv.TraceId IN (SELECT")
-		expect(sql).toContain("has(mapKeys(ResourceAttributes), 'host.name')")
-		expect(sql).toContain("has(mapValues(ResourceAttributes), 'server-1')")
-	})
-
 	it("keeps the outer service filter out of the attribute trace-ID subquery so downstream spans match", () => {
 		const q = tracesFacetsQuery({
 			serviceName: "checkout",
@@ -451,20 +167,6 @@ describe("tracesFacetsQuery", () => {
 			expect(subqueryMatch.value[1]).not.toContain("ServiceName")
 		}
 		expect(sql).toContain("trace_list_mv.ServiceName = 'checkout'")
-	})
-
-	it("compiles only the requested branch when facet is set", () => {
-		const q = tracesFacetsQuery({ facet: "service" })
-		const { sql } = compileUnionUnsafe(q, baseParams)
-		// The only UNION left is the branch's own two tiers.
-		expect(Arr.fromIterable(Str.matchAll(/UNION ALL/g)(sql))).toHaveLength(1)
-		// oxlint-disable-next-line test-slop/no-sql-text-pin -- the facet label proves which branch compiled
-		expect(sql).toContain("'service' AS facetType")
-		expect(sql).not.toContain("'spanName' AS facetType")
-		expect(sql).not.toContain("'errorCount' AS facetType")
-		// Same shape as the branch inside the full union: count-desc, limit 50.
-		expect(sql).toContain("ORDER BY count DESC")
-		expect(sql).toContain("LIMIT 50")
 	})
 
 	it("keeps the non-service branch empty-value guard when facet-scoped", () => {

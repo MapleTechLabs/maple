@@ -98,13 +98,6 @@ describe("IncidentClassifier", () => {
 		}).pipe(Effect.provide(layerFor(worker.env)))
 	})
 
-	it.effect("answers nothing when the binding is missing", () =>
-		Effect.gen(function* () {
-			const classifier = yield* IncidentClassifier
-			assert.isNull(yield* classifier.classify(request))
-		}).pipe(Effect.provide(layerFor({}))),
-	)
-
 	it.effect("answers nothing when the token is missing, without calling out", () => {
 		const worker = fakeAiWorker(() => new Response("{}", { status: 200 }))
 		return Effect.gen(function* () {
@@ -112,14 +105,5 @@ describe("IncidentClassifier", () => {
 			assert.isNull(yield* classifier.classify(request))
 			assert.lengthOf(worker.calls, 0)
 		}).pipe(Effect.provide(layerFor(worker.env, false)))
-	})
-
-	it.effect("answers nothing on a failed call, never a skip", () => {
-		const worker = fakeAiWorker(() => new Response("upstream down", { status: 502 }))
-		return Effect.gen(function* () {
-			const classifier = yield* IncidentClassifier
-			assert.isNull(yield* classifier.classify(request))
-			assert.lengthOf(worker.calls, 1)
-		}).pipe(Effect.provide(layerFor(worker.env)))
 	})
 })

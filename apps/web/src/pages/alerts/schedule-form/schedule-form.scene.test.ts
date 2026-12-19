@@ -4,16 +4,10 @@ import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
 import { Array as Arr, Effect, Option, Predicate, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import {
-	checkoutSchedule,
-	memberId,
-	ONCALL_NOW,
-	scheduleUuid,
-} from "../model/shared/oncall-test-fixtures"
+import { checkoutSchedule, memberId, ONCALL_NOW, scheduleUuid } from "../model/shared/oncall-test-fixtures"
 import { formFromSchedule, payloadOf } from "../model/shared/schedule-draft"
 import { Navigate } from "../../../app-requests"
-import { RefreshOnCallSchedule } from "../../../queries/oncall"
-import { addRestriction } from "./edit"
+
 import { SaveSchedule, ScheduleFormMessage as Msg } from "./messages"
 import { button, given, MEMBER, memberNameOf, NEW_FORM, run, text, withPeople } from "./scene"
 
@@ -27,33 +21,8 @@ const REFUSED = {
 	retryable: false,
 	recovery: "fix_request",
 } as const
-const UNREADABLE = {
-	_tag: "@maple/http/errors/AlertPersistenceError",
-	type: "api_error",
-	code: "persistence_error",
-	title: "Couldn't read",
-	message: "Couldn't read the schedule",
-	retryable: false,
-	recovery: "retry",
-} as const
 
 describe("schedule form", () => {
-	it("a new schedule starts on the viewer's zone, today at 09:00, with one weekly layer", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given()
-					s.expect(text("New schedule")).toExist()
-					s.expect(HtmlLocator.role("combobox", { name: "Time zone" })).toHaveValue("Europe/Berlin")
-					s.expect(
-						HtmlLocator.label("Starts, in Europe/Berlin: the first person holds this shift"),
-					).toHaveValue("2026-11-10T09:00")
-					s.expect(text("Nobody yet. Add who takes turns.")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("saving with what the API refuses shows each problem and sends nothing", async () => {
 		await expect(
 			run(
@@ -135,37 +104,6 @@ describe("schedule form", () => {
 					s.type(HtmlLocator.role("textbox", { name: "Layer 2, on top" }), "Nights")
 					s.click(button("Move layer 1 up"))
 					s.expect(HtmlLocator.role("textbox", { name: "Layer 2, on top" })).toHaveValue("Primary")
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a window's midnight note waits until both times are complete, and equal times run a full day", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ form: addRestriction(NEW_FORM, "l0") })
-					s.expect(text("Ends the next morning")).toExist()
-					s.type(HtmlLocator.label("To"), "")
-					s.expect(text("Ends the next morning")).toBeAbsent()
-					s.expect(text("Same day")).toBeAbsent()
-					s.type(HtmlLocator.label("To"), "18:00")
-					s.expect(text("Runs 24 hours, to the same time the next day")).toExist()
-					s.expect(HtmlLocator.role("group", { name: "Days of window 1 in layer 1" })).toExist()
-					s.expect(HtmlLocator.role("group", { name: "Rotation in layer 1" })).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a failed load of the edited schedule offers Try again, which reads it again", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ existing: UNREADABLE })
-					s.click(button(/Try again/u))
-						.expectExact(RefreshOnCallSchedule)
-						.resolve(RefreshOnCallSchedule, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()

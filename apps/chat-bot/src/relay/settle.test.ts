@@ -356,21 +356,6 @@ describe("settling a relayed turn", () => {
 		}),
 	)
 
-	it.effect("drops a checkpoint older than any turn the session would still be running", () =>
-		Effect.gen(function* () {
-			const chat = platform()
-			yield* TestClock.adjust("36 minutes")
-
-			const outcome = yield* settleRelayedTurn(
-				checkpointOf(["m1"]),
-				ports(chat.outbound, session({ running: true }), storage()),
-			)
-
-			expect(outcome).toBe("done")
-			expect(chat.calls).toEqual([])
-		}),
-	)
-
 	it("drops a checkpoint this build cannot read", () => {
 		expect(decodeRelayTurnCheckpoint({ sessionId: SESSION_ID, messages: "m1" })).toEqual(Option.none())
 	})

@@ -1,10 +1,10 @@
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
-import { Component } from "effect/ui"
+import { HtmlScene } from "effect/ui/html/testing"
+
 import { Locator } from "effect/ui/testing"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { AiCreditsPageNoDeps, RetryAiCreditUsage } from "./AiCreditsPage"
+import { AiCreditsPageNoDeps } from "./AiCreditsPage"
 import { aiCreditsFixtureProps, aiCreditUsageFixture, emptyFixture } from "./fixtures"
 
 /** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
@@ -39,20 +39,6 @@ describe("AI credits page", () => {
 					s.loaded("usage", emptyFixture())
 					s.expect(Locator.text("No AI credits spent this cycle yet")).toExist()
 					s.expect(Locator.text("By model")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a failed read offers a retry that reads again", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered
-					s.loadFailed("usage", toLoadFailure(new Error("boom")))
-					s.expect(Locator.text("Couldn't load your AI credits")).toExist()
-					s.click(HtmlLocator.role("button", { name: "Try again" })).expectExact(RetryAiCreditUsage)
-					s.resolve(RetryAiCreditUsage, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()

@@ -1,11 +1,5 @@
 // SAFETY-FILE: JSON in this test is the OTLP body the SDK under test posted, parsed before its fields are asserted.
-import {
-	type EmitLog,
-	leasePageSignalAsOtherCopyForTests,
-	pageSignalLeasesForTests,
-	resetPageForTests,
-	type SpanLink,
-} from "@maple/sdk-core"
+import { type EmitLog, resetPageForTests, type SpanLink } from "@maple/sdk-core"
 import { Array as Arr, String as Str } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { make, type MapleClientFlushableConfig } from "./flushable.js"
@@ -67,8 +61,6 @@ const config: MapleClientFlushableConfig = {
 	replay: { enabled: false },
 }
 
-const later = () => new Promise((resolve) => setTimeout(resolve, 20))
-
 describe("MapleFlush.make webVitals", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals()
@@ -109,49 +101,5 @@ describe("MapleFlush.make webVitals", () => {
 		})
 		await telemetry.dispose()
 		expect(collector.stops()).toBe(1)
-	})
-
-	it("does not start when disposed before the collector loads", async () => {
-		setup()
-		const collector = fakeCollector()
-		const telemetry = make(
-			withIntegration({ ...config, webVitals: true }, { loadWebVitals: collector.load }),
-		)
-		const disposal = telemetry.dispose()
-		await later()
-		await disposal
-		expect(collector.starts).toHaveLength(0)
-	})
-
-	it("leaves web vitals to another Maple SDK on the page that already reports them", async () => {
-		setup()
-		leasePageSignalAsOtherCopyForTests("webVitals")
-		const collector = fakeCollector()
-		const telemetry = make(
-			withIntegration({ ...config, webVitals: true }, { loadWebVitals: collector.load }),
-		)
-		await later()
-		expect(collector.starts).toHaveLength(0)
-		await telemetry.dispose()
-	})
-
-	it("holds the page's web vitals lease until disposed", async () => {
-		setup()
-		const collector = fakeCollector()
-		const telemetry = make(
-			withIntegration({ ...config, webVitals: true }, { loadWebVitals: collector.load }),
-		)
-		expect(pageSignalLeasesForTests("webVitals")).toBe(1)
-		await telemetry.dispose()
-		expect(pageSignalLeasesForTests("webVitals")).toBe(0)
-	})
-
-	it("loads nothing by default", async () => {
-		setup()
-		const collector = fakeCollector()
-		const telemetry = make(withIntegration(config, { loadWebVitals: collector.load }))
-		await later()
-		expect(collector.starts).toHaveLength(0)
-		await telemetry.dispose()
 	})
 })

@@ -2,36 +2,38 @@ import { describe, expect, it } from "vitest"
 import { classifyEmailDomain, emailDomainOf, isFreeMail } from "./email-class"
 
 describe("isFreeMail", () => {
-	it.each([
-		"outlook.es",
-		"yahoo.com.br",
-		"gmx.ch",
-		"mail.gmail.com",
-		"abc.privaterelay.appleid.com",
-		"foxmail.com",
-	])("treats %s as free mail", (domain) => {
-		expect(isFreeMail(domain)).toBe(true)
+	it("recognizes free mail providers", () => {
+		for (const domain of [
+			"outlook.es",
+			"yahoo.com.br",
+			"gmx.ch",
+			"mail.gmail.com",
+			"abc.privaterelay.appleid.com",
+			"foxmail.com",
+		]) {
+			expect(isFreeMail(domain), domain).toBe(true)
+		}
 	})
 
-	it.each(["live.acme.com", "outlookventures.com", "acme.io"])("treats %s as a company", (domain) => {
-		expect(isFreeMail(domain)).toBe(false)
+	it("distinguishes company domains", () => {
+		for (const domain of ["live.acme.com", "outlookventures.com", "acme.io"]) {
+			expect(isFreeMail(domain), domain).toBe(false)
+		}
 	})
 })
 
 describe("classifyEmailDomain", () => {
-	it.each(["acme.io", "mail.acme.co.uk", "outlookventures.com", "maple.dev"])(
-		"classes %s as work",
-		(domain) => {
-			expect(classifyEmailDomain(domain)).toBe("work")
-		},
-	)
+	it("classifies work addresses", () => {
+		for (const domain of ["acme.io", "mail.acme.co.uk", "outlookventures.com", "maple.dev"]) {
+			expect(classifyEmailDomain(domain), domain).toBe("work")
+		}
+	})
 
-	it.each(["gmail.com", "yahoo.com.br", "proton.me", "abc.privaterelay.appleid.com"])(
-		"classes the free-mail domain %s as personal",
-		(domain) => {
-			expect(classifyEmailDomain(domain)).toBe("personal")
-		},
-	)
+	it("classifies personal addresses", () => {
+		for (const domain of ["gmail.com", "yahoo.com.br", "proton.me", "abc.privaterelay.appleid.com"]) {
+			expect(classifyEmailDomain(domain), domain).toBe("personal")
+		}
+	})
 
 	it("classes a throwaway inbox as personal", () => {
 		expect(classifyEmailDomain("mailinator.com")).toBe("personal")
@@ -42,8 +44,10 @@ describe("classifyEmailDomain", () => {
 		expect(classifyEmailDomain("Acme.IO")).toBe("work")
 	})
 
-	it.each([undefined, null, "", "   ", "localhost"])("gives %j no class", (domain) => {
-		expect(classifyEmailDomain(domain)).toBeUndefined()
+	it("skips unclassifiable domains", () => {
+		for (const domain of [undefined, null, "", "   ", "localhost"]) {
+			expect(classifyEmailDomain(domain), String(domain)).toBeUndefined()
+		}
 	})
 })
 
@@ -53,7 +57,9 @@ describe("emailDomainOf", () => {
 		expect(emailDomainOf('"odd@local"@gmail.com ')).toBe("gmail.com")
 	})
 
-	it.each([undefined, null, "", "jane", "jane@", "+15551234567"])("finds no domain in %j", (address) => {
-		expect(emailDomainOf(address)).toBeUndefined()
+	it("ignores malformed addresses", () => {
+		for (const address of [undefined, null, "", "jane", "jane@", "+15551234567"]) {
+			expect(emailDomainOf(address), String(address)).toBeUndefined()
+		}
 	})
 })

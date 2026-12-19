@@ -18,34 +18,38 @@ const summary = (parsed: ParsedLockfile): ReadonlyArray<string> =>
 	Arr.map(parsed.packages, (p) => `${p.name}@${p.version}:${p.relation}`)
 
 describe("lockfileKindOf / isIgnoredLockfilePath", () => {
-	it.each([
-		["package-lock.json", "package-lock"],
-		["apps/web/npm-shrinkwrap.json", "package-lock"],
-		["pnpm-lock.yaml", "pnpm-lock"],
-		["a/yarn.lock", "yarn-v1"],
-		["bun.lock", "bun-lock"],
-		["bun.lockb", "bun-lockb"],
-		["svc/go.mod", "go-mod"],
-		["go.sum", "go-sum"],
-		["crates/x/Cargo.lock", "cargo-lock"],
-		["package.json", undefined],
-		["cargo.lock", undefined],
-		["yarn.lock.bak", undefined],
-	])("%s is %s", (path, kind) => {
-		expect(lockfileKindOf(path)).toBe(kind)
+	it("identifies lockfile formats by path", () => {
+		for (const [path, kind] of [
+			["package-lock.json", "package-lock"],
+			["apps/web/npm-shrinkwrap.json", "package-lock"],
+			["pnpm-lock.yaml", "pnpm-lock"],
+			["a/yarn.lock", "yarn-v1"],
+			["bun.lock", "bun-lock"],
+			["bun.lockb", "bun-lockb"],
+			["svc/go.mod", "go-mod"],
+			["go.sum", "go-sum"],
+			["crates/x/Cargo.lock", "cargo-lock"],
+			["package.json", undefined],
+			["cargo.lock", undefined],
+			["yarn.lock.bak", undefined],
+		] as const) {
+			expect(lockfileKindOf(path), path).toBe(kind)
+		}
 	})
 
-	it.each([
-		["node_modules/x/package-lock.json", true],
-		["a/vendor/go.mod", true],
-		["pkg/testdata/go.sum", true],
-		["test/fixtures/yarn.lock", true],
-		["src/__fixtures__/bun.lock", true],
-		[".git/x/Cargo.lock", true],
-		["apps/web/package-lock.json", false],
-		["vendored/go.mod", false],
-	])("%s ignored: %s", (path, ignored) => {
-		expect(isIgnoredLockfilePath(path)).toBe(ignored)
+	it("ignores vendored lockfiles", () => {
+		for (const [path, ignored] of [
+			["node_modules/x/package-lock.json", true],
+			["a/vendor/go.mod", true],
+			["pkg/testdata/go.sum", true],
+			["test/fixtures/yarn.lock", true],
+			["src/__fixtures__/bun.lock", true],
+			[".git/x/Cargo.lock", true],
+			["apps/web/package-lock.json", false],
+			["vendored/go.mod", false],
+		] as const) {
+			expect(isIgnoredLockfilePath(path), path).toBe(ignored)
+		}
 	})
 })
 
@@ -62,24 +66,26 @@ describe("unsupported and malformed input", () => {
 		)
 	})
 
-	it.each([
-		["package-lock.json", "{ not json"],
-		["package-lock.json", '{"packages": {"node_modules/a": {"version": 1}}}'],
-		["pnpm-lock.yaml", "packages: [unclosed"],
-		["pnpm-lock.yaml", "just: a map"],
-		["yarn.lock", '__metadata:\n  version: 8\n"a@npm:1": [\n'],
-		["yarn.lock", 'lodash@^4:\n  resolved "x"\n'],
-		["bun.lock", '{"lockfileVersion": 1, "packages": {'],
-		["go.mod", "module x\nrequire (\n\tgithub.com/a/b\n)\n"],
-		["go.mod", "this is not go.mod\n"],
-		["go.mod", "module x\nrequire (\n"],
-		["go.sum", "github.com/a/b v1.0.0\n"],
-		["Cargo.lock", '[[package]]\nname = "a"\nversion = '],
-		["Cargo.lock", '[[package]]\nversion = "1.0.0"\n'],
-	])("%s: %j fails with LockfileParseError", async (path, content) => {
-		const error = await failure(path, content)
-		expect(error._tag).toBe("@maple/lockfiles/LockfileParseError")
-		expect(error.path).toBe(path)
+	it("reports invalid files as parse failures", async () => {
+		for (const [path, content] of [
+			["package-lock.json", "{ not json"],
+			["package-lock.json", '{"packages": {"node_modules/a": {"version": 1}}}'],
+			["pnpm-lock.yaml", "packages: [unclosed"],
+			["pnpm-lock.yaml", "just: a map"],
+			["yarn.lock", '__metadata:\n  version: 8\n"a@npm:1": [\n'],
+			["yarn.lock", 'lodash@^4:\n  resolved "x"\n'],
+			["bun.lock", '{"lockfileVersion": 1, "packages": {'],
+			["go.mod", "module x\nrequire (\n\tgithub.com/a/b\n)\n"],
+			["go.mod", "this is not go.mod\n"],
+			["go.mod", "module x\nrequire (\n"],
+			["go.sum", "github.com/a/b v1.0.0\n"],
+			["Cargo.lock", '[[package]]\nname = "a"\nversion = '],
+			["Cargo.lock", '[[package]]\nversion = "1.0.0"\n'],
+		] as const) {
+			const error = await failure(path, content)
+			expect(error._tag, path).toBe("@maple/lockfiles/LockfileParseError")
+			expect(error.path, path).toBe(path)
+		}
 	})
 
 	it("names the yarn.lock entry the parser could not read, without echoing its range", async () => {

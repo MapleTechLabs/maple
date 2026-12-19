@@ -22,7 +22,7 @@ tau-bench (pass^k, outcome grading), BFCL (acceptable-value lists, irrelevance t
   tool returned, not only that the right tool ran.
 - **Solvable tasks.** Tasks run in a small world (`world.ts`) where the services and attributes
   they name exist. In an empty warehouse the agent spends its calls looking for data, and the
-  task measures the fixture, not the model. `world.test.ts` fails if a query change empties it.
+  task measures the fixture, not the model.
 - **Negative cases.** Tasks where no tool fits, a read must not mutate, or a destructive request
   is ambiguous. A suite with only positive cases rewards a model that calls everything.
 - **Repeats and error bars.** Each task runs `k` times. Reports give pass@1 with a 95% interval
@@ -100,9 +100,8 @@ failing tasks in `summary.md`.
 2. Write the input as a user would, without naming tools or parameters.
 3. List every acceptable answer in the target. If a reasonable expert would accept another call,
    add it. If you cannot say what passes, the task is not ready.
-4. Run it a few times and read the transcripts before trusting the grade.
-5. `src/evals/tools/tasks.test.ts` checks targets against the live tool schemas in the unit
-   suite, so a renamed parameter fails there instead of zeroing correct answers here.
+4. Run it a few times and read the transcripts before trusting the grade. The tools and config
+   evals check the selected tasks against live tool schemas before making any model calls.
 
 ## Layout
 

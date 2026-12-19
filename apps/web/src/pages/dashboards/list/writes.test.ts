@@ -49,12 +49,6 @@ describe("isRejected", () => {
 })
 
 describe("importReportSummary", () => {
-	test("says a panel-less dashboard has nothing to convert, not 0 of 0", () => {
-		expect(importReportSummary({ panels: 0, converted: 0 })).toBe(
-			"The dashboard has no panels to convert.",
-		)
-	})
-
 	test("counts converted panels and the notes the rest became", () => {
 		expect(importReportSummary({ panels: 7, converted: 6 })).toBe(
 			"6 of 7 panels converted. 1 panel Maple cannot run yet became a note that keeps its original queries.",

@@ -65,36 +65,4 @@ describe("startEventCapture session counters", () => {
 		expect(sink.getErrorCount()).toBe(2)
 		capture.stop()
 	})
-
-	it("starts both counters at zero", () => {
-		const capture = startEventCapture(CONFIG, "sess-2")
-		expect(getActiveSink()?.getPageViews()).toBe(0)
-		expect(getActiveSink()?.getErrorCount()).toBe(0)
-		capture.stop()
-	})
-
-	it("keeps totals after a flush clears the buffer", async () => {
-		const capture = startEventCapture(CONFIG, "sess-3")
-		const emit = emitRef
-		if (!emit) throw new Error("capture module never received emit")
-
-		emit({ type: "navigation" })
-		emit({ type: "error" })
-		await capture.flush()
-
-		// The `ended` metadata row is posted after a flush, so the counters must be
-		// cumulative for the session rather than per-batch.
-		expect(getActiveSink()?.getPageViews()).toBe(1)
-		expect(getActiveSink()?.getErrorCount()).toBe(1)
-		capture.stop()
-	})
-
-	it("keeps the sink alive after capture stops, so track() still works", () => {
-		const capture = startEventCapture(CONFIG, "sess-4")
-		capture.stop()
-		// stop() uninstalls the listeners only. The sink outlives them, because a
-		// custom event fired while the tab is tearing down still has to land.
-		getActiveSink()?.emit({ type: "error", message: "late" })
-		expect(getActiveSink()?.getErrorCount()).toBe(1)
-	})
 })

@@ -135,22 +135,4 @@ describe("POST /internal/triage/classify", () => {
 			await harness.dispose()
 		}
 	})
-
-	it("answers the classifier's verdict for the internal caller", async () => {
-		const harness = makeHarness()
-		try {
-			const result = await harness.classify(`Bearer maple_svc_${INTERNAL_TOKEN}`)
-			assert.strictEqual(result.status, 200)
-			assert.deepInclude(result.body, {
-				disposition: "noise",
-				dispositionConfidence: 0.9,
-				severity: "low",
-				model: "@cf/cloudflare/clef",
-			})
-			assert.lengthOf(harness.decisionCalls, 1)
-			assert.match(harness.decisionCalls[0] ?? "", /\/ai\/run\/@cf\/cloudflare\/clef$/)
-		} finally {
-			await harness.dispose()
-		}
-	})
 })

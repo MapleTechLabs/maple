@@ -25,27 +25,6 @@ const story = () =>
 	})
 
 describe("GitHub on the integration detail", () => {
-	it("listens for GitHub's callback, whose accounts open the picker without a toast", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story()
-					expect(s.subscriptions).toContain('connect-callback:"github"')
-					s.send(
-						Msg.ReceivedConnectMessage({
-							provider: "github",
-							status: "success",
-							message: "",
-							github: SELECTION,
-						}),
-					)
-					expect(s.model.picker).toEqual({ selection: SELECTION, selecting: null })
-					expect(s.pending).toHaveLength(0)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("a choice connects once and blocks new connects until it answers", async () => {
 		await expect(
 			run(

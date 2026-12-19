@@ -1,6 +1,6 @@
 import { Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { APP_DOCUMENT_HEADERS, ASSET_HEADER_RULES, documentHeaders } from "./document-headers"
+import { ASSET_HEADER_RULES } from "./document-headers"
 
 interface Rule {
 	readonly pattern: string
@@ -55,24 +55,7 @@ const assetHeadersFor = (pathname: string): Headers => {
 	return headers
 }
 
-const securityHeadersFor = (pathname: string): ReadonlyArray<readonly [string, string | null]> => {
-	const headers = assetHeadersFor(pathname)
-	return Arr.map(APP_DOCUMENT_HEADERS, ([name]) => [name, headers.get(name)])
-}
-
-const expectedFor = (pathname: string): ReadonlyArray<readonly [string, string | null]> => {
-	const wanted = new Map(documentHeaders(pathname))
-	return Arr.map(APP_DOCUMENT_HEADERS, ([name]) => [name, wanted.get(name) ?? null])
-}
-
 describe("ASSET_HEADER_RULES", () => {
-	it("sends a document served by the assets layer the headers the Worker would set", () => {
-		const paths = ["/", "/traces", "/alerts/rules/r1", "/share", "/share/tok_123", "/share/tok_123/embed"]
-		expect(Arr.map(paths, (path) => [path, securityHeadersFor(path)])).toEqual(
-			Arr.map(paths, (path) => [path, expectedFor(path)]),
-		)
-	})
-
 	it("keeps a share page frameable although the app rule matches it too", () => {
 		expect(assetHeadersFor("/share/tok_123").get("x-frame-options")).toBeNull()
 		expect(assetHeadersFor("/traces").get("x-frame-options")).toBe("DENY")

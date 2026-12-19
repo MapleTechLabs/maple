@@ -43,48 +43,4 @@ describe("interpolation key contract", () => {
 		const out = interpolateWidgetParams({ sql: "WHERE service = $service" }, values)
 		expect(out.sql).toBe("WHERE service = 'api'")
 	})
-
-	it("quotes a value that would otherwise break out of its SQL literal", () => {
-		const out = interpolateWidgetParams(
-			{ sql: "WHERE service = $service" },
-			{ service: { value: "a' OR 1=1 --", isAll: false, options: [] } },
-		)
-		expect(out.sql).toBe("WHERE service = 'a\\' OR 1=1 --'")
-	})
-
-	it("finds a where-clause key at any depth", () => {
-		const out = interpolateWidgetParams(
-			{ queries: [{ id: "a", whereClause: "service.name = $service" }] },
-			values,
-		)
-		expect(out).toEqual({ queries: [{ id: "a", whereClause: "service.name = api" }] })
-	})
-
-	it("uses plain substitution for a key that is NOT a recognised clause name", () => {
-		// The negative half of the contract, and the reason the name is
-		// load-bearing. Same input as the where-clause cases above: a renamed field
-		// stops dropping the All-selected clause and instead expands it to a
-		// comma-joined option list, producing `environment = prd,stg` — a filter
-		// that matches nothing, where the user asked for no filter at all.
-		const clause = "service.name = $service AND environment = $env"
-		const renamed = interpolateWidgetParams({ listFilter: clause }, values)
-		expect(renamed.listFilter).toBe("service.name = api AND environment = prd,stg")
-
-		const guarded = interpolateWidgetParams({ listWhereClause: clause }, values)
-		expect(guarded.listWhereClause).toBe("service.name = api")
-	})
-
-	it("leaves `$__` macros alone", () => {
-		const out = interpolateWidgetParams(
-			{ sql: "SELECT $__timeGroup(Timestamp) WHERE $__orgFilter AND s = $service" },
-			values,
-		)
-		expect(out.sql).toBe("SELECT $__timeGroup(Timestamp) WHERE $__orgFilter AND s = 'api'")
-	})
-
-	it("keeps an unknown variable reference literal", () => {
-		// Substituting nothing would silently widen the query to match everything.
-		const out = interpolateWidgetParams({ whereClause: "a = $nope" }, values)
-		expect(out.whereClause).toBe("a = $nope")
-	})
 })

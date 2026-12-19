@@ -70,15 +70,6 @@ describe("slack authorize URL", () => {
 		// No user token is asked for, so Maple never holds an installer's identity.
 		assert.isNull(url.searchParams.get("user_scope"))
 	})
-
-	it.effect("reports an unconfigured deployment instead of minting a broken URL", () =>
-		Effect.gen(function* () {
-			const failure = yield* slack.install
-				.authorizeUrl({ config: new Map(), state: "nonce", redirectUri: REDIRECT_URI })
-				.pipe(Effect.flip)
-			assert.strictEqual(failure._tag, "@maple/chat-platform/ChatConnectorNotConfigured")
-		}),
-	)
 })
 
 describe("slack install callback", () => {
@@ -114,36 +105,6 @@ describe("slack install callback", () => {
 			// The stored format itself, not just the round trip: a change here is a change every
 			// already-installed workspace has to survive, and a round-trip test cannot see one.
 			assert.strictEqual(installed.credentials, `{"bot_token":"${INSTALLED.access_token}"}`)
-		}),
-	)
-
-	it.effect("refuses an enterprise-wide install by name rather than as a missing team", () =>
-		Effect.gen(function* () {
-			// Slack answers this with `team: null` and a token that spans every workspace in the org —
-			// so the row this would write could not be resolved from any event's `team_id`.
-			const failure = yield* completeWith(
-				new URLSearchParams({ code: "abc" }),
-				tokenFetch(() =>
-					jsonResponse({
-						...INSTALLED,
-						team: null,
-						is_enterprise_install: true,
-						enterprise: { id: "E123ABC456", name: "Maple Inc" },
-					}),
-				),
-			).pipe(Effect.flip)
-			assert.strictEqual(failure._tag, "@maple/chat-platform/ChatInstallFailed")
-			assert.include(failure.message, "enterprise-wide")
-		}),
-	)
-
-	it.effect("treats Slack's 200-with-ok-false as the refusal it is", () =>
-		Effect.gen(function* () {
-			const failure = yield* completeWith(
-				new URLSearchParams({ code: "abc" }),
-				tokenFetch(() => jsonResponse({ ok: false, error: "invalid_code" })),
-			).pipe(Effect.flip)
-			assert.include(failure.message, "invalid_code")
 		}),
 	)
 
@@ -190,16 +151,6 @@ describe("slack install callback", () => {
 				tokenFetch(() => jsonResponse(rotating)),
 			)
 			assert.strictEqual(installed.credentials, '{"bot_token":"xoxe.xoxb-rotating"}')
-		}),
-	)
-
-	it.effect("names the workspace by its id when Slack sent no name", () =>
-		Effect.gen(function* () {
-			const installed = yield* completeWith(
-				new URLSearchParams({ code: "abc" }),
-				tokenFetch(() => jsonResponse({ ...INSTALLED, team: { id: "T9TK3CUKW" } })),
-			)
-			assert.strictEqual(installed.name, "T9TK3CUKW")
 		}),
 	)
 

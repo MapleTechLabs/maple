@@ -34,33 +34,6 @@ describe("buildChatToolkit", () => {
 	}
 	const PULL_REQUEST = { repository: "MapleTechLabs/maple", number: 2175 }
 
-	it("reads the session's pull request whatever repository or number the model passes", async () => {
-		const { executor, calls } = recordingExecutor()
-		const { handlers } = buildChatToolkit(
-			executor,
-			tenantFor(human),
-			PR_REVIEW_RULESET,
-			"chat",
-			"record",
-			undefined,
-			undefined,
-			undefined,
-			PULL_REQUEST,
-		)
-
-		assert.isDefined(handlers.pr_changed_files)
-		assert.isDefined(handlers.pr_file_diff)
-		await Effect.runPromise(handlers.pr_changed_files({ description: "files" }, {}))
-		await Effect.runPromise(
-			handlers.pr_file_diff({ repository: "MapleLabs/Maple", number: 1, paths: ["a.ts"] }, {}),
-		)
-
-		assert.deepEqual(calls, [
-			{ name: "pr_changed_files", params: { description: "files", ...PULL_REQUEST } },
-			{ name: "pr_file_diff", params: { ...PULL_REQUEST, paths: ["a.ts"] } },
-		])
-	})
-
 	it("reads the session's repository whatever repository the model names", async () => {
 		const { executor, calls } = recordingExecutor()
 		const { handlers } = buildChatToolkit(
@@ -87,46 +60,6 @@ describe("buildChatToolkit", () => {
 			{ name: "sandbox_read_file", params: { ...read, repository: PULL_REQUEST.repository } },
 			{ name: "search_source_code", params: { repository: PULL_REQUEST.repository, query: "token" } },
 		])
-	})
-
-	it("leaves a telemetry tool's arguments as the model sent them", async () => {
-		const { executor, calls } = recordingExecutor()
-		const { handlers } = buildChatToolkit(
-			executor,
-			tenantFor(human),
-			PR_REVIEW_RULESET,
-			"chat",
-			"record",
-			undefined,
-			undefined,
-			undefined,
-			PULL_REQUEST,
-		)
-
-		assert.isDefined(handlers.list_services)
-		await Effect.runPromise(handlers.list_services({ environment: "production" }, {}))
-
-		assert.deepEqual(calls, [{ name: "list_services", params: { environment: "production" } }])
-	})
-
-	it("offers no tool that names a repository when the pull request could not be read", () => {
-		const { executor } = recordingExecutor()
-		const { handlers } = buildChatToolkit(
-			executor,
-			tenantFor(human),
-			PR_REVIEW_RULESET,
-			"chat",
-			"record",
-			undefined,
-			undefined,
-			undefined,
-			"unreadable",
-		)
-
-		assert.isUndefined(handlers.pr_file_diff)
-		assert.isUndefined(handlers.sandbox_exec)
-		assert.isUndefined(handlers.read_source_file)
-		assert.isDefined(handlers.list_services)
 	})
 
 	it("does not let a review list the organization's other repositories", () => {

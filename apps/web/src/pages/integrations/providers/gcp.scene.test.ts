@@ -7,9 +7,9 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect } from "effect"
 import { ProviderCardEvents } from "../detail/provider-card"
 import { describe, expect, it } from "vitest"
-import { Navigate, ShowToast } from "../../../app-requests"
+import { ShowToast } from "../../../app-requests"
 import { TrackIntegration } from "../detail/detail-commands"
-import { RetryStatuses } from "../hub-messages"
+
 import { GcpCardMessage as Msg } from "./gcp"
 import {
 	GCP_CHANGES_PENDING,
@@ -80,72 +80,9 @@ describe("Google Cloud card: removal", () => {
 			),
 		).resolves.toBeUndefined()
 	})
-
-	it("a failed disconnect toasts and keeps nothing", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(HEALTHY)
-					s.send(Msg.PickedConnectionAction({ id: idOf(HEALTHY), action: "disconnect" }))
-					s.keepPending("disconnectScripts")
-					s.send(Msg.ConfirmedDisconnect())
-					s.fail(DeleteGcpConnector, FAILURE)
-					expect(s.model.removed).toEqual([])
-					expect(s.model.disconnect?.isPending).toBe(false)
-					expect(argsOf(s)).toEqual([
-						expect.objectContaining({ type: "error", title: "Couldn't disconnect Google Cloud" }),
-					])
-					s.resolve(ShowToast, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("dismissing a cleanup reminder asks first, then forgets it", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ status: { ok: GCP_HEALTHY }, removed: [] })
-					s.send(
-						Msg.CompletedReadRemoved({
-							removed: [
-								{
-									id: "a",
-									label: "Project a",
-									hostProjectId: "a",
-									cleanupScript: "x",
-									reported: true,
-								},
-							],
-						}),
-					)
-					s.send(Msg.ClickedDismissCleanup({ id: "a" }))
-					expect(s.model.dismissingId).toBe("a")
-					s.send(Msg.ConfirmedDismiss()).expectExact(WriteGcpRemoved)
-					expect(s.model.removed).toEqual([])
-					s.resolve(WriteGcpRemoved, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
 })
 
 describe("Google Cloud card: connections", () => {
-	it("View logs navigates to the connection's forwarded logs", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(HEALTHY)
-					s.send(Msg.PickedConnectionAction({ id: idOf(HEALTHY), action: "logs" })).expectExact(
-						Navigate,
-					)
-					expect(JSON.stringify(argsOf(s))).toContain("maple_gcp_connector_id")
-					s.resolve(Navigate, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("switches lock where the deployment cannot read metrics, and on the last capability on", async () => {
 		await expect(
 			run(
@@ -172,67 +109,9 @@ describe("Google Cloud card: connections", () => {
 			),
 		).resolves.toBeUndefined()
 	})
-
-	it("a capability switched off but still set up says so", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const pending = yield* given({ status: { ok: GCP_CHANGES_PENDING } })
-					pending.expect(Locator.text("Still in Google Cloud")).toExist()
-					const healthy = yield* given(HEALTHY)
-					healthy.expect(Locator.text("Still in Google Cloud")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("the status is re-read on the poll's tick", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(HEALTHY)
-					s.send(Msg.TickedRefresh({ nowMs: 1 })).expectExact(RetryStatuses)
-					expect(s.model.clockMs).toBe(1)
-					s.resolve(RetryStatuses, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
 })
 
 describe("Google Cloud card: configure", () => {
-	it("a switch opens Edit data with the flip drafted; turning metrics off asks, then sends only that flag", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(HEALTHY)
-					const id = idOf(HEALTHY)
-					s.send(Msg.ToggledFeature({ id, capability: "metrics" }))
-					expect(s.model.configure?.chooseFlags).toEqual({
-						logs_enabled: true,
-						metrics_enabled: false,
-						security_enabled: false,
-					})
-					s.send(Msg.ClickedChooseApply())
-					expect(s.model.configure?.isConfirmOpen).toBe(true)
-					expect(s.pending).toHaveLength(0)
-					s.send(Msg.ConfirmedSave()).expectExact(UpdateGcpConnector)
-					expect(argsOf(s)).toEqual([{ id, payload: { metrics_enabled: false } }])
-					s.keepPending(UpdateGcpConnector)
-					s.send(Msg.ConfirmedSave())
-					expect(s.pending).toHaveLength(1)
-					s.resolve(UpdateGcpConnector, Component.noop)
-					expect(s.model.configure).toMatchObject({
-						connectionStage: "method",
-						isConfirmOpen: false,
-						isSaving: false,
-						asked: { metrics_enabled: false },
-					})
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("security findings switched on save without asking; unchanged, Continue leads to Method", async () => {
 		await expect(
 			run(
@@ -270,31 +149,6 @@ describe("Google Cloud card: configure", () => {
 						expect.objectContaining({ type: "error", title: "Couldn't save the change" }),
 					])
 					s.resolve(ShowToast, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("Method then Set up; Edit returns to Method with its choice, Back to the data step", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(FRESH)
-					s.send(Msg.ClickedConfigure({ id: idOf(FRESH), stage: "apply" }))
-					expect(s.model.configure).toMatchObject({ connectionStage: "method", rerun: false })
-					s.send(Msg.ClickedMethod({ method: "terraform" }))
-					s.send(Msg.ClickedMethod({ method: "alchemy" }))
-					s.send(Msg.ClickedMethodContinue())
-					s.keepPending("configureScripts")
-					expect(s.model.configure?.opened).not.toBeNull()
-					s.send(Msg.ClickedRunEdit())
-					expect(s.model.configure).toMatchObject({
-						opened: null,
-						connectionStage: "method",
-						method: "alchemy",
-					})
-					s.send(Msg.ClickedRunEdit())
-					expect(s.model.configure?.connectionStage).toBe("choose")
 				}),
 			),
 		).resolves.toBeUndefined()

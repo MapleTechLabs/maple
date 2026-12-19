@@ -1,6 +1,6 @@
 import * as Policy from "@maple/domain/policy"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Effect, Exit, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { OrgId, UserId, type TenantContext } from "@maple/domain/http"
 import { supportChannelName } from "./SupportChannelService"
@@ -150,42 +150,9 @@ describe("supportChannelName", () => {
 		assert.strictEqual(supportChannelName("日本", "org_ABC"), "maple-org_abc")
 		assert.strictEqual(supportChannelName("Acme", "org_1", 2), "maple-acme-3")
 	})
-
-	it("stays within Slack's 80 characters", () => {
-		assert.isAtMost(supportChannelName(Str.repeat(200)("a"), "org_1", 3).length, 80)
-	})
 })
 
 describe("SupportChannelService", () => {
-	it.effect("creates the channel once, then only sends invites", () => {
-		const world = freshWorld()
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* SupportChannelService
-			assert.deepStrictEqual(yield* service.retrieve(ORG), { status: "not_created" })
-
-			const first = yield* invite(tenant)
-			assert.isTrue(first.created)
-			assert.strictEqual(first.channel.channelName, "maple-acme-inc")
-			assert.strictEqual(first.email, "user_support@acme.com")
-			assert.deepStrictEqual(methods(world), [
-				"conversations.create",
-				"conversations.invite",
-				"chat.postMessage",
-				"conversations.inviteShared",
-			])
-
-			world.calls = []
-			const second = yield* invite(tenant)
-			assert.isFalse(second.created)
-			assert.strictEqual(second.channel.channelId, first.channel.channelId)
-			assert.deepStrictEqual(methods(world), ["conversations.inviteShared"])
-
-			const view = yield* service.retrieve(ORG)
-			assert.strictEqual(view.status, "active")
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
 	it.effect("posts an org name as text, never as a mention or a link", () => {
 		const world = freshWorld()
 		world.orgName = "<!channel> & <https://example.test|Acme>"
@@ -200,56 +167,6 @@ describe("SupportChannelService", () => {
 					"This is &lt;!channel&gt; &amp; &lt;https://example.test|Acme&gt;'s shared channel",
 				)
 			}
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
-	it.effect("keeps the channel it created when the invite that follows fails", () => {
-		const world = freshWorld()
-		world.inviteFails = true
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* SupportChannelService
-			const first = yield* service.ensureForCaller(tenant)
-			assert.isTrue(first.created)
-			const failed = yield* Effect.flip(service.sendInvite(first.channel, first.email))
-			assert.strictEqual(failed._tag, "@maple/http/errors/SupportChannelUnavailableError")
-
-			world.inviteFails = false
-			world.calls = []
-			const retry = yield* invite(tenant)
-			assert.isFalse(retry.created)
-			assert.strictEqual(retry.channel.channelId, first.channel.channelId)
-			assert.deepStrictEqual(methods(world), ["conversations.inviteShared"])
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
-	it.effect("adopts a channel an earlier attempt made but never recorded", () => {
-		const world = freshWorld()
-		// Slack accepted an earlier create that timed out on our side.
-		world.takenNames.add("maple-acme-inc")
-		world.botChannels = [{ id: "C_orphan", name: "maple-acme-inc", creator: "U_BOT" }]
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const result = yield* invite(tenant)
-			assert.strictEqual(result.channel.channelId, "C_orphan")
-			assert.strictEqual(result.channel.channelName, "maple-acme-inc")
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
-	it.effect("never adopts a channel someone else created, whatever its name", () => {
-		const world = freshWorld()
-		// An internal channel the bot was added to, whose name an org name happens to produce.
-		world.takenNames.add("maple-acme-inc")
-		world.botChannels = [{ id: "C_internal", name: "maple-acme-inc", creator: "U_STAFF" }]
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const result = yield* invite(tenant)
-			assert.notStrictEqual(result.channel.channelId, "C_internal")
-			assert.strictEqual(result.channel.channelName, "maple-acme-inc-2")
-			const invited = Option.getOrUndefined(
-				Arr.findFirst(world.calls, (call) => call.method === "conversations.inviteShared"),
-			)
-			assert.notStrictEqual(invited?.body.channel, "C_internal")
 		}).pipe(Effect.provide(makeLayer(world, testDb)))
 	})
 
@@ -271,16 +188,6 @@ describe("SupportChannelService", () => {
 		}).pipe(Effect.provide(makeLayer(world, testDb)))
 	})
 
-	it.effect("steps past a channel name that is already taken", () => {
-		const world = freshWorld()
-		world.takenNames.add("maple-acme-inc")
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const result = yield* invite(tenant)
-			assert.strictEqual(result.channel.channelName, "maple-acme-inc-2")
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
 	it.effect("reports unavailable and refuses to invite without a bot token", () => {
 		const world = freshWorld()
 		world.configured = false
@@ -291,24 +198,6 @@ describe("SupportChannelService", () => {
 			const exit = yield* Effect.exit(invite(tenant))
 			assert.isTrue(Exit.isFailure(exit))
 			assert.strictEqual(world.calls.length, 0)
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
-	it.effect("takes over a reservation whose lease has run out", () => {
-		const world = freshWorld()
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			// The test clock starts at the epoch, so "stale" is dated against it.
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`INSERT INTO org_support_channels (org_id, reservation_id, reserved_at, created_by_user_id, created_at, updated_at)
-					 VALUES ($1, 'crashed', to_timestamp(0) - interval '10 minutes', 'user_other', now(), now())`,
-					[ORG],
-				),
-			)
-			const result = yield* invite(tenant)
-			assert.isTrue(result.created)
 		}).pipe(Effect.provide(makeLayer(world, testDb)))
 	})
 

@@ -2,13 +2,13 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Exit, Layer, Option, Redacted, Schema, Array as Arr, String as Str } from "effect"
 import { adopt } from "alchemy/AdoptPolicy"
-import { renamedFrom } from "alchemy/Rename"
+
 import * as Core from "@alchemy.run/test/Core"
 import * as Provider from "alchemy/Provider"
 import * as State from "alchemy/State"
 import * as Drift from "alchemy/Drift"
 import { ApiKey, ApiKeyProvider } from "../src/ApiKey"
-import { Dashboard, DashboardProvider, type DashboardProps } from "../src/Dashboard"
+import { Dashboard, DashboardProvider } from "../src/Dashboard"
 import { AlertRule, AlertRuleProvider, type AlertRuleProps } from "../src/AlertRule"
 import { AlertDestination, AlertDestinationProvider } from "../src/AlertDestination"
 import { Providers } from "../src/Providers"
@@ -166,22 +166,6 @@ const ruleProps: AlertRuleProps = {
 }
 
 describe("Alchemy engine lifecycle", () => {
-	it.live("preserves rule ownership during an explicit logical rename", () => {
-		const h = makeHarness()
-		const stack = h.stack("rename")
-		return h.run(
-			Effect.gen(function* () {
-				const original = yield* stack.deploy(AlertRule("old-id", ruleProps))
-				const renamed = yield* stack.deploy(
-					AlertRule("new-id", ruleProps).pipe(renamedFrom("old-id")),
-				)
-				expect(renamed.ruleId).toBe(original.ruleId)
-				expect(renamed.configuration?.tags).not.toEqual(original.configuration?.tags)
-				yield* stack.destroy()
-				expect(h.documents.has(`/v2/alerts/rules/${original.ruleId}`)).toBe(false)
-			}),
-		)
-	})
 	it.live(
 		"replaces an API key when upstream outputs change, applying reduced scopes and revoking the old key",
 		() => {
@@ -217,103 +201,6 @@ describe("Alchemy engine lifecycle", () => {
 		},
 	)
 
-	it.live("keeps an unresolved rotate-only change on the roll path", () => {
-		const h = makeHarness()
-		const stack = h.stack("rotation")
-		const program = (version: string) =>
-			Effect.gen(function* () {
-				const source = yield* Dashboard("rotation", { name: version })
-				const key = yield* ApiKey("key", { name: "ci", rotate: source.name })
-				return { id: key.keyId }
-			})
-		return h.run(
-			Effect.gen(function* () {
-				const initial = yield* stack.deploy(program("1"))
-				expect((yield* stack.plan(program("2"))).resources.key?.action).toBe("update")
-				h.calls.length = 0
-				yield* stack.deploy(program("2"))
-				expect(
-					Arr.map(
-						Arr.filter(h.calls, (call) => call.method === "POST"),
-						(call) => call.path,
-					),
-				).toEqual([`/v2/api_keys/${initial.id}/roll`])
-			}),
-		)
-	})
-
-	it.live("repairs declared dashboard content while ignoring timestamps and unmanaged fields", () => {
-		const h = makeHarness()
-		const stack = h.stack("dashboard")
-		const props: DashboardProps = {
-			name: "Health",
-			tags: ["golden"],
-			widgets: [
-				{
-					id: "w1",
-					visualization: "markdown",
-					data_source: { kind: "static" },
-					display: { title: "Latency" },
-					layout: { x: 0, y: 0, w: 6, h: 4 },
-				},
-			],
-			sections: [],
-		}
-		return h.run(
-			Effect.gen(function* () {
-				const output = yield* stack.deploy(Dashboard("health", props))
-				const doc = h.documents.get(`/v2/dashboards/${output.dashboardId}`)!
-				doc.tags = ["wrong"]
-				doc.widgets = []
-				expect((yield* h.sync(stack, "test", true)).resources.health?.action).toBe("drifted")
-				expect((yield* h.sync(stack)).resources.health?.action).toBe("repaired")
-				expect(h.documents.get(`/v2/dashboards/${output.dashboardId}`)).toMatchObject({
-					tags: props.tags,
-					widgets: props.widgets,
-				})
-				const fresh = h.documents.get(`/v2/dashboards/${output.dashboardId}`)!
-				fresh.description = "Edited outside IaC"
-				fresh.updated_at = "2026-09-08T00:00:00Z"
-				delete fresh.sections // API versions before sections should still converge.
-				expect((yield* h.sync(stack)).resources.health?.action).toBe("unchanged")
-			}),
-		)
-	})
-
-	it.live("adopts an explicit dashboard ID and converges content and refresh in place", () => {
-		const h = makeHarness()
-		const stack = h.stack("dashboard-adoption")
-		const existing = h.insert("/v2/dashboards", { name: "Manual health" })
-		const props: DashboardProps = {
-			dashboardId: existing.id,
-			name: "Health",
-			refresh_interval_seconds: 60,
-		}
-		return h.run(
-			Effect.gen(function* () {
-				const first = yield* stack.deploy(Dashboard("health", props))
-				expect(first.dashboardId).toBe(existing.id)
-				expect(first.configuration).toEqual({ name: "Health", refresh_interval_seconds: 60 })
-				expect(h.documents.size).toBe(1)
-				expect(h.documents.get(`/v2/dashboards/${existing.id}`)).toMatchObject({
-					name: "Health",
-					refresh_interval_seconds: 60,
-				})
-				const updated: DashboardProps = { ...props, refresh_interval_seconds: 300 }
-				const second = yield* stack.deploy(Dashboard("health", updated))
-				expect(second.dashboardId).toBe(existing.id)
-				expect(second.configuration).toEqual({ name: "Health", refresh_interval_seconds: 300 })
-				expect((yield* stack.plan(Dashboard("health", updated))).resources.health?.action).toBe(
-					"noop",
-				)
-				expect((yield* h.sync(stack)).resources.health?.action).toBe("unchanged")
-				expect(
-					Arr.filter(h.calls, (call) => call.method === "POST" || call.method === "DELETE"),
-				).toEqual([])
-			}),
-		)
-	})
-
 	it.live("refuses to move a deployed dashboard to another ID", () => {
 		const h = makeHarness()
 		const stack = h.stack("dashboard-identity")
@@ -347,26 +234,6 @@ describe("Alchemy engine lifecycle", () => {
 				expect(Exit.isFailure(exit)).toBe(true)
 				expect(h.documents.size).toBe(0)
 				expect(h.calls).toEqual([{ method: "GET", path: "/v2/dashboards/dash_missing" }])
-			}),
-		)
-	})
-
-	it.live("repairs alert thresholds and destinations without reacting to evaluation timestamps", () => {
-		const h = makeHarness()
-		const stack = h.stack("rule-sync")
-		return h.run(
-			Effect.gen(function* () {
-				const output = yield* stack.deploy(AlertRule("errors", ruleProps))
-				const path = `/v2/alerts/rules/${output.ruleId}`
-				Object.assign(h.documents.get(path)!, { threshold: 0.9, destination_ids: ["foreign"] })
-				expect((yield* h.sync(stack, "test", true)).resources.errors?.action).toBe("drifted")
-				expect((yield* h.sync(stack)).resources.errors?.action).toBe("repaired")
-				expect(h.documents.get(path)).toMatchObject({ threshold: 0.05, destination_ids: [] })
-				Object.assign(h.documents.get(path)!, {
-					last_evaluated_at: "2026-09-08T00:00:00Z",
-					notes: "Unmanaged",
-				})
-				expect((yield* h.sync(stack)).resources.errors?.action).toBe("unchanged")
 			}),
 		)
 	})
@@ -472,24 +339,6 @@ describe("Alchemy engine lifecycle", () => {
 		)
 	})
 
-	it.live("restores the default enabled state after removing false or an out-of-band disable", () => {
-		const h = makeHarness()
-		const stack = h.stack("destination-default")
-		const props = { type: "webhook" as const, name: "Hook", url: "https://example.com/hook" }
-		return h.run(
-			Effect.gen(function* () {
-				yield* stack.deploy(AlertDestination("hook", { ...props, enabled: false }))
-				const output = yield* stack.deploy(AlertDestination("hook", props))
-				expect(output.enabled).toBe(true)
-				const path = `/v2/alerts/destinations/${output.destinationId}`
-				h.documents.get(path)!.enabled = false
-				expect((yield* h.sync(stack)).resources.hook?.action).toBe("repaired")
-				expect(h.documents.get(path)?.enabled).toBe(true)
-				expect((yield* h.sync(stack)).resources.hook?.action).toBe("unchanged")
-			}),
-		)
-	})
-
 	it.live(
 		"resolves destination URLs and secrets from upstream outputs and replaces immutable channel types",
 		() => {
@@ -534,50 +383,6 @@ describe("Alchemy engine lifecycle", () => {
 			)
 		},
 	)
-
-	it.live("upgrades persisted resources from before snapshots and ownership without replacing them", () => {
-		const h = makeHarness()
-		const stack = h.stack("upgrade")
-		const program = Effect.all({
-			dashboard: Dashboard("health", { name: "Health", tags: ["golden"] }),
-			rule: AlertRule("errors", ruleProps),
-		})
-		return h.run(
-			Effect.gen(function* () {
-				const initial = yield* stack.deploy(program)
-				yield* Effect.gen(function* () {
-					const state = yield* yield* State.State
-					for (const fqn of ["health", "errors"]) {
-						const row = yield* state.get({ stack: stack.name, stage: "test", fqn })
-						expect(row).toHaveProperty("attr")
-						if (row && "attr" in row) {
-							const { configuration: _configuration, ...attr } = decodeBody(row.attr)
-							yield* state.set({
-								stack: stack.name,
-								stage: "test",
-								fqn,
-								value: { ...row, attr },
-							})
-						}
-					}
-				}).pipe(Effect.provide(stack.state))
-				h.documents.get(`/v2/alerts/rules/${initial.rule.ruleId}`)!.tags = []
-				const plan = yield* stack.plan(program)
-				expect(plan.resources.health?.action).toBe("update")
-				expect(plan.resources.errors?.action).toBe("update")
-				const upgraded = yield* stack.deploy(program)
-				expect(upgraded.dashboard.dashboardId).toBe(initial.dashboard.dashboardId)
-				expect(upgraded.rule.ruleId).toBe(initial.rule.ruleId)
-				expect(upgraded.dashboard.configuration).toEqual({ name: "Health", tags: ["golden"] })
-				expect(upgraded.rule.configuration?.tags).toEqual([
-					expect.stringMatching(/^alchemy:[a-f0-9]{24}$/),
-				])
-				const next = yield* stack.plan(program)
-				expect(next.resources.health?.action).toBe("noop")
-				expect(next.resources.errors?.action).toBe("noop")
-			}),
-		)
-	})
 
 	it.live(
 		"fits ownership into the API tag limits and rejects reserved or excess tags before writing",

@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import {
 	DateTime,
 	Duration,
@@ -14,12 +14,10 @@ import {
 import { TestClock } from "effect/testing"
 import { WarehouseUpstreamError } from "@maple/domain/http"
 import {
-	cleanupTestDbs,
-	createTestDb,
+	useFreshTestDb,
 	executeSql,
 	insertTestSource,
 	queryFirstRow,
-	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -46,9 +44,7 @@ import {
 import { GcpCostProvider } from "./providers/gcp/GcpCostProvider"
 import { BACKFILL_REQUEST_BUDGET, daysOfWindow, MONTHLY_REQUEST_BUDGET } from "./sync-plan"
 
-const trackedDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const NOW = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-11T12:00:00Z"))
 const HOUR_MS = 60 * 60_000
@@ -149,7 +145,7 @@ interface SourceState {
 const ms = (column: string) => `(extract(epoch from ${column}) * 1000)::bigint::text`
 
 const harness = (options: FakeProviderOptions = {}) => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const sql = (statement: string, params: unknown[] = []) =>
 		Effect.promise(() => executeSql(testDb, statement, params))
 	const pulls: Array<{

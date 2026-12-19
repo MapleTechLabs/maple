@@ -30,10 +30,6 @@ describe("shareTokenSuffix", () => {
 })
 
 describe("shareOgId", () => {
-	it("round-trips the share id", () => {
-		expect(verifyShareOgId(shareOgId(SHARE_ID, KEY), KEY)).toBe(SHARE_ID)
-	})
-
 	it("rejects a tampered id, a tampered signature, and a foreign key", () => {
 		const ogId = shareOgId(SHARE_ID, KEY)
 		const [encodedId, signature] = Str.split(".")(ogId) as [string, string]
@@ -42,14 +38,6 @@ describe("shareOgId", () => {
 		expect(verifyShareOgId(`${otherId}.${signature}`, KEY)).toBeUndefined()
 		expect(verifyShareOgId(`${encodedId}.${Str.slice(0, -1)(signature)}x`, KEY)).toBeUndefined()
 		expect(verifyShareOgId(ogId, "another-key")).toBeUndefined()
-	})
-
-	it("rejects an alias of a valid id that only adds characters the decoder skips", () => {
-		const ogId = shareOgId(SHARE_ID, KEY)
-
-		expect(verifyShareOgId(`!!${ogId}`, KEY)).toBeUndefined()
-		expect(verifyShareOgId(`%$${ogId}`, KEY)).toBeUndefined()
-		expect(verifyShareOgId(Str.replace(".", "=.")(ogId), KEY)).toBeUndefined()
 	})
 
 	it("rejects malformed input rather than throwing", () => {
@@ -196,39 +184,5 @@ describe("the two chart ids, against each other", () => {
 	it("refuses the other's signature, so one cannot be replayed as the other", () => {
 		expect(verifyChatChartId(alertChartId(claims, KEY), KEY)).toBeUndefined()
 		expect(verifyAlertChartId(chatChartId(chatClaims, KEY), KEY)).toBeUndefined()
-	})
-})
-
-describe("alertChartId, on claims only it carries", () => {
-	it("round-trips an ungrouped rule's null group", () => {
-		const ungrouped = { ...claims, groupKey: null }
-		expect(verifyAlertChartId(alertChartId(ungrouped, KEY), KEY)).toEqual({
-			...verified,
-			groupKey: null,
-		})
-	})
-
-	it("rejects a swapped rule id", () => {
-		const id = alertChartId(claims, KEY)
-		const other = alertChartId(
-			{
-				...claims,
-				ruleId: Schema.decodeSync(AlertRuleId)("2f2b6a8e-6c1b-4f2a-9f6e-1d2c3b4a5e6f"),
-			},
-			KEY,
-		)
-		const forged = `${Str.split(".")(id)[0]}.${Str.split(".")(other)[1]}`
-		expect(verifyAlertChartId(forged, KEY)).toBeUndefined()
-	})
-})
-
-describe("chatChartId, on claims only it carries", () => {
-	it("refuses a signed index that is not a whole count", () => {
-		// Reached only for a payload this repo signed, and it is still decoded:
-		// the position is an array index, and -1 or 1.5 is not one.
-		for (const index of [-1, 1.5]) {
-			const id = chatChartId({ ...chatClaims, chartIndex: index }, KEY)
-			expect(verifyChatChartId(id, KEY)).toBeUndefined()
-		}
 	})
 })

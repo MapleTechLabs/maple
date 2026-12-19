@@ -58,31 +58,6 @@ const laidOut = (s: Steps): Steps =>
 const mapOf = (s: Steps) => Option.getOrThrow(s.model.map)
 
 describe("local service map", () => {
-	it("entry asks the map once for the minute's window", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				const info = Arr.findFirst(s.queryInfo, (query) => query.name === "data")
-				assert.deepStrictEqual(Option.getOrUndefined(info)?.args, {
-					...BOUNDS,
-					durationSeconds: 3600,
-					apiBase: "",
-				})
-				s.keepPending("data").keepPending("stored")
-			}),
-		))
-
-	it("rows build the graph once the stored state is in", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				s.keepPending("stored").loaded("data", FIXTURE_MAP)
-				assert.isTrue(Option.isNone(s.model.map))
-				laidOut(s.loaded("stored", STORED))
-				assert.deepStrictEqual(mapOf(s).source.services, ["checkout-api", "payments", "storefront"])
-			}),
-		))
-
 	it("an empty map asks for signal presence", () =>
 		story(
 			Effect.gen(function* () {

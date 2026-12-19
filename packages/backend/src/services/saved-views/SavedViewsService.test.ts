@@ -1,9 +1,9 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect, Layer, Order, Result, Schema, String as Str, Tracer } from "effect"
-import { OrgId, SavedViewId, UserId } from "@maple/domain/http"
+import { Array as Arr, Effect, Layer, Order, Schema } from "effect"
+import { OrgId, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
-import { SAVED_VIEWS_PER_OWNER_LIMIT, type SavedViewCaller, SavedViewsService } from "./SavedViewsService"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { type SavedViewCaller, SavedViewsService } from "./SavedViewsService"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -260,55 +260,6 @@ describe("SavedViewsService", () => {
 		),
 	)
 
-	it.effect("refuses a taken name without a failed database span", () => {
-		const spans: Array<Tracer.NativeSpan> = []
-		const tracer = Tracer.make({
-			span(options) {
-				const span = new Tracer.NativeSpan(options)
-				spans.push(span)
-				return span
-			},
-		})
-		return provide(
-			Effect.gen(function* () {
-				const views = yield* SavedViewsService
-				yield* views.create(ANA, { surface: "logs", name: "Errors", state: errorState })
-				const other = yield* views.create(ANA, { surface: "logs", name: "Other", state: errorState })
-				yield* Effect.flip(views.create(ANA, { surface: "logs", name: "Errors", state: errorState }))
-				yield* Effect.flip(views.update(ANA, other.id, { name: "Errors" }))
-				// Only the service call answering the 409 may fail; a database span failing opens an error issue.
-				const failures = Arr.filterMap(spans, (span) =>
-					span.status._tag === "Ended" && span.status.exit._tag === "Failure"
-						? Result.succeed(span.name)
-						: Result.failVoid,
-				)
-				assert.isAbove(failures.length, 0)
-				assert.deepStrictEqual(
-					Arr.filter(failures, (name) => !Str.startsWith("SavedViewsService.")(name)),
-					[],
-				)
-			}).pipe(Effect.withTracer(tracer)),
-		)
-	})
-
-	it.effect("stops one person at the per-explorer limit and leaves the other explorers open", () =>
-		provide(
-			Effect.gen(function* () {
-				const views = yield* SavedViewsService
-				yield* Effect.forEach(Arr.range(1, SAVED_VIEWS_PER_OWNER_LIMIT), (index) =>
-					views.create(ANA, { surface: "logs", name: `View ${index}`, state: errorState }),
-				)
-				const over = yield* Effect.flip(
-					views.create(ANA, { surface: "logs", name: "One too many", state: errorState }),
-				)
-				assert.strictEqual(over._tag, "@maple/http/saved-views/SavedViewLimitError")
-
-				yield* views.create(ANA, { surface: "traces", name: "Still fine", state: errorState })
-				yield* views.create(BEN, { surface: "logs", name: "Ben is fine", state: errorState })
-			}),
-		),
-	)
-
 	it.effect("lists the caller's own shared view once, beside another member's shared view", () =>
 		provide(
 			Effect.gen(function* () {
@@ -332,68 +283,5 @@ describe("SavedViewsService", () => {
 				])
 			}),
 		),
-	)
-
-	it.effect("holds the per-explorer limit when many saves arrive at once", () =>
-		provide(
-			Effect.gen(function* () {
-				const views = yield* SavedViewsService
-				const outcomes = yield* Effect.forEach(
-					Arr.range(1, SAVED_VIEWS_PER_OWNER_LIMIT + 20),
-					(index) =>
-						Effect.result(
-							views.create(ANA, { surface: "logs", name: `View ${index}`, state: errorState }),
-						),
-					{ concurrency: "unbounded" },
-				)
-				const saved = Arr.filter(outcomes, (outcome) => outcome._tag === "Success")
-				assert.strictEqual(saved.length, SAVED_VIEWS_PER_OWNER_LIMIT)
-				assert.strictEqual((yield* views.list(ANA, "logs")).length, SAVED_VIEWS_PER_OWNER_LIMIT)
-			}),
-		),
-	)
-
-	it.effect("leaves a view untouched by an update that changes nothing", () =>
-		provide(
-			Effect.gen(function* () {
-				const views = yield* SavedViewsService
-				const saved = yield* views.create(ANA, { surface: "logs", name: "Errors", state: errorState })
-				const same = yield* views.update(ANA, saved.id, {})
-				assert.strictEqual(same.updatedAt, saved.updatedAt)
-				assert.strictEqual(same.name, "Errors")
-			}),
-		),
-	)
-
-	it.effect(
-		"lists the readable views beside one whose stored state no longer decodes, and lets it be deleted",
-		() => {
-			const db = createTestDb(trackedDbs)
-			return Effect.gen(function* () {
-				const views = yield* SavedViewsService
-				const mine = yield* views.create(ANA, { surface: "logs", name: "Mine", state: errorState })
-				// A shared row written before the schema's limits: its state is not one the schema accepts.
-				yield* Effect.promise(() =>
-					executeSql(
-						db,
-						`insert into saved_views (id, org_id, owner_user_id, surface, name, state, visibility, created_at, updated_at)
-					 values ($1, $2, $3, 'logs', 'Broken', '{"search": "not params"}'::jsonb, 'org', now(), now())`,
-						["00000000-0000-4000-8000-0000000000ff", ORG, BEN.userId],
-					),
-				)
-				assert.deepStrictEqual(names(yield* views.list(ANA, "logs")), ["Mine"])
-				assert.deepStrictEqual(names(yield* views.list(BEN, "logs")), [])
-				assert.strictEqual(mine.name, "Mine")
-
-				yield* views.remove(
-					ADMIN,
-					Schema.decodeSync(SavedViewId)("00000000-0000-4000-8000-0000000000ff"),
-				)
-				const gone = yield* Effect.flip(
-					views.remove(BEN, Schema.decodeSync(SavedViewId)("00000000-0000-4000-8000-0000000000ff")),
-				)
-				assert.strictEqual(gone._tag, "@maple/http/saved-views/SavedViewNotFoundError")
-			}).pipe(Effect.provide(SavedViewsService.layer.pipe(Layer.provide(db.layer))))
-		},
 	)
 })

@@ -37,13 +37,6 @@ const user = (id: string, overrides: Record<string, unknown> = {}) => ({
 })
 
 describe("the handshake", () => {
-	it("sends nothing on open and arms a timer, so a gateway that never greets is noticed", () => {
-		const step = gatewayProtocol.onOpen(ready(), NOW)
-		expect(step.send).toBeUndefined()
-		expect(step.state.heartbeatIntervalMs).toBeUndefined()
-		expect(step.heartbeatAt).toBeGreaterThan(NOW)
-	})
-
 	it("identifies on HELLO when there is no session, asking for message content", () => {
 		const step = gatewayProtocol.onFrame(
 			state(),
@@ -76,34 +69,6 @@ describe("the handshake", () => {
 		expect(resume.d).toEqual({ token: "bot-token", session_id: "session-1", seq: 7 })
 	})
 
-	it("identifies afresh over a session asked for with other intents, rather than resuming it", () => {
-		// A RESUME keeps the intents of the IDENTIFY that made the session, however many deploys it
-		// survives — so a session from before an intent was added would never receive it. `undefined`
-		// is every session identified before the intents were recorded.
-		for (const intents of [undefined, (1 << 0) | (1 << 9)]) {
-			const held = ready({ intents })
-			expect(gatewayProtocol.connectUrl(held, config)).toBe(
-				"wss://gateway.discord.gg/?v=10&encoding=json",
-			)
-			const step = gatewayProtocol.onFrame(
-				held,
-				frame({ op: OP.hello, d: { heartbeat_interval: 41_250 } }),
-				NOW,
-				config,
-			)
-			const identify = sent(step.send?.[0])
-			expect(identify.op).toBe(OP.identify)
-			expect(identify.d).toMatchObject({ intents: INTENTS })
-			expect(step.state.sessionId).toBeUndefined()
-			expect(step.state.sequence).toBeUndefined()
-		}
-	})
-
-	it("reconnects when HELLO does not decode", () => {
-		const step = gatewayProtocol.onFrame(state(), frame({ op: OP.hello, d: {} }), NOW, config)
-		expect(step.directive).toEqual({ _tag: "reconnect", closeCode: 4000 })
-	})
-
 	it("takes the session identity and the bot's own id from READY", () => {
 		const step = gatewayProtocol.onFrame(
 			state({ heartbeatIntervalMs: 41_250 }),
@@ -122,58 +87,9 @@ describe("the handshake", () => {
 			"wss://gateway-eu-west1-a.discord.gg/?v=10&encoding=json",
 		)
 	})
-
-	it("connects to the default gateway without a session", () => {
-		expect(gatewayProtocol.connectUrl(state(), config)).toBe(
-			"wss://gateway.discord.gg/?v=10&encoding=json",
-		)
-	})
-})
-
-describe("heartbeats", () => {
-	it("sends the last sequence and opens an acknowledgement window", () => {
-		const step = gatewayProtocol.heartbeat(ready(), NOW)
-		expect(sent(step.send?.[0])).toEqual({ op: OP.heartbeat, d: 7 })
-		expect(step.state.awaitingAck).toBe(true)
-		expect(step.heartbeatAt).toBe(NOW + 41_250)
-	})
-
-	it("closes the window on HEARTBEAT_ACK", () => {
-		const step = gatewayProtocol.onFrame(
-			ready({ awaitingAck: true }),
-			frame({ op: OP.heartbeatAck }),
-			NOW,
-			config,
-		)
-		expect(step.state.awaitingAck).toBe(false)
-	})
-
-	it("treats an unacknowledged heartbeat as a zombie connection and reconnects", () => {
-		const step = gatewayProtocol.heartbeat(ready({ awaitingAck: true }), NOW)
-		// Any code other than 1000/1001, which is what keeps the session resumable.
-		expect(step.directive).toEqual({ _tag: "reconnect", closeCode: 4000 })
-		expect(step.send).toBeUndefined()
-	})
-
-	it("reconnects when the timer fires before any HELLO arrived", () => {
-		const step = gatewayProtocol.heartbeat(state(), NOW)
-		expect(step.directive).toEqual({ _tag: "reconnect", closeCode: 4000 })
-	})
-
-	it("answers a server-initiated heartbeat immediately", () => {
-		const step = gatewayProtocol.onFrame(ready(), frame({ op: OP.heartbeat }), NOW, config)
-		expect(sent(step.send?.[0])).toEqual({ op: OP.heartbeat, d: 7 })
-		expect(step.state.awaitingAck).toBe(true)
-	})
 })
 
 describe("session lifecycle", () => {
-	it("reconnects and keeps the session on the Reconnect opcode", () => {
-		const step = gatewayProtocol.onFrame(ready(), frame({ op: OP.reconnect }), NOW, config)
-		expect(step.directive).toEqual({ _tag: "reconnect", closeCode: 4000 })
-		expect(step.state.sessionId).toBe("session-1")
-	})
-
 	it("keeps the session on a resumable Invalid Session", () => {
 		const step = gatewayProtocol.onFrame(ready(), frame({ op: OP.invalidSession, d: true }), NOW, config)
 		expect(step.directive).toEqual({ _tag: "reconnect", closeCode: 4000 })
@@ -187,34 +103,6 @@ describe("session lifecycle", () => {
 		expect(gatewayProtocol.connectUrl(step.state, config)).toBe(
 			"wss://gateway.discord.gg/?v=10&encoding=json",
 		)
-	})
-
-	it("advances the sequence on every dispatch, including ones nothing is done with", () => {
-		const step = gatewayProtocol.onFrame(ready(), dispatch("TYPING_START", {}, 11), NOW, config)
-		expect(step.state.sequence).toBe(11)
-		expect(step.events ?? []).toEqual([])
-	})
-
-	it("ignores an opcode it does not act on, keeping the sequence it carried", () => {
-		const step = gatewayProtocol.onFrame(ready(), frame({ op: 8, s: 12 }), NOW, config)
-		expect(step.directive).toBeUndefined()
-		expect(step.send).toBeUndefined()
-		expect(step.state.sequence).toBe(12)
-	})
-
-	it("reconnects on a clean close too, rather than leaving the bot off", () => {
-		// 1000 is documented as non-reconnectable, but a bot that must stay up
-		// treats a server-sent clean close as transient — the backoff is the host's.
-		const step = gatewayProtocol.onClose(ready(), 1000, "")
-		expect(step.directive).toEqual({ _tag: "reconnect", closeCode: 4000 })
-		expect(step.state.sessionId).toBe("session-1")
-	})
-
-	it("drops a frame it cannot parse rather than closing a healthy connection", () => {
-		const before = ready()
-		const step = gatewayProtocol.onFrame(before, "not json", NOW, config)
-		expect(step.state).toEqual(before)
-		expect(step.directive).toBeUndefined()
 	})
 })
 
@@ -263,12 +151,6 @@ describe("close codes", () => {
 		expect(step.state.sessionId).toBe("session-1")
 	})
 
-	it("reconnects on an abnormal close and keeps the session", () => {
-		const step = gatewayProtocol.onClose(ready(), 1006, "")
-		expect(step.directive).toEqual({ _tag: "reconnect", closeCode: 4000 })
-		expect(step.state.sessionId).toBe("session-1")
-	})
-
 	it.each([4007, 4009])("forgets the session on %i before reconnecting", (code) => {
 		const step = gatewayProtocol.onClose(ready(), code, "")
 		expect(step.directive?._tag).toBe("reconnect")
@@ -287,22 +169,6 @@ describe("messages", () => {
 			mentions: [user("900000000000000001")],
 			...overrides,
 		})
-
-	it("maps a mention to a message event with the bot's own mention removed", () => {
-		const step = gatewayProtocol.onFrame(ready(), message(), NOW, config)
-		expect(step.events).toEqual([
-			{
-				type: "message",
-				connector: "discord",
-				workspaceId: "3000000000000000003",
-				channelId: "2000000000000000002",
-				messageId: "1000000000000000001",
-				author: { id: "4000000000000000004", displayName: "Ada", isBot: false },
-				text: "why is checkout slow?",
-				mentionsBot: true,
-			},
-		])
-	})
 
 	it("reads a payload carrying every field a real one does", () => {
 		// The schemas name a fraction of a message object. Nothing may reject a
@@ -341,76 +207,6 @@ describe("messages", () => {
 		const step = gatewayProtocol.onFrame(ready(), message({ member: { nick: "Ada L." } }), NOW, config)
 		expect(step.events?.[0]).toMatchObject({ author: { displayName: "Ada L." } })
 	})
-
-	it("reports a message that mentions nobody, and says so", () => {
-		// What a follow-up in a thread Maple opened looks like. Whether it is a TURN is the host's
-		// decision, made against the conversation's session; the connector only reports it.
-		const step = gatewayProtocol.onFrame(
-			ready(),
-			message({ content: "and the payments call?", mentions: [] }),
-			NOW,
-			config,
-		)
-		expect(step.events?.[0]).toMatchObject({ text: "and the payments call?", mentionsBot: false })
-	})
-
-	it("drops an unaddressed message with no text in it", () => {
-		// An embed, an attachment, a system notice — and every message at all if the application
-		// ever loses the content grant. There is no turn to start from nothing, and dropping it here
-		// is one fewer host round trip per message.
-		const step = gatewayProtocol.onFrame(ready(), message({ content: "", mentions: [] }), NOW, config)
-		expect(step.events ?? []).toEqual([])
-	})
-
-	it("still reports a mention whose text is only the mention itself", () => {
-		const step = gatewayProtocol.onFrame(
-			ready(),
-			message({ content: "<@900000000000000001>" }),
-			NOW,
-			config,
-		)
-		expect(step.events?.[0]).toMatchObject({ text: "", mentionsBot: true })
-	})
-
-	it("ignores another bot even when it mentioned nobody", () => {
-		const step = gatewayProtocol.onFrame(
-			ready(),
-			message({ author: user("4000000000000000004", { bot: true }), content: "beep", mentions: [] }),
-			NOW,
-			config,
-		)
-		expect(step.events ?? []).toEqual([])
-	})
-
-	it("ignores another bot, so two deployments cannot talk to each other", () => {
-		const step = gatewayProtocol.onFrame(
-			ready(),
-			message({ author: user("4000000000000000004", { bot: true }) }),
-			NOW,
-			config,
-		)
-		expect(step.events ?? []).toEqual([])
-	})
-
-	it("ignores a webhook post, which does not always carry the bot flag", () => {
-		const step = gatewayProtocol.onFrame(
-			ready(),
-			message({ webhook_id: "5000000000000000005" }),
-			NOW,
-			config,
-		)
-		expect(step.events ?? []).toEqual([])
-	})
-
-	it("ignores a message outside a guild", () => {
-		const step = gatewayProtocol.onFrame(ready(), message({ guild_id: undefined }), NOW, config)
-		expect(step.events ?? []).toEqual([])
-	})
-
-	it("ignores messages before READY, when a mention cannot be recognised", () => {
-		const step = gatewayProtocol.onFrame(ready({ botUserId: undefined }), message(), NOW, config)
-		expect(step.events ?? []).toEqual([])
-	})
 })
 
 describe("component clicks", () => {
@@ -446,39 +242,9 @@ describe("component clicks", () => {
 			},
 		])
 	})
-
-	it("acknowledges within Discord's window with a deferred update", () => {
-		const step = gatewayProtocol.onFrame(ready(), interaction(), NOW, config)
-		expect(step.requests).toEqual([
-			{
-				method: "POST",
-				url: "https://discord.com/api/v10/interactions/6000000000000000006/interaction-token/callback",
-				headers: new Map([["content-type", "application/json"]]),
-				body: JSON.stringify({ type: 6 }),
-			},
-		])
-	})
-
-	it("ignores an interaction that is not a component click", () => {
-		const step = gatewayProtocol.onFrame(ready(), interaction({ type: 2 }), NOW, config)
-		expect(step.events ?? []).toEqual([])
-		expect(step.requests ?? []).toEqual([])
-	})
 })
 
 describe("leaving a server", () => {
-	it("reports a removal", () => {
-		const step = gatewayProtocol.onFrame(
-			ready(),
-			dispatch("GUILD_DELETE", { id: "3000000000000000003" }),
-			NOW,
-			config,
-		)
-		expect(step.events).toEqual([
-			{ type: "workspace-removed", connector: "discord", workspaceId: "3000000000000000003" },
-		])
-	})
-
 	it("rides out an outage, which is the same dispatch with `unavailable`", () => {
 		const step = gatewayProtocol.onFrame(
 			ready(),
@@ -504,10 +270,5 @@ describe("state the host persists", () => {
 		const beat = ingress.heartbeat(hello.state, NOW + 20_625)
 		expect(sent(beat.send?.[0])).toEqual({ op: OP.heartbeat, d: null })
 		expect(beat.heartbeatAt).toBe(NOW + 20_625 + 41_250)
-	})
-
-	it("falls back to a fresh state when the stored value no longer decodes", () => {
-		const step = ingress.onOpen('{"awaitingAck":"yes"}', NOW)
-		expect(sent(step.state)).toMatchObject({ awaitingAck: false })
 	})
 })

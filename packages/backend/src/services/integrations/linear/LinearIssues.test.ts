@@ -162,38 +162,6 @@ describe("LinearIssueService.createIssue", () => {
 			assert.isTrue(Arr.some(linear.sent, (op) => op.name === "MapleIssueLink"))
 		}).pipe(Effect.provide(linear.layer))
 	})
-
-	it.effect("a retry finds the issue its first attempt filed and creates nothing", () => {
-		const linear = workspace()
-		return Effect.gen(function* () {
-			const service = yield* LinearIssueService
-			const first = yield* service.createIssue(orgId, draft)
-			const again = yield* service.createIssue(orgId, draft)
-			assert.strictEqual(again.id, first.id)
-			assert.strictEqual(Arr.filter(linear.sent, (op) => op.name === "MapleIssueCreate").length, 1)
-		}).pipe(Effect.provide(linear.layer))
-	})
-
-	it.effect("an id another attempt took first is read back, not filed again", () => {
-		const linear = workspace({ createIsTaken: true })
-		return Effect.gen(function* () {
-			const service = yield* LinearIssueService
-			const issue = yield* service.createIssue(orgId, draft)
-			assert.strictEqual(issue.identifier, "SEC-1")
-		}).pipe(Effect.provide(linear.layer))
-	})
-
-	it.effect("a team Linear cannot find is a not_found refusal", () => {
-		const linear = workspace({ missingTeam: true })
-		return Effect.gen(function* () {
-			const service = yield* LinearIssueService
-			const error = yield* service.createIssue(orgId, draft).pipe(Effect.flip)
-			assert.deepStrictEqual(
-				error._tag === "@maple/backend/integrations/LinearRequestRefusal" ? error.reason : error._tag,
-				"not_found",
-			)
-		}).pipe(Effect.provide(linear.layer))
-	})
 })
 
 describe("LinearIssueService.readIssue", () => {

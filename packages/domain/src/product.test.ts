@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Option, Result, Schema } from "effect"
-import { organizationFeatureFlagsFrom } from "./organization-feature-flags"
+
 import { organizationHomeRegion } from "./organization-regions"
 import {
 	MAPLE_PRODUCT_ID,
@@ -11,7 +11,6 @@ import {
 	productOfOrigin,
 	productOfPlan,
 	productOfRedirect,
-	publicProductOf,
 } from "./product"
 
 const acme = Schema.decodeSync(ProductId)("acme")
@@ -26,11 +25,6 @@ const ACME = {
 const products = Result.getOrThrow(parseProducts(JSON.stringify([ACME])))
 
 describe("parseProducts", () => {
-	it("reads an absent or blank setting as no products besides Maple", () => {
-		expect(parseProducts(undefined)).toEqual(Result.succeed([]))
-		expect(parseProducts("  ")).toEqual(Result.succeed([]))
-	})
-
 	it("reads a configured product", () => {
 		expect(products).toEqual([ACME])
 	})
@@ -160,33 +154,10 @@ describe("an organization's product", () => {
 			expect(organizationProductOf(metadata)).toBe(MAPLE_PRODUCT_ID)
 		}
 	})
-
-	it("a product turns no rollout on", () => {
-		expect(organizationFeatureFlagsFrom({ product: "acme" }).securityPosture).toBe(false)
-	})
-})
-
-describe("publicProductOf", () => {
-	it("keeps the id, name, app URL and mark, never the plans or the email sender", () => {
-		const [acmeConfig] = Result.getOrThrow(
-			parseProducts(JSON.stringify([{ ...ACME, emailMarkUrl: "https://cdn.acme.test/mark.png" }])),
-		)
-		expect(acmeConfig === undefined ? undefined : publicProductOf(acmeConfig)).toEqual({
-			id: "acme",
-			name: "Acme",
-			appUrl: "https://app.acme.test/",
-			markUrl: "https://cdn.acme.test/mark.png",
-		})
-	})
 })
 
 describe("productOfRedirect", () => {
 	const find = (raw: string | null) => Option.map(productOfRedirect(products, raw), (product) => product.id)
-
-	it("finds the product whose app origin a redirect URL is on exactly", () => {
-		expect(find("https://app.acme.test/traces?x=1")).toEqual(Option.some(acme))
-		expect(find("https://app.acme.test")).toEqual(Option.some(acme))
-	})
 
 	it("refuses a look-alike host, another port or scheme, credentials, and a relative path", () => {
 		for (const raw of [

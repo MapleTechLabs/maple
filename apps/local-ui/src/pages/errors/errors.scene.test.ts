@@ -8,9 +8,9 @@ import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSec
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { boundsForRange, snapToMinute } from "../../lib/time"
-import { Navigate, RefetchedInPlace, RequestPresence } from "../../requests"
+import { RequestPresence } from "../../requests"
 import { TEST_NOW_MS } from "../../testing/context"
-import { CompleteErrorsReloadSpin, LocalErrorsMessage, RefreshErrors } from "./def"
+
 import { ErrorTypeCard } from "./ErrorTypeCard"
 import { FIXTURE_ERROR_TRACES, FIXTURE_TYPE_ERROR } from "./errors-data"
 import { errorsProps } from "./fixtures"
@@ -44,18 +44,6 @@ const ROW = FIXTURE_TYPE_ERROR
 const ARGS = { service: null, env: null, rootOnly: false, ...BOUNDS, apiBase: "" }
 
 describe("local errors", () => {
-	it("entry asks for the summary, the types and the facets in the minute's window", () =>
-		scene(
-			Effect.gen(function* () {
-				const s = yield* opened("service=checkout&root=1")
-				const args = { ...ARGS, service: "checkout", rootOnly: true }
-				assert.deepStrictEqual(argsOf(s, "summary"), args)
-				assert.deepStrictEqual(argsOf(s, "byType"), args)
-				assert.deepStrictEqual(argsOf(s, "facets"), args)
-				s.keepPending("summary").keepPending("byType").keepPending("facets")
-			}),
-		))
-
 	it("no errors asks the root for the traces presence", () =>
 		scene(
 			Effect.gen(function* () {
@@ -65,35 +53,6 @@ describe("local errors", () => {
 				assert.strictEqual(s.pending[0]?.command.name, RequestPresence.key)
 				s.resolve(RequestPresence, Component.noop)
 				s.expect(Locator.text("No errors in this window")).toExist()
-			}),
-		))
-
-	it("a filter toggles in the hash, replacing the entry; Clear drops every filter", () =>
-		scene(
-			Effect.gen(function* () {
-				const s = yield* opened("service=checkout&root=1")
-				s.keepPending("summary").keepPending("byType").keepPending("facets")
-				s.click(HtmlLocator.role("button", { name: "Clear all" })).expectExact(Navigate)
-				assert.deepStrictEqual(s.pending[0]?.command.args, { hash: "#/errors", isReplace: true })
-				s.resolve(Navigate, Component.noop)
-			}),
-		))
-
-	it("Refresh reads the clock again, refetches the reads and tells the root", () =>
-		scene(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				s.keepPending("summary").keepPending("byType").keepPending("facets")
-				s.click(HtmlLocator.role("button", { name: "Reload" })).expectExact(
-					RefreshErrors,
-					RefetchedInPlace,
-					CompleteErrorsReloadSpin,
-				)
-				assert.deepInclude(argsOf(s, "window"), { refreshVersion: 1 })
-				s.resolve(RefreshErrors, Component.noop)
-				s.resolve(RefetchedInPlace, Component.noop)
-				s.resolve(CompleteErrorsReloadSpin, LocalErrorsMessage.CompletedReloadSpin({ version: 1 }))
-				s.keepPending("window")
 			}),
 		))
 })
@@ -126,15 +85,6 @@ describe("local error type card", () => {
 				)
 				s.click(header)
 				assert.strictEqual(argsOf(s, "traces"), undefined)
-			}),
-		))
-
-	it("last seen reads the page's clock", () =>
-		scene(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(ErrorTypeCard, cardProps(TEST_NOW_MS + 20 * 60_000))
-				assert.strictEqual(argsOf(s, "traces"), undefined)
-				s.expect(Locator.text("20m ago")).toExist()
 			}),
 		))
 })

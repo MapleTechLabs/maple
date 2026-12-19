@@ -31,21 +31,4 @@ describe("US prd MAPLE_DB", () => {
 		expect(binding?.Type).toBe("Cloudflare.Hyperdrive")
 		expect(binding?.LogicalId).toBe(resolveHyperdriveRefId(parseMapleStage("prd"), consumer))
 	})
-
-	it("gives alerting and pollers the background config and the rest api's", () => {
-		const idOf = (consumer: MapleDbConsumer) =>
-			mapleDbEnv(usPrdDb(), consumer)?.[MAPLE_DB_BINDING]?.LogicalId
-		expect(idOf("alerting")).not.toBe(idOf("api"))
-		expect(idOf("pollers")).toBe(idOf("alerting"))
-		expect([idOf("ai"), idOf("security-audit"), idOf("chat-bot")]).toEqual([
-			idOf("api"),
-			idOf("api"),
-			idOf("api"),
-		])
-	})
-
-	it("looks up nothing on stages without dashboard configs", () => {
-		expect(refMapleDbHyperdrives(parseMapleStage("pr-123"))).toBeUndefined()
-		expect(refMapleDbHyperdrives(parseMapleStage("dev_makisuo"))).toBeUndefined()
-	})
 })

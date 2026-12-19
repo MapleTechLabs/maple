@@ -1,7 +1,7 @@
 /** The container detail on fixture data, for its tests and lab entries: no API, no writes. */
 import { Effect, Layer, Stream } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
-import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ReadContainerSeries,
@@ -11,12 +11,7 @@ import {
 } from "../../../queries/infra"
 import { answerEffect } from "../containers-list/fixtures"
 import { fixtureInfraWindow, fixtureIngestKey } from "../hosts-list/fixtures"
-import {
-	CONTAINER_NAME,
-	type ContainerDetailAnswers,
-	type ContainerDetailSearch,
-	type ContainerMetric,
-} from "./fixture-data"
+import { type ContainerDetailAnswers, type ContainerMetric } from "./fixture-data"
 import { seriesOf } from "../kit/k8s-fixture-data"
 import { themeColorsStream } from "@maple/views/charts/theme-colors"
 
@@ -89,11 +84,3 @@ const detailData = (answers: ContainerDetailAnswers) =>
 /** The reads with the real app requests, for the shell lab's island. */
 export const containerDetailIslandLayers = (answers: ContainerDetailAnswers) =>
 	[detailData(answers), ...appRequestsLayer] as const
-
-/** The page's props for the fixture container on `search`, in UTC, on a desktop viewport. */
-export const containerDetailFixtureProps = (orgId: string, search: ContainerDetailSearch) => ({
-	containerName: CONTAINER_NAME,
-	search,
-	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),
-	media: DESKTOP_MEDIA,
-})

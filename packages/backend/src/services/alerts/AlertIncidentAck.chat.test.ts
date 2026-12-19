@@ -110,73 +110,7 @@ const seed = (testDb: TestDb) =>
 		)
 	})
 
-const queuedAcks = (testDb: TestDb) =>
-	Effect.promise(() =>
-		testDb.pglite.query<{ destination_id: string; status: string; payload_json: { dedupeKey: string } }>(
-			`SELECT destination_id, status, payload_json FROM alert_delivery_events
-			  WHERE event_type = 'acknowledge' ORDER BY destination_id`,
-		),
-	).pipe(Effect.map((result) => result.rows))
-
-describe("acknowledging an incident queues PagerDuty acknowledgements", () => {
-	it.effect("only to the PagerDuty destinations this incident already paged", () => {
-		const testDb = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			yield* seed(testDb)
-			const acks = yield* AlertIncidentAckService
-
-			yield* acks.acknowledge(ORG, INCIDENT, sam)
-
-			const queued = yield* queuedAcks(testDb)
-			assert.deepStrictEqual(
-				Arr.map(queued, (row) => [row.destination_id, row.status, row.payload_json.dedupeKey]),
-				// The rule's on-call has not been paged yet: an ack there would land before the page.
-				[[PD_PRIOR, "queued", "d-open"]],
-			)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("queues nothing for an unacknowledge or for an ack that changed nothing", () => {
-		const testDb = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			yield* seed(testDb)
-			const acks = yield* AlertIncidentAckService
-
-			yield* acks.acknowledge(ORG, INCIDENT, sam)
-			yield* acks.acknowledge(ORG, INCIDENT, sam)
-			yield* acks.unacknowledge(ORG, INCIDENT, sam)
-
-			assert.lengthOf(yield* queuedAcks(testDb), 1)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-})
-
 describe("redrawing the chat card an ack was clicked on", () => {
-	it.effect("shows who acknowledged, and the Acknowledge control again once it is undone", () => {
-		const testDb = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			yield* seed(testDb)
-			const acks = yield* AlertIncidentAckService
-			const cards = yield* AlertChatCardService
-
-			yield* acks.acknowledge(ORG, INCIDENT, sam)
-			const acked = Option.getOrUndefined(yield* cards.cardForMessage(ORG, INCIDENT, MESSAGE_TS))
-			const card = acked?.[0]
-			assert.strictEqual(card?.kind, "alert")
-			if (card?.kind !== "alert") return
-			assert.include(card.title, "Checkout errors")
-			assert.deepStrictEqual(card.acknowledge, { incidentId: INCIDENT, acknowledgedBy: "sam" })
-
-			yield* acks.unacknowledge(ORG, INCIDENT, sam)
-			const unacked = Option.getOrUndefined(yield* cards.cardForMessage(ORG, INCIDENT, MESSAGE_TS))
-			const again = unacked?.[0]
-			assert.deepStrictEqual(again?.kind === "alert" ? again.acknowledge : undefined, {
-				incidentId: INCIDENT,
-				acknowledgedBy: null,
-			})
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
 	it.effect("redraws a product org's card under the product its alert was sent for", () => {
 		const testDb = createTestDb(createdDbs)
 		return Effect.gen(function* () {

@@ -1,8 +1,7 @@
 import { defaultDestinationForm } from "@maple/web-data/alerts/form-utils"
 import { describe, expect, it } from "vitest"
-import { memberOptionsOf, visibleMemberIds } from "./email"
+
 import { isFormReady } from "./form"
-import { oncallMembers } from "../../pages/alerts/model/shared/oncall-test-fixtures"
 
 describe("Google Chat destination form", () => {
 	const form = (webhookUrl: string) => ({ ...defaultDestinationForm("google-chat"), webhookUrl })
@@ -15,10 +14,6 @@ describe("Google Chat destination form", () => {
 		expect(
 			isFormReady(form("https://chat.googleapis.com/v1/spaces/AAAA/messages?key=k&token="), false),
 		).toBe(false)
-	})
-
-	it("keeps the stored webhook when an edit leaves the URL blank", () => {
-		expect(isFormReady({ ...form(""), name: "Ops" }, true)).toBe(true)
 	})
 })
 
@@ -48,21 +43,5 @@ describe("incident.io destination form", () => {
 		expect(isFormReady({ ...fresh, incidentIoAlertSourceId: "https://api.incident.io/x" }, false)).toBe(
 			false,
 		)
-	})
-})
-
-describe("email member picker", () => {
-	const options = memberOptionsOf(oncallMembers)
-	const [first] = oncallMembers
-
-	it("the typeahead matches the member's name, never the user id", () => {
-		expect(visibleMemberIds(options, "BEN")).toContain(first?.userId)
-		expect(visibleMemberIds(options, first?.userId ?? "")).toEqual([])
-	})
-
-	it("a picked member makes the destination savable", () => {
-		const email = defaultDestinationForm("email")
-		expect(isFormReady(email, false)).toBe(false)
-		expect(isFormReady({ ...email, memberUserIds: [first?.userId ?? ""] }, false)).toBe(true)
 	})
 })

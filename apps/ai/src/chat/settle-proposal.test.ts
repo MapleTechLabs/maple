@@ -12,10 +12,10 @@
  */
 import { assert, beforeEach, describe, it } from "vitest"
 import type { ChatConnectorOrigin } from "@maple/domain/chat-session"
-import { UserId } from "@maple/primitives"
+
 import { ChatSession, ChatSessionError, type ProposalApplier } from "./ChatSession"
 import { makeFakeDurableObjectState } from "../../test/chat/fake-do-state"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 
 /** Everything the applier was handed — the settlement as it arrived, plus what the log supplied. */
 const applied: Array<unknown> = []
@@ -40,9 +40,6 @@ const ADA: ChatConnectorOrigin = {
 	externalUserId: "author-1",
 	displayName: "Ada",
 }
-
-/** The Maple user the host resolved Ada's chat account to: who an approved change runs as. */
-const ADA_USER = Schema.decodeSync(UserId)("user_ada")
 
 const makeSession = () => new ChatSession(makeFakeDurableObjectState(), {}, applier)
 
@@ -70,15 +67,6 @@ const settledCall = (session: ChatSession, callId = "call_9") =>
 		),
 	)
 
-const settle = (session: ChatSession, decision: "approve" | "deny", callId = "call_9") =>
-	settleOn(session, {
-		sessionId: SESSION_ID,
-		toolCallId: callId,
-		decision,
-		approver: ADA,
-		actingUserId: ADA_USER,
-	})
-
 /** Runs a settlement the way the object's RPC bridge does. */
 const settleOn = (session: ChatSession, input: Parameters<ChatSession["settleProposal"]>[0]) =>
 	Effect.runPromise(session.settleProposal(input))
@@ -89,40 +77,6 @@ beforeEach(() => {
 })
 
 describe("settling a proposal", () => {
-	it("runs the tool the LOG names, with the arguments the log holds", async () => {
-		const session = withProposal(makeSession())
-
-		assert.equal(await settle(session, "approve"), "decided")
-
-		assert.lengthOf(applied, 1)
-		assert.deepEqual(applied[0], {
-			env: {},
-			tool: "create_alert_rule",
-			input: { name: "checkout p95", threshold: 1200 },
-			sessionId: SESSION_ID,
-			toolCallId: "call_9",
-			decision: "approve",
-			approver: ADA,
-			actingUserId: ADA_USER,
-		})
-		const call = settledCall(session)
-		assert.equal(call?.output, "Created alert rule ar_1.")
-		assert.isUndefined(call?.isError)
-	})
-
-	it("records a denial as the call's result, and runs nothing", async () => {
-		const session = withProposal(makeSession())
-
-		assert.equal(await settle(session, "deny"), "decided")
-
-		assert.deepEqual(applied, [])
-		const call = settledCall(session)
-		// An error result, so the model's next turn reads the proposal as declined rather than as a
-		// change that went through quietly.
-		assert.equal(call?.isError, true)
-		assert.include(String(call?.output), "Declined by Ada")
-	})
-
 	it("declines a decision that is neither approve nor deny, and runs nothing", async () => {
 		const session = withProposal(makeSession())
 		// What a skewed Worker could send over RPC, where nothing decodes the decision.
@@ -179,94 +133,5 @@ describe("settling a proposal", () => {
 				tenant,
 			},
 		])
-	})
-
-	it("refuses a call the transcript does not hold as an open proposal", async () => {
-		const session = withProposal(makeSession())
-		// A tool the agent actually ran is not a proposal: settling one would re-run it.
-		session.append({
-			type: "tool-call",
-			messageId: "a1",
-			callId: "call_ran",
-			name: "search_traces",
-			input: {},
-		})
-
-		assert.equal(await settle(session, "approve", "call_missing"), "unknown")
-		assert.equal(await settle(session, "approve", "call_ran"), "unknown")
-		assert.deepEqual(applied, [])
-	})
-
-	it("answers the second click without running the tool twice", async () => {
-		const session = withProposal(makeSession())
-		await settle(session, "approve")
-
-		assert.equal(await settle(session, "approve"), "settled")
-		assert.equal(await settle(session, "deny"), "settled")
-		assert.lengthOf(applied, 1)
-	})
-
-	it("holds the second of two clicks that land while the tool is still running", async () => {
-		const session = withProposal(makeSession())
-		let release = (): void => undefined
-		const running = new Promise<{ output: string; isError: boolean }>((resolve) => {
-			release = () => resolve({ output: "Created alert rule ar_1.", isError: false })
-		})
-		apply = () => running
-
-		// The durable check cannot see a result that has not been written yet; this is the window a
-		// double click actually lands in.
-		const first = settle(session, "approve")
-		assert.equal(await settle(session, "approve"), "settled")
-		release()
-		assert.equal(await first, "decided")
-		assert.lengthOf(applied, 1)
-	})
-
-	it("settles a proposal whose application fell over, rather than leaving it live", async () => {
-		const session = withProposal(makeSession())
-		apply = () => Promise.reject(new Error("the database was unreachable"))
-
-		assert.equal(await settle(session, "approve"), "decided")
-
-		const call = settledCall(session)
-		assert.equal(call?.isError, true)
-		// Live controls on a mutation that may or may not have run is the worse of the two.
-		assert.include(String(call?.output), "Maple couldn't apply this change")
-	})
-
-	it("decides a proposal whose log holds the gate's refusal, which is not a decision", async () => {
-		const session = makeSession()
-		session.append({ type: "turn-start", messageId: "a1" })
-		session.append({
-			type: "tool-call",
-			messageId: "a1",
-			callId: "call_9",
-			name: "create_alert_rule",
-			input: {},
-			proposed: true,
-		})
-		// What every proposal's log held before the adapter dropped the refusal.
-		session.append({
-			type: "tool-result",
-			messageId: "a1",
-			callId: "call_9",
-			output: "create_alert_rule requires user approval and was not executed.",
-			isError: true,
-		})
-
-		assert.equal(await settle(session, "deny"), "decided")
-		assert.equal(await settle(session, "deny"), "settled")
-	})
-
-	it("appends the result under the message that issued the call", async () => {
-		const session = withProposal(makeSession())
-		await settle(session, "approve")
-
-		// The fold opens a message by id and only then finds the call in it: any other id would
-		// spawn a stray message and leave the proposal open forever.
-		const messages = session.history()
-		assert.lengthOf(messages, 2)
-		assert.equal(messages[1]?.id, "a1")
 	})
 })

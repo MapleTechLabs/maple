@@ -7,26 +7,27 @@ import {
 } from "../sanitizers"
 
 describe("validateCssColor", () => {
-	it.each([
-		"#fff",
-		"#ffffff",
-		"rgb(0, 0, 0)",
-		"hsl(0 0% 0%)",
-		"oklch(0.696 0.17 162.48)",
-		"oklab(0.7 0.1 -0.05)",
-		"var(--color-primary)",
-		"transparent",
-		"currentColor",
-	])("accepts %s", (value) => {
-		expect(validateCssColor(value)).toBe(value)
+	it("accepts supported CSS colors", () => {
+		for (const value of [
+			"#fff",
+			"#ffffff",
+			"rgb(0, 0, 0)",
+			"hsl(0 0% 0%)",
+			"oklch(0.696 0.17 162.48)",
+			"oklab(0.7 0.1 -0.05)",
+			"var(--color-primary)",
+			"transparent",
+			"currentColor",
+		]) {
+			expect(validateCssColor(value), value).toBe(value)
+		}
 	})
 
-	it.each(["red; background:url(http://x)", "</style>", "<script>alert(1)</script>", ";"])(
-		"rejects %s",
-		(value) => {
-			expect(validateCssColor(value)).toBeNull()
-		},
-	)
+	it("rejects unsafe CSS values", () => {
+		for (const value of ["red; background:url(http://x)", "</style>", "<script>alert(1)</script>", ";"]) {
+			expect(validateCssColor(value), value).toBeNull()
+		}
+	})
 
 	it("rejects empty / null", () => {
 		expect(validateCssColor("")).toBeNull()
@@ -36,26 +37,30 @@ describe("validateCssColor", () => {
 })
 
 describe("validateUrlScheme", () => {
-	it.each([
-		"https://example.com",
-		"http://example.com/x",
-		"mailto:hi@example.com",
-		"/relative/path",
-		"/page?x=1",
-	])("accepts %s", (value) => {
-		expect(validateUrlScheme(value)).toBe(value)
+	it("accepts supported URL schemes and paths", () => {
+		for (const value of [
+			"https://example.com",
+			"http://example.com/x",
+			"mailto:hi@example.com",
+			"/relative/path",
+			"/page?x=1",
+		]) {
+			expect(validateUrlScheme(value), value).toBe(value)
+		}
 	})
 
-	it.each([
-		"javascript:alert(1)",
-		"JAVASCRIPT:alert(1)",
-		"data:text/html,<script>",
-		"vbscript:msgbox(1)",
-		"//attacker.com/",
-		"file:///etc/passwd",
-		"",
-	])("rejects %s", (value) => {
-		expect(validateUrlScheme(value)).toBeNull()
+	it("rejects unsafe URL schemes", () => {
+		for (const value of [
+			"javascript:alert(1)",
+			"JAVASCRIPT:alert(1)",
+			"data:text/html,<script>",
+			"vbscript:msgbox(1)",
+			"//attacker.com/",
+			"file:///etc/passwd",
+			"",
+		]) {
+			expect(validateUrlScheme(value), value).toBeNull()
+		}
 	})
 })
 
@@ -75,28 +80,38 @@ describe("escapeJsonInHtml", () => {
 })
 
 describe("validateInternalRedirect", () => {
-	it.each(["/", "/dashboard", "/path?x=1", "/a/b#c"])("accepts %s", (value) => {
-		expect(validateInternalRedirect(value)).toBe(value)
+	it("accepts internal destinations", () => {
+		for (const value of ["/", "/dashboard", "/path?x=1", "/a/b#c"]) {
+			expect(validateInternalRedirect(value), value).toBe(value)
+		}
 	})
 
-	it.each(["//attacker.com", "https://attacker.com", "javascript:alert(1)", "dashboard", "", "/\\bad"])(
-		"rejects %s",
-		(value) => {
-			expect(validateInternalRedirect(value)).toBeNull()
-		},
-	)
+	it("rejects external destinations", () => {
+		for (const value of [
+			"//attacker.com",
+			"https://attacker.com",
+			"javascript:alert(1)",
+			"dashboard",
+			"",
+			"/\\bad",
+		]) {
+			expect(validateInternalRedirect(value), value).toBeNull()
+		}
+	})
 
-	it.each([
-		"/\tevil.com",
-		"/%09/evil.com",
-		"/\n/evil.com",
-		"/%0a/evil.com",
-		"/%5cevil.com",
-		"/%2F/evil.com",
-		"/a\\b",
-		"/x%00y",
-	])("rejects control characters and backslashes in %j", (value) => {
-		expect(validateInternalRedirect(value)).toBeNull()
+	it("rejects ambiguous redirects", () => {
+		for (const value of [
+			"/\tevil.com",
+			"/%09/evil.com",
+			"/\n/evil.com",
+			"/%0a/evil.com",
+			"/%5cevil.com",
+			"/%2F/evil.com",
+			"/a\\b",
+			"/x%00y",
+		]) {
+			expect(validateInternalRedirect(value), value).toBeNull()
+		}
 	})
 
 	it("keeps ordinary percent-encoded paths", () => {

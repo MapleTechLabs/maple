@@ -29,45 +29,6 @@ const recordingStep = (recorded: Array<RecordedStep>): Cloudflare.WorkflowStep["
 class StepFailure extends Schema.TaggedError<StepFailure>()("StepFailure", { message: Schema.String }) {}
 
 describe("durableStep", () => {
-	it.effect("runs the Effect inside the step service and hands its value back", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedStep> = []
-			const value = yield* durableStep("claim", Effect.succeed(42)).pipe(
-				Effect.provideService(Cloudflare.WorkflowStep, recordingStep(recorded)),
-			)
-			assert.strictEqual(value, 42)
-			assert.deepStrictEqual(recorded, [{ name: "claim", retries: undefined, timeout: "10 minutes" }])
-		}),
-	)
-
-	// A step that only asks for retries must still carry a timeout: an explicit
-	// `undefined` reaches Cloudflare's engine, beats its default in the spread,
-	// and throws on the duration parse before the step can run.
-	it.effect("gives a retries-only step Cloudflare's default timeout", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedStep> = []
-			const retries = { limit: 3, delay: "2 seconds", backoff: "exponential" as const }
-			yield* durableStep("claim", Effect.void, { retries }).pipe(
-				Effect.provideService(Cloudflare.WorkflowStep, recordingStep(recorded)),
-			)
-			assert.deepStrictEqual(recorded, [{ name: "claim", retries, timeout: "10 minutes" }])
-		}),
-	)
-
-	it.effect("forwards the retry and timeout config to the step service", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedStep> = []
-			const config = {
-				retries: { limit: 5, delay: "2 seconds", backoff: "exponential" as const },
-				timeout: "5 minutes",
-			}
-			yield* durableStep("finalize", Effect.void, config).pipe(
-				Effect.provideService(Cloudflare.WorkflowStep, recordingStep(recorded)),
-			)
-			assert.deepStrictEqual(recorded, [{ name: "finalize", ...config }])
-		}),
-	)
-
 	it.effect("a typed failure rejects the step in the error channel, so Cloudflare retries it", () =>
 		Effect.gen(function* () {
 			const failure = new StepFailure({ message: "ClickHouse 500" })

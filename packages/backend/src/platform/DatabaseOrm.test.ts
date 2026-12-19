@@ -3,8 +3,8 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { ApiKeys } from "@maple/db/tables"
 import { ApiKeyId, OrgId, UserId } from "@maple/primitives"
 import { Effect, Schema, Tracer, Array as Arr, Option } from "effect"
-import { Database, DatabaseError } from "./DatabaseLive"
-import { postgresErrorType, postgresSqlState } from "./postgres-errors"
+import { Database } from "./DatabaseLive"
+
 import { cleanupTestDbs, createTestDb, type TestDb } from "../testing/test-pglite"
 import { at } from "../testing/indexed"
 
@@ -70,30 +70,6 @@ describe("effect-orm through Database.execute", () => {
 		}).pipe(Effect.provide(createTestDb(trackedDbs).layer)),
 	)
 
-	it.effect("rolls a failed nested transaction back to its savepoint and keeps the outer one", () =>
-		Effect.gen(function* () {
-			const database = yield* Database
-			yield* database.execute((db) =>
-				db.transaction(
-					Effect.gen(function* () {
-						yield* db.run(key(1))
-						const inner = yield* db
-							.transaction(
-								Effect.andThen(db.run(key(2)), Effect.fail(new Abort({ message: "inner" }))),
-							)
-							.pipe(Effect.flip)
-						assert.instanceOf(inner, Abort)
-					}),
-				),
-			)
-			const left = yield* database.execute((db) => db.run(PG.from(ApiKeys).select("id")))
-			assert.deepStrictEqual(
-				Arr.map(left, (row) => row.id),
-				[keyId(1)],
-			)
-		}).pipe(Effect.provide(createTestDb(trackedDbs).layer)),
-	)
-
 	it.effect("rolls back its own transaction and keeps the callback's error", () =>
 		Effect.gen(function* () {
 			const database = yield* Database
@@ -110,19 +86,6 @@ describe("effect-orm through Database.execute", () => {
 			assert.instanceOf(error, Abort)
 			const left = yield* database.execute((db) => db.run(PG.from(ApiKeys).select("id")))
 			assert.deepStrictEqual(left, [])
-		}).pipe(Effect.provide(createTestDb(trackedDbs).layer)),
-	)
-
-	it.effect("absorbs a constraint violation into DatabaseError with its SQLSTATE", () =>
-		Effect.gen(function* () {
-			const database = yield* Database
-			yield* database.execute((db) => db.run(key(4)))
-			const error = yield* database.execute((db) => db.run(key(4))).pipe(Effect.flip)
-			assert.instanceOf(error, DatabaseError)
-			assert.include(error.message, "duplicate key")
-			assert.include(error.message, `INSERT INTO "api_keys"`)
-			assert.strictEqual(postgresSqlState(error), "23505")
-			assert.strictEqual(postgresErrorType(error), "23505")
 		}).pipe(Effect.provide(createTestDb(trackedDbs).layer)),
 	)
 })

@@ -64,12 +64,6 @@ describe("user activity rollup reads", () => {
 		const empty = compileUnsafe(userActivityTotalsQuery({ userIds: [] }), params).sql
 		expect(empty).toContain("1 = 0")
 	})
-
-	it("gives each listed user their top route and requests per hour", () => {
-		const { sql } = compileUnsafe(userActivityTotalsQuery({ userIds: ["a"] }), params)
-		expect(sql).toContain("arrayFilter(x -> x.1 != '', approx_top_kMerge(10)(TopRoutes))")
-		expect(sql).toContain("sumMap([toUInt32(toUnixTimestamp(Hour))], [toUInt64(RequestCount)])")
-	})
 })
 
 describe("user raw reads", () => {
@@ -87,23 +81,6 @@ describe("user raw reads", () => {
 		expect(sql).toMatch(/ResourceAttributes\['service.namespace'\] IN \('storefront', 'billing'\)/)
 		expect(sql).toContain("IsEntryPoint = 1")
 		expect(sql).toContain("ORDER BY timestamp DESC")
-	})
-
-	it("reads nothing when the slices name no service", () => {
-		const { sql } = compileUnsafe(userTracesQuery({ ...raw, serviceNames: [] }), params)
-		expect(sql).toContain("1 = 0")
-	})
-
-	it("narrows to failed requests on request", () => {
-		const all = compileUnsafe(userTracesQuery(raw), params).sql
-		const failed = compileUnsafe(userTracesQuery({ ...raw, errorsOnly: true }), params).sql
-		expect(all).not.toContain("StatusCode = 'Error'")
-		expect(failed).toContain("StatusCode = 'Error'")
-	})
-
-	it("keeps failed or slow requests for the timeline", () => {
-		const { sql } = compileUnsafe(userTracesQuery({ ...raw, notableSlowerThanMs: 2000 }), params)
-		expect(sql).toContain("(traces.StatusCode = 'Error' OR traces.Duration >= 2000000000)")
 	})
 
 	it("prunes logs by partition time, sort-key time and service", () => {

@@ -39,64 +39,79 @@ describe("regexProblem", () => {
 		expect(regexProblem("[\\]^]*x")).toBeNull()
 	})
 
-	it.each([
-		["foo(?=bar)", "lookaround is not supported"],
-		["(?<!x)y", "lookaround is not supported"],
-		["(a)\\1", "backreferences are not supported"],
-		["a++", "possessive quantifiers are not supported"],
-		["(?P<x>a)", "use (?<name>...) for named groups"],
-		["a(?i)b", "inline flags are only supported as a leading (?i)"],
-		["(?s)a.b", "only the (?i) inline flag is supported"],
-		["a*", "pattern matches empty text"],
-		["(a+)+$", "a repeated group may not contain a repetition or alternation"],
-		["(a|aa)+$", "a repeated group may not contain a repetition or alternation"],
-		["((a+))+$", "a repeated group may not contain a repetition or alternation"],
-		["((a)+)+$", "a repeated group may not contain a repetition or alternation"],
-		["(?:(a+))+$", "a repeated group may not contain a repetition or alternation"],
-		["(a{1,2})+$", "a repeated group may not contain a repetition or alternation"],
-		["(a?){2,}$", "a repeated group may not contain a repetition or alternation"],
-		["[a&&b]", "character class set operations are not supported"],
-		["[^]x", "use an explicit class or escape instead"],
-		["x{1000}", "counted repetitions are limited to 999"],
-		["(", "pattern is not a valid regular expression"],
-		["", "pattern is empty"],
-		["[^ ]+\\B{0,64}b", "\\b, \\B, ^ and $ cannot be repeated"],
-		["^+a", "\\b, \\B, ^ and $ cannot be repeated"],
-		["\\p{L", "pattern is not a valid regular expression"],
-		["(\\u{41)+", "pattern is not a valid regular expression"],
-		["[\\W_]", "inside [...], use explicit characters instead of \\D, \\W, \\S, \\b, \\B or a nested ["],
-		["[[a]]", "inside [...], use explicit characters instead of \\D, \\W, \\S, \\b, \\B or a nested ["],
-	])("rejects %s", (pattern, problem) => {
-		expect(regexProblem(pattern)).toBe(problem)
+	it("rejects unsupported regular expressions", () => {
+		for (const [pattern, problem] of [
+			["foo(?=bar)", "lookaround is not supported"],
+			["(?<!x)y", "lookaround is not supported"],
+			["(a)\\1", "backreferences are not supported"],
+			["a++", "possessive quantifiers are not supported"],
+			["(?P<x>a)", "use (?<name>...) for named groups"],
+			["a(?i)b", "inline flags are only supported as a leading (?i)"],
+			["(?s)a.b", "only the (?i) inline flag is supported"],
+			["a*", "pattern matches empty text"],
+			["(a+)+$", "a repeated group may not contain a repetition or alternation"],
+			["(a|aa)+$", "a repeated group may not contain a repetition or alternation"],
+			["((a+))+$", "a repeated group may not contain a repetition or alternation"],
+			["((a)+)+$", "a repeated group may not contain a repetition or alternation"],
+			["(?:(a+))+$", "a repeated group may not contain a repetition or alternation"],
+			["(a{1,2})+$", "a repeated group may not contain a repetition or alternation"],
+			["(a?){2,}$", "a repeated group may not contain a repetition or alternation"],
+			["[a&&b]", "character class set operations are not supported"],
+			["[^]x", "use an explicit class or escape instead"],
+			["x{1000}", "counted repetitions are limited to 999"],
+			["(", "pattern is not a valid regular expression"],
+			["", "pattern is empty"],
+			["[^ ]+\\B{0,64}b", "\\b, \\B, ^ and $ cannot be repeated"],
+			["^+a", "\\b, \\B, ^ and $ cannot be repeated"],
+			["\\p{L", "pattern is not a valid regular expression"],
+			["(\\u{41)+", "pattern is not a valid regular expression"],
+			[
+				"[\\W_]",
+				"inside [...], use explicit characters instead of \\D, \\W, \\S, \\b, \\B or a nested [",
+			],
+			[
+				"[[a]]",
+				"inside [...], use explicit characters instead of \\D, \\W, \\S, \\b, \\B or a nested [",
+			],
+		] as const) {
+			expect(regexProblem(pattern), pattern).toBe(problem)
+		}
 	})
 
 	const SLOW =
 		"two repetitions that can match the same text need a character neither matches between them (a*a*b is too slow to match)"
 
-	it.each([
-		"a*a*b",
-		"a+a+b",
-		".*.*=",
-		"x.*y.*z",
-		"\\w*\\w*!",
-		"(?:a*)a*b",
-		"(?i)A*a*b",
-		"[0-9]{0,99}[0-9]{0,99}x",
-		"(?i)\\p{L}*\\x41*\\p{Lu}{3,}$",
-	])("rejects %s, which backtracks for minutes in the preview's engine", (pattern) => {
-		expect(regexProblem(pattern)).toBe(SLOW)
+	it("rejects patterns with excessive backtracking", () => {
+		for (const pattern of [
+			"a*a*b",
+			"a+a+b",
+			".*.*=",
+			"x.*y.*z",
+			"\\w*\\w*!",
+			"(?:a*)a*b",
+			"(?i)A*a*b",
+			"[0-9]{0,99}[0-9]{0,99}x",
+			"(?i)\\p{L}*\\x41*\\p{Lu}{3,}$",
+		]) {
+			expect(regexProblem(pattern), pattern).toBe(SLOW)
+		}
 	})
 
 	const TOO_LARGE =
 		"pattern is too large for the gateway to compile; repeat \\w, \\d or \\p{...} less, or use an ASCII class like [A-Za-z0-9_]"
 
 	// The gateway's regex crate caps a compiled pattern at 1 MiB; Unicode classes are large.
-	it.each(["\\w{32}", "a*\\p{Lu}{0,64}!", "\\w{12}\\w{12}", "(?:\\w{5}){5}", "(?:\\w{12}|\\w{12})"])(
-		"rejects %s, which the gateway could not compile",
-		(pattern) => {
-			expect(regexProblem(pattern)).toBe(TOO_LARGE)
-		},
-	)
+	it("rejects patterns too large for the gateway", () => {
+		for (const pattern of [
+			"\\w{32}",
+			"a*\\p{Lu}{0,64}!",
+			"\\w{12}\\w{12}",
+			"(?:\\w{5}){5}",
+			"(?:\\w{12}|\\w{12})",
+		]) {
+			expect(regexProblem(pattern), pattern).toBe(TOO_LARGE)
+		}
+	})
 
 	it("accepts long ASCII repeats and short Unicode ones", () => {
 		expect(regexProblem("[A-Za-z0-9_]{32}")).toBeNull()
@@ -104,16 +119,18 @@ describe("regexProblem", () => {
 		expect(regexProblem("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}")).toBeNull()
 	})
 
-	it.each([
-		"[a-z]+@[a-z]+\\.[a-z]{2,6}",
-		"\\w+\\s+\\w+",
-		"\\d{1,3}\\.\\d{1,3}",
-		"password=.*",
-		"\\d+-\\d+",
-		"[^@]+@",
-		"\\d{1,3}\\d{1,3}",
-	])("accepts %s, whose repetitions are separated or short", (pattern) => {
-		expect(regexProblem(pattern)).toBeNull()
+	it("accepts patterns with separated repetitions", () => {
+		for (const pattern of [
+			"[a-z]+@[a-z]+\\.[a-z]{2,6}",
+			"\\w+\\s+\\w+",
+			"\\d{1,3}\\.\\d{1,3}",
+			"password=.*",
+			"\\d+-\\d+",
+			"[^@]+@",
+			"\\d{1,3}\\d{1,3}",
+		]) {
+			expect(regexProblem(pattern), pattern).toBeNull()
+		}
 	})
 })
 

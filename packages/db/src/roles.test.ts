@@ -68,20 +68,28 @@ const ddl = [
 ]
 
 describe("runtime database roles", () => {
-	it.each(reads)("read-only login can run %s", async (statement) => {
-		expect(await runAs(loginFor.read, statement)).toBe("ok")
+	it("allows reads under the read-only login", async () => {
+		for (const statement of reads) {
+			expect(await runAs(loginFor.read, statement), statement).toBe("ok")
+		}
 	})
 
-	it.each(writes)("read-only login is refused %s", async (statement) => {
-		expect(await runAs(loginFor.read, statement)).toBe("denied")
+	it("denies writes under the read-only login", async () => {
+		for (const statement of writes) {
+			expect(await runAs(loginFor.read, statement), statement).toBe("denied")
+		}
 	})
 
-	it.each([...reads, ...writes])("read-write login can run %s", async (statement) => {
-		expect(await runAs(loginFor.readWrite, statement)).toBe("ok")
+	it("allows reads and writes under the read-write login", async () => {
+		for (const statement of [...reads, ...writes]) {
+			expect(await runAs(loginFor.readWrite, statement), statement).toBe("ok")
+		}
 	})
 
-	it.each(ddl)("read-write login is refused %s", async (statement) => {
-		expect(await runAs(loginFor.readWrite, statement)).toBe("denied")
+	it("denies DDL under the read-write login", async () => {
+		for (const statement of ddl) {
+			expect(await runAs(loginFor.readWrite, statement), statement).toBe("denied")
+		}
 	})
 
 	it("covers a table a later migration creates, with no extra grant", async () => {
@@ -90,8 +98,10 @@ describe("runtime database roles", () => {
 		expect(await runAs(loginFor.read, "SELECT * FROM later_migration")).toBe("ok")
 	})
 
-	it.each(ddl.slice(0, 3))("the previous postgres-inheriting login could run %s", async (statement) => {
-		expect(await runAs("login_owner", statement)).toBe("ok")
+	it("allows owner operations under the former login", async () => {
+		for (const statement of ddl.slice(0, 3)) {
+			expect(await runAs("login_owner", statement), statement).toBe("ok")
+		}
 	})
 })
 
@@ -192,12 +202,16 @@ describe("ingest gateway role", () => {
 		expect(Arr.map(result.rows, (row) => row.grant)).toEqual(expected)
 	})
 
-	it.each(gatewayStatements)("a login granted the role can run %s", async (statement) => {
-		expect(await runAs("login_ingest", statement)).toBe("ok")
+	it("allows all gateway statements", async () => {
+		for (const statement of gatewayStatements) {
+			expect(await runAs("login_ingest", statement), statement).toBe("ok")
+		}
 	})
 
-	it.each(outsideTheGateway)("a login granted the role is refused %s", async (statement) => {
-		expect(await runAs("login_ingest", statement)).toBe("denied")
+	it("denies statements outside the gateway grants", async () => {
+		for (const statement of outsideTheGateway) {
+			expect(await runAs("login_ingest", statement), statement).toBe("denied")
+		}
 	})
 
 	it("finds the login's role when the connection username carries a branch suffix", async () => {

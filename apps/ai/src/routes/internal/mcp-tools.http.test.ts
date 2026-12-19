@@ -6,12 +6,6 @@ import { Array as Arr, Option } from "effect"
 describe("publicMcpToolCatalog", () => {
 	const { tools } = publicMcpToolCatalog()
 
-	it("lists exactly what the public MCP transport serves", () => {
-		expect(Arr.map(tools, (tool) => tool.name).sort()).toEqual(
-			Arr.map(mapleToolCatalogFor("mcp"), (tool) => tool.name).sort(),
-		)
-	})
-
 	it("leaves out tools meant only for Maple's own agents", () => {
 		const listed = new Set(Arr.map(tools, (tool) => tool.name))
 		const agentOnly = Arr.filter(

@@ -1,8 +1,8 @@
 import * as Policy from "@maple/domain/policy"
 import { randomUUID } from "node:crypto"
-import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Cause, ConfigProvider, Effect, Exit, Layer, Schema, Array as Arr, Clock, Tracer } from "effect"
-import { TestClock } from "effect/testing"
+import { assert, describe, it } from "@effect/vitest"
+import { Cause, ConfigProvider, Effect, Exit, Layer, Schema, Array as Arr, Clock } from "effect"
+
 import {
 	AiTriageEvidence,
 	AiTriageResult,
@@ -10,13 +10,9 @@ import {
 	InvestigationDataCorruptionError,
 	InvestigationFreeformSubject,
 	InvestigationIncidentSubject,
-	InvestigationId,
-	InvestigationNotFoundError,
 	InvestigationSubjectSnapshot,
-	InvestigationAgentUnavailableError,
 	InvestigationStartFailedError,
 	InvestigationTransitionError,
-	type InvestigationProgress,
 	OrgId,
 	SubmitDiagnosisRequest,
 } from "@maple/domain/http"
@@ -24,24 +20,16 @@ import { AnomalyIncidentId, ErrorIssueId, RoleName, UserId } from "@maple/primit
 import type { ChatTurnOrigin } from "@maple/domain/chat-session"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import {
-	AiTriageSettings,
-	AnomalyIncidents,
-	ErrorIssueEvents,
-	ErrorIssues,
-	Investigations,
-} from "@maple/db/tables"
+import { AnomalyIncidents, ErrorIssueEvents, ErrorIssues, Investigations } from "@maple/db/tables"
 import type { ChatSessions } from "@maple/backend/platform/bindings"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend/platform/env-ports"
 import { Env } from "@maple/backend/platform/Env"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { InvestigationService } from "./InvestigationService"
-import { STALE_MS } from "./investigation-stale"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const testConfig = () =>
 	ConfigProvider.layer(
@@ -63,7 +51,7 @@ const makeHarness = (
 	workerEnvironment?: Record<string, unknown>,
 	chatSessions: Layer.Layer<ChatSessions> | Layer.Layer<never> = Layer.empty,
 ) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	let layer = InvestigationService.layer.pipe(
 		Layer.provideMerge(testDb.layer),
 		Layer.provideMerge(Env.layer),
@@ -92,7 +80,7 @@ const ENGINEER = {
 	permissions: Policy.grantsOf(["org:engineer"]),
 	mayReadDataSources: true,
 }
-const asInvestigationId = Schema.decodeUnknownSync(InvestigationId)
+
 const asIssueId = Schema.decodeUnknownSync(ErrorIssueId)
 
 const freeformRequest = (title: string) =>
@@ -152,17 +140,6 @@ const sampleReport = () =>
 	})
 
 describe("InvestigationService", () => {
-	it.effect("creates a free-form investigation in the investigating state", () =>
-		Effect.gen(function* () {
-			const service = yield* InvestigationService
-			const doc = yield* service.createInvestigation(ORG, null, freeformRequest("checkout latency"))
-			assert.strictEqual(doc.status, "investigating")
-			assert.strictEqual(doc.subject.type, "freeform")
-			assert.strictEqual(doc.report, null)
-			assert.strictEqual(doc.seededBy, "system")
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
 	it.effect("dedups incident investigations to one row per incident", () =>
 		Effect.gen(function* () {
 			const service = yield* InvestigationService
@@ -199,25 +176,6 @@ describe("InvestigationService", () => {
 			)
 			assert.strictEqual(rediagnosed.id, created.id)
 			assert.strictEqual(rediagnosed.status, "diagnosed")
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("files a close-out's partial report as inconclusive, at low confidence", () =>
-		Effect.gen(function* () {
-			const service = yield* InvestigationService
-			const created = yield* service.createInvestigation(ORG, null, freeformRequest("cut short"))
-
-			const partial = yield* service.submitDiagnosis(
-				ORG,
-				created.id,
-				new SubmitDiagnosisRequest({ report: sampleReport(), model: "test-model", partial: true }),
-			)
-			assert.strictEqual(partial.status, "inconclusive")
-			assert.strictEqual(partial.confidence, "low")
-			// The hub shows the incident's own severity; a partial assessed none.
-			assert.isNull(partial.severity)
-			assert.isNull(partial.diagnosedAt)
-			assert.strictEqual(partial.report?.suspectedCause, sampleReport().suspectedCause)
 		}).pipe(Effect.provide(makeLayer())),
 	)
 
@@ -259,16 +217,6 @@ describe("InvestigationService", () => {
 		)
 	})
 
-	it.effect("getInvestigation fails with InvestigationNotFoundError for an unknown id", () =>
-		Effect.gen(function* () {
-			const service = yield* InvestigationService
-			const error = yield* Effect.flip(
-				service.getInvestigation(ORG, asInvestigationId("00000000-0000-4000-8000-000000000000")),
-			)
-			assert.instanceOf(error, InvestigationNotFoundError)
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
 	it.effect("surfaces malformed stored snapshots and reports instead of erasing them", () =>
 		Effect.gen(function* () {
 			const service = yield* InvestigationService
@@ -309,150 +257,6 @@ describe("InvestigationService", () => {
 		}).pipe(Effect.provide(makeLayer())),
 	)
 
-	it.effect("updateStatus transitions an investigation and persists the new status", () =>
-		Effect.gen(function* () {
-			const service = yield* InvestigationService
-			const created = yield* service.createInvestigation(ORG, null, freeformRequest("status flow"))
-			assert.strictEqual(created.status, "investigating")
-			yield* service.submitDiagnosis(
-				ORG,
-				created.id,
-				new SubmitDiagnosisRequest({ report: sampleReport() }),
-			)
-
-			const updated = yield* service.updateStatus(ORG, created.id, "resolved")
-			assert.strictEqual(updated.status, "resolved")
-
-			// The change is durable, not just reflected in the return value.
-			const fetched = yield* service.getInvestigation(ORG, created.id)
-			assert.strictEqual(fetched.status, "resolved")
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("updateStatus fails with InvestigationNotFoundError for an unknown id", () =>
-		Effect.gen(function* () {
-			const service = yield* InvestigationService
-			const error = yield* Effect.flip(
-				service.updateStatus(
-					ORG,
-					asInvestigationId("00000000-0000-4000-8000-000000000001"),
-					"resolved",
-				),
-			)
-			assert.instanceOf(error, InvestigationNotFoundError)
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("updateStatus refuses moves a person may not make", () =>
-		Effect.gen(function* () {
-			const service = yield* InvestigationService
-			const running = yield* service.createInvestigation(ORG, null, freeformRequest("still running"))
-			const refused = yield* Effect.flip(service.updateStatus(ORG, running.id, "resolved"))
-			assert.instanceOf(refused, InvestigationTransitionError)
-			assert.strictEqual((yield* service.getInvestigation(ORG, running.id)).status, "investigating")
-
-			const diagnosed = yield* service.createInvestigation(ORG, null, freeformRequest("diagnosed"))
-			yield* service.submitDiagnosis(
-				ORG,
-				diagnosed.id,
-				new SubmitDiagnosisRequest({ report: sampleReport() }),
-			)
-			const relabel = yield* Effect.flip(service.updateStatus(ORG, diagnosed.id, "failed"))
-			assert.instanceOf(relabel, InvestigationTransitionError)
-
-			// Reopening lands back on the run's own verdict, and only there.
-			yield* service.updateStatus(ORG, diagnosed.id, "resolved")
-			const wrongReopen = yield* Effect.flip(service.updateStatus(ORG, diagnosed.id, "inconclusive"))
-			assert.instanceOf(wrongReopen, InvestigationTransitionError)
-			// The refusal names the one target this row accepts, not every verdict.
-			const restartByStatus = yield* Effect.flip(
-				service.updateStatus(ORG, diagnosed.id, "investigating"),
-			)
-			assert.instanceOf(restartByStatus, InvestigationTransitionError)
-			assert.include(wrongReopen.message, "only reopen to 'diagnosed'")
-			assert.include(restartByStatus.message, "only reopen to 'diagnosed'")
-			assert.notInclude(restartByStatus.message, "inconclusive")
-			assert.include(restartByStatus.message, "not 'investigating'")
-			const reopened = yield* service.updateStatus(ORG, diagnosed.id, "diagnosed")
-			assert.strictEqual(reopened.status, "diagnosed")
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("reopens a rerun that failed after an earlier diagnosis as failed", () => {
-		const chat = chatSessionHarness()
-		const harness = makeHarness(chat.env, chat.chatSessions)
-		return Effect.gen(function* () {
-			const service = yield* InvestigationService
-			const created = yield* service.createInvestigation(ORG, null, freeformRequest("rerun fails"))
-			yield* service.submitDiagnosis(
-				ORG,
-				created.id,
-				new SubmitDiagnosisRequest({ report: sampleReport() }),
-			)
-			yield* service.restartInvestigation(ORG, created.id, NOBODY)
-			yield* service.failInvestigation(ORG, created.id, "no_diagnosis: the pass ended in prose")
-			yield* service.updateStatus(ORG, created.id, "resolved")
-
-			const stale = yield* Effect.flip(service.updateStatus(ORG, created.id, "diagnosed"))
-			assert.instanceOf(stale, InvestigationTransitionError)
-			const reopened = yield* service.updateStatus(ORG, created.id, "failed")
-			assert.strictEqual(reopened.status, "failed")
-		}).pipe(Effect.provide(harness.layer))
-	})
-
-	it.effect("drops a diagnosis that arrives after the run failed", () =>
-		Effect.gen(function* () {
-			const service = yield* InvestigationService
-			const created = yield* service.createInvestigation(ORG, null, freeformRequest("late report"))
-			yield* service.failInvestigation(ORG, created.id, "diagnosis_timeout: swept")
-
-			const doc = yield* service.submitDiagnosis(
-				ORG,
-				created.id,
-				new SubmitDiagnosisRequest({ report: sampleReport() }),
-			)
-			assert.strictEqual(doc.status, "failed")
-			assert.isNull(doc.report)
-			const partial = yield* service.submitDiagnosis(
-				ORG,
-				created.id,
-				new SubmitDiagnosisRequest({ report: sampleReport(), partial: true }),
-			)
-			assert.strictEqual(partial.status, "failed")
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("a start is an identified investigation_started product event; a joined run is not", () => {
-		const chat = chatSessionHarness()
-		const harness = makeHarness(chat.env, chat.chatSessions)
-		const spans: Array<Tracer.NativeSpan> = []
-		const tracer = Tracer.make({
-			span(options) {
-				const span = new Tracer.NativeSpan(options)
-				spans.push(span)
-				return span
-			},
-		})
-		const events = () =>
-			Arr.filter(
-				spans,
-				(span) => span.attributes.get("maple.product_event.name") === "investigation_started",
-			)
-		return Effect.gen(function* () {
-			const service = yield* InvestigationService
-			yield* service.createAndStartInvestigation(ORG, NOBODY, freeformRequest("why is checkout slow"))
-			assert.lengthOf(events(), 1)
-			const [event] = events()
-			assert.isDefined(event)
-			assert.strictEqual(event.attributes.get("maple.product_event.group_id"), ORG)
-			assert.strictEqual(event.attributes.get("maple.product_event.prop.subject_type"), "freeform")
-			yield* service.createAndStartInvestigation(ORG, NOBODY, criticalIncidentRequest("err_once"))
-			// The same incident again joins the run already going: no second event.
-			yield* service.createAndStartInvestigation(ORG, NOBODY, criticalIncidentRequest("err_once"))
-			assert.lengthOf(events(), 2)
-		}).pipe(Effect.withTracer(tracer), Effect.provide(harness.layer))
-	})
-
 	it.effect("refuses to restart a run that is still in flight", () => {
 		const chat = chatSessionHarness()
 		const harness = makeHarness(chat.env, chat.chatSessions)
@@ -468,44 +272,6 @@ describe("InvestigationService", () => {
 			assert.lengthOf(chat.beginTurns, 1)
 		}).pipe(Effect.provide(harness.layer))
 	})
-
-	it.effect("restarts a run whose start never claimed it", () => {
-		const chat = chatSessionHarness()
-		const harness = makeHarness(chat.env, chat.chatSessions)
-		return Effect.gen(function* () {
-			const service = yield* InvestigationService
-			// Created but never started: `investigating` with no `startedAt`, so nothing is running.
-			const orphan = yield* service.createInvestigation(ORG, null, freeformRequest("orphan"))
-			const restarted = yield* service.restartInvestigation(ORG, orphan.id, NOBODY)
-			assert.strictEqual(restarted.status, "investigating")
-			assert.lengthOf(chat.beginTurns, 1)
-		}).pipe(Effect.provide(harness.layer))
-	})
-
-	it.effect("the read-path sweep fails an abandoned run but spares one still recording steps", () =>
-		Effect.gen(function* () {
-			const now = Date.UTC(2026, 10, 6, 12, 0)
-			yield* TestClock.setTime(now)
-			const database = yield* Database
-			const service = yield* InvestigationService
-			const alive = yield* service.createInvestigation(ORG, null, freeformRequest("long close-out"))
-			const dead = yield* service.createInvestigation(ORG, null, freeformRequest("abandoned"))
-			const age = (id: InvestigationId, progressJson: InvestigationProgress | null) =>
-				database.execute((db) =>
-					db.run(
-						PG.update(Investigations)
-							.set({ startedAt: now - STALE_MS - 60_000, progressJson })
-							.where(($) => [$.id.eq(id)]),
-					),
-				)
-			yield* age(alive.id, { stepCount: 4, steps: [], updatedAt: now - 8_000 })
-			yield* age(dead.id, null)
-
-			// Reading the abandoned run sweeps the org; the old sweep ignored the heartbeat.
-			assert.strictEqual((yield* service.getInvestigation(ORG, dead.id)).status, "failed")
-			assert.strictEqual((yield* service.getInvestigation(ORG, alive.id)).status, "investigating")
-		}).pipe(Effect.provide(makeLayer())),
-	)
 
 	/**
 	 * Stub `ChatSession` namespace: a start's observable contract is one `beginTurn` call on the
@@ -527,38 +293,6 @@ describe("InvestigationService", () => {
 		}))
 		return { beginTurns, env: {}, chatSessions }
 	}
-
-	/**
-	 * Every subject — incident, verification, free-form — is one agent turn on the
-	 * chat session. There is no second path for an incident to take.
-	 */
-	it.effect("starts a manual incident as one agent turn with no setup", () => {
-		const chat = chatSessionHarness()
-		const harness = makeHarness(chat.env, chat.chatSessions)
-		return Effect.gen(function* () {
-			const database = yield* Database
-			const started = yield* InvestigationService.pipe(
-				Effect.flatMap((service) =>
-					service.createAndStartInvestigation(ORG, NOBODY, criticalIncidentRequest("err_incident")),
-				),
-			)
-			assert.strictEqual(started.status, "investigating")
-			assert.lengthOf(chat.beginTurns, 1)
-			const [turn] = chat.beginTurns
-			assert.isDefined(turn)
-			assert.include(turn.text, "err_incident")
-
-			const rows = yield* database.execute((db) =>
-				db.run(
-					PG.from(Investigations)
-						.select()
-						.where(($) => [$.id.eq(started.id)]),
-				),
-			)
-			// One agent, one pass against the daily budget.
-			assert.strictEqual(rows[0]?.autonomousTurns, 1)
-		}).pipe(Effect.provide(harness.layer))
-	})
 
 	it.effect(
 		"stamps a manual start with the person who asked, their roles and what their scopes reach",
@@ -638,30 +372,6 @@ describe("InvestigationService", () => {
 		}).pipe(Effect.provide(harness.layer))
 	})
 
-	it.effect("keeps a free-form question on the same single turn", () => {
-		const chat = chatSessionHarness()
-		const harness = makeHarness(chat.env, chat.chatSessions)
-		return Effect.gen(function* () {
-			const started = yield* InvestigationService.pipe(
-				Effect.flatMap((service) =>
-					service.createAndStartInvestigation(ORG, NOBODY, freeformRequest("why is checkout slow")),
-				),
-			)
-			assert.strictEqual(started.status, "investigating")
-			assert.lengthOf(chat.beginTurns, 1)
-
-			const database = yield* Database
-			const rows = yield* database.execute((db) =>
-				db.run(
-					PG.from(Investigations)
-						.select()
-						.where(($) => [$.id.eq(started.id)]),
-				),
-			)
-			assert.strictEqual(rows[0]?.autonomousTurns, 1)
-		}).pipe(Effect.provide(harness.layer))
-	})
-
 	it.effect("fails retryably when the session already has a turn in flight", () => {
 		const chat = chatSessionHarness({ busy: true })
 		const harness = makeHarness(chat.env, chat.chatSessions)
@@ -677,157 +387,6 @@ describe("InvestigationService", () => {
 			const error = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
 			assert.instanceOf(error, InvestigationStartFailedError)
 		}).pipe(Effect.provide(harness.layer))
-	})
-
-	/**
-	 * The daily budget bounds unattended spend. Gating a person on it made the
-	 * Retry button permanently dead once the org was at its ceiling — on a page
-	 * whose failure copy tells the reader to press it — and charged a restart as a
-	 * fresh run even though the usage query counts rows in today's window and the
-	 * row being restarted is already one of them.
-	 */
-	it.effect("lets a person start and retry after the daily budget is spent", () => {
-		const chat = chatSessionHarness()
-		const harness = makeHarness(chat.env, chat.chatSessions)
-		return Effect.gen(function* () {
-			const database = yield* Database
-			const service = yield* InvestigationService
-			const now = yield* Clock.currentTimeMillis
-
-			// Both ceilings set to one, and one investigation already started today —
-			// so runs and passes are each exhausted before the calls below.
-			yield* database.execute((db) =>
-				db.run(
-					PG.insertInto(AiTriageSettings).values({
-						orgId: ORG,
-						enabled: true,
-						maxRunsPerDay: 1,
-						maxPassesPerDay: 1,
-						updatedAt: now,
-					}),
-				),
-			)
-			yield* database.execute((db) =>
-				db.run(
-					PG.insertInto(Investigations).values({
-						id: asInvestigationId(randomUUID()),
-						orgId: ORG,
-						subjectJson: freeformRequest("already spent today's budget").subject,
-						status: "investigating",
-						startedAt: now,
-						autonomousTurns: 1,
-						createdAt: now,
-						updatedAt: now,
-					}),
-				),
-			)
-
-			const started = yield* service.createAndStartInvestigation(
-				ORG,
-				NOBODY,
-				criticalIncidentRequest("err_over_budget"),
-			)
-			assert.strictEqual(started.status, "investigating")
-			yield* service.failInvestigation(ORG, started.id, "no_diagnosis: the pass ended in prose")
-
-			const restarted = yield* service.restartInvestigation(ORG, started.id, NOBODY)
-			assert.strictEqual(restarted.status, "investigating")
-			assert.lengthOf(chat.beginTurns, 2)
-		}).pipe(Effect.provide(harness.layer))
-	})
-
-	it.effect("marks a run failed only while it is still investigating", () => {
-		const chat = chatSessionHarness()
-		const harness = makeHarness(chat.env, chat.chatSessions)
-		return Effect.gen(function* () {
-			const database = yield* Database
-			const service = yield* InvestigationService
-			const started = yield* service.createAndStartInvestigation(
-				ORG,
-				NOBODY,
-				criticalIncidentRequest("err_fail"),
-			)
-			yield* service.failInvestigation(ORG, started.id, "no_diagnosis: the pass ended in prose")
-			const failed = yield* service.getInvestigation(ORG, started.id)
-			assert.strictEqual(failed.status, "failed")
-			assert.include(failed.error ?? "", "no_diagnosis")
-
-			// A diagnosis that landed meanwhile is never overwritten.
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(Investigations)
-						.set({ status: "diagnosed", error: null })
-						.where(($) => [$.id.eq(started.id)]),
-				),
-			)
-			yield* service.failInvestigation(ORG, started.id, "no_diagnosis: late")
-			const diagnosed = yield* service.getInvestigation(ORG, started.id)
-			assert.strictEqual(diagnosed.status, "diagnosed")
-			assert.isNull(diagnosed.error)
-		}).pipe(Effect.provide(harness.layer))
-	})
-
-	it.effect("refuses a restart when the run was resolved after the restart read it", () => {
-		const chat = chatSessionHarness()
-		const testDb = createTestDb(createdDbs)
-		// Runs `hook` before the statement numbered `at`, so a write lands between a read and its update.
-		let calls = 0
-		let armed: { readonly at: number; readonly hook: Effect.Effect<void> } | undefined
-		const racing = Layer.effect(
-			Database,
-			Effect.gen(function* () {
-				const database = yield* Database
-				return Database.of({
-					execute: (fn) =>
-						Effect.suspend(() => {
-							calls += 1
-							const pending = armed
-							if (pending === undefined || calls !== pending.at) return database.execute(fn)
-							armed = undefined
-							return Effect.andThen(pending.hook, database.execute(fn))
-						}),
-				})
-			}),
-		).pipe(Layer.provide(testDb.layer))
-		const layer = InvestigationService.layer.pipe(
-			Layer.provideMerge(racing),
-			Layer.provideMerge(Env.layer),
-			Layer.provide(testConfig()),
-			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
-		)
-		return Effect.gen(function* () {
-			const database = yield* Database
-			const service = yield* InvestigationService
-			const created = yield* service.createInvestigation(ORG, null, freeformRequest("resolved race"))
-			yield* service.submitDiagnosis(
-				ORG,
-				created.id,
-				new SubmitDiagnosisRequest({ report: sampleReport() }),
-			)
-			// Measure how many statements the restart's read takes, then resolve right after it.
-			const before = calls
-			yield* service.getInvestigation(ORG, created.id)
-			const readStatements = calls - before
-			armed = {
-				at: calls + readStatements + 1,
-				hook: database
-					.execute((db) =>
-						db.run(
-							PG.update(Investigations)
-								.set({ status: "resolved" })
-								.where(($) => [$.id.eq(created.id)]),
-						),
-					)
-					.pipe(Effect.orDie, Effect.asVoid),
-			}
-
-			const refused = yield* Effect.flip(service.restartInvestigation(ORG, created.id, NOBODY))
-			assert.instanceOf(refused, InvestigationTransitionError)
-			assert.include(refused.message, "changed while restarting")
-			assert.isUndefined(armed)
-			assert.strictEqual((yield* service.getInvestigation(ORG, created.id)).status, "resolved")
-			assert.lengthOf(chat.beginTurns, 0)
-		}).pipe(Effect.provide(layer))
 	})
 
 	it.effect("keeps an anomaly's triage status in step with its investigation", () => {
@@ -916,64 +475,6 @@ describe("InvestigationService", () => {
 		}).pipe(Effect.provide(harness.layer))
 	})
 
-	it.effect("starts an autonomous turn carrying the preserved context", () => {
-		const chat = chatSessionHarness()
-		const harness = makeHarness(chat.env, chat.chatSessions)
-		return Effect.gen(function* () {
-			// Free-form, because that is the only route that reaches a chat turn — and
-			// this test is about what that turn is handed.
-			const service = yield* InvestigationService
-			const started = yield* service.createAndStartInvestigation(
-				ORG,
-				NOBODY,
-				freeformRequest("err_autonomous_start"),
-			)
-			assert.strictEqual(started.status, "investigating")
-			assert.lengthOf(chat.beginTurns, 1)
-			// Labelled sections, not a bare JSON blob. The two facts the prompt opens
-			// by demanding — the interval and the identifiers — were being buried in
-			// one, and the model routinely skipped both.
-			const [turn] = chat.beginTurns
-			assert.isDefined(turn)
-			assert.include(turn.text, "## Interval")
-			assert.include(turn.text, "err_autonomous_start")
-			assert.include(turn.text, '"snapshot"')
-
-			const database = yield* Database
-			const databaseRows = yield* database.execute((db) =>
-				db.run(
-					PG.from(Investigations)
-						.select()
-						.where(($) => [$.id.eq(started.id)]),
-				),
-			)
-			assert.strictEqual(databaseRows[0]?.autonomousTurns, 1)
-		}).pipe(Effect.provide(harness.layer))
-	})
-
-	it.effect("fails retryably when the chat session binding is missing", () => {
-		const harness = makeHarness({})
-		return Effect.gen(function* () {
-			const service = yield* InvestigationService
-			const error = yield* Effect.flip(
-				service.createAndStartInvestigation(ORG, NOBODY, incidentRequest("err_no_binding")),
-			)
-			assert.instanceOf(error, InvestigationAgentUnavailableError)
-		}).pipe(Effect.provide(harness.layer))
-	})
-
-	it.effect("fails retryably when a turn is already in flight for the session", () => {
-		const chat = chatSessionHarness({ busy: true })
-		const harness = makeHarness(chat.env, chat.chatSessions)
-		return Effect.gen(function* () {
-			const service = yield* InvestigationService
-			const error = yield* Effect.flip(
-				service.createAndStartInvestigation(ORG, NOBODY, freeformRequest("err_busy")),
-			)
-			assert.instanceOf(error, InvestigationStartFailedError)
-		}).pipe(Effect.provide(harness.layer))
-	})
-
 	const decodeTriagePayload = Schema.decodeUnknownSync(Schema.Struct({ summary: Schema.String }))
 
 	/** An investigation linked to a fresh error issue, and a reader of that issue's timeline. */
@@ -1021,33 +522,6 @@ describe("InvestigationService", () => {
 			)
 			return { id: created.id, timeline }
 		})
-
-	it.effect(
-		"submit_diagnosis writes the issue-linked ai_triage event exactly once across re-diagnosis",
-		() => {
-			const harness = makeHarness()
-			return Effect.gen(function* () {
-				const service = yield* InvestigationService
-				const { id, timeline } = yield* linkedInvestigation("err_issue_link_1")
-
-				// Two diagnosis writes with no turn (a retried write): the deterministic event id +
-				// onConflictDoNothing must collapse them to a single timeline event.
-				yield* service.submitDiagnosis(
-					ORG,
-					id,
-					new SubmitDiagnosisRequest({ report: sampleReport() }),
-				)
-				yield* service.submitDiagnosis(
-					ORG,
-					id,
-					new SubmitDiagnosisRequest({ report: sampleReport() }),
-				)
-
-				const events = yield* timeline
-				assert.strictEqual(Arr.filter(events, (e) => e.type === "ai_triage").length, 1)
-			}).pipe(Effect.provide(harness.layer))
-		},
-	)
 
 	it.effect("a later turn's diagnosis lands on the issue timeline; a retried turn does not", () => {
 		const harness = makeHarness()

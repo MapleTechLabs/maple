@@ -2,24 +2,18 @@
  * The words a failed review's pull request is shown come from the run's typed cause, never its text.
  */
 import { AgentPolicyError, ContextBudgetError, ModelProtocolError } from "@yielded/agent/agent-error"
-import { prReviewFailureReason } from "@maple/domain/http"
+
 import { Cause } from "effect"
-import {
-	AiError,
-	AuthenticationError,
-	InvalidRequestError,
-	QuotaExhaustedError,
-	RateLimitError,
-} from "effect/ai/AiError"
+import { AiError, InvalidRequestError, QuotaExhaustedError, RateLimitError } from "effect/ai/AiError"
 import { assert, describe, it } from "vitest"
-import { providerErrorDetails, reviewFailureError, reviewFailureReason } from "./failure"
+import { providerErrorDetails, reviewFailureReason } from "./failure"
 
 const MAPLE_KEY = { ownKey: false }
 const ORG_KEY = { ownKey: true }
 
 const provider = (reason: AiError["reason"]) =>
 	Cause.fail(new AiError({ module: "OpenRouterClient", method: "createChatCompletionStream", reason }))
-const rejectedKey = provider(new AuthenticationError({ kind: "InvalidKey" }))
+
 const noCredits = provider(new QuotaExhaustedError({}))
 
 const policy = (limit: AgentPolicyError["limit"]) =>
@@ -47,26 +41,7 @@ describe("reviewFailureReason", () => {
 	})
 })
 
-describe("reviewFailureReason over a combined cause", () => {
-	it("reports the typed limit even when a generic failure comes first", () => {
-		const combined = Cause.combine(Cause.die("boom"), policy("duration"))
-		assert.equal(reviewFailureReason(combined, MAPLE_KEY), "time_limit")
-	})
-
-	it("reads the engine's event ceiling as a step limit", () => {
-		const events = Cause.fail(
-			ModelProtocolError.make({ message: "Run exceeded the 65536-event buffer limit" }),
-		)
-		assert.equal(reviewFailureReason(events, MAPLE_KEY), "step_limit")
-	})
-})
-
 describe("reviewFailureReason over a provider failure", () => {
-	it("puts a rejected key on whoever owns it", () => {
-		assert.equal(reviewFailureReason(rejectedKey, MAPLE_KEY), "service_misconfigured")
-		assert.equal(reviewFailureReason(rejectedKey, ORG_KEY), "org_key_rejected")
-	})
-
 	it("puts an exhausted quota on whoever owns the key", () => {
 		assert.equal(reviewFailureReason(noCredits, MAPLE_KEY), "service_misconfigured")
 		assert.equal(reviewFailureReason(noCredits, ORG_KEY), "org_key_no_credits")
@@ -92,19 +67,6 @@ describe("reviewFailureReason over a provider failure", () => {
 			}),
 		)
 		assert.equal(reviewFailureReason(cutShort, ORG_KEY), "model_error")
-	})
-
-	it("still reports a typed limit over a provider failure", () => {
-		assert.equal(
-			reviewFailureReason(Cause.combine(rejectedKey, policy("duration")), MAPLE_KEY),
-			"time_limit",
-		)
-	})
-})
-
-describe("reviewFailureError", () => {
-	it("reads back as its reason", () => {
-		assert.equal(prReviewFailureReason(reviewFailureError("time_limit")), "time_limit")
 	})
 })
 

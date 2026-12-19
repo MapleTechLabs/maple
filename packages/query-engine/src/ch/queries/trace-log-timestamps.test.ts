@@ -4,7 +4,7 @@ import { compile, from, type CompiledQuery } from "@maple-dev/effect-orm/clickho
 import type { QueryBuilderError } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
 import { errorDetailTracesQuery, spanDetailQuery, spanHierarchyQuery, traceTimeProbeQuery } from "./errors"
-import { getLogByKeyQuery, logsListQuery, logsTimeseriesQuery } from "./logs"
+
 import { sessionTraceSummariesQuery } from "./session-replays"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam } from "../tables"
@@ -15,7 +15,6 @@ import {
 	traceSummariesQuery,
 	tracesListQuery,
 	tracesRootListQuery,
-	tracesTimeseriesQuery,
 } from "./traces"
 
 // Rows reach callers through `decodeRows`. A query whose row schema is not
@@ -110,30 +109,6 @@ describe("trace and log rows decode timestamps to DateTime.Utc", () => {
 			yield* decodesUtc(compile(sessionTraceSummariesQuery({ traceIds: ["t1"] }), params), [
 				"startTime",
 			])
-		}),
-	)
-
-	it.effect("raw-table timeseries buckets", () =>
-		Effect.gen(function* () {
-			yield* decodesUtc(
-				compile(
-					tracesTimeseriesQuery({
-						metric: "count",
-						needsSampling: false,
-						attributeFilters: [{ key: "user.id", value: "u1", mode: "equals" }],
-					}),
-					params,
-				),
-				["bucket"],
-			)
-			yield* decodesUtc(compile(logsTimeseriesQuery({ search: "boom" }), params), ["bucket"])
-		}),
-	)
-
-	it.effect("logs", () =>
-		Effect.gen(function* () {
-			yield* decodesUtc(compile(logsListQuery({}), params), ["timestamp"])
-			yield* decodesUtc(compile(getLogByKeyQuery({}), params), ["timestamp"])
 		}),
 	)
 

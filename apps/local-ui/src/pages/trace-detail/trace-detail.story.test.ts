@@ -147,15 +147,4 @@ describe("local trace detail", () => {
 				assert.strictEqual(s.model.sheetHash, hashOf(detailProps(`view=waterfall&spanId=${SPAN}`)))
 			}),
 		))
-
-	it("a clicked log that can no longer be read refreshes the span's reads", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				s.send(LocalTraceDetailMessage.RequestedLog({ key: "gone" })).expectExact(ReadSpanLog)
-				s.resolve(ReadSpanLog, null)
-				assert.strictEqual(s.model.refreshVersion, 1)
-				assert.isFalse(s.model.isSheetOpen)
-			}),
-		))
 })

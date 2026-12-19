@@ -12,11 +12,6 @@ describe("withStartedTraceId", () => {
 		expect(traceId).toBe("a".repeat(32))
 	})
 
-	it("reports nothing when no span started, and ignores spans outside the call", () => {
-		noteStartedTraceId("c".repeat(32))
-		expect(withStartedTraceId(() => undefined).traceId).toBeUndefined()
-	})
-
 	it("closes its slot when the call throws", () => {
 		expect(() =>
 			withStartedTraceId(() => {

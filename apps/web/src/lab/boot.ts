@@ -18,13 +18,6 @@ export const labPathOf = (pathname: string): string | undefined => {
 	)
 }
 
-/** Every lab page's path, `/lab/bench/logs` for `entries/bench/logs.ts`, read without loading any. */
-export const labEntryPaths = (): ReadonlyArray<string> =>
-	Arr.map(
-		Arr.filter(Rec.keys(entries), (key) => !Str.endsWith(".test.ts")(key)),
-		(key) => Str.replace(/\.ts$/, "")(Str.replace(/^\.\/entries/, "/lab")(key)),
-	)
-
 export const startLab = (path: string, container: HTMLElement): Promise<void> => {
 	const load = entries[`./entries/${path}.ts`]
 	if (load === undefined) {

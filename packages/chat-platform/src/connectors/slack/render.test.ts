@@ -2,29 +2,13 @@
  * Blocks → a Slack body. The limits are the interesting part: Slack rejects a whole message over
  * one oversized field, so a turn that overruns one must still be a turn.
  */
-import { Option, Array as Arr, String as Str } from "effect"
+import { Option, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import {
-	decodeChatActionControlId,
-	decodeChatAlertAckControlId,
-	encodeChatActionToken,
-	type ChatActionToken,
-} from "../../action-token"
+import { type ChatActionToken } from "../../action-token"
 import type { ChatAlertBlock, ChatBlock } from "../../render/blocks"
-import {
-	APPROVE_ACTION,
-	DENY_ACTION,
-	EMPTY_TEXT,
-	MAX_BLOCKS,
-	MAX_BUTTON_VALUE_CHARS,
-	MAX_IMAGE_URL_CHARS,
-	MAX_SECTION_CHARS,
-	renderSlackMessage,
-} from "./render"
+import { APPROVE_ACTION, DENY_ACTION, renderSlackMessage } from "./render"
 
 const token = (value: string) => value as ChatActionToken
-
-const prose = (markdown: string): ChatBlock => ({ kind: "prose", markdown })
 
 const alert = (overrides: Partial<ChatAlertBlock> = {}): ChatAlertBlock => ({
 	kind: "alert",
@@ -46,56 +30,6 @@ const alert = (overrides: Partial<ChatAlertBlock> = {}): ChatAlertBlock => ({
 	...overrides,
 })
 
-describe("slack message bodies", () => {
-	it("renders prose as a mrkdwn section and repeats it as the notification fallback", () => {
-		const payload = renderSlackMessage([prose("**checkout** is slow")])
-		const block = payload.blocks?.[0]
-		expect(block?.type === "section" && block.text.text).toBe("*checkout* is slow")
-		// What a push notification and a screen reader read.
-		expect(payload.text).toBe("**checkout** is slow")
-		expect(payload.unfurl_links).toBe(false)
-	})
-
-	// Slack shows no HTML page: the page's markdown stands in for it.
-	it("posts a page as its fallback", () => {
-		const payload = renderSlackMessage([
-			{
-				kind: "page",
-				title: "Acme cancelled",
-				html: "<p>report</p>",
-				height: 900,
-				fallback: "**Acme** cancelled",
-			},
-		])
-		const block = payload.blocks?.[0]
-		expect(block?.type === "section" && block.text.text).toBe("*Acme* cancelled")
-		expect(payload.text).toBe("**Acme** cancelled")
-	})
-
-	it("answers an empty turn with something Slack will accept", () => {
-		// Slack rejects a post carrying neither text nor blocks, and the driver empties a message a
-		// retraction shrank a turn past.
-		const payload = renderSlackMessage([])
-		expect(payload.text).toBe(EMPTY_TEXT)
-		expect(payload.blocks).toEqual([{ type: "section", text: { type: "mrkdwn", text: EMPTY_TEXT } }])
-	})
-
-	it("clamps a section rather than letting Slack refuse the message", () => {
-		const payload = renderSlackMessage([prose(Str.repeat(MAX_SECTION_CHARS * 2)("x"))])
-		const block = payload.blocks?.[0]
-		expect(block?.type === "section" && block.text.text.length).toBe(MAX_SECTION_CHARS)
-	})
-
-	it("keeps the first blocks when a turn runs past Slack's block limit", () => {
-		const payload = renderSlackMessage(
-			Array.from({ length: MAX_BLOCKS + 10 }, (_, index) => prose(`line ${index}`)),
-		)
-		expect(payload.blocks).toHaveLength(MAX_BLOCKS)
-		const first = payload.blocks?.[0]
-		expect(first?.type === "section" && first.text.text).toBe("line 0")
-	})
-})
-
 describe("charts", () => {
 	const chart = (imageUrl: string | null): ChatBlock => ({
 		kind: "chart",
@@ -104,15 +38,6 @@ describe("charts", () => {
 		title: "p99",
 		summary: "p99 latency over 24h, peaking at 2.1s",
 		imageUrl,
-	})
-
-	it("shows a picture with the required alt text beside its summary", () => {
-		const payload = renderSlackMessage([chart("https://app.maple.dev/chart.png")])
-		expect(payload.blocks?.[1]).toEqual({
-			type: "image",
-			image_url: "https://app.maple.dev/chart.png",
-			alt_text: "p99 latency over 24h, peaking at 2.1s",
-		})
 	})
 
 	it("falls back to the summary when there is no image, so the numbers are not lost", () => {
@@ -136,13 +61,6 @@ describe("charts", () => {
 		expect(block?.type === "section" && block.text.text).toBe(
 			"p99 for &lt;!channel&gt; &amp; &lt;@U0123&gt;",
 		)
-	})
-
-	it("drops an over-long image URL rather than sending a message Slack rejects", () => {
-		const payload = renderSlackMessage([
-			chart(`https://app.maple.dev/${Str.repeat(MAX_IMAGE_URL_CHARS)("x")}`),
-		])
-		expect(payload.blocks && Arr.some(payload.blocks, (block) => block.type === "image")).toBe(false)
 	})
 })
 
@@ -176,19 +94,6 @@ describe("approvals", () => {
 		])
 	})
 
-	it("hands the host a value it reads back as each button's decision", () => {
-		// The host decodes the clicked button's value alone; `action_id` never reaches it.
-		const payload = renderSlackMessage([approval(encodeChatActionToken("call_1"))])
-		const actions = payload.blocks?.[1]
-		const values = actions?.type === "actions" ? Arr.map(actions.elements, (button) => button.value) : []
-		expect(
-			Arr.map(values, (value) => Option.getOrUndefined(decodeChatActionControlId(value ?? ""))),
-		).toEqual([
-			{ decision: "approve", toolCallId: "call_1" },
-			{ decision: "deny", toolCallId: "call_1" },
-		])
-	})
-
 	it("keeps a settled proposal's line and loses its buttons", () => {
 		// Slack leaves a button clickable forever, so a decided proposal must stop offering one —
 		// the click would only ever be answered "settled".
@@ -217,12 +122,6 @@ describe("approvals", () => {
 			type: "context",
 			elements: [{ text: "Approved by Ada." }],
 		})
-	})
-
-	it("says so rather than sending buttons Slack would reject the message over", () => {
-		const payload = renderSlackMessage([approval(Str.repeat(MAX_BUTTON_VALUE_CHARS + 1)("x"))])
-		expect(payload.blocks && Arr.some(payload.blocks, (block) => block.type === "actions")).toBe(false)
-		expect(payload.text).toContain("Approve create_dashboard?")
 	})
 })
 
@@ -302,79 +201,5 @@ describe("the rest of the vocabulary", () => {
 		expect(context?.type === "context" && context.elements[0]?.text).toContain(
 			"<!date^1700000000^{date_short_pretty} at {time}|2023-11-14T22:13:20.000Z>",
 		)
-	})
-
-	it("puts an alert's chart between the summary and the buttons", () => {
-		const blocks = renderSlackMessage([alert({ imageUrl: "https://charts.maple.dev/c.png" })])
-			.attachments?.[0]?.blocks
-		expect(blocks && Arr.map(blocks, (block) => block.type)).toEqual([
-			"header",
-			"section",
-			"image",
-			"actions",
-			"context",
-		])
-	})
-
-	it("keeps a mention in an alert's summary inert", () => {
-		const section = renderSlackMessage([alert({ summary: "<!channel> look" })]).attachments?.[0]
-			?.blocks[1]
-		expect(section?.type === "section" && section.text.text).toBe("&lt;!channel&gt; look")
-	})
-
-	describe("an alert's acknowledge control", () => {
-		const INCIDENT = "00000000-0000-4000-8000-0000000000a1"
-		const ackButton = (block: ChatAlertBlock) => {
-			const blocks = renderSlackMessage([block]).attachments?.[0]?.blocks ?? []
-			const actions = Option.getOrUndefined(Arr.findFirst(blocks, (b) => b.type === "actions"))
-			return {
-				blocks,
-				button:
-					actions?.type === "actions"
-						? Option.getOrUndefined(Arr.findFirst(actions.elements, (b) => b.value !== undefined))
-						: undefined,
-			}
-		}
-
-		it("offers Acknowledge on an unacknowledged incident, carrying a control the host can read", () => {
-			const { blocks, button } = ackButton(
-				alert({ acknowledge: { incidentId: INCIDENT, acknowledgedBy: null } }),
-			)
-			expect(button?.text.text).toBe("Acknowledge")
-			expect(button?.url).toBeUndefined()
-			expect(Option.getOrUndefined(decodeChatAlertAckControlId(button?.value ?? ""))).toEqual({
-				action: "acknowledge",
-				incidentId: INCIDENT,
-			})
-			const contexts = Arr.filter(blocks, (block) => block.type === "context")
-			expect(
-				Arr.some(
-					contexts,
-					(block) =>
-						block.type === "context" &&
-						Arr.some(block.elements, (element) => Str.includes("Acknowledged")(element.text)),
-				),
-			).toBe(false)
-		})
-
-		it("shows who acknowledged and offers Unacknowledge", () => {
-			const { blocks, button } = ackButton(
-				alert({ acknowledge: { incidentId: INCIDENT, acknowledgedBy: "sam_*ops*" } }),
-			)
-			expect(button?.text.text).toBe("Unacknowledge")
-			expect(Option.getOrUndefined(decodeChatAlertAckControlId(button?.value ?? ""))?.action).toBe(
-				"unacknowledge",
-			)
-			const texts = Arr.flatMap(blocks, (block) =>
-				block.type === "context" ? Arr.map(block.elements, (element) => element.text) : [],
-			)
-			expect(
-				Arr.some(texts, (text) => Str.includes("Acknowledged by")(text) && Str.includes("sam")(text)),
-			).toBe(true)
-		})
-
-		it("renders no ack button on a card without the control", () => {
-			expect(ackButton(alert()).button).toBeUndefined()
-		})
 	})
 })

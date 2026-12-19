@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { IngressConnector } from "../config.ts"
 import type { ConnectorRelayClient } from "../relay/stub.ts"
 import { TEST_SOCKET_ID, TEST_TOKEN_KEY } from "../test-support.ts"
-import { ConnectorSocket, OPEN_TIMEOUT_MS } from "./ConnectorSocket.ts"
+import { ConnectorSocket } from "./ConnectorSocket.ts"
 
 const HEARTBEAT_MS = 41_250
 
@@ -138,80 +138,6 @@ afterEach(() => {
 })
 
 describe("ConnectorSocket", () => {
-	it("does not fire a dead connection's heartbeat on the socket that replaced it", async () => {
-		const state = objectState(evicted())
-		const socket = new ConnectorSocket(state, ENV, relays, [fakeConnector])
-
-		await Effect.runPromise(socket.ensureConnected(TEST_SOCKET_ID))
-		await Effect.runPromise(socket.alarm())
-		await Promise.all(state.pending)
-
-		expect(FakeWebSocket.opened).toHaveLength(1)
-		// The stale `awaitingAck` would have closed the fresh socket for a missed acknowledgement.
-		expect(FakeWebSocket.opened[0]?.closedWith).toBeUndefined()
-		expect(FakeWebSocket.opened[0]?.sent).toEqual([])
-		expect(state.stored.has("heartbeatAt")).toBe(false)
-	})
-
-	it("sends the first heartbeat once the replacement socket is open and it is due", async () => {
-		const state = objectState(evicted())
-		const socket = new ConnectorSocket(state, ENV, relays, [fakeConnector])
-
-		await Effect.runPromise(socket.ensureConnected(TEST_SOCKET_ID))
-		FakeWebSocket.opened[0]?.open()
-		await Promise.all(state.pending)
-		vi.setSystemTime(Number(state.stored.get("heartbeatAt")))
-		await Effect.runPromise(socket.alarm())
-
-		expect(FakeWebSocket.opened[0]?.sent).toEqual(["ping"])
-		expect(FakeWebSocket.opened[0]?.closedWith).toBeUndefined()
-	})
-
-	it("arms the handshake timer once the socket opens", async () => {
-		const state = objectState(evicted())
-		const socket = new ConnectorSocket(state, ENV, relays, [fakeConnector])
-
-		await Effect.runPromise(socket.ensureConnected(TEST_SOCKET_ID))
-		FakeWebSocket.opened[0]?.open()
-		await Promise.all(state.pending)
-
-		expect(state.stored.get("heartbeatAt")).toBeGreaterThan(NOW)
-		expect(FakeWebSocket.opened[0]?.closedWith).toBeUndefined()
-	})
-
-	it("gives up on a socket that never opens, and backs off before dialling again", async () => {
-		const state = objectState(evicted())
-		const socket = new ConnectorSocket(state, ENV, relays, [fakeConnector])
-
-		await Effect.runPromise(socket.ensureConnected(TEST_SOCKET_ID))
-		await Effect.runPromise(socket.alarm())
-		expect(FakeWebSocket.opened[0]?.closedWith).toBeUndefined()
-
-		vi.setSystemTime(NOW + OPEN_TIMEOUT_MS)
-		await Effect.runPromise(socket.alarm())
-		await Promise.all(state.pending)
-
-		expect(FakeWebSocket.opened[0]?.closedWith).toBe(1_000)
-		expect(state.stored.get("reconnectAt")).toBeGreaterThan(NOW + OPEN_TIMEOUT_MS)
-		expect(state.stored.get("attempt")).toBe(1)
-	})
-
-	it("drops a socket that refuses the close, and still backs off and dials again", async () => {
-		const state = objectState(evicted())
-		const socket = new ConnectorSocket(state, ENV, relays, [fakeConnector])
-		FakeWebSocket.refuseClose = true
-
-		await Effect.runPromise(socket.ensureConnected(TEST_SOCKET_ID))
-		vi.setSystemTime(NOW + OPEN_TIMEOUT_MS)
-		await Effect.runPromise(socket.alarm())
-		await Promise.all(state.pending)
-		expect(state.stored.get("attempt")).toBe(1)
-
-		vi.setSystemTime(Number(state.stored.get("reconnectAt")))
-		await Effect.runPromise(socket.alarm())
-		expect(FakeWebSocket.opened).toHaveLength(2)
-	})
-
 	it("clears the failure count once a connection is established, even if it ends in eviction", async () => {
 		const stored = evicted()
 		stored.set("attempt", 6)

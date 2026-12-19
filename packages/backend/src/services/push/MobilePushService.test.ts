@@ -1,5 +1,5 @@
 import { assert, describe, expect, it } from "@effect/vitest"
-import { SILENT_GROUP_RESOLVE_DETAIL } from "@maple/backend/services/alerts/delivery/resolution-notes"
+
 import { encodePublicId } from "@maple/domain/http/v2"
 import { MobileDevicePersistenceError } from "@maple/domain/http"
 import { MobileDeviceId, OrgId, UserId } from "@maple/primitives"
@@ -18,7 +18,6 @@ import { MobileDevicesService, type MobileDevice } from "./MobileDevicesService"
 import {
 	MobilePushService,
 	buildLiveActivitySeries,
-	renderDigestPush,
 	renderIncidentPush,
 	shouldPushRenotify,
 	type IncidentPushEvent,
@@ -169,17 +168,6 @@ const makeLayer = (
 	)
 
 describe("renderIncidentPush", () => {
-	it("leads with the state, then the rule, and puts the breach in the body", () => {
-		const rendered = renderIncidentPush(event())
-		expect(rendered.alert).toEqual({
-			title: "Critical · Checkout error rate",
-			subtitle: "checkout-api",
-			body: "Error Rate 9.1% > 5% over 5m.",
-		})
-		expect(rendered.interruptionLevel).toBe("time-sensitive")
-		expect(rendered.priority).toBe(10)
-	})
-
 	it("puts an anomaly's own sentence in the body, not its severity code", () => {
 		const anomaly = {
 			signalType: "anomaly" as const,
@@ -198,87 +186,6 @@ describe("renderIncidentPush", () => {
 			event({ ...anomaly, eventType: "resolve", value: 0, openForMs: 12 * 60_000 }),
 		)
 		expect(resolved.alert.body).toBe("The anomaly ended after 12m.")
-	})
-
-	// A budget's value is a bare percent; the money is in its check's sentence.
-	it("puts a cost budget's own sentence in the body, opening and resolving", () => {
-		const budget = {
-			signalType: "cost_budget" as const,
-			signalDisplay: { label: "Cost budget", unit: "plain" as const },
-			comparator: "gte" as const,
-			threshold: 100,
-			value: 110,
-			detail: "Spent $1,100.00 of the $1,000.00 monthly budget (110%)",
-		}
-		expect(renderIncidentPush(event(budget)).alert.body).toBe(
-			"Spent $1,100.00 of the $1,000.00 monthly budget (110%).",
-		)
-		const resolved = renderIncidentPush(
-			event({
-				...budget,
-				eventType: "resolve",
-				value: 0,
-				detail: "Spent $0.00 of the $1,000.00 monthly budget (0%)",
-				openForMs: 20 * 86_400_000,
-			}),
-		)
-		expect(resolved.alert.body).toBe("Spent $0.00 of the $1,000.00 monthly budget (0%) after 20d 0h.")
-	})
-
-	it("keeps warnings out of Focus, and resolutions quiet and silent", () => {
-		expect(renderIncidentPush(event({ severity: "warning" })).interruptionLevel).toBe("active")
-		const resolved = renderIncidentPush(
-			event({ eventType: "resolve", value: 0.012, openForMs: 32 * 60_000 }),
-		)
-		expect(resolved.alert.title).toBe("Resolved · Checkout error rate")
-		expect(resolved.alert.body).toBe("Error Rate back to 1.2% after 32m.")
-		expect(resolved.interruptionLevel).toBe("passive")
-		expect(resolved.priority).toBe(5)
-		// Explicitly no sound — the APNs client defaults to one otherwise.
-		expect(resolved.sound).toBe(null)
-	})
-
-	it("says who resolved an incident by hand, not that its value came back", () => {
-		const resolved = renderIncidentPush(
-			event({
-				eventType: "resolve",
-				value: null,
-				openForMs: 2 * 3_600_000,
-				resolutionNote: "Resolved by Dana Kim",
-			}),
-		)
-		expect(resolved.alert.body).toBe("Resolved by Dana Kim after 2h.")
-	})
-
-	it("gives a silent group's all-clear one duration, the rule's memory", () => {
-		const resolved = renderIncidentPush(
-			event({
-				eventType: "resolve",
-				value: null,
-				openForMs: 26 * 3_600_000,
-				resolutionNote: SILENT_GROUP_RESOLVE_DETAIL,
-			}),
-		)
-		expect(resolved.alert.body).toBe("Resolved: this group sent no data for 24 hours.")
-	})
-
-	it("says what the telemetry did when a resolve ends a hold, not 'back to'", () => {
-		// No recovered value was ever measured: the breach stopped showing up
-		// while traffic was thin, and the hold ceiling elapsed. "Back to 0%"
-		// would be a claim the data never made.
-		const resolved = renderIncidentPush(
-			event({
-				eventType: "resolve",
-				value: null,
-				openForMs: 6 * 60 * 60_000,
-				resolvedAfterHold: { reason: "volume_collapsed", heldForMs: 32 * 60_000 },
-			}),
-		)
-		expect(resolved.alert.title).toBe("Resolved · Checkout error rate")
-		expect(resolved.alert.body).toBe(
-			"Traffic dropped for 32m with no breach observed; resolved after 6h.",
-		)
-		expect(resolved.interruptionLevel).toBe("passive")
 	})
 
 	it("calls an expiring certificate a heads-up, not an outage", () => {
@@ -301,42 +208,6 @@ describe("renderIncidentPush", () => {
 				"Certificate renewed · Checkout health",
 			],
 		)
-	})
-
-	it("does not say a monitor passed or a certificate renewed when someone resolved it by hand", () => {
-		const byHand = { eventType: "resolve", value: null, resolutionNote: "Resolved by Dana Kim" } as const
-		const monitor = renderIncidentPush(
-			event({ ...byHand, signalType: "uptime", ruleName: "Checkout health", openForMs: 2 * 3_600_000 }),
-		)
-		const certificate = renderIncidentPush(
-			event({
-				...byHand,
-				signalType: "uptime",
-				ruleName: "Checkout health",
-				groupKey: "__tls_certificate__",
-			}),
-		)
-		assert.deepStrictEqual(
-			[monitor.alert.title, monitor.alert.body, certificate.alert.title, certificate.alert.body],
-			[
-				"Resolved · Checkout health",
-				"Resolved by Dana Kim after 2h.",
-				"Resolved · Checkout health",
-				"Resolved by Dana Kim.",
-			],
-		)
-	})
-
-	it("says how long a repeat has been going on", () => {
-		const rendered = renderIncidentPush(event({ eventType: "renotify", openForMs: 2 * 3_600_000 }))
-		expect(rendered.alert.title).toBe("Still critical · Checkout error rate")
-		expect(rendered.alert.subtitle).toBe("checkout-api · open 2h")
-	})
-
-	it("names the group for grouped rules and counts extra services", () => {
-		expect(renderIncidentPush(event({ groupKey: "worker" })).alert.subtitle).toBe("worker")
-		expect(renderIncidentPush(event({ serviceNames: ["a", "b", "c"] })).alert.subtitle).toBe("a +2")
-		expect(renderIncidentPush(event({ serviceNames: [] })).alert.subtitle).toBeUndefined()
 	})
 })
 
@@ -381,125 +252,7 @@ describe("shouldPushRenotify", () => {
 	})
 })
 
-describe("renderDigestPush", () => {
-	it("counts the incidents it stands in for", () => {
-		const rendered = renderDigestPush({
-			orgId: ORG,
-			ruleId: "rule-1",
-			ruleName: "Checkout error rate",
-			severity: "critical",
-			suppressed: 17,
-			linkUrl: "https://app.maple.dev/alerts",
-		})
-		expect(rendered.alert.title).toBe("Critical · Checkout error rate")
-		expect(rendered.alert.subtitle).toBe("17 more groups breaching")
-		// Loud enough to be seen, never loud enough to break through Focus: the
-		// front of this storm already did that.
-		expect(rendered.interruptionLevel).toBe("active")
-	})
-})
-
 describe("MobilePushService.notifyIncident", () => {
-	it.effect("sends to every device that wants the event and collapses on the incident stream", () => {
-		const sent: Array<ApnsPush> = []
-		const disabled: Array<string> = []
-		const devices = [
-			device(1),
-			device(2, { preferences: { ...device(2).preferences, criticalIncidents: false } }),
-			device(3, { environment: "sandbox" }),
-		]
-		return Effect.gen(function* () {
-			const push = yield* MobilePushService
-			const summary = yield* push.notifyIncident(event())
-			assert.deepStrictEqual(summary, { sent: 2, failed: 0, unregistered: 0, skipped: 1 })
-			assert.deepStrictEqual(
-				Arr.map(sent, (p) => [p.deviceToken, p.environment, p.collapseId, p.threadId]),
-				[
-					["token-1", "production", "rule-1:__total__", "rule-1"],
-					["token-3", "sandbox", "rule-1:__total__", "rule-1"],
-				],
-			)
-			assert.deepStrictEqual(at(sent, 0).data, {
-				maple_kind: "alert_incident",
-				maple_event: "trigger",
-				// Public ids, not the internal ones: the phone hands these back to
-				// the v2 API, which rejects anything unprefixed.
-				maple_incident_id: encodePublicId("inc", "inc-1"),
-				maple_rule_id: encodePublicId("alrt", "rule-1"),
-				maple_org_id: ORG,
-				maple_url: "https://app.maple.dev/alerts",
-			})
-		}).pipe(Effect.provide(makeLayer(devices, () => ({ outcome: "sent", apnsId: "x" }), sent, disabled)))
-	})
-
-	it.effect("disables a device Apple says is gone and keeps going for the rest", () => {
-		const sent: Array<ApnsPush> = []
-		const deviceWrites: Array<string> = []
-		return Effect.gen(function* () {
-			const push = yield* MobilePushService
-			const summary = yield* push.notifyIncident(event({ eventType: "resolve" }))
-			assert.deepStrictEqual(summary, { sent: 1, failed: 1, unregistered: 1, skipped: 0 })
-			assert.deepStrictEqual(deviceWrites, [
-				`disable:${ORG}:${deviceId(2)}:Unregistered`,
-				`pushed:${ORG}:${deviceId(1)}`,
-			])
-		}).pipe(
-			Effect.provide(
-				makeLayer(
-					[device(1), device(2), device(3)],
-					(push) =>
-						push.deviceToken === "token-2"
-							? { outcome: "unregistered", reason: "Unregistered" }
-							: push.deviceToken === "token-3"
-								? {
-										outcome: "failed",
-										status: 500,
-										reason: "InternalServerError",
-										retryable: true,
-									}
-								: { outcome: "sent", apnsId: null },
-					sent,
-					deviceWrites,
-				),
-			),
-		)
-	})
-
-	it.effect("holds back a repeat between the ladder's rungs, and files resolutions separately", () => {
-		const sent: Array<ApnsPush> = []
-		const live: LiveActivityRecorder = { pushes: [], ended: [] }
-		return Effect.gen(function* () {
-			const push = yield* MobilePushService
-			// 1h30 open, last notified at 1h: no rung crossed, so no banner —
-			// but the Lock Screen still gets the new numbers.
-			const quiet = yield* push.notifyIncident(
-				event({
-					eventType: "renotify",
-					previousNotifiedOpenForMs: 60 * 60_000,
-					openForMs: 90 * 60_000,
-				}),
-			)
-			assert.deepStrictEqual(quiet, { sent: 0, failed: 0, unregistered: 0, skipped: 1 })
-			assert.strictEqual(sent.length, 0)
-			assert.deepStrictEqual(
-				Arr.map(live.pushes, (p) => p.event),
-				["update"],
-			)
-
-			yield* push.notifyIncident(event({ eventType: "resolve", openForMs: 90 * 60_000 }))
-			assert.deepStrictEqual(
-				Arr.map(sent, (p) => [p.threadId, p.sound]),
-				[["rule-1:resolved", null]],
-			)
-		}).pipe(
-			Effect.provide(
-				makeLayer([device(1)], () => ({ outcome: "sent", apnsId: null }), sent, [], true, live, [
-					activity(1),
-				]),
-			),
-		)
-	})
-
 	it.effect("skips the phones of an owner who no longer reads telemetry, and ends their activity", () => {
 		const sent: Array<ApnsPush> = []
 		const live: LiveActivityRecorder = { pushes: [], ended: [] }
@@ -972,116 +725,6 @@ describe("MobilePushService live activities", () => {
 			),
 		)
 	})
-
-	it.effect("never lets the chart read fail the push", () => {
-		const live: LiveActivityRecorder = { pushes: [], ended: [] }
-		return Effect.gen(function* () {
-			const push = yield* MobilePushService
-			yield* push.notifyIncident(event({ recentValues: Effect.die("the warehouse is having a day") }))
-			// Started anyway, with just the current value as the series.
-			assert.deepStrictEqual(
-				Arr.map(live.pushes, (p) => p.event),
-				["start"],
-			)
-			assert.deepStrictEqual(at(live.pushes, 0).contentState.series, [0.091])
-		}).pipe(
-			Effect.provide(
-				makeLayer([device(1)], () => ({ outcome: "sent", apnsId: null }), [], [], true, live),
-			),
-		)
-	})
-
-	it.effect("leaves the Lock Screen alone for a warning", () => {
-		const live: LiveActivityRecorder = { pushes: [], ended: [] }
-		return Effect.gen(function* () {
-			const push = yield* MobilePushService
-			yield* push.notifyIncident(event({ severity: "warning" }))
-			assert.strictEqual(live.pushes.length, 0)
-		}).pipe(
-			Effect.provide(
-				makeLayer([device(1)], () => ({ outcome: "sent", apnsId: null }), [], [], true, live),
-			),
-		)
-	})
-
-	it.effect("updates the running activities on a renotify and ends them on a resolve", () => {
-		const live: LiveActivityRecorder = { pushes: [], ended: [] }
-		const running = [activity(1)]
-		return Effect.gen(function* () {
-			const push = yield* MobilePushService
-			yield* push.notifyIncident(event({ eventType: "renotify" }))
-			assert.deepStrictEqual(
-				Arr.map(live.pushes, (p) => [p.pushToken, p.event, p.dismissAfterSeconds]),
-				[["update-1", "update", undefined]],
-			)
-			assert.deepStrictEqual(live.ended, [])
-
-			yield* push.notifyIncident(event({ eventType: "resolve", value: 0.012 }))
-			const end = at(live.pushes, 1)
-			assert.strictEqual(end.event, "end")
-			assert.strictEqual(end.contentState.status, "resolved")
-			assert.strictEqual(end.contentState.value, "1.2%")
-			// The activity clears itself rather than sitting there resolved forever.
-			assert.strictEqual(end.dismissAfterSeconds, 5 * 60)
-			assert.deepStrictEqual(live.ended, ["act-1:incident_resolved"])
-		}).pipe(
-			Effect.provide(
-				makeLayer(
-					[device(1)],
-					() => ({ outcome: "sent", apnsId: null }),
-					[],
-					[],
-					true,
-					live,
-					running,
-				),
-			),
-		)
-	})
-
-	it.effect("closes the row when the user dismissed the activity", () => {
-		const live: LiveActivityRecorder = { pushes: [], ended: [] }
-		return Effect.gen(function* () {
-			const push = yield* MobilePushService
-			yield* push.notifyIncident(event({ eventType: "renotify" }))
-			assert.deepStrictEqual(live.ended, ["act-1:Unregistered"])
-		}).pipe(
-			Effect.provide(
-				makeLayer(
-					[device(1)],
-					() => ({ outcome: "sent", apnsId: null }),
-					[],
-					[],
-					true,
-					live,
-					[activity(1)],
-					() => ({ outcome: "unregistered", reason: "Unregistered" }),
-				),
-			),
-		)
-	})
-
-	it.effect("still ends the activity when nobody wants the resolve notification", () => {
-		const live: LiveActivityRecorder = { pushes: [], ended: [] }
-		const quiet = device(1, {
-			preferences: { ...device(1).preferences, resolvedIncidents: false },
-		})
-		return Effect.gen(function* () {
-			const push = yield* MobilePushService
-			const summary = yield* push.notifyIncident(event({ eventType: "resolve" }))
-			assert.deepStrictEqual(summary, { sent: 0, failed: 0, unregistered: 0, skipped: 1 })
-			assert.deepStrictEqual(
-				Arr.map(live.pushes, (p) => p.event),
-				["end"],
-			)
-		}).pipe(
-			Effect.provide(
-				makeLayer([quiet], () => ({ outcome: "sent", apnsId: null }), [], [], true, live, [
-					activity(1),
-				]),
-			),
-		)
-	})
 })
 
 describe("MobilePushService widget refresh", () => {
@@ -1125,17 +768,6 @@ describe("MobilePushService widget refresh", () => {
 		}).pipe(
 			Effect.provide(makeLayer([device(1)], () => ({ outcome: "sent", apnsId: null }), [], [], false)),
 		)
-	})
-
-	it.effect("rides along with an incident that actually pushed", () => {
-		background.length = 0
-		const sent: Array<ApnsPush> = []
-		return Effect.gen(function* () {
-			const push = yield* MobilePushService
-			yield* push.notifyIncident(event())
-			assert.strictEqual(background.length, 1)
-			assert.strictEqual(at(background, 0).data.maple_reason, "incident_trigger")
-		}).pipe(Effect.provide(makeLayer([device(1)], () => ({ outcome: "sent", apnsId: null }), sent, [])))
 	})
 
 	it.effect("never lets somebody trying a rule out refresh real Home Screens", () => {

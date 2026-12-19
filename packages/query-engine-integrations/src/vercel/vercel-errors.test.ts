@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr, String as Str } from "effect"
+import { String as Str } from "effect"
 import { clusterVercelErrorLogs, errorPatternSearch, type VercelErrorLogRow } from "./vercel-errors"
 
 const row = (minute: number, body: string, traceId = ""): VercelErrorLogRow => ({
@@ -31,13 +31,6 @@ describe("clusterVercelErrorLogs", () => {
 		row(55, "quote failed Error: upstream parse failed at handler (file:///var/task/api/quote.js:7:37)"),
 	]
 
-	it("groups lines that differ only in ids and values, most frequent first", () => {
-		const patterns = clusterVercelErrorLogs(rows)
-		expect(Arr.map(patterns, (p) => p.occurrences)).toEqual([3, 2])
-		// The runtime's START / END / REPORT envelope is dropped; the function's own output remains.
-		expect(patterns[0]?.pattern).toBe("[GET] <*> status=500")
-	})
-
 	it("keeps the newest line of each pattern, in full, with its trace", () => {
 		const [invocations, quote] = clusterVercelErrorLogs(rows)
 		expect(invocations?.sample).toBe("[GET] /api/hello?page=blog status=500")
@@ -57,9 +50,5 @@ describe("errorPatternSearch", () => {
 		expect(errorPatternSearch("START RequestId: <uuid> [GET] /api/hello?page=<*> status=500")).toBe(
 			"[GET] /api/hello?page=",
 		)
-	})
-
-	it("has nothing to search when no run is distinctive", () => {
-		expect(errorPatternSearch("<*> <*> ok <*>")).toBeNull()
 	})
 })

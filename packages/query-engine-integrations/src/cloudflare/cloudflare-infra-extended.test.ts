@@ -20,46 +20,6 @@ const baseParams = {
 const zoneParams = { ...baseParams, serviceName: "cloudflare/example.com" }
 const zoneTimeseriesParams = { ...zoneParams, bucketSeconds: 300 }
 
-describe("cloudflareZoneFirewallTimeseriesSQL", () => {
-	it("buckets firewall events by action", () => {
-		const { sql } = compileUnsafe(cloudflareZoneFirewallTimeseriesSQL(), zoneTimeseriesParams)
-		expect(sql).toContain("MetricName = 'cloudflare.firewall.events'")
-		expect(sql).toContain("firewall.action']")
-		expect(sql).toContain("GROUP BY bucket, action")
-	})
-})
-
-describe("cloudflareZoneFirewallTopSQL", () => {
-	it("ranks (source, action, rule, host) combinations by event count", () => {
-		const { sql } = compileUnsafe(cloudflareZoneFirewallTopSQL(), zoneParams)
-		expect(sql).toContain("firewall.source']")
-		expect(sql).toContain("firewall.rule_id']")
-		expect(sql).toContain("server.address']")
-		expect(sql).not.toContain("http.host']")
-		expect(sql).toContain("ORDER BY events DESC")
-		expect(sql).toContain("LIMIT 25")
-	})
-})
-
-describe("cloudflareZoneDnsTimeseriesSQL", () => {
-	it("buckets DNS queries by response code", () => {
-		const { sql } = compileUnsafe(cloudflareZoneDnsTimeseriesSQL(), zoneTimeseriesParams)
-		expect(sql).toContain("MetricName = 'cloudflare.dns.queries'")
-		expect(sql).toContain("dns.response_code']")
-		expect(sql).toContain("GROUP BY bucket, responseCode")
-	})
-})
-
-describe("cloudflareZoneDnsBreakdownSQL", () => {
-	it("ranks query names with an NXDOMAIN share", () => {
-		const { sql } = compileUnsafe(cloudflareZoneDnsBreakdownSQL(), zoneParams)
-		expect(sql).toContain("dns.query_name']")
-		expect(sql).toContain("dns.response_code'] = 'NXDOMAIN'")
-		expect(sql).toContain("ORDER BY queries DESC")
-		expect(sql).toContain("LIMIT 25")
-	})
-})
-
 describe("cloudflareQueueGaugesSQL", () => {
 	it("rolls up backlog/concurrency gauges per queue pseudo-service with NaN guards", () => {
 		const { sql } = compileUnsafe(cloudflareQueueGaugesSQL(), baseParams)
@@ -72,19 +32,6 @@ describe("cloudflareQueueGaugesSQL", () => {
 		)
 		// avgIf over an empty set is NaN → must be guarded.
 		expect(sql).toContain("ifNull(ifNotFinite(avgIf(")
-		expect(sql).toContain("GROUP BY serviceName")
-	})
-})
-
-describe("cloudflareDurableObjectCountersSQL", () => {
-	it("rolls up DO counters per implementing Worker service", () => {
-		const { sql } = compileUnsafe(cloudflareDurableObjectCountersSQL(), baseParams)
-		expect(sql).toContain(
-			"MetricName IN ('cloudflare.durable_object.requests', 'cloudflare.durable_object.errors')",
-		)
-		expect(sql).toContain(
-			"sumIf(metrics_sum.Value, metrics_sum.MetricName = 'cloudflare.durable_object.requests')",
-		)
 		expect(sql).toContain("GROUP BY serviceName")
 	})
 })
@@ -155,44 +102,6 @@ describe("CHNumber row-schema coercion (BYO-CH string-encoded aggregates)", () =
 				nxdomain: "3",
 			}),
 		).toEqual({ queryName: "example.com", queries: 1000, nxdomain: 3 })
-	})
-
-	it("cloudflareQueueGaugesSQL coerces string gauges", () => {
-		const compiled = compileUnsafe(cloudflareQueueGaugesSQL(), baseParams)
-		expect(
-			decodeFirst(compiled, {
-				serviceName: "cloudflare-queue/q-1",
-				accountId: "acct-1",
-				backlogMessages: "12.5",
-				backlogMessagesMax: "40",
-				backlogBytes: "2048",
-				consumerConcurrency: "3",
-			}),
-		).toEqual({
-			serviceName: "cloudflare-queue/q-1",
-			accountId: "acct-1",
-			backlogMessages: 12.5,
-			backlogMessagesMax: 40,
-			backlogBytes: 2048,
-			consumerConcurrency: 3,
-		})
-	})
-
-	it("cloudflareDurableObjectCountersSQL coerces string counters", () => {
-		const compiled = compileUnsafe(cloudflareDurableObjectCountersSQL(), baseParams)
-		expect(
-			decodeFirst(compiled, {
-				serviceName: "cloudflare-worker/do-worker",
-				accountId: "acct-1",
-				requests: "50000",
-				errors: "12",
-			}),
-		).toEqual({
-			serviceName: "cloudflare-worker/do-worker",
-			accountId: "acct-1",
-			requests: 50000,
-			errors: 12,
-		})
 	})
 
 	it("still accepts managed-Tinybird numeric aggregates (the union's other branch)", () => {

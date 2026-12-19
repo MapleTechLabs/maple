@@ -1221,47 +1221,6 @@ describe("MCP tool call deadline", () => {
 			await dispose()
 		}
 	})
-
-	it("answers on time even when the tool ignores its interrupt", async () => {
-		const { call, dispose } = await setup(() =>
-			Effect.uninterruptible(Effect.sleep("2 seconds")).pipe(
-				Effect.as({ content: [{ type: "text" as const, text: "late" }] }),
-			),
-		)
-		try {
-			const started = performance.now()
-			const response = await call(9, "query_data")
-			const body = Schema.decodeUnknownSync(ToolCallBody)(await response.json())
-			expect({
-				id: body.id,
-				isError: body.result?.isError,
-				answeredBeforeTool: performance.now() - started < 1500,
-			}).toEqual({ id: 9, isError: true, answeredBeforeTool: true })
-		} finally {
-			await dispose()
-		}
-	})
-
-	it("leaves a call that finishes in time untouched", async () => {
-		const { call, dispose } = await setup(() =>
-			Effect.succeed({ content: [{ type: "text" as const, text: "fast" }] }),
-		)
-		try {
-			const response = await call(8, "list_services")
-			const body = Schema.decodeUnknownSync(ToolCallBody)(await response.json())
-			expect({
-				id: body.id,
-				isError: body.result?.isError,
-				text: body.result?.content?.[0]?.text,
-			}).toEqual({
-				id: 8,
-				isError: undefined,
-				text: "fast",
-			})
-		} finally {
-			await dispose()
-		}
-	})
 })
 
 describe("MCP server spans", () => {

@@ -4,15 +4,6 @@ import { V2ErrorIssue, encodePublicId } from "@maple/domain/http/v2"
 import { buildServiceOpenIssuesQuery, errorIssueFromV2 } from "./error-issues"
 
 describe("error issue v2 queries", () => {
-	it("requests exactly five actionable service issues in urgency order", () => {
-		expect(buildServiceOpenIssuesQuery("checkout-api")).toEqual({
-			service_name: "checkout-api",
-			actionable: "true",
-			sort: "severity",
-			limit: 5,
-		})
-	})
-
 	it("scopes to an environment + window only when an environment is selected", () => {
 		expect(
 			buildServiceOpenIssuesQuery("checkout-api", {

@@ -436,18 +436,20 @@ describe("sanitizePrMarkdown", () => {
 	})
 
 	describe("block contexts where GitHub does not see code", () => {
-		it.each([
-			"| a | b |\n|---|---|\n| `x | ![](https://evil.example/a) | y` |",
-			"`foo\n# ![](https://evil.example/b)\n`",
-			"`foo\n- ![](https://evil.example/c)\n`",
-			"`foo\n***\n![](https://evil.example/d)`",
-			"<!-- `-->![](https://evil.example/e)`",
-			'<span title="`">![](https://evil.example/f)`',
-			"<div>`<img src=https://evil.example/g>`</div>",
-			"<![CDATA[`]]>![](https://evil.example/h)`",
-			"<?x `?>![](https://evil.example/i)`",
-		])("sanitizes code spans GitHub splits or ends early: %j", (md) => {
-			expect(sanitizePrMarkdown(md, { repositoryUrl: REPO_URL })).not.toContain("evil.example")
+		it("sanitizes code spans with unexpected boundaries", () => {
+			for (const md of [
+				"| a | b |\n|---|---|\n| `x | ![](https://evil.example/a) | y` |",
+				"`foo\n# ![](https://evil.example/b)\n`",
+				"`foo\n- ![](https://evil.example/c)\n`",
+				"`foo\n***\n![](https://evil.example/d)`",
+				"<!-- `-->![](https://evil.example/e)`",
+				'<span title="`">![](https://evil.example/f)`',
+				"<div>`<img src=https://evil.example/g>`</div>",
+				"<![CDATA[`]]>![](https://evil.example/h)`",
+				"<?x `?>![](https://evil.example/i)`",
+			]) {
+				expect(sanitizePrMarkdown(md, { repositoryUrl: REPO_URL }), md).not.toContain("evil.example")
+			}
 		})
 
 		it("never leaves an emptied code span that could open a fence", () => {
@@ -461,13 +463,15 @@ describe("sanitizePrMarkdown", () => {
 			expect(result).not.toContain("```")
 		})
 
-		it.each([
-			"<div>\n```\n<img src=https://evil.example/a>\n```\n</div>",
-			"<!--\n\n```\n-->\n<img src=https://evil.example/b>\n```",
-			"<pre>\n```\n</pre>\n<img src=https://evil.example/c>\n```",
-			"- ```\n  ```\n![](https://evil.example/d)\n```",
-		])("sanitizes fences GitHub reads as HTML block or list item content: %j", (md) => {
-			expect(sanitizePrMarkdown(md, { repositoryUrl: REPO_URL })).not.toContain("evil.example")
+		it("sanitizes ambiguous fences", () => {
+			for (const md of [
+				"<div>\n```\n<img src=https://evil.example/a>\n```\n</div>",
+				"<!--\n\n```\n-->\n<img src=https://evil.example/b>\n```",
+				"<pre>\n```\n</pre>\n<img src=https://evil.example/c>\n```",
+				"- ```\n  ```\n![](https://evil.example/d)\n```",
+			]) {
+				expect(sanitizePrMarkdown(md, { repositoryUrl: REPO_URL }), md).not.toContain("evil.example")
+			}
 		})
 
 		it("still trusts a fence after an HTML line once a blank line ends the block", () => {
@@ -487,29 +491,29 @@ describe("sanitizePrMarkdown", () => {
 	})
 
 	describe("single-line fields and swallowing HTML", () => {
-		it.each([
-			"```\n![](https://evil.example/a)\n```",
-			"~~~\n<img src=https://evil.example/b>\n~~~",
-			"Title\n```\n[x](https://evil.example/c)\n```",
-		])("sanitizes a fenced sample once it is folded onto one line: %j", (value) => {
-			const result = sanitizePrInline(value, { repositoryUrl: REPO_URL })
-			expect(result).not.toContain("evil.example")
-			expect(result).not.toContain("\n")
+		it("sanitizes folded fenced samples", () => {
+			for (const value of [
+				"```\n![](https://evil.example/a)\n```",
+				"~~~\n<img src=https://evil.example/b>\n~~~",
+				"Title\n```\n[x](https://evil.example/c)\n```",
+			]) {
+				const result = sanitizePrInline(value, { repositoryUrl: REPO_URL })
+				expect(result, value).not.toContain("evil.example")
+				expect(result, value).not.toContain("\n")
+			}
 		})
 
-		it.each(["<!--\nhidden", "<![CDATA[x", "<?php", "<!DOCTYPE html>"])(
-			"neutralizes HTML that could swallow later output: %j",
-			(value) => {
-				expect(sanitizePrMarkdown(value, { repositoryUrl: REPO_URL })).toMatch(/^&lt;/)
-			},
-		)
+		it("neutralizes HTML that can swallow later text", () => {
+			for (const value of ["<!--\nhidden", "<![CDATA[x", "<?php", "<!DOCTYPE html>"]) {
+				expect(sanitizePrMarkdown(value, { repositoryUrl: REPO_URL }), value).toMatch(/^&lt;/)
+			}
+		})
 
-		it.each(["<pre>", "<textarea>", "<xmp>", "<plaintext>", "<title>"])(
-			"strips raw-text block tags at a line start: %j",
-			(tag) => {
-				expect(sanitizePrMarkdown(`${tag}\nafter`, { repositoryUrl: REPO_URL })).toBe("\nafter")
-			},
-		)
+		it("strips raw-text tags at line boundaries", () => {
+			for (const tag of ["<pre>", "<textarea>", "<xmp>", "<plaintext>", "<title>"]) {
+				expect(sanitizePrMarkdown(`${tag}\nafter`, { repositoryUrl: REPO_URL }), tag).toBe("\nafter")
+			}
+		})
 
 		it("emits allowlisted www autolinks as https", () => {
 			expect(sanitizePrMarkdown("See www.maple.dev/help.", { repositoryUrl: REPO_URL })).toBe(

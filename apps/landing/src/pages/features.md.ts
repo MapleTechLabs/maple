@@ -9,8 +9,7 @@ import { absolute, blocks, docHeader, markdown } from "../lib/page-markdown"
 import * as m from "../paraglide/messages.js"
 import { Array as Arr } from "effect"
 
-/** The document; `GET` serves it, the test reads it. */
-export const featuresMarkdown = (site: URL | undefined): string => {
+const featuresMarkdown = (site: URL | undefined): string => {
 	const line = (slug: string) => {
 		const feature = featureBySlug(slug)
 		return feature === undefined

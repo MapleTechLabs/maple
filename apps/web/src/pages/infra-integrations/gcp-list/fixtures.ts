@@ -1,7 +1,7 @@
 /** The Google Cloud list on fixture data, for its tests and lab entries: no API, no writes. */
 import { Effect, Layer, Stream } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
-import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ReadGcpFleet,
@@ -15,7 +15,7 @@ import {
 import { GcpStatus } from "../../../queries/integrations"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../aws-list/fixtures"
-import { type GcpListAnswers, NOW, searchOf } from "./fixture-data"
+import { type GcpListAnswers, NOW } from "./fixture-data"
 
 /** The writes that only invalidate, answered at once. */
 export const gcpRefreshes = Layer.mergeAll(
@@ -55,10 +55,3 @@ const listData = (answers: GcpListAnswers, isLab: boolean) =>
 /** The reads with the real chart env and app requests, for the shell lab's island. */
 export const gcpListIslandLayers = (answers: GcpListAnswers) =>
 	[listData(answers, true), ...appRequestsLayer] as const
-
-/** The page's props for the answers, in UTC, on a desktop viewport. */
-export const gcpListFixtureProps = (orgId: string, answers: GcpListAnswers) => ({
-	search: searchOf(answers),
-	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),
-	media: DESKTOP_MEDIA,
-})

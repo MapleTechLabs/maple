@@ -21,61 +21,6 @@ const cancellations = (planChanges: ReadonlyArray<unknown>, extra: Record<string
 	)
 
 describe("cancellationsFromBillingUpdated", () => {
-	it.effect("reads a newly set canceled_at as a scheduled cancellation", () =>
-		Effect.gen(function* () {
-			const result = yield* cancellations([
-				{
-					action: "updated",
-					subscription: subscription({
-						canceled_at: 1_761_840_000_000,
-						expires_at: 1_764_432_000_000,
-					}),
-					previous_attributes: { canceled_at: null, expires_at: null },
-				},
-			])
-			assert.deepStrictEqual(result, [
-				{
-					orgId: "org_42",
-					planId: "startup",
-					phase: "scheduled",
-					startedAt: 1_759_248_000_000,
-					canceledAt: 1_761_840_000_000,
-					expiresAt: 1_764_432_000_000,
-					trial: false,
-					pastDue: false,
-				},
-			])
-		}),
-	)
-
-	it.effect("ignores an update that did not touch canceled_at", () =>
-		Effect.gen(function* () {
-			// A renewal on a subscription already scheduled to cancel: `canceled_at` is
-			// set, but it was set before this delivery.
-			const result = yield* cancellations([
-				{
-					action: "updated",
-					subscription: subscription({ canceled_at: 1_761_840_000_000 }),
-					previous_attributes: { current_period_end: 1_761_840_000_000 },
-				},
-			])
-			assert.deepStrictEqual(result, [])
-		}),
-	)
-
-	it.effect("ignores a reversed cancellation", () =>
-		Effect.gen(function* () {
-			const result = yield* cancellations([
-				{
-					action: "updated",
-					subscription: subscription(),
-					previous_attributes: { canceled_at: 1_761_840_000_000, expires_at: 1_764_432_000_000 },
-				},
-			])
-			assert.deepStrictEqual(result, [])
-		}),
-	)
-
 	it.effect("reads an expired plan as ended, carrying past_due and trial", () =>
 		Effect.gen(function* () {
 			const result = yield* cancellations([

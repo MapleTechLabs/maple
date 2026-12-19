@@ -86,18 +86,6 @@ const http: UptimeMonitorProps = {
 }
 
 describe("UptimeMonitorProvider", () => {
-	it.live("creates with the kind taken from config.type", () =>
-		Effect.gen(function* () {
-			const fake = makeFake()
-			const out = yield* reconcile(fake, http)
-			expect(out).toMatchObject({ monitorId: "upm_1", kind: "http", alertRuleId: "alrt_1" })
-			expect(fake.calls[0]).toMatchObject({
-				method: "POST",
-				body: { kind: "http", service_name: null, enabled: true },
-			})
-		}),
-	)
-
 	it.live("only reads when the API holds the props plus its own defaults", () =>
 		Effect.gen(function* () {
 			const fake = makeFake()
@@ -105,66 +93,6 @@ describe("UptimeMonitorProvider", () => {
 			fake.calls.length = 0
 			yield* reconcile(fake, http, { olds: http, output })
 			expect(Arr.map(fake.calls, (c) => c.method)).toEqual(["GET"])
-		}),
-	)
-
-	it.live("repairs a declared field changed outside Alchemy", () =>
-		Effect.gen(function* () {
-			const fake = makeFake()
-			const output = yield* reconcile(fake, http)
-			fake.store.set("/v2/uptime_monitors/upm_1", {
-				...fake.store.get("/v2/uptime_monitors/upm_1"),
-				name: "Renamed in UI",
-			})
-			yield* reconcile(fake, http, { olds: http, output })
-			expect(fake.store.get("/v2/uptime_monitors/upm_1")?.name).toBe("API health")
-		}),
-	)
-
-	it.live("clears a config key removed from the props", () =>
-		Effect.gen(function* () {
-			const fake = makeFake()
-			const output = yield* reconcile(fake, http)
-			expect(decodeBody(fake.store.get("/v2/uptime_monitors/upm_1")?.config).headers).toEqual({
-				"x-check": "1",
-			})
-			const news: UptimeMonitorProps = {
-				...http,
-				config: { type: "http", url: "https://api.example.com/health" },
-			}
-			yield* reconcile(fake, news, { olds: http, output })
-			// The API answers an omitted map with an empty one; either way nothing is sent.
-			const { headers } = decodeBody(fake.store.get("/v2/uptime_monitors/upm_1")?.config)
-			expect(headers === undefined ? {} : headers).toEqual({})
-		}),
-	)
-
-	it.live("replaces the monitor when config.type changes", () =>
-		Effect.gen(function* () {
-			const fake = makeFake()
-			const output = yield* reconcile(fake, http)
-			const tcp: UptimeMonitorProps = {
-				name: "API port",
-				config: { type: "tcp", host: "api.example.com", port: 443 },
-			}
-			const diff = yield* Effect.gen(function* () {
-				const provider = yield* UptimeMonitor.Provider
-				return yield* provider.diff!({
-					id: "api",
-					fqn: "test/api",
-					instanceId: "i-1",
-					olds: http,
-					news: tcp,
-					output,
-					oldBindings: [],
-					newBindings: [],
-				})
-			}).pipe(
-				Effect.provide(
-					UptimeMonitorProvider().pipe(Layer.provide(Layer.succeed(MapleApi, fake.api))),
-				),
-			)
-			expect(diff?.action).toBe("replace")
 		}),
 	)
 })

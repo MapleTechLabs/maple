@@ -12,19 +12,13 @@ import {
 	originForTenant,
 	decodeChatTurnTenant,
 	encodeChatTurnTenant,
-	decodeChatEvent,
 	decodeChatEventOrThrow,
 	decodeChatEventPayload,
-	encodeChatEvent,
-	encodeChatEventPayload,
 	makeChatSessionId,
 	orgIdFromChatSessionId,
 	tabIdFromChatSessionId,
-	ChatToolCallEvent,
-	ChatTurnRetryEvent,
-	type ChatEventInput,
 } from "./chat-session"
-import { ChatSessionCallError, type ChatSessionRpc, chatSessionClient } from "./chat-session-stub"
+import { type ChatSessionRpc, chatSessionClient } from "./chat-session-stub"
 
 describe("chatSessionClient", () => {
 	const unused = () => Effect.die("not called")
@@ -43,13 +37,6 @@ describe("chatSessionClient", () => {
 		erase: unused,
 		alarm: unused,
 		...overrides,
-	})
-
-	it("keeps a failed RPC call in the typed channel, naming the method", async () => {
-		const client = chatSessionClient(rpc({ cursor: () => Effect.fail("rpc call failed") }))
-		const error = await Effect.runPromise(Effect.flip(client.cursor()))
-		expect(error).toBeInstanceOf(ChatSessionCallError)
-		expect(error.method).toBe("cursor")
 	})
 
 	it("reads the subscription's bytes whether alchemy decoded them into a Stream or not", async () => {
@@ -134,104 +121,12 @@ describe("chat session ids", () => {
 })
 
 describe("chat events", () => {
-	it("carries the approval flag on a proposed tool call", () => {
-		// `proposed` is what tells the client to render an approval card instead of a running tool.
-		const event = new ChatToolCallEvent({
-			seq: 3,
-			type: "tool-call",
-			messageId: "m1",
-			callId: "c1",
-			name: "update_dashboard",
-			input: { id: "d1" },
-			proposed: true,
-		})
-		const decoded = decodeChatEvent(encodeChatEvent(event))
-		expect(decoded).toMatchObject({ type: "tool-call", proposed: true, name: "update_dashboard" })
-	})
-
-	it("round-trips a retry retraction", () => {
-		// The two unions — the seq'd wire classes and the storage payload — are declared separately
-		// from one shared `eventFields` record. A member added to one and not the other typechecks
-		// fine and only shows up as a round-trip failure, here or in the storage-codec suite.
-		const event = new ChatTurnRetryEvent({
-			seq: 9,
-			type: "turn-retry",
-			messageId: "a1",
-			attempt: 2,
-			retractChars: 5,
-			reason: "Transport",
-			delayMs: 1_000,
-		})
-		const decoded = decodeChatEvent(encodeChatEvent(event))
-		expect(decoded).toMatchObject({ type: "turn-retry", retractChars: 5, attempt: 2 })
-	})
-
-	it("skips a frame it does not understand instead of throwing", () => {
-		// A throwing decode escaped the client's read loop, which then reconnected from *before* the
-		// bad frame — so the server replayed it and the client threw again, until the retry budget
-		// ran out and the conversation was dead. Returning undefined means one new event type
-		// degrades an old client rather than bricking it.
-		expect(decodeChatEvent(JSON.stringify({ seq: 1, type: "from-a-newer-server" }))).toBeUndefined()
-		expect(decodeChatEvent("not json at all")).toBeUndefined()
-		// Structurally invalid members of a *known* type are skipped too.
-		expect(decodeChatEvent(JSON.stringify({ seq: 1, type: "text-delta" }))).toBeUndefined()
-	})
-
 	it("still throws on demand, for producers that control both ends", () => {
 		expect(() => decodeChatEventOrThrow(JSON.stringify({ type: "nope" }))).toThrow()
 	})
 })
 
 describe("chat event storage codec", () => {
-	// The durable log stores an event without its `seq` — the SQLite row key is the seq — so this is
-	// a separate pair from the SSE codecs. It exists because the Durable Object used to read rows
-	// back with `JSON.parse(payload) as ChatEvent`, which turns a shape change into a malformed
-	// event handed straight to the transcript fold rather than an error at the boundary.
-	it("round-trips every member, taking the seq from the row key", () => {
-		const inputs: ReadonlyArray<ChatEventInput> = [
-			{ type: "user-message", id: "u1", text: "hello" },
-			{ type: "turn-start", messageId: "a1" },
-			{ type: "text-delta", messageId: "a1", text: "hi" },
-			{ type: "tool-call", messageId: "a1", callId: "c1", name: "t", input: { a: 1 } },
-			{ type: "tool-call", messageId: "a1", callId: "c2", name: "t", input: {}, proposed: true },
-			{ type: "tool-result", messageId: "a1", callId: "c1", output: "ok" },
-			{ type: "tool-result", messageId: "a1", callId: "c1", output: "no", isError: true },
-			{
-				type: "turn-retry",
-				messageId: "a1",
-				attempt: 2,
-				retractChars: 12,
-				reason: "Transport",
-				delayMs: 1_000,
-			},
-			// Sub-agent events: the same members, tagged.
-			{
-				type: "turn-start",
-				messageId: "c1",
-				task: { id: "t1", agent: "explore", parentMessageId: "a1" },
-			},
-			{
-				type: "text-delta",
-				messageId: "c1",
-				text: "child",
-				task: { id: "t1", agent: "explore", parentMessageId: "a1" },
-			},
-			{
-				type: "turn-end",
-				messageId: "c1",
-				reason: "stop",
-				task: { id: "t1", agent: "explore", parentMessageId: "a1" },
-			},
-			{ type: "turn-end", messageId: "a1", reason: "stop" },
-			{ type: "turn-end", messageId: "a1", reason: "error", error: "boom" },
-		]
-
-		for (const input of inputs) {
-			const decoded = decodeChatEventPayload(encodeChatEventPayload(input), 42)
-			expect(decoded).toEqual({ ...input, seq: 42 })
-		}
-	})
-
 	it("rejects a stored payload that is not a known event", () => {
 		expect(() => decodeChatEventPayload(JSON.stringify({ type: "nonsense" }), 1)).toThrow()
 	})

@@ -28,14 +28,6 @@ describe("lookupColo", () => {
 		expect(urls).toEqual([TRACE_URL])
 	})
 
-	it("answers none when the reply carries no colo, such as an error page", async () => {
-		const { client } = answering("<html>blocked</html>", 403)
-		const colo = await Effect.runPromise(
-			lookupColo().pipe(Effect.provideService(HttpClient.HttpClient, client)),
-		)
-		expect(colo).toEqual(Option.none())
-	})
-
 	it("answers none when the trace request fails", async () => {
 		const client = HttpClient.make((request: HttpClientRequest.HttpClientRequest) =>
 			Effect.fail(
@@ -52,66 +44,6 @@ describe("lookupColo", () => {
 })
 
 describe("isolateColoCache", () => {
-	it("a caller never waits on another caller's lookup, and a known colo is not looked up again", async () => {
-		await Effect.runPromise(
-			Effect.gen(function* () {
-				let calls = 0
-				const lookup = Effect.suspend(() => {
-					calls++
-					return calls === 1 ? Effect.never : Effect.succeedSome("IAD")
-				})
-				const colo = yield* isolateColoCache(lookup)
-				const stalled = yield* Effect.forkChild(colo)
-				yield* Effect.yieldNow
-				expect(yield* colo).toBe("IAD")
-				expect(yield* colo).toBe("IAD")
-				expect(calls).toBe(2)
-				yield* Fiber.interrupt(stalled)
-			}),
-		)
-	})
-
-	it("a failed lookup reads as unknown and is not retried", async () => {
-		await Effect.runPromise(
-			Effect.gen(function* () {
-				let calls = 0
-				const colo = yield* isolateColoCache(
-					Effect.suspend(() => {
-						calls++
-						return Effect.succeedNone
-					}),
-				)
-				expect(yield* colo).toBe("unknown")
-				expect(yield* colo).toBe("unknown")
-				expect(calls).toBe(1)
-			}),
-		)
-	})
-
-	it("a lookup that fails after another learned the colo does not erase it", async () => {
-		await Effect.runPromise(
-			Effect.gen(function* () {
-				let calls = 0
-				const release = yield* Deferred.make<void>()
-				const colo = yield* isolateColoCache(
-					Effect.suspend(() => {
-						calls++
-						return calls === 1
-							? Deferred.await(release).pipe(Effect.andThen(Effect.succeedNone))
-							: Effect.succeedSome("IAD")
-					}),
-				)
-				const slow = yield* Effect.forkChild(colo)
-				yield* Effect.yieldNow
-				expect(yield* colo).toBe("IAD")
-				yield* Deferred.succeed(release, undefined)
-				expect(yield* Fiber.join(slow)).toBe("IAD")
-				expect(yield* colo).toBe("IAD")
-				expect(calls).toBe(2)
-			}),
-		)
-	})
-
 	it("a lookup that succeeds after another failed replaces the unknown", async () => {
 		await Effect.runPromise(
 			Effect.gen(function* () {

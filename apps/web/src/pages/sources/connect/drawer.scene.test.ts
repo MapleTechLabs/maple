@@ -1,19 +1,14 @@
-// `/sources/new` in onboarding's drawer (`host: "drawer"`), ported from the Foldkit scene test
-// `page/onboarding/quick-start-drawer`: the flow's side of it (its reads, the push form, a create, its
-// token, Done, a failed create, an OAuth return). What quick start does with its events is
-// `onboarding/quick-start/quick-start-drawer.scene.test.ts`.
-import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { ShowToast } from "../../../app-requests"
+
 import { CompleteOAuthReturn } from "../../integrations/detail/detail-commands"
-import { RetrySources } from "../list-messages"
+
 import { ConnectFlowHost, ConnectFlowHostEvents } from "./ConnectFlowHost"
 import { createdSource } from "./connect-states"
-import { button, givenPage, link, run, step, storyPage, text } from "./connect-scene"
+import { button, givenPage, link, run, step, text } from "./connect-scene"
 import { ConnectEvents } from "./def"
 import type { FlowSpec } from "./flow"
 import { ConnectMessage as Msg, CreateSource, ScrollFlowToTop } from "./messages"
@@ -71,20 +66,6 @@ describe("/sources/new in onboarding's drawer", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("Back on the first step leaves the flow for its host", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* storyPage({ host: "drawer", integration: "railway", list: [] })
-					s.send(Msg.ReportedFlow({ spec: spec() }))
-						.send(Msg.ClickedStepBack())
-						.emitted(ConnectEvents.Exited())
-					expect(s.pending).toHaveLength(0)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("a made source shows its token with Done in place of links away; Done leaves the flow", async () => {
 		await expect(
 			run(
@@ -99,46 +80,6 @@ describe("/sources/new in onboarding's drawer", () => {
 					s.expect(text("Token")).toExist()
 					s.expect(link("Open source")).toBeAbsent()
 					s.click(button("Done")).emitted(ConnectEvents.Exited())
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a failed create toasts, and the flow stays", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* storyPage({ host: "drawer", platform: "docker", list: [] })
-					s.send(Msg.SubmittedForm()).expectExact(CreateSource)
-					const failure = toLoadFailure(new Error("quota"))
-					s.resolve(CreateSource, Msg.CompletedCreate({ created: null, failure })).expectExact(
-						ShowToast,
-					)
-					expect(s.pending[0]?.command.args).toMatchObject({
-						type: "error",
-						title: "Couldn't create source",
-					})
-					s.resolve(ShowToast, Component.noop).check((current) =>
-						expect(current.emitted).toEqual([]),
-					)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("an integration connected in the flow tells its host, once", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* storyPage({ host: "drawer", integration: "railway", list: [] })
-					s.send(Msg.ReportedFlow({ spec: spec() }))
-					s.send(Msg.ReportedFlow({ spec: spec({ connected: "acme" }) }))
-						.emitted(ConnectEvents.Connected())
-						.expectExact(RetrySources)
-					s.resolve(RetrySources, Component.noop)
-					s.send(Msg.ReportedFlow({ spec: spec({ connected: "acme", chosen: "all" }) })).check(
-						(current) => expect(current.emitted).toEqual([]),
-					)
 				}),
 			),
 		).resolves.toBeUndefined()

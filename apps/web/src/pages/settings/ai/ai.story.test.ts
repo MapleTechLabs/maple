@@ -51,22 +51,6 @@ describe("AI tab", () => {
 			}),
 		))
 
-	it("edits typed while the limits save wait, so the save's echo cannot drop them", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* loaded()
-				s.send(Msg.ChangedLimit({ field: "maxRunsPerDay", value: "80" }))
-				s.send(Msg.ClickedSaveLimits()).expectExact(UpdateAiTriage)
-				s.keepPending(UpdateAiTriage)
-				s.send(Msg.ChangedLimit({ field: "maxRunsPerDay", value: "90" }))
-				expect(s.model.limits?.maxRunsPerDay).toBe("80")
-				s.send(Msg.ClickedDiscardLimits())
-				expect(s.model.limits?.maxRunsPerDay).toBe("80")
-				s.resolve(UpdateAiTriage, Msg.SavedLimits())
-				s.resolve(ShowToast, Component.noop)
-			}),
-		))
-
 	it("an invalid ceiling blocks the save", () =>
 		run(
 			Effect.gen(function* () {

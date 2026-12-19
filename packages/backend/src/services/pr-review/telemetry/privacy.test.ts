@@ -199,13 +199,17 @@ describe("privacyHitAt", () => {
 			"user.email",
 		],
 	]
-	for (const [name, snippet, kind, subject] of exposes) {
-		it(`flags ${name}`, () => {
+	it("flags each sensitive snippet with the right kind and subject", () => {
+		for (const [name, snippet, kind, subject] of exposes) {
 			const hit = hitOf(...snippet)
-			assert.strictEqual(hit?.kind, kind)
-			assert.strictEqual(hit === undefined ? undefined : Str.replaceAll("`", "")(hit.subject), subject)
-		})
-	}
+			assert.strictEqual(hit?.kind, kind, name)
+			assert.strictEqual(
+				hit === undefined ? undefined : Str.replaceAll("`", "")(hit.subject),
+				subject,
+				name,
+			)
+		}
+	})
 
 	const quiet: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
 		["token usage counts", ['span.setAttribute("gen_ai.usage.output_tokens", usage.outputTokens)']],
@@ -258,11 +262,11 @@ describe("privacyHitAt", () => {
 		["a short prefix as a call's argument", ["logger.info(token.slice(0, 12))"]],
 		["a short prefix in a template", ["logger.info(`using ${apiKey.slice(0, 6)}`)"]],
 	]
-	for (const [name, snippet] of quiet) {
-		it(`stays quiet on ${name}`, () => {
-			assert.isUndefined(hitOf(...snippet))
-		})
-	}
+	it("leaves the safe snippets unflagged", () => {
+		for (const [name, snippet] of quiet) {
+			assert.isUndefined(hitOf(...snippet), name)
+		}
+	})
 })
 
 describe("privacyHitAt on hostile input", () => {

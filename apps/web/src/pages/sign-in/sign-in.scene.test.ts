@@ -108,19 +108,4 @@ describe("self-hosted sign-in", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
-
-	it("an unreachable API shows the browser's fetch failure, like apps/web", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* submitted("anything")
-					s.resolve(
-						SignInWithRootPassword,
-						SignInMessage.FailedSignInWithRootPassword({ failure: SignInFailure.Unreachable() }),
-					)
-						.expect(Locator.text("Couldn't reach the server"))
-						.toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
 })

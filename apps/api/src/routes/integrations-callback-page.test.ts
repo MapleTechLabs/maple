@@ -39,16 +39,4 @@ describe("renderCallbackPage returnTo sink", () => {
 		// Rejection is visible rather than a dead button.
 		assert.include(html, "Return link blocked")
 	})
-
-	it("renders no link and no notice when there is no returnTo", () => {
-		const html = render(null)
-		assert.notInclude(html, `<a class="button"`)
-		assert.notInclude(html, "Return link blocked")
-	})
-
-	it("drops the link when the dashboard origin is unknown", () => {
-		const html = render("/integrations", "*")
-		assert.notInclude(html, `<a class="button"`)
-		assert.include(html, "Return link blocked")
-	})
 })

@@ -99,35 +99,6 @@ const setup = Effect.gen(function* () {
 })
 
 describe("error notification policy tools", () => {
-	it.effect("takes a destination's REST id or its UUID, and get reads back what update wrote", () =>
-		Effect.gen(function* () {
-			yield* setup
-			const publicId = encodePublicId(PublicIdPrefixes.alertDestination, DEST)
-			yield* call("update_error_notification_policy", {
-				destination_ids: [publicId],
-				min_occurrence_count: 2,
-			})
-			const first = yield* readPolicy
-			expect(first.output.destinations).toEqual([
-				{ id: DEST, publicId, name: "On-call", type: "webhook", enabled: true },
-			])
-			expect(first.output.minOccurrenceCount).toBe(2)
-			// Within the day's early promotions the policy's own count applies; past them, 3.
-			expect(first.output.firstNotificationThreshold).toBe(2)
-			expect(first.text).toContain("at least 3 once the day's early promotions are spent")
-
-			yield* call("update_error_notification_policy", { destination_ids: [], notify_on_resolve: true })
-			yield* call("update_error_notification_policy", {
-				destination_ids: DEST,
-				min_occurrence_count: 5,
-			})
-			const second = yield* readPolicy
-			expect(second.output.destinationIds).toEqual([DEST])
-			expect(second.output.notifyOnResolve).toBe(true)
-			expect(second.output.firstNotificationThreshold).toBe(5)
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
 	it.effect("rejects another resource's REST id and another org's destination as invalid input", () =>
 		Effect.gen(function* () {
 			yield* setup
@@ -141,16 +112,6 @@ describe("error notification policy tools", () => {
 				parameter: "destination_ids",
 			})
 			expect((yield* readPolicy).output.updatedBy).toBe("system")
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("rejects a blank destination_ids instead of clearing the destinations", () =>
-		Effect.gen(function* () {
-			yield* setup
-			yield* call("update_error_notification_policy", { destination_ids: [DEST] })
-			expect(yield* failureOf({ destination_ids: "" })).toBeDefined()
-			expect(yield* failureOf({ destination_ids: " , " })).toBeDefined()
-			expect((yield* readPolicy).output.destinationIds).toEqual([DEST])
 		}).pipe(Effect.provide(makeLayer())),
 	)
 

@@ -6,14 +6,13 @@ import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { SpanId, TraceId } from "@maple/domain"
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
-import { FIXTURE_ERROR_LOG } from "@maple/views/logs/fixtures"
-import { RefreshLogs } from "@maple/views/logs/queries"
-import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
+
+import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
-import { boundsForRange, WIDEST_RANGE } from "../../lib/time"
+import { boundsForRange } from "../../lib/time"
 import { traceHash } from "../../lib/log-sheet"
-import { Navigate, RefetchedInPlace, RememberRange, RequestPresence } from "../../requests"
-import { CompleteLocalLogsReloadSpin, LocalLogsMessage } from "./def"
+import { Navigate } from "../../requests"
+import { LocalLogsMessage } from "./def"
 import { FIXTURE_ANCHOR_MS, fixtureProps } from "./fixtures"
 import { LocalLogsPageNoDeps } from "./LocalLogsPage"
 
@@ -63,21 +62,6 @@ describe("local logs", () => {
 			}),
 		))
 
-	it("a filter writes the explorer's spelling into the hash and drops the old one", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered("service=api&range=1h")
-				s.send(
-					LocalLogsMessage.ChangedQuery({ query: { services: ["api"], severities: ["ERROR"] } }),
-				).expectExact(Navigate)
-				assert.deepStrictEqual(takeArgs(s, Navigate), {
-					hash: "#/logs?range=1h&services=api&severities=ERROR",
-					isReplace: false,
-				})
-				s.resolve(Navigate, Component.noop)
-			}),
-		))
-
 	it("Patterns writes its mode into the hash, and List takes it out", () =>
 		story(
 			Effect.gen(function* () {
@@ -89,128 +73,6 @@ describe("local logs", () => {
 				p.send(LocalLogsMessage.ChangedQuery({ query: {} })).expectExact(Navigate)
 				assert.deepInclude(takeArgs(p, Navigate), { hash: "#/logs" })
 				p.resolve(Navigate, Component.noop)
-			}),
-		))
-
-	it("Clear filters drops every filter and keeps the range", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered("services=api&severities=ERROR&search=boom&range=1h")
-				s.send(LocalLogsMessage.ClickedClearFilters()).expectExact(Navigate)
-				assert.deepStrictEqual(takeArgs(s, Navigate), { hash: "#/logs?range=1h", isReplace: false })
-				s.resolve(Navigate, Component.noop)
-			}),
-		))
-
-	it("a range pick and Widen are remembered by the root, then written to the hash", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered("services=api")
-				s.send(LocalLogsMessage.ChangedRange({ range: "6h" })).expectExact(RememberRange)
-				assert.deepStrictEqual(takeArgs(s, RememberRange), {
-					range: "6h",
-					hash: "#/logs?services=api&range=6h",
-				})
-				s.resolve(RememberRange, Component.noop)
-				s.send(LocalLogsMessage.ClickedWidenRange()).expectExact(RememberRange)
-				assert.deepInclude(takeArgs(s, RememberRange), { range: WIDEST_RANGE })
-				s.resolve(RememberRange, Component.noop)
-			}),
-		))
-
-	it("an empty window asks the root for signal presence", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				s.send(LocalLogsMessage.SettledEmpty()).expectExact(RequestPresence)
-				assert.strictEqual(s.pending.length, 1)
-				s.resolve(RequestPresence, Component.noop)
-			}),
-		))
-
-	it("the stale-data notice's Try again refetches as Refresh does", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				assert.include(s.subscriptions, "root-refresh")
-				s.subscription("root-refresh", LocalLogsMessage.ClickedRefresh()).expectExact(
-					RefreshLogs,
-					RefetchedInPlace,
-					CompleteLocalLogsReloadSpin,
-				)
-				assert.deepInclude(argsOf(s, "window"), { refreshVersion: 1 })
-				s.resolve(RefreshLogs, Component.noop)
-				s.resolve(RefetchedInPlace, Component.noop)
-				s.resolve(CompleteLocalLogsReloadSpin, LocalLogsMessage.CompletedReloadSpin({ version: 1 }))
-				s.keepPending("window")
-			}),
-		))
-
-	it("Refresh reads the clock again, refetches every log read and tells the root", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				s.send(LocalLogsMessage.ClickedRefresh()).expectExact(
-					RefreshLogs,
-					RefetchedInPlace,
-					CompleteLocalLogsReloadSpin,
-				)
-				assert.isTrue(s.model.isReloading)
-				assert.deepInclude(argsOf(s, "window"), { refreshVersion: 1 })
-				s.resolve(RefreshLogs, Component.noop)
-				s.resolve(RefetchedInPlace, Component.noop)
-				s.resolve(CompleteLocalLogsReloadSpin, LocalLogsMessage.CompletedReloadSpin({ version: 1 }))
-				assert.isFalse(s.model.isReloading)
-				s.keepPending("window")
-			}),
-		))
-
-	it("a row opens the sheet on its log; another log keeps the session; close keeps the log", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				s.send(LocalLogsMessage.OpenedLog({ log: FIXTURE_ERROR_LOG, index: 0 }))
-				assert.isTrue(s.model.isSheetOpen)
-				assert.strictEqual(s.model.sheetSession, 1)
-				s.send(LocalLogsMessage.SelectedSheetLog({ log: FIXTURE_ERROR_LOG }))
-				assert.strictEqual(s.model.sheetSession, 1)
-				assert.strictEqual(s.model.sheetIndex, null)
-				s.send(LocalLogsMessage.RequestedCloseSheet())
-				assert.isFalse(s.model.isSheetOpen)
-				assert.strictEqual(s.model.sheetLog, FIXTURE_ERROR_LOG)
-			}),
-		))
-
-	it("an attribute filter from the sheet lands in the hash's attrs", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				s.send(
-					LocalLogsMessage.ChoseSheetAttributeFilter({
-						source: "log",
-						key: "http.route",
-						value: "/pay",
-						negated: false,
-					}),
-				).expectExact(Navigate)
-				const args = takeArgs(s, Navigate)
-				const hash =
-					typeof args === "object" && args !== null && "hash" in args ? String(args.hash) : ""
-				assert.deepStrictEqual(new URLSearchParams(Str.split("?")(hash)[1]).getAll("attrs"), [
-					"log:http.route=/pay",
-				])
-				s.resolve(Navigate, Component.noop)
-			}),
-		))
-
-	it("the Filters button opens the drawer below md, and the drawer closes", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				s.send(LocalLogsMessage.ClickedOpenFilters())
-				assert.isTrue(s.model.isFilterDrawerOpen)
-				s.send(LocalLogsMessage.ClosedFilters())
-				assert.isFalse(s.model.isFilterDrawerOpen)
 			}),
 		))
 

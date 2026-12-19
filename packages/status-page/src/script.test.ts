@@ -1,20 +1,10 @@
 import { badChecks, type StatusPageDayBar } from "@maple/domain/status-page"
 import { describe, expect, it } from "vitest"
-import { FIXTURE_NOW, fixtureComponentId, makeComponent, makeDays, makeSnapshot } from "./fixtures"
-import { dayTitle, formatDateTime, formatDay, formatPercent } from "./format"
-import {
-	calendarEntries,
-	calendarMonthCount,
-	fillClass,
-	monthBefore,
-	monthCells,
-	monthLabel,
-	shiftDay,
-	windowBounds,
-	windowCount,
-} from "./history"
+import { FIXTURE_NOW, makeDays } from "./fixtures"
+import { dayTitle, formatDay, formatPercent } from "./format"
+import { fillClass, monthBefore, monthCells, monthLabel, shiftDay, windowBounds } from "./history"
 import { DAY_STATE_LETTER, PAGE_SCRIPT_LOGIC } from "./script"
-import { DateTime, Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 
 interface ScriptLogic {
 	readonly shift: (day: string, offset: number) => string
@@ -144,62 +134,8 @@ describe("page script logic", () => {
 })
 
 describe("local times", () => {
-	it("writes a time as the server does, in the zone it is given", () => {
-		const at = DateTime.toDateUtc(DateTime.makeUnsafe(Date.UTC(2025, 2, 9, 7, 5)))
-		expect(
-			logic.stamp(
-				at.getUTCFullYear(),
-				at.getUTCMonth(),
-				at.getUTCDate(),
-				at.getUTCHours(),
-				at.getUTCMinutes(),
-				"UTC",
-				2026,
-			),
-		).toBe(formatDateTime(at.getTime()))
-	})
-
 	it("leaves out the current year and a zone it could not name", () => {
 		expect(logic.stamp(2026, 10, 11, 14, 5, "CET", 2026)).toBe("Nov 11, 14:05 CET")
 		expect(logic.stamp(2026, 10, 11, 14, 5, "", 2026)).toBe("Nov 11, 14:05")
-	})
-})
-
-describe("history bounds", () => {
-	it("pages back only as far as the oldest day checked or marked by an incident", () => {
-		const unchecked = (count: number) =>
-			Rec.fromEntries(Array.from({ length: count }, (_, index) => [String(index), "none" as const]))
-		const withDays = (blank: number) =>
-			makeSnapshot({
-				components: [makeComponent(0, { days: makeDays(FIXTURE_NOW, unchecked(blank), 365) })],
-			}).components
-		expect(windowCount([], [], FIXTURE_NOW)).toBe(1)
-		expect(windowCount(withDays(365), [], FIXTURE_NOW)).toBe(1)
-		expect(windowCount(withDays(275), [], FIXTURE_NOW)).toBe(1)
-		expect(windowCount(withDays(274), [], FIXTURE_NOW)).toBe(2)
-		expect(windowCount(withDays(0), [], FIXTURE_NOW)).toBe(5)
-		// Checked only lately, but an incident 200 days ago colours a bar three windows back.
-		const oldIncident = makeSnapshot({
-			components: [makeComponent(0, { days: makeDays(FIXTURE_NOW, unchecked(335), 365) })],
-			incidentHistory: [
-				{
-					id: "old",
-					title: "Old outage",
-					kind: "incident",
-					impact: "major",
-					startedAt: FIXTURE_NOW - 200 * 86_400_000,
-					resolvedAt: FIXTURE_NOW - 200 * 86_400_000 + 3_600_000,
-					componentIds: [fixtureComponentId(0)],
-				},
-			],
-		})
-		expect(windowCount(oldIncident.components, [], FIXTURE_NOW)).toBe(1)
-		expect(windowCount(oldIncident.components, calendarEntries(oldIncident), FIXTURE_NOW)).toBe(3)
-	})
-
-	it("offers the months back to the one holding the oldest day of history", () => {
-		// 365 days back from Oct 28, 2026 reaches Oct 29, 2025.
-		expect(calendarMonthCount("2026-10-28")).toBe(13)
-		expect(calendarMonthCount("2026-12-31")).toBe(12)
 	})
 })

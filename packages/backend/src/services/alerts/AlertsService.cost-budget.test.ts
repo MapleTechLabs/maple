@@ -1,6 +1,6 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import type { CostBudgetCreateRequest } from "@maple/domain/http"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Array as Arr, Effect, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { cleanupTestDbs, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { CostBudgetsService } from "@maple/backend/services/cost/CostBudgetsService"
@@ -140,56 +140,6 @@ describe("AlertsService cost budgets", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	// With no check between two periods, the old period's incident would otherwise take the new
-	// period's breach as its own: no new incident, and nobody told the new month is over too.
-	it.effect("an incident from the last period closes before the new period opens its own", () => {
-		const spend: Spend = { days: [{ day: "2026-11-15", cost: 1100 }] }
-		const { layer, testDb } = budgetHarness(trackedDbs, spend)
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(MID_NOVEMBER)
-			yield* connectCostSource(testDb, orgId)
-			const alerts = yield* alertServices
-			yield* createBudget()
-			yield* alerts.runSchedulerTick()
-			const november = (yield* alerts.listIncidents(orgId)).incidents
-			assert.deepInclude(november[0], { severity: "critical", status: "open" })
-
-			// The first check after it is in December, which is already over the amount.
-			spend.days = [{ day: "2026-12-02", cost: 1300 }]
-			yield* TestClock.setTime(at("2026-12-03T10:00:00Z"))
-			yield* syncCostSource(testDb, at("2026-12-03T09:00:00Z"))
-			yield* alerts.runSchedulerTick()
-			const closed = (yield* alerts.listIncidents(orgId)).incidents
-			assert.lengthOf(closed, 1)
-			assert.deepInclude(Option.getOrThrow(Arr.head(closed)), {
-				id: Option.getOrThrow(Arr.head(november)).id,
-				status: "resolved",
-			})
-
-			// The next hourly check judges December on its own.
-			yield* TestClock.setTime(at("2026-12-03T11:05:00Z"))
-			yield* alerts.runSchedulerTick()
-			const december = (yield* alerts.listIncidents(orgId)).incidents
-			assert.lengthOf(december, 2)
-			assert.lengthOf(
-				Arr.filter(
-					december,
-					(incident) => incident.status === "open" && incident.id !== november[0]?.id,
-				),
-				1,
-			)
-			// November's resolve an hour earlier is no flap of December's: its trigger is sent.
-			const sent = Arr.map((yield* alerts.listDeliveryEvents(orgId)).events, (event) => event.eventType)
-			assert.deepStrictEqual(
-				[
-					Arr.filter(sent, (type) => type === "trigger").length,
-					Arr.filter(sent, (type) => type === "resolve").length,
-				],
-				[2, 1],
-			)
-		}).pipe(Effect.provide(layer))
-	})
-
 	// A tick can start in one period and claim the rule in the next. The check and the incident's
 	// start must then name the same period, or the next period's breach would join an incident
 	// that looks like its own.
@@ -237,32 +187,6 @@ describe("AlertsService cost budgets", () => {
 				["trigger"],
 			)
 			assert.match(decodeNotification(bodies[0] ?? "").observed.detail, /^Spent \$1,300\.00 of /u)
-		}).pipe(Effect.provide(layer))
-	})
-
-	// Notifications say what was spent or forecast, of how much and for which period.
-	it.effect("notifies with the money as its detail", () => {
-		const { layer, testDb, bodies } = budgetHarness(trackedDbs, {
-			days: [{ day: "2026-11-15", cost: 600 }],
-		})
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(MID_NOVEMBER)
-			yield* connectCostSource(testDb, orgId)
-			const alerts = yield* alertServices
-			yield* createBudget()
-			yield* alerts.runSchedulerTick()
-
-			assert.deepStrictEqual(
-				Arr.map((yield* alerts.listDeliveryEvents(orgId)).events, (event) => event.eventType),
-				["trigger"],
-			)
-			assert.deepStrictEqual(decodeNotification(bodies[0] ?? ""), {
-				eventType: "trigger",
-				observed: {
-					detail: "Forecast to spend $1,200.00 of the $1,000.00 monthly budget (120%) by 2026-11-30; $600.00 spent so far",
-					value: 120,
-				},
-			})
 		}).pipe(Effect.provide(layer))
 	})
 

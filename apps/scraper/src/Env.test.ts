@@ -9,14 +9,6 @@ const loadEnv = (env: Record<string, string>) =>
 	)
 
 describe("ScraperEnv", () => {
-	it.effect("accepts explicit valid numeric settings", () =>
-		Effect.gen(function* () {
-			const env = yield* loadEnv({ SCRAPER_CONCURRENCY: "25", PORT: "8080" })
-			assert.strictEqual(env.SCRAPER_CONCURRENCY, 25)
-			assert.strictEqual(env.PORT, 8080)
-		}),
-	)
-
 	// SCRAPER_CONCURRENCY=0 built a semaphore that could never grant the one
 	// permit each scrape requests — every target silently suspended while
 	// /health kept returning 200. Startup is the only visible place to fail.

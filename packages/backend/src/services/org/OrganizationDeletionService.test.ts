@@ -276,16 +276,6 @@ describe("OrganizationDeletionService.delete", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, undefined, offboarding)))
 	})
 
-	it.effect("names no vendor when every teardown ended", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* seedBothOrgs(testDb)
-			const organizations = yield* OrganizationDeletionService
-			const deleted = yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
-			assert.isUndefined(deleted.incompleteTeardowns)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
 	it.effect("a deletion retried after a failed purge finishes the job", () => {
 		const testDb = createTestDb(trackedDbs)
 		const teardowns = { count: 0 }

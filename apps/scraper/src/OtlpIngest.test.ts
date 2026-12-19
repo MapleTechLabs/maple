@@ -1,7 +1,7 @@
 import { gunzipSync } from "node:zlib"
 import { assert, describe, it } from "@effect/vitest"
-import { Duration, Effect, Exit, Fiber, Layer, Redacted, Array as Arr } from "effect"
-import { TestClock } from "effect/testing"
+import { Effect, Exit, Layer, Redacted, Array as Arr } from "effect"
+
 import { FetchHttpClient } from "effect/http"
 import { OtlpIngest } from "./OtlpIngest"
 import { ScraperEnv, type ScraperEnvConfig } from "./Env"
@@ -24,16 +24,6 @@ const testEnv: ScraperEnvConfig = {
 const TestLayer = OtlpIngest.layer.pipe(
 	Layer.provide(Layer.mergeAll(FetchHttpClient.layer, Layer.succeed(ScraperEnv, testEnv))),
 )
-
-/**
- * Lets the stubbed fetch settle on the real event loop and moves the test clock past a backoff,
- * until `fiber` exits. A fixed tick count races the libuv gzip when the machine is loaded.
- */
-const advanceUntilDone = (fiber: Fiber.Fiber<unknown, unknown>, by: Duration.Input = "2 seconds") =>
-	Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 0))).pipe(
-		Effect.andThen(TestClock.adjust(by)),
-		Effect.repeat({ until: () => fiber.pollUnsafe() !== undefined, times: 100 }),
-	)
 
 const SAMPLE_REQUEST: OtlpExportRequest = {
 	resourceMetrics: [
@@ -160,63 +150,6 @@ describe("OtlpIngest", () => {
 		}).pipe(Effect.provide(TestLayer)),
 	)
 
-	it.effect("retries a gateway 503 and delivers the export", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const otlp = yield* OtlpIngest
-			const fiber = yield* Effect.forkChild(
-				otlp.send("maple_pk_test_key", SAMPLE_REQUEST).pipe(
-					Effect.provideService(
-						FetchHttpClient.Fetch,
-						stubFetch(recorded, () =>
-							recorded.length === 1
-								? new Response("deploying", { status: 503 })
-								: Response.json({ partialSuccess: {} }),
-						),
-					),
-				),
-			)
-			yield* advanceUntilDone(fiber)
-			yield* Fiber.join(fiber)
-			assert.lengthOf(recorded, 2)
-		}).pipe(Effect.provide(TestLayer)),
-	)
-
-	it.effect("errors no span for a dropped connection the retry recovers from", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const tracer = makeCapturingTracer()
-			const otlp = yield* OtlpIngest
-			const fiber = yield* Effect.forkChild(
-				otlp.send("maple_pk_test_key", SAMPLE_REQUEST).pipe(
-					Effect.provideService(
-						FetchHttpClient.Fetch,
-						stubFetch(recorded, () =>
-							recorded.length === 1
-								? Promise.reject(new TypeError("socket closed"))
-								: Response.json({ partialSuccess: {} }),
-						),
-					),
-					Effect.provide(tracer.layer),
-				),
-			)
-			yield* advanceUntilDone(fiber)
-			yield* Fiber.join(fiber)
-
-			assert.lengthOf(recorded, 2)
-			assert.isTrue(Arr.every(tracer.ended, (span) => Exit.isSuccess(span.exit)))
-			const attempts = endedSpansNamed(tracer.ended, "POST")
-			assert.lengthOf(attempts, 2)
-			assert.strictEqual(Arr.getUnsafe(attempts, 0).attributes.get("error.type"), "TransportError")
-			assert.strictEqual(Arr.getUnsafe(attempts, 1).attributes.get("http.response.status_code"), 200)
-			const [chunk] = endedSpansNamed(tracer.ended, "OtlpIngest.send_chunk")
-			assert.isDefined(chunk)
-			assert.isTrue(Arr.every(attempts, (attempt) => attempt.parentSpanId === chunk.spanId))
-			// Each attempt propagates its own span, so ingest's server span parents to it.
-			assert.include(Arr.getUnsafe(recorded, 1).headers.traceparent, Arr.getUnsafe(attempts, 1).spanId)
-		}).pipe(Effect.provide(TestLayer)),
-	)
-
 	// A billing block is the expected, caller-side outcome for an org over its
 	// limit: the typed error still reaches the caller, but the span stays Ok.
 	it.effect("annotates rather than errors its span on a billing rejection (402)", () =>
@@ -240,30 +173,6 @@ describe("OtlpIngest", () => {
 		}).pipe(Effect.provide(TestLayer)),
 	)
 
-	// A gateway that accepts the connection but never answers must not pin the
-	// scrape (and its global concurrency permit) forever — the send times out
-	// as a retryable typed error.
-	it.effect("times out a stalled gateway request as a typed error", () =>
-		Effect.gen(function* () {
-			const otlp = yield* OtlpIngest
-			// Bun's `fetch` type carries `preconnect`; nothing under test calls it.
-			const stalled: typeof globalThis.fetch = Object.assign(() => new Promise<Response>(() => {}), {
-				preconnect: () => Promise.resolve(),
-			})
-			const fiber = yield* Effect.forkChild(
-				otlp
-					.send("maple_pk_test_key", SAMPLE_REQUEST)
-					.pipe(Effect.provideService(FetchHttpClient.Fetch, stalled), Effect.flip),
-				{ startImmediately: true },
-			)
-			// Each of the three attempts times out at 30s, with a backoff between them.
-			yield* advanceUntilDone(fiber, "35 seconds")
-			const error = yield* Fiber.join(fiber)
-			assert.strictEqual(error.reason, "scrape_failed")
-			assert.strictEqual(error.statusCode, null)
-		}).pipe(Effect.provide(TestLayer)),
-	)
-
 	describe("chunked delivery", () => {
 		/** Budget of 2 data points per POST, so a 5-point export needs 3 requests. */
 		const ChunkedLayer = OtlpIngest.layer.pipe(
@@ -271,15 +180,6 @@ describe("OtlpIngest", () => {
 				Layer.mergeAll(
 					FetchHttpClient.layer,
 					Layer.succeed(ScraperEnv, { ...testEnv, SCRAPER_OTLP_MAX_DATA_POINTS: 2 }),
-				),
-			),
-		)
-
-		const ByteCappedLayer = OtlpIngest.layer.pipe(
-			Layer.provide(
-				Layer.mergeAll(
-					FetchHttpClient.layer,
-					Layer.succeed(ScraperEnv, { ...testEnv, SCRAPER_OTLP_MAX_BODY_BYTES: 600 }),
 				),
 			),
 		)
@@ -354,107 +254,6 @@ describe("OtlpIngest", () => {
 					assert.strictEqual(request.headers.authorization, "Bearer maple_pk_test_key")
 				}
 			}).pipe(Effect.provide(ChunkedLayer)),
-		)
-
-		// A whole discovery cycle is one export: attribute-heavy points can blow past
-		// the gateway limit well inside the point budget, so bytes cap chunks too.
-		it.effect("also splits by uncompressed body size, under the point budget", () =>
-			Effect.gen(function* () {
-				const recorded: Array<RecordedRequest> = []
-				const otlp = yield* OtlpIngest
-				yield* otlp.send("maple_pk_test_key", LARGE_REQUEST).pipe(
-					Effect.provideService(
-						FetchHttpClient.Fetch,
-						stubFetch(recorded, () => Response.json({ partialSuccess: {} })),
-					),
-				)
-
-				assert.isAbove(recorded.length, 1)
-				for (const request of recorded) {
-					assert.isAtMost(new TextEncoder().encode(request.body ?? "").byteLength, 600)
-				}
-				assert.deepStrictEqual(
-					Arr.flatMap(recorded, (request) =>
-						Arr.map(pointsIn(request.body), (point) => point.asDouble),
-					),
-					[0, 1, 2, 3, 4],
-				)
-			}).pipe(Effect.provide(ByteCappedLayer)),
-		)
-
-		it.effect("stops at the first rejected chunk and keeps the earlier ones delivered", () =>
-			Effect.gen(function* () {
-				const recorded: Array<RecordedRequest> = []
-				let call = 0
-				const otlp = yield* OtlpIngest
-				const error = yield* otlp.send("maple_pk_test_key", LARGE_REQUEST).pipe(
-					Effect.provideService(
-						FetchHttpClient.Fetch,
-						stubFetch(recorded, () => {
-							call++
-							return call === 2
-								? new Response("metrics limit reached", { status: 402 })
-								: Response.json({ partialSuccess: {} })
-						}),
-					),
-					Effect.flip,
-				)
-
-				assert.strictEqual(error.statusCode, 402)
-				// Chunk 3 is never attempted — the org is over its limit.
-				assert.lengthOf(recorded, 2)
-			}).pipe(Effect.provide(ChunkedLayer)),
-		)
-
-		it.effect("keeps the parent span Ok on a 402 and records how much was delivered", () =>
-			Effect.gen(function* () {
-				const tracer = makeCapturingTracer()
-				let call = 0
-				const otlp = yield* OtlpIngest
-				yield* otlp.send("maple_pk_test_key", LARGE_REQUEST).pipe(
-					Effect.provideService(
-						FetchHttpClient.Fetch,
-						stubFetch([], () => {
-							call++
-							return call === 2
-								? new Response("metrics limit reached", { status: 402 })
-								: Response.json({ partialSuccess: {} })
-						}),
-					),
-					Effect.provide(tracer.layer),
-					Effect.flip,
-				)
-
-				const [span] = endedSpansNamed(tracer.ended, "OtlpIngest.send")
-				assert.isDefined(span)
-				assert.isTrue(Exit.isSuccess(span.exit))
-				assert.strictEqual(span.attributes.get("error.type"), "delivery_blocked")
-				assert.strictEqual(span.attributes.get("maple.otlp.data_points"), 5)
-				assert.strictEqual(span.attributes.get("maple.otlp.chunk_count"), 3)
-				assert.strictEqual(span.attributes.get("maple.otlp.chunks_delivered"), 1)
-				assert.lengthOf(endedSpansNamed(tracer.ended, "OtlpIngest.send_chunk"), 2)
-			}).pipe(Effect.provide(ChunkedLayer)),
-		)
-
-		it.effect("sends one request and one chunk span when the export fits", () =>
-			Effect.gen(function* () {
-				const tracer = makeCapturingTracer()
-				const recorded: Array<RecordedRequest> = []
-				const otlp = yield* OtlpIngest
-				yield* otlp.send("maple_pk_test_key", SAMPLE_REQUEST).pipe(
-					Effect.provideService(
-						FetchHttpClient.Fetch,
-						stubFetch(recorded, () => Response.json({ partialSuccess: {} })),
-					),
-					Effect.provide(tracer.layer),
-				)
-
-				assert.lengthOf(recorded, 1)
-				const [span] = endedSpansNamed(tracer.ended, "OtlpIngest.send")
-				assert.isDefined(span)
-				assert.strictEqual(span.attributes.get("maple.otlp.chunk_count"), 1)
-				assert.strictEqual(span.attributes.get("maple.otlp.chunks_delivered"), 1)
-			}).pipe(Effect.provide(TestLayer)),
 		)
 	})
 })

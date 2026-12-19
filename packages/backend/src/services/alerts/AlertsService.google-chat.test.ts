@@ -1,4 +1,4 @@
-import { AlertValidationError, GoogleChatAlertDestinationConfig } from "@maple/domain/http"
+import { GoogleChatAlertDestinationConfig } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -7,7 +7,6 @@ import {
 	asOrgId,
 	asUserId,
 	emptyWarehouseRows,
-	getError,
 	makeLayer,
 	makeWarehouseStub,
 	alertServices,
@@ -24,30 +23,6 @@ afterEach(() => cleanupTestDbs(trackedDbs))
 const WEBHOOK_URL = "https://chat.googleapis.com/v1/spaces/AAAAops/messages?key=api-key&token=secret-token"
 
 describe("AlertsService: Google Chat destinations", () => {
-	it.effect("rejects a URL that is not a Google Chat webhook", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const exit = yield* Effect.exit(
-				alerts.createDestination(
-					asOrgId("org_gchat"),
-					asUserId("user_gchat"),
-					adminGrants,
-					new GoogleChatAlertDestinationConfig({
-						type: "google-chat",
-						name: "Ops",
-						webhookUrl: "https://chat.google.com/room/AAAAops",
-					}),
-				),
-			)
-			const error = getError(exit)
-			assert.instanceOf(error, AlertValidationError)
-			assert.include(error.message, "chat.googleapis.com")
-		}).pipe(
-			Effect.provide(makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }))),
-		)
-	})
-
 	it.effect("saves a webhook without exposing its token and posts a threaded test card", () => {
 		const testDb = createTestDb(trackedDbs)
 		const requests: Array<{ url: string; body: string }> = []

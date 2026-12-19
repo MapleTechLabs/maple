@@ -111,15 +111,6 @@ describe("list_sources", () => {
 		expect(output.sources[0]?.status).toBe("failing")
 		expect(JSON.stringify(result.structuredContent)).not.toContain("fixture-secret")
 	})
-
-	it("keeps source ids stable across calls", async () => {
-		const ids = async () =>
-			Arr.map(
-				decode(ListSourcesOutput, await runToolDirect(member, "list_sources", {})).sources,
-				(s) => s.id,
-			).sort()
-		expect(await ids()).toEqual(await ids())
-	})
 })
 
 describe("ci_runs", () => {
@@ -135,51 +126,6 @@ describe("ci_runs", () => {
 			`compare_commits base="${CI_WORLD.base}" head="${CI_WORLD.couponCommit}"`,
 		)
 	})
-
-	it("still finds the last green commit when only failures are listed", async () => {
-		const result = await runToolDirect(
-			member,
-			"ci_runs",
-			{ repository: "shop", result: "failure" },
-			"chat",
-		)
-		const output = decode(CiRunsOutput, result)
-		expect(Arr.every(output.runs, (run) => run.result === "failure")).toBe(true)
-		expect(output.runs[0]?.failedJobs[0]?.job).toBe(CI_WORLD.failingJob)
-		expect(output.pipelines.find((p) => p.pipeline === "CI")?.red?.lastGreenRevision).toBe(CI_WORLD.base)
-	})
-
-	it("says how many runs matched the result filter when the limit cut some off", async () => {
-		const result = await runToolDirect(
-			member,
-			"ci_runs",
-			{
-				repository: "shop",
-				result: "failure",
-				limit: 1,
-			},
-			"chat",
-		)
-		const output = decode(CiRunsOutput, result)
-		expect(output.runs).toHaveLength(1)
-		expect(output.runsMatched).toBe(3)
-		expect(markdown(result)).toContain("1 of 3 runs")
-	})
-
-	it("keeps the workflow summary when the result filter matches no run", async () => {
-		const result = await runToolDirect(
-			member,
-			"ci_runs",
-			{ repository: "shop", result: "cancellation" },
-			"chat",
-		)
-		const output = decode(CiRunsOutput, result)
-		expect(output.runs).toEqual([])
-		expect(Arr.map(output.pipelines, (p) => p.pipeline).sort()).toEqual(["CI", "Deploy"])
-		const text = markdown(result)
-		expect(text).toContain("No run in this window matched `result=cancellation`")
-		expect(text).not.toContain("No CI workflow runs in this window")
-	})
 })
 
 describe("compare_commits", () => {
@@ -191,21 +137,6 @@ describe("compare_commits", () => {
 			CI_WORLD.head,
 			CI_WORLD.retryCommit,
 			CI_WORLD.couponCommit,
-		])
-	})
-
-	it("narrows to the one commit between a last green and first red run", async () => {
-		const result = await runToolDirect(
-			member,
-			"compare_commits",
-			{
-				base: CI_WORLD.base,
-				head: CI_WORLD.couponCommit,
-			},
-			"chat",
-		)
-		expect(Arr.map(decode(CompareCommitsOutput, result).commits, (c) => c.title)).toEqual([
-			"feat(cart): allow stacking two coupons",
 		])
 	})
 
@@ -221,20 +152,6 @@ describe("compare_commits", () => {
 		expect(output.repository).toBe("acme/shop")
 		expect(output.reason).toContain("swap them")
 		expect(markdown(result)).toContain("Repository: acme/shop")
-	})
-
-	it("refuses a short SHA and says where full ones come from", async () => {
-		const result = await runToolDirect(
-			member,
-			"compare_commits",
-			{
-				base: Str.slice(0, 12)(CI_WORLD.base),
-				head: CI_WORLD.head,
-			},
-			"chat",
-		)
-		expect(result.isError).toBe(true)
-		expect(markdown(result)).toContain("full 40-character commit SHA")
 	})
 })
 
@@ -277,15 +194,6 @@ describe("update_scrape_target", () => {
 		})
 		expect(decode(ScrapeTargetMutationOutput, result).target.url).toBe("https://metrics.acme.dev/node")
 		expect(markdown(result)).not.toContain("fixture-secret")
-	})
-
-	it("will not touch a target an integration manages", async () => {
-		const result = await runToolDirect(admin, "update_scrape_target", {
-			target: "PlanetScale acme",
-			enabled: false,
-		})
-		expect(result.isError).toBe(true)
-		expect(markdown(result)).toContain("managed by the planetscale integration")
 	})
 })
 

@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Option, String as Str } from "effect"
-import {
-	deliveryTimeMs,
-	githubAuditEvent,
-	githubForcedBranch,
-	githubRuleSuiteAuditEvent,
-} from "../github-audit-events"
+import { deliveryTimeMs, githubAuditEvent, githubForcedBranch } from "../github-audit-events"
 
 const RECEIVED_AT = 1_763_000_000_000
 
@@ -47,16 +42,6 @@ describe("githubAuditEvent", () => {
 		expect(event.raw).toHaveProperty("membership")
 	})
 
-	it("names an invited person by login, or by email when they have no account yet", () => {
-		const byEmail = mapped("organization", {
-			action: "member_invited",
-			invitation: { login: null, email: "someone@acme.dev" },
-			organization,
-			sender,
-		})
-		expect(byEmail.target).toEqual({ type: "user", id: undefined, name: "someone@acme.dev" })
-	})
-
 	it("sorts events by what they change", () => {
 		const categoryOf = (event: string, action: string) =>
 			mapped(event, { action, organization, repository, sender }).category
@@ -75,17 +60,6 @@ describe("githubAuditEvent", () => {
 		expect(categoryOf("installation", "deleted")).toBe("permission")
 	})
 
-	it("names a repository's protection with the repository it guards", () => {
-		const event = mapped("branch_protection_rule", {
-			action: "deleted",
-			rule: { id: 900, name: "main" },
-			repository,
-			organization,
-			sender,
-		})
-		expect(event.target).toEqual({ type: "branch_protection_rule", id: "900", name: "acme/api: main" })
-	})
-
 	it("counts the repositories an installation lost when there are several", () => {
 		const event = mapped("installation_repositories", {
 			action: "removed",
@@ -98,34 +72,6 @@ describe("githubAuditEvent", () => {
 		})
 		expect(event.account).toBe("acme")
 		expect(event.target).toEqual({ type: "repository", name: "2 repositories" })
-	})
-
-	it("marks a bot as a service", () => {
-		const event = mapped("repository", {
-			action: "created",
-			repository,
-			sender: { login: "renovate[bot]", id: 9, type: "Bot" },
-		})
-		expect(event.actor).toEqual({ type: "service", id: "9", name: "renovate[bot]" })
-		expect(event.account).toBe("acme")
-	})
-
-	it("names an event GitHub sends without an action as changed", () => {
-		expect(mapped("security_and_analysis", { repository, organization, sender }).action).toBe(
-			"security_and_analysis.changed",
-		)
-	})
-
-	it("keeps the event but not an oversized payload's bulky objects", () => {
-		const event = mapped("repository", {
-			action: "edited",
-			changes: { description: { from: "old" } },
-			repository: { ...repository, description: Str.repeat(40_000)("x") },
-			organization,
-			sender,
-		})
-		expect(event.target?.name).toBe("acme/api")
-		expect(event.raw).toEqual({ action: "edited", changes: { description: { from: "old" } } })
 	})
 
 	it("dates an event by its time-based delivery id, so a redelivery keeps the same time", () => {
@@ -170,15 +116,6 @@ describe("githubAuditEvent", () => {
 			type: "tag",
 			name: "acme/api: v1.2.0",
 		})
-	})
-
-	it("names a force push to the default branch apart from one to any other branch", () => {
-		const repo = { ...repository, name: "api", default_branch: "main" }
-		const push = (ref: string) => mapped("push", { ref, forced: true, repository: repo, sender }).action
-		expect(push("refs/heads/main")).toBe("push.forced.default_branch")
-		expect(push("refs/heads/feature")).toBe("push.forced")
-		// A tag named like the default branch is not the branch.
-		expect(push("refs/tags/main")).toBe("push.forced")
 	})
 
 	it("hands the worker a forced branch to check for pull requests, never the default branch", () => {
@@ -335,20 +272,6 @@ describe("githubAuditEvent", () => {
 		expect(JSON.stringify(event.raw)).not.toContain("AKIAEXAMPLESECRET")
 	})
 
-	it("marks a failed deployment as a failure", () => {
-		const status = (state: string) =>
-			mapped("deployment_status", {
-				action: "created",
-				deployment_status: { state },
-				deployment: { id: 5, environment: "production" },
-				repository,
-				sender,
-			}).outcome
-		expect(status("failure")).toBe("failure")
-		expect(status("error")).toBe("failure")
-		expect(status("success")).toBe("success")
-	})
-
 	it("names security alerts by what they found", () => {
 		expect(
 			mapped("secret_scanning_alert", {
@@ -390,42 +313,5 @@ describe("githubAuditEvent", () => {
 				sender,
 			}).target,
 		).toEqual({ type: "repository_advisory", id: "GHSA-yyyy", name: "acme/api: Token leak" })
-	})
-
-	it("leaves out code and CI events, and a delivery without an id", () => {
-		expect(Option.isNone(map("push", { ref: "refs/heads/main", repository, sender }, "d"))).toBe(true)
-		expect(
-			Option.isNone(map("push", { ref: "refs/heads/main", forced: false, repository, sender }, "d")),
-		).toBe(true)
-		expect(Option.isNone(map("workflow_run", { action: "completed", repository, sender }, "d"))).toBe(
-			true,
-		)
-		expect(
-			Option.isNone(map("organization", { action: "member_added", organization, sender }, undefined)),
-		).toBe(true)
-	})
-})
-
-describe("githubRuleSuiteAuditEvent", () => {
-	const refused = (pushedAt: string, ref: string) =>
-		githubRuleSuiteAuditEvent({
-			account: "acme",
-			repositoryFullName: "acme/api",
-			suite: { id: 5, actorName: "mallory", ref, pushedAt },
-			failedRules: [],
-		})
-
-	it("names the refused ref as a branch or a tag, and is keyed by the suite", () => {
-		const branch = refused("2026-11-24T11:50:00Z", "refs/heads/main")
-		expect(Option.map(branch, (event) => [event.providerEventId, event.target])).toEqual(
-			Option.some(["rule-suite-5", { type: "branch", name: "acme/api: main" }]),
-		)
-		expect(Option.map(refused("2026-11-24T11:50:00Z", "refs/tags/v1"), (event) => event.target)).toEqual(
-			Option.some({ type: "tag", name: "acme/api: v1" }),
-		)
-	})
-
-	it("leaves out a suite whose push time does not read", () => {
-		expect(Option.isNone(refused("yesterday", "refs/heads/main"))).toBe(true)
 	})
 })

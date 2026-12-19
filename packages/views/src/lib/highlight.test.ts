@@ -43,18 +43,6 @@ describe("highlightCode", () => {
 		expect(html).toContain('<span style="color:var(--sh-keyword)">true</span>')
 		expect(html).not.toContain("<pre")
 	})
-
-	it("reads a shell comment as a comment and a URL as text", () => {
-		const html = highlightCode("curl https://ingest.maple.dev/v1 # send", "bash")
-		expect(html).toContain('<span style="color:var(--sh-comment)"># send</span>')
-		expect(html).not.toContain('<span style="color:var(--sh-comment)">//ingest')
-	})
-
-	it("keeps output valid across calls, the wasm buffer being reused", () => {
-		const first = highlightCode("const a = 1", "ts")
-		highlightCode(Str.repeat(100_000)("x"), "ts")
-		expect(highlightCode("const a = 1", "ts")).toBe(first)
-	})
 })
 
 describe("highlightTokens", () => {

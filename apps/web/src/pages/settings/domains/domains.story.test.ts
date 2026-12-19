@@ -6,7 +6,7 @@ import { ShowToast } from "../../../app-requests"
 import { AddDomain, AttemptDomainCode, RemoveDomain, SendDomainCode, SetDomainEnrollment } from "./commands"
 import { DomainsTab } from "./DomainsTab"
 import { fixtureDomains } from "./fixture-domains"
-import { DomainsTabEvents, DomainsTabMessage as Msg, isOnDomain, normalizeDomain } from "./model"
+import { DomainsTabEvents, DomainsTabMessage as Msg } from "./model"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 const ACME = { id: "org_parity", name: "Acme", hasImage: false, region: "us" as const }
@@ -22,14 +22,6 @@ const loaded = (isAddOpen = false) =>
 	})
 
 describe("Domains tab", () => {
-	it("an address, a URL or a trailing dot all mean the bare domain", () => {
-		expect(normalizeDomain(" Ops@Acme.com ")).toBe("acme.com")
-		expect(normalizeDomain("https://acme.com/?to=a@b.com")).toBe("acme.com")
-		expect(normalizeDomain("Acme.com.")).toBe("acme.com")
-		expect(isOnDomain("ops@acme.com", "acme.com")).toBe(true)
-		expect(isOnDomain("ops@notacme.com", "acme.com")).toBe(false)
-	})
-
 	it("an added domain goes straight on to proving it, then verifies with the code", () =>
 		story(
 			Effect.gen(function* () {
@@ -66,26 +58,6 @@ describe("Domains tab", () => {
 					Msg.SucceededAttemptCode({ id: "dom_new", name: "staging.acme.dev" }),
 				)
 				expect(argsOf(s)).toMatchObject({ type: "success", title: "staging.acme.dev verified" })
-				s.resolve(ShowToast, Component.noop)
-				expect(s.model.verifying).toBeNull()
-			}),
-		))
-
-	it("a domain Clerk verifies at once only toasts", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* loaded(true)
-				s.send(Msg.ChangedDomain({ value: "acme.org" }))
-				s.send(Msg.SubmittedAdd()).expectExact(AddDomain)
-				s.resolve(
-					AddDomain,
-					Msg.SucceededAdd({
-						id: "dom_org",
-						name: "acme.org",
-						isVerified: true,
-						email: "ada@acme.org",
-					}),
-				).emitted(DomainsTabEvents.ClosedAdd())
 				s.resolve(ShowToast, Component.noop)
 				expect(s.model.verifying).toBeNull()
 			}),

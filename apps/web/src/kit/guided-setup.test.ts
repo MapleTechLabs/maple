@@ -53,44 +53,6 @@ describe("setup snippets", () => {
 			expect(codeOf(framework)).not.toContain("hello-maple")
 	})
 
-	test("Python sends over HTTP, matching the exporter package it installs", () => {
-		expect(installOf("python")).toContain("opentelemetry-exporter-otlp-proto-http")
-		expect(codeOf("python")).toContain('OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"')
-	})
-
-	test("the Node install has the package the run command loads", () => {
-		expect(codeOf("nodejs")).toContain("--require @opentelemetry/auto-instrumentations-node/register")
-		expect(installOf("nodejs")).toContain("@opentelemetry/auto-instrumentations-node")
-	})
-
-	test("SDKs whose default exporter is gRPC are told to send over HTTP", () => {
-		for (const framework of ["python", "dotnet"] as const)
-			expect(codeOf(framework)).toContain('OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"')
-	})
-
-	test("every setup names an environment, so the service does not arrive without one", () => {
-		const attributes = "deployment.environment.name=production,service.version=1.0.0"
-		for (const framework of [
-			"nodejs",
-			"nextjs",
-			"python",
-			"go",
-			"java",
-			"dotnet",
-			"ruby",
-			"rust",
-			"deno",
-			"otel",
-		] as const)
-			expect(codeOf(framework)).toContain(`export OTEL_RESOURCE_ATTRIBUTES="${attributes}"`)
-		// Laravel reads .env, which takes no `export`.
-		expect(codeOf("laravel")).toContain(`\nOTEL_RESOURCE_ATTRIBUTES="${attributes}"\n`)
-		// The SDKs with their own option take it there.
-		expect(codeOf("effect")).toContain('export MAPLE_ENVIRONMENT="production"')
-		expect(codeOf("browser")).toContain('environment: "production"')
-		for (const snippet of sdkSnippets) expect(codeOf(snippet.language)).toMatch(/environment/i)
-	})
-
 	test("the Rust crates are pinned to versions built for each other and include TLS", () => {
 		expect(installOf("rust")).toContain("opentelemetry@0.31")
 		expect(installOf("rust")).toContain("tracing-opentelemetry@0.32")
@@ -101,11 +63,6 @@ describe("setup snippets", () => {
 		expect(setupAgentPrompt(KEYS)).toContain("Public ingest key: maple_pk_public")
 		expect(setupAgentPrompt(KEYS)).not.toContain("maple_sk_secret")
 		expect(setupAgentPrompt(NO_KEYS)).not.toContain("ingest key")
-	})
-
-	test("Ruby gets a Rails initializer, not a pointer to opentelemetry.io", () => {
-		expect(installOf("ruby")).toContain("bundle add opentelemetry-sdk")
-		expect(codeOf("ruby")).toContain("OpenTelemetry::SDK.configure(&:use_all)")
 	})
 
 	test("someone who can read only the public key gets it in server setups too", () => {

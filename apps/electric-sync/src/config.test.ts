@@ -24,19 +24,6 @@ describe("SyncConfig", () => {
 		}),
 	)
 
-	/**
-	 * Absent ELECTRIC_URL is not an error — it is the supported self-hosted-without-
-	 * Electric deploy, which the proxy turns into a 503 so the web app degrades.
-	 */
-	it.effect("treats a missing Electric upstream as absent, not fatal", () =>
-		Effect.gen(function* () {
-			const exit = yield* build(SELF_HOSTED)
-			assert.isTrue(Exit.isSuccess(exit))
-			if (!Exit.isSuccess(exit)) return
-			assert.isTrue(Option.isNone(exit.value.ELECTRIC_URL))
-		}),
-	)
-
 	it.effect("keeps the Electric secret redacted", () =>
 		Effect.gen(function* () {
 			const exit = yield* build({

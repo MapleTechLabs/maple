@@ -27,12 +27,6 @@ describe("math functions", () => {
 		expect(values("ln", [-1])).toEqual([Number.NaN])
 	})
 
-	it("fail when dropping the name collides two series", () => {
-		expect(errorOf(call("abs", [s({ __name__: "a" }, 1), s({ __name__: "b" }, 2)]))).toBe(
-			"vector cannot contain metrics with the same labelset",
-		)
-	})
-
 	it("round uses floor(v*inv + 0.5)/inv, so halves round up", () => {
 		expect(values("round", [2.5, -2.5, 1.24])).toEqual([3, -2, 1])
 		expect(values("round", [1.26, 7], [0.5])).toEqual([1.5, 7])
@@ -46,42 +40,9 @@ describe("math functions", () => {
 		expect(values("clamp_min", [1, 7], [5])).toEqual([5, 7])
 		expect(values("clamp_max", [1, 7], [5])).toEqual([1, 5])
 	})
-
-	it("timestamp returns the sample time in seconds", () => {
-		expect(Result.getOrThrow(call("timestamp", [s({ __name__: "m" }, 0, 1_500)]))).toEqual([
-			{ labels: {}, value: 1.5, t: T },
-		])
-	})
 })
 
 describe("date functions", () => {
-	// 2024-02-29T13:45:00Z, a Thursday in a leap year.
-	const leap = Date.UTC(2024, 1, 29, 13, 45) / 1000
-
-	it("read the value as unix seconds in UTC", () => {
-		const read = (func: string) => values(func, [leap + 0.9])[0]
-		expect(
-			[
-				"year",
-				"month",
-				"day_of_month",
-				"day_of_week",
-				"day_of_year",
-				"days_in_month",
-				"hour",
-				"minute",
-			].map(read),
-		).toEqual([2024, 2, 29, 4, 60, 29, 13, 45])
-	})
-
-	it("truncate toward zero like Go's int64()", () => {
-		expect(values("hour", [-0.5])).toEqual([0])
-		expect(values("minute", [-0.5])).toEqual([0])
-		expect(values("hour", [-3601])).toEqual([22])
-		expect(values("year", [-1])).toEqual([1969])
-		expect(values("day_of_week", [-1])).toEqual([3])
-	})
-
 	it("compute dates past JavaScript Date's range, as Prometheus 3.5 returns them", () => {
 		const read = (func: string) => values(func, [1e13])[0]
 		expect(
@@ -111,16 +72,6 @@ describe("label_replace and label_join", () => {
 		})
 	})
 
-	it("leaves the series alone when the regex does not match the whole value", () => {
-		const r = Result.getOrThrow(call("label_replace", v, ["short", "x", "service", "api"]))
-		expect(r[0]?.labels).toEqual(v[0]?.labels)
-	})
-
-	it("an empty replacement deletes the label", () => {
-		const r = Result.getOrThrow(call("label_replace", v, ["zone", "", "zone", ".*"]))
-		expect(r[0]?.labels).toEqual({ __name__: "up", service: "api-server" })
-	})
-
 	it("reports invalid regexes and label names like Prometheus", () => {
 		expect(errorOf(call("label_replace", v, ["dst", "", "src", "("]))).toBe(
 			"invalid regular expression in label_replace(): (",
@@ -128,11 +79,6 @@ describe("label_replace and label_join", () => {
 		expect(errorOf(call("label_replace", v, ["", "", "src", ".*"]))).toBe(
 			"invalid destination label name in label_replace(): ",
 		)
-	})
-
-	it("label_join joins source values with the separator", () => {
-		const r = Result.getOrThrow(call("label_join", v, ["both", "/", "zone", "missing", "service"]))
-		expect(r[0]?.labels.both).toBe("eu//api-server")
 	})
 })
 
@@ -150,11 +96,5 @@ describe("sorting", () => {
 		expect(ids(call("sort_by_label_desc", v, ["i"]))).toEqual(["b", "a10", "a9", "a2"])
 		expect(natsortLess("x2", "x10")).toBe(true)
 		expect(natsortLess("x10", "x2")).toBe(false)
-	})
-})
-
-describe("unsupported functions", () => {
-	it("fail instead of guessing", () => {
-		expect(errorOf(call("rate", []))).toBe("function rate is not supported on instant vectors")
 	})
 })

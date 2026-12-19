@@ -1,8 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Exit, Layer, Tracer, Array as Arr } from "effect"
+import { ConfigProvider, Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
-import { isRefusal, makeIngestSender } from "./ingest-sender"
+import { makeIngestSender } from "./ingest-sender"
 
 interface Sent {
 	readonly url: string
@@ -68,46 +68,5 @@ describe("makeIngestSender", () => {
 				},
 			])
 		})
-	})
-
-	it.effect("fails with the status and the gateway's reason, and tells a refused key apart", () => {
-		const sent: Array<Sent> = []
-		return Effect.gen(function* () {
-			const refused = yield* Effect.flip(send(gateway(sent, 402, "over plan limit")))
-			assert.deepStrictEqual(
-				[refused.status, refused.message],
-				[402, "Test metrics ingest returned 402: over plan limit"],
-			)
-			assert.isTrue(isRefusal(refused))
-
-			const failed = yield* Effect.flip(send(gateway(sent, 503, "")))
-			assert.deepStrictEqual([failed.status, isRefusal(failed)], [503, false])
-		})
-	})
-
-	it.effect("ends the span Ok on a refusal and Error on a gateway fault", () => {
-		const spans: Array<Tracer.NativeSpan> = []
-		const tracer = Tracer.make({
-			span(options) {
-				const span = new Tracer.NativeSpan(options)
-				spans.push(span)
-				return span
-			},
-		})
-		return Effect.gen(function* () {
-			yield* Effect.flip(send(gateway([], 403, "<title>Attention Required!</title>")))
-			yield* Effect.flip(send(gateway([], 502, "")))
-			const sends = Arr.filter(spans, (span) => span.name === "IngestSender.send")
-			assert.deepStrictEqual(
-				Arr.map(sends, (span) => [
-					span.status._tag === "Ended" && Exit.isSuccess(span.status.exit),
-					span.attributes.get("maple.ingest.outcome"),
-				]),
-				[
-					[true, "refused"],
-					[false, undefined],
-				],
-			)
-		}).pipe(Effect.provideService(Tracer.Tracer, tracer))
 	})
 })

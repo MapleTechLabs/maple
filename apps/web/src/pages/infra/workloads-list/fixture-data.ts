@@ -6,8 +6,6 @@ import { PENDING_INTEGRATIONS } from "../../../data/infra-surfaces"
 import type { InfraKubernetesWorkloadsSearch } from "../../../route/search"
 import { type Answer, FAILURE } from "../kit/k8s-fixture-data"
 
-export { NOW, WINDOW } from "../hosts-list/fixture-data"
-
 export type WorkloadRow = ListWorkloadsResponse["data"][number]
 export type WorkloadFacets = WorkloadFacetsResponse["data"]
 export type WorkloadsSearch = typeof InfraKubernetesWorkloadsSearch.Type

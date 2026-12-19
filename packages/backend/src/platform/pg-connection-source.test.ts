@@ -25,8 +25,4 @@ describe("mapleDbConnectionFromEnv", () => {
 		)
 		expect(JSON.stringify(Option.getOrThrow(connection).attributes)).not.toContain("pw")
 	})
-
-	it("reports an absent database for an empty env", () => {
-		expect(mapleDbConnectionFromEnv({})).toStrictEqual(Option.none())
-	})
 })

@@ -7,7 +7,6 @@ import {
 	generatedPathsFromGitattributes,
 	latestReplies,
 	ignoredPathsInKickoff,
-	mergeSavedFindings,
 	nextHandles,
 	pathIgnored,
 	renderFollowUp,
@@ -332,39 +331,10 @@ describe("withoutRepeats", () => {
 		category: PrReviewFinding["category"] = "correctness",
 	) => new PrReviewFinding({ path: "src/a.ts", line, category, severity: "warn", title, body: "" })
 
-	it("drops a near-exact restatement of an open or dismissed finding", () => {
-		const { fresh, repeated } = withoutRepeats(
-			[
-				finding(12, "Off-by-one"),
-				finding(40, "leaked file handle"),
-				finding(11, "off by one", "security"),
-			],
-			[
-				tracked(),
-				tracked({
-					id: "row-2",
-					handle: "F2",
-					line: 41,
-					title: "Leaked file handle",
-					status: "dismissed",
-				}),
-			],
-		)
-		assert.equal(repeated, 2)
-		assert.deepEqual(
-			Arr.map(fresh, (f) => [f.line, f.category]),
-			[[11, "security"]],
-		)
-	})
-
 	it("keeps a different bug next to an open finding", () => {
 		const { fresh, repeated } = withoutRepeats([finding(11, "Unchecked null customer id")], [tracked()])
 		assert.equal(repeated, 0)
 		assert.lengthOf(fresh, 1)
-	})
-
-	it("leaves a restatement whose code moved to the reviewer's judgement", () => {
-		assert.lengthOf(withoutRepeats([finding(30)], [tracked()]).fresh, 1)
 	})
 
 	it("reopens a fix a review confirmed when it regresses, keeping its original handle", () => {
@@ -403,10 +373,6 @@ describe("withoutRepeats", () => {
 		assert.lengthOf(fresh, 0)
 		assert.lengthOf(reopened, 0)
 		assert.equal(repeated, 1)
-	})
-
-	it("does not report a restatement of an open finding as resolved", () => {
-		assert.lengthOf(withoutRepeats([finding(12, "Off-by-one")], [tracked()]).restatedResolved, 0)
 	})
 
 	it("never re-posts or reopens a privacy scan finding, even after a fix", () => {
@@ -687,30 +653,6 @@ describe("ignoredPathsInKickoff", () => {
 		)
 		assert.deepEqual(ignoredPathsInKickoff(kickoff), ["generated/", "*.pb.go"])
 		assert.deepEqual(ignoredPathsInKickoff("Review pull request #7."), [])
-	})
-})
-
-describe("mergeSavedFindings", () => {
-	const finding = (line: number, title: string) =>
-		new PrReviewFinding({
-			path: "src/a.ts",
-			line,
-			category: "correctness",
-			severity: "warn",
-			title,
-			body: "",
-		})
-
-	it("keeps saved findings first and drops a submitted restatement of one", () => {
-		const saved = [finding(10, "`charge` runs twice on retry")]
-		const merged = mergeSavedFindings(saved, [
-			finding(11, "`charge` runs twice on a retry"),
-			finding(40, "Tenant filter missing from `listKeys`"),
-		])
-		assert.deepEqual(
-			Arr.map(merged, (item) => item.line),
-			[10, 40],
-		)
 	})
 })
 

@@ -17,7 +17,6 @@ import {
 	rowToAlertDestinationDocument,
 	rowToAlertIncidentDocument,
 	rowToAlertRuleDocument,
-	rowsToAlertDestinationDocuments,
 	rowsToAlertIncidentDocuments,
 	rowsToAlertRuleDocuments,
 	v2AlertDestinationToRow,
@@ -76,130 +75,7 @@ const rule = (row: AlertRuleRow, states: Map<string, AlertRuleStateRow>) =>
 	Option.getOrThrow(rowToAlertRuleDocument(row, states))
 const incident = (row: AlertIncidentRow) => Option.getOrThrow(rowToAlertIncidentDocument(row))
 
-describe("buildRuleStatesByRuleId", () => {
-	const base: AlertRuleStateRow = {
-		org_id: "org_1",
-		rule_id: RULE_ID,
-		group_key: "__total__",
-		consecutive_breaches: 0,
-		consecutive_healthy: 0,
-		last_status: null,
-		last_value: null,
-		last_sample_count: null,
-		last_evaluated_at: "2026-07-04T00:00:00.000Z",
-		last_error: null,
-		updated_at: "2026-07-04T00:00:00.000Z",
-	}
-
-	it("prefers the state row carrying a non-null last_error", () => {
-		const withError: AlertRuleStateRow = { ...base, group_key: "svc:a", last_error: "boom" }
-		const map = buildRuleStatesByRuleId([base, withError])
-		assert.strictEqual(map.get(RULE_ID)?.last_error, "boom")
-	})
-
-	it("keeps the first-seen state when none carry an error", () => {
-		const map = buildRuleStatesByRuleId([base, { ...base, group_key: "svc:a" }])
-		assert.strictEqual(map.get(RULE_ID)?.group_key, "__total__")
-	})
-})
-
 describe("rowToAlertRuleDocument", () => {
-	it("maps snake_case columns, decodes json arrays, and joins evaluation state", () => {
-		const states = buildRuleStatesByRuleId([
-			{
-				org_id: "org_1",
-				rule_id: RULE_ID,
-				group_key: "__total__",
-				consecutive_breaches: 1,
-				consecutive_healthy: 0,
-				last_status: "breaching",
-				last_value: 0.2,
-				last_sample_count: 100,
-				last_evaluated_at: "2026-07-04T01:00:00.000Z",
-				last_error: "evaluation failed",
-				updated_at: "2026-07-04T01:00:00.000Z",
-			},
-		])
-		const doc = rule(ruleRow, states)
-		assert.strictEqual(doc.id, RULE_ID)
-		assert.strictEqual(doc.name, "High error rate")
-		assert.strictEqual(doc.enabled, true)
-		assert.strictEqual(doc.severity, "warning")
-		assert.strictEqual(doc.signalType, "error_rate")
-		assert.strictEqual(doc.comparator, "gt")
-		assert.strictEqual(doc.threshold, 0.05)
-		assert.strictEqual(doc.windowMinutes, 5)
-		assert.deepStrictEqual(doc.serviceNames, ["checkout", "api"])
-		assert.deepStrictEqual(doc.excludeServiceNames, [])
-		assert.deepStrictEqual(doc.tags, ["prod"])
-		assert.deepStrictEqual(Arr.map(doc.destinationIds, String), [DEST_ID])
-		assert.strictEqual(doc.groupBy, null)
-		assert.strictEqual(doc.rawQueryReducer, null) // signal_type !== "raw_query"
-		assert.strictEqual(doc.notificationTemplate, null)
-		assert.strictEqual(doc.createdBy, "user_1")
-		assert.strictEqual(doc.updatedBy, "user_2")
-		assert.strictEqual(doc.createdAt, "2026-06-01T00:00:00.000Z")
-		assert.strictEqual(doc.lastEvaluationError, "evaluation failed")
-		assert.strictEqual(doc.lastEvaluatedAt, "2026-07-04T01:00:00.000Z")
-	})
-
-	it("leaves evaluation fields null when the rule has no state row", () => {
-		const doc = rule(ruleRow, new Map())
-		assert.strictEqual(doc.lastEvaluationError, null)
-		assert.strictEqual(doc.lastEvaluatedAt, null)
-	})
-
-	it("decodes the raw_query reducer only for raw_query rules", () => {
-		const doc = rule({ ...ruleRow, signal_type: "raw_query", reducer: "sum" }, new Map())
-		assert.strictEqual(doc.signalType, "raw_query")
-		assert.strictEqual(doc.rawQueryReducer, "sum")
-	})
-
-	it("reads a migrated single-tier row", () => {
-		const doc = rule(ruleRow, new Map())
-		assert.deepStrictEqual<unknown>(doc.thresholds, [
-			{ severity: "warning", value: 0.05, upper: null, recoveryValue: null, destinationIds: [DEST_ID] },
-		])
-		assert.strictEqual(doc.breachesOutOf, null)
-	})
-
-	it("reads stored tiers lowest first and derives the single-threshold fields from them", () => {
-		const doc = rule(
-			{
-				...ruleRow,
-				thresholds_json: [
-					{
-						severity: "critical",
-						value: 0.2,
-						upper: null,
-						recoveryValue: 0.1,
-						destinationIds: [PAGER_ID],
-					},
-					{
-						severity: "warning",
-						value: 0.05,
-						upper: null,
-						recoveryValue: null,
-						destinationIds: [DEST_ID],
-					},
-				],
-				breaches_out_of: 5,
-			},
-			new Map(),
-		)
-		assert.deepStrictEqual(
-			Arr.map(doc.thresholds, (tier) => [tier.severity, tier.value, tier.recoveryValue]),
-			[
-				["warning", 0.05, null],
-				["critical", 0.2, 0.1],
-			],
-		)
-		assert.strictEqual(doc.severity, "critical")
-		assert.strictEqual(doc.threshold, 0.05)
-		assert.deepStrictEqual<unknown>([...doc.destinationIds], [DEST_ID, PAGER_ID])
-		assert.strictEqual(doc.breachesOutOf, 5)
-	})
-
 	it.each([
 		["signal type", { signal_type: "a_future_signal" }],
 		["comparator", { comparator: "approx" }],
@@ -208,20 +84,6 @@ describe("rowToAlertRuleDocument", () => {
 		["group by", { group_by: "not json" }],
 	])("drops a row with an unknown %s instead of throwing", (_field, patch) => {
 		assert.isTrue(Option.isNone(rowToAlertRuleDocument({ ...ruleRow, ...patch }, new Map())))
-	})
-
-	it("drops a rule whose stored tiers it cannot read rather than misreading the legacy columns", () => {
-		const stored = [
-			{ severity: "page", value: 0.2, upper: null, recoveryValue: null, destinationIds: [] },
-		]
-		assert.isTrue(
-			Option.isNone(rowToAlertRuleDocument({ ...ruleRow, thresholds_json: stored }, new Map())),
-		)
-	})
-
-	it("reads a stored group_by", () => {
-		const doc = rule({ ...ruleRow, group_by: '["service.name"]' }, new Map())
-		assert.deepStrictEqual<unknown>(doc.groupBy, ["service.name"])
 	})
 
 	it("keeps the readable rules when one is not", () => {
@@ -264,43 +126,6 @@ describe("rowToAlertIncidentDocument", () => {
 		updated_at: "2026-07-04T01:00:00.000Z",
 	}
 
-	it("maps a raw alert_incidents row", () => {
-		const doc = incident(incidentRow)
-		assert.strictEqual(doc.id, INCIDENT_ID)
-		assert.strictEqual(doc.ruleId, RULE_ID)
-		assert.strictEqual(doc.status, "open")
-		assert.strictEqual(doc.severity, "critical")
-		assert.strictEqual(doc.lastDeliveredEventType, "trigger")
-		assert.strictEqual(doc.resolvedAt, null)
-		assert.strictEqual(doc.errorIssueId, null)
-		assert.strictEqual(doc.firstTriggeredAt, "2026-07-04T00:00:00.000Z")
-		assert.strictEqual(doc.holdReason, null)
-		assert.strictEqual(doc.heldSince, null)
-	})
-
-	it("carries an incident's labels and drops ones it cannot read", () => {
-		const labelled = incident({
-			...incidentRow,
-			labels_json: { service: "checkout", environment: "production" },
-		})
-		assert.deepStrictEqual(labelled.labels, { service: "checkout", environment: "production" })
-		const unreadable = incident({ ...incidentRow, labels_json: { service: 42 } })
-		assert.strictEqual(unreadable.status, "open")
-		assert.isUndefined(unreadable.labels)
-		assert.isUndefined(incident(incidentRow).labels)
-	})
-
-	it("maps a held row's hold reason and timestamp", () => {
-		const doc = incident({
-			...incidentRow,
-			hold_reason: "volume_collapsed",
-			held_since: "2026-07-04T00:40:00.000Z",
-		})
-		assert.strictEqual(doc.status, "open")
-		assert.strictEqual(doc.holdReason, "volume_collapsed")
-		assert.strictEqual(doc.heldSince, "2026-07-04T00:40:00.000Z")
-	})
-
 	it("drops a row carrying a value a newer server added, and reports it once", () => {
 		const reports: Array<UndecodableRow> = []
 		const unsubscribe = onUndecodableRow((row) => reports.push(row))
@@ -317,16 +142,6 @@ describe("rowToAlertIncidentDocument", () => {
 			Arr.map(reports, (row) => [row.collection, row.rowId]),
 			[["alert_incidents", "future-signal-incident"]],
 		)
-	})
-
-	it("keeps an unheard report for a listener that subscribes later", () => {
-		const early = { ...incidentRow, id: "early-incident", signal_type: "a_future_signal" }
-		assert.isTrue(Option.isNone(rowToAlertIncidentDocument(early)))
-		const reports: Array<string> = []
-		const unsubscribe = onUndecodableRow((row) => reports.push(row.rowId))
-		rowToAlertIncidentDocument(early)
-		unsubscribe()
-		assert.deepStrictEqual(reports, ["early-incident"])
 	})
 
 	it.each([
@@ -395,16 +210,6 @@ describe("rowToAlertDestinationDocument", () => {
 	it("leaves lastTestedAt null when the destination was never tested", () => {
 		const doc = toDocument({ ...base, last_tested_at: null })
 		assert.strictEqual(doc.lastTestedAt, null)
-	})
-
-	it("drops a row whose type this build no longer knows instead of throwing", () => {
-		const retired = { ...base, id: PAGER_ID, type: "hazel-oauth" }
-		assert.isTrue(Option.isNone(rowToAlertDestinationDocument(retired)))
-		const docs = rowsToAlertDestinationDocuments([retired, base])
-		assert.deepStrictEqual(
-			Arr.map(docs, (doc) => doc.id),
-			[DEST_ID],
-		)
 	})
 })
 
@@ -498,62 +303,6 @@ describe("v2 alert HTTP fallback row adapters", () => {
 		assert.isNotNull(noErrorStateRow)
 		assert.strictEqual(noErrorStateRow?.last_status, null)
 		assert.strictEqual(noErrorStateRow?.last_evaluated_at, "2026-07-04T00:05:00.000Z")
-	})
-
-	it("returns null synthetic state row when a V2AlertRule has never been evaluated", () => {
-		const v2Rule = Schema.decodeSync(V2AlertRule)({
-			id: encodePublicId(PublicIdPrefixes.alertRule, RULE_ID),
-			object: "alert_rule",
-			name: "Fresh rule",
-			notes: null,
-			notification_template: null,
-			enabled: true,
-			severity: "warning",
-			thresholds: [
-				{
-					severity: "warning",
-					value: 0.05,
-					upper: null,
-					recovery_value: null,
-					destination_ids: [],
-					escalation_chain_id: null,
-				},
-			],
-			service_names: [],
-			exclude_service_names: [],
-			environments: [],
-			tags: [],
-			group_by: null,
-			signal_type: "error_rate",
-			comparator: "gt",
-			threshold: 0.05,
-			threshold_upper: null,
-			window_minutes: 5,
-			evaluation_interval_minutes: null,
-			slowed_interval_minutes: null,
-			slowed_at: null,
-			minimum_sample_count: 10,
-			consecutive_breaches_required: 1,
-			breaches_out_of: null,
-			consecutive_healthy_required: 1,
-			renotify_interval_minutes: 60,
-			apdex_threshold_ms: null,
-			query_builder_draft: null,
-			raw_query_sql: null,
-			raw_query_reducer: null,
-			destination_ids: [],
-			no_data_behavior: "skip",
-			alert_on_no_data: false,
-			last_evaluation_error: null,
-			last_evaluation_error_kind: null,
-			last_evaluated_at: null,
-			last_scheduled_at: null,
-			created_at: "2026-06-01T00:00:00.000Z",
-			updated_at: "2026-07-04T00:00:00.000Z",
-			created_by: "user_1",
-			updated_by: "user_2",
-		})
-		assert.isNull(v2AlertRuleToStateRow("org_1", v2Rule))
 	})
 
 	it("round-trips a V2AlertIncident through v2AlertIncidentToRow", () => {

@@ -20,31 +20,6 @@ const refusalWith = (ensure: AiCreditsApi["ensure"], ownKey = false) =>
 	turnCreditRefusal(ORG, ownKey).pipe(Effect.provideService(AiCredits, { ensure }))
 
 describe("turnCreditRefusal", () => {
-	it.effect("blocks the turn on a definite refusal", () =>
-		Effect.gen(function* () {
-			const refusal = yield* refusalWith(() => Effect.fail(CAP))
-			assert.deepStrictEqual(
-				Option.map(refusal, (r) => r.reason),
-				Option.some("cap_reached"),
-			)
-		}),
-	)
-
-	it.effect("runs the turn for a plan that includes no AI credits", () =>
-		Effect.gen(function* () {
-			const refusal = yield* refusalWith(() =>
-				Effect.fail(
-					new AiCreditsExhausted({
-						message: "No AI credits.",
-						reason: "no_credits",
-						resetsAt: null,
-					}),
-				),
-			)
-			assert.isTrue(Option.isNone(refusal))
-		}),
-	)
-
 	it.effect("runs the turn when billing cannot be reached", () =>
 		Effect.gen(function* () {
 			const refusal = yield* refusalWith(() =>

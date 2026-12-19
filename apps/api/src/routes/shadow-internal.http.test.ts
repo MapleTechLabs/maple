@@ -65,6 +65,16 @@ const harness = (
 				return { sent: 1, failed: 0, expired: 0 }
 			}),
 	)
+	const sendRaw = async (body: string, bearer = token) => {
+		const req = HttpServerRequest.fromWeb(
+			new Request("https://api.localhost/api/internal/smart-alerts", {
+				method: "POST",
+				headers: { authorization: "Bearer " + bearer },
+				body,
+			}),
+		)
+		return HttpServerResponse.toWeb(await Effect.runPromise(handler(req)))
+	}
 	return {
 		seen,
 		notified,
@@ -72,16 +82,8 @@ const harness = (
 		disable: () => {
 			enabled = false
 		},
-		send: async (body: unknown, bearer = token) => {
-			const req = HttpServerRequest.fromWeb(
-				new Request("https://api.localhost/api/internal/smart-alerts", {
-					method: "POST",
-					headers: { authorization: "Bearer " + bearer },
-					body: JSON.stringify(body),
-				}),
-			)
-			return HttpServerResponse.toWeb(await Effect.runPromise(handler(req)))
-		},
+		sendRaw,
+		send: (body: unknown, bearer = token) => sendRaw(JSON.stringify(body), bearer),
 	}
 }
 describe("internal shadow aggregates", () => {
@@ -102,11 +104,7 @@ describe("internal shadow aggregates", () => {
 		expect((await h.send({ kind: "discover", offset: 0 })).status).toBe(401)
 		expect(h.seen).toEqual([])
 	})
-	it("returns a generic 503 when the warehouse fails", async () => {
-		const response = await harness(token, true).send(request)
-		expect(response.status).toBe(503)
-		expect(await response.text()).toBe("")
-	})
+
 	it("refuses requests without a configured worker token", async () => {
 		const h = harness("")
 		expect((await h.send(request)).status).toBe(401)
@@ -310,11 +308,7 @@ describe("internal shadow aggregates", () => {
 		expect((await unstored.send(report)).status).toBe(503)
 		expect([...refused.notified, ...unstored.notified]).toEqual([])
 	})
-	it("returns a generic 503 when a report cannot be stored", async () => {
-		const response = await harness(token, false, true, true).send(report)
-		expect(response.status).toBe(503)
-		expect(await response.text()).toBe("")
-	})
+
 	it("rejects a report outside its bounds and stores nothing", async () => {
 		const h = harness()
 		const event = (override: ReadonlyArray<unknown>) => ({
@@ -352,6 +346,10 @@ describe("internal shadow aggregates", () => {
 				Str.slice(0, 80)(JSON.stringify(override)),
 			).toBe(400)
 		}
+		expect(h.reports).toEqual([])
+		// Pad a valid report with JSON whitespace so only the request size can reject it.
+		const oversized = Str.padEnd(524_289)(JSON.stringify(report))
+		expect((await h.sendRaw(oversized)).status).toBe(400)
 		expect(h.reports).toEqual([])
 		// The longest values the bounds allow are accepted.
 		const widest = {

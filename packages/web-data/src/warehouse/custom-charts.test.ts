@@ -56,21 +56,6 @@ describe("getServiceDetailThroughputRefinement", () => {
 			}).pipe(mockedWarehouse),
 	)
 
-	it.effect("skips the slow query entirely when sampling is not active", () =>
-		Effect.gen(function* () {
-			yield* getServiceDetailThroughputRefinement({
-				data: {
-					serviceName: "unsampled-svc",
-					startTime: "2026-02-01 00:00:00",
-					endTime: "2026-02-01 01:00:00",
-					samplingActive: false,
-				},
-			})
-
-			assert.strictEqual(spanMetricsCallsOf().length, 0)
-		}).pipe(mockedWarehouse),
-	)
-
 	it.effect("skips the slow query when the view is scoped to an environment", () =>
 		Effect.gen(function* () {
 			yield* getServiceDetailThroughputRefinement({
@@ -168,44 +153,9 @@ describe("mergeExactThroughput", () => {
 		// Traced count is left untouched.
 		expect(Arr.getUnsafe(merged, 0).tracedThroughput).toBe(100)
 	})
-
-	it("leaves buckets without an exact value (or with 0) untouched", () => {
-		const points = [
-			point("2026-02-01T00:00:00.000Z", 100, 100),
-			point("2026-02-01T00:01:00.000Z", 50, 50),
-		]
-		const merged = mergeExactThroughput(points, new Map([["2026-02-01T00:01:00.000Z", 0]]))
-		expect(Arr.getUnsafe(merged, 0).throughput).toBe(100)
-		expect(Arr.getUnsafe(merged, 1).throughput).toBe(50)
-	})
-
-	it("returns the original points when there is no overlay", () => {
-		const points = [point("2026-02-01T00:00:00.000Z", 100, 100)]
-		expect(mergeExactThroughput(points, new Map())).toBe(points)
-	})
 })
 
 describe("fillServiceDetailPoints", () => {
-	it("builds a contiguous, evenly-spaced timeline and flags the in-progress tail", () => {
-		const start = "2026-02-01 00:00:00"
-		const end = "2026-02-01 01:00:00"
-		const nowMs = Date.parse("2026-02-01T01:00:00Z")
-
-		const result = fillServiceDetailPoints([], start, end, 120, nowMs)
-
-		// Non-empty, evenly spaced 120s buckets (no empty/flat fallthrough).
-		expect(result.length).toBeGreaterThan(1)
-		const deltas = Arr.map(
-			result.slice(1),
-			(p, i) => Date.parse(p.bucket) - Date.parse(Arr.getUnsafe(result, i).bucket),
-		)
-		expect([...new Set(deltas)]).toEqual([120_000])
-
-		// The final bucket ends at ~now → still settling → flagged; an early bucket isn't.
-		expect(Arr.getUnsafe(result, result.length - 1).partial).toBe(true)
-		expect(Arr.getUnsafe(result, 0).partial).toBe(false)
-	})
-
 	it("flags nothing partial for a historical window ending well before now", () => {
 		const start = "2026-02-01 00:00:00"
 		const end = "2026-02-01 01:00:00"

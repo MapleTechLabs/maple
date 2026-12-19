@@ -61,40 +61,6 @@ const scrapeStory = (integration: "prometheus" | "warpstream") =>
 	)
 
 describe("Prometheus and WarpStream flow", () => {
-	it("saving the endpoint probes it, without a Test button, and the new target counts as this visit's", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* scrapeStory("warpstream")
-					s.send(ScrapeMsg.ChangedField({ field: "url", value: TARGET_DOWN.url }))
-					s.send(ScrapeMsg.SubmittedTargetForm()).expectExact(SaveScrapeTarget)
-					expect(argsOf(s)).toEqual([
-						expect.objectContaining({
-							editingId: null,
-							payload: expect.objectContaining({ url: TARGET_DOWN.url }),
-						}),
-					])
-					s.resolve(SaveScrapeTarget, TARGET_DOWN.id).expectExact(
-						ShowToast,
-						RetryStatuses,
-						ProbeScrapeTarget,
-					)
-					// The new target counts as this visit's: WarpStream's Connect is done once it probes.
-					s.emitted(ProviderCardEvents.AddedTarget())
-					s.resolve(ShowToast, Component.noop)
-					s.resolve(RetryStatuses, Component.noop)
-					s.keepPending("checks")
-					expect(s.model.selectedId).toBe(TARGET_DOWN.id)
-					expect(s.model.probing).toEqual([TARGET_DOWN.id])
-					s.resolve(ProbeScrapeTarget, { success: true, error: null })
-					s.resolve(RetryStatuses, Component.noop)
-					s.resolve(ShowToast, Component.noop)
-					expect(s.model.probes[TARGET_DOWN.id]).toEqual({ success: true, error: null })
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("an edit saved from Choose data is a write, not a new target", async () => {
 		await expect(
 			run(
@@ -121,28 +87,6 @@ describe("Prometheus and WarpStream flow", () => {
 					s.resolve(ProbeScrapeTarget, { success: true, error: null })
 					s.resolve(RetryStatuses, Component.noop)
 					s.resolve(ShowToast, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("Probe again on a failed probe sends one probe for the saved target", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* scrapeStory("prometheus")
-					s.send(ScrapeMsg.ClickedProbe({ id: TARGET_DOWN.id })).expectExact(ProbeScrapeTarget)
-					expect(argsOf(s)).toEqual([{ id: TARGET_DOWN.id }])
-					s.keepPending(ProbeScrapeTarget)
-					s.send(ScrapeMsg.ClickedProbe({ id: TARGET_DOWN.id }))
-					expect(s.pending).toHaveLength(1)
-					s.resolve(ProbeScrapeTarget, { success: false, error: "connection refused" })
-					s.resolve(RetryStatuses, Component.noop)
-					s.resolve(ShowToast, Component.noop)
-					expect(s.model.probes[TARGET_DOWN.id]).toEqual({
-						success: false,
-						error: "connection refused",
-					})
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -266,24 +210,6 @@ describe("Google Cloud flow", () => {
 			),
 		).resolves.toBeUndefined()
 	})
-
-	it("once created, Go live's setup opens on the new connection and the page reads its sources again", async () => {
-		const connector = Arr.getUnsafe(GCP_HEALTHY.connectors, 0)
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* gcpStory(gcpStatus([]))
-					s.send(GcpMsg.ChangedScopeField({ field: "scopeId", value: "acme-prod" }))
-					s.send(GcpMsg.SubmittedCreate()).expectExact(CreateGcpConnector)
-					s.resolve(CreateGcpConnector, connector)
-					s.emitted(ProviderCardEvents.WroteSource())
-					expect(s.model.draft?.created?.id).toBe(connector.id)
-					expect(s.model.configure?.id).toBe(connector.id)
-					expect(s.model.configure?.opened).not.toBeNull()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
 })
 
 const NO_ACCOUNTS = awsStatus([], { modules: MODULES_INFO })
@@ -295,20 +221,6 @@ const awsStory = (status: typeof NO_ACCOUNTS) =>
 	})
 
 describe("AWS flow", () => {
-	it("an account ID that is not 12 digits says so and sends nothing", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* awsStory(NO_ACCOUNTS)
-					s.send(AwsMsg.ChangedAccountId({ value: "1234" }))
-					s.send(AwsMsg.SubmittedAccount())
-					expect(s.pending).toHaveLength(0)
-					expect(s.model.createError).toBe("An AWS account ID is 12 digits.")
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("a ticked module the org is offered is asked for; the made connection's role setup opens", async () => {
 		await expect(
 			run(

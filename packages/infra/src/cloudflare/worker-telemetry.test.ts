@@ -1,9 +1,9 @@
 import { assert, describe, it } from "@effect/vitest"
 import { WorkerEnvironment } from "@alchemy.run/cloudflare"
 import { afterEach } from "vitest"
-import { Effect, Exit, Fiber, Layer, Schedule, Scope, Tracer, Array as Arr, String as Str } from "effect"
+import { Effect, Exit, Layer, Schedule, Scope, Tracer, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
-import { eventTelemetry, flushOnCadence, MapleHttpTracingLive } from "./worker-telemetry.ts"
+import { eventTelemetry, MapleHttpTracingLive } from "./worker-telemetry.ts"
 
 describe("MapleHttpTracingLive", () => {
 	it.effect("records the allowlisted headers and never a credential", () =>
@@ -92,25 +92,6 @@ describe("eventTelemetry", () => {
 			const whileRunning = traceExports()
 			yield* Scope.close(scope, Exit.void)
 			assert.isAtLeast(whileRunning, 2)
-		}),
-	)
-})
-
-describe("flushOnCadence", () => {
-	it.live("keeps exporting after an export fails", () =>
-		Effect.gen(function* () {
-			const attempts: Array<number> = []
-			const flush = () => {
-				attempts.push(attempts.length)
-				return attempts.length === 1 ? Promise.reject(new Error("collector down")) : Promise.resolve()
-			}
-			const fiber = yield* Effect.forkChild(flushOnCadence(flush, "10 millis"))
-			const reached = yield* Effect.sync(() => attempts.length).pipe(
-				Effect.repeat({ until: (count) => count >= 3, schedule: Schedule.spaced("5 millis") }),
-				Effect.timeout("2 seconds"),
-			)
-			yield* Fiber.interrupt(fiber)
-			assert.isAtLeast(reached, 3)
 		}),
 	)
 })

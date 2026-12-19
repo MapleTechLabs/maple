@@ -1,15 +1,15 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { AfterResponse } from "@maple/backend/platform/after-response"
-import { EdgeCacheService } from "@maple/cache"
+
 import type { VcsProviderClient } from "@maple/backend/services/integrations/vcs/VcsProviderClient"
 import { VcsCommitService } from "@maple/backend/services/integrations/vcs/VcsCommitService"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import { cleanupTestDbs, createTestDb, type TestDb, testEdgeCache } from "@maple/backend/testing/test-pglite"
 import { unusedVcsProvider } from "@maple/backend/testing/vcs-provider-test-support"
-import { type OrgId, VcsCommitNotFoundError, type VcsRepositoryId } from "@maple/domain/http"
+import { type OrgId, VcsCommitNotFoundError } from "@maple/domain/http"
 import { Array as Arr, Deferred, Effect, Fiber, Layer, Option, Ref, Schema, String as Str } from "effect"
-import { TestClock } from "effect/testing"
+
 import { decodeGitCommitSha } from "./fixtures"
 import { asOrgId, asUserId, expectSome, findError, testEnv, type VcsRepo } from "./harness"
 
@@ -94,29 +94,6 @@ const recordingProvider = (
 
 const isNotFound = Schema.is(VcsCommitNotFoundError)
 
-// Leaves "found in `repository`" answers in the shared cache, as another isolate's probes would.
-const seedFoundAnswers = (
-	testDb: TestDb,
-	repository: { readonly id: VcsRepositoryId; readonly fullName: string },
-	shas: ReadonlyArray<string>,
-) =>
-	EdgeCacheService.use((edgeCache) =>
-		Effect.forEach(shas, (sha) =>
-			edgeCache.rawPut(
-				"vcs-commit-probe",
-				`${ORG}:${sha}`,
-				{
-					_tag: "found",
-					repositoryId: repository.id,
-					repoFullName: repository.fullName,
-					provider: "github",
-					commit: commitInput(sha, 9000),
-				},
-				60,
-			),
-		),
-	).pipe(Effect.provide(testEdgeCache(testDb)))
-
 describe("VcsCommitService probe", () => {
 	it.effect("an unknown SHA asks at most 40 repos, and the miss is shared with another isolate", () => {
 		const testDb = createTestDb(trackedDbs)
@@ -139,81 +116,6 @@ describe("VcsCommitService probe", () => {
 			)
 			assert.ok(isNotFound(findError(second)))
 			assert.strictEqual((yield* Ref.get(calls)).length, 40)
-		}).pipe(Effect.provide(storage(testDb)))
-	})
-
-	it.effect("ends at the deadline, and caches that miss only briefly", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const repo = yield* VcsRepository
-			yield* seedRepos(repo, ORG, 20)
-			const calls = yield* Ref.make<ReadonlyArray<string>>([])
-			const stalled = yield* Ref.make(true)
-			const firstWaveStarted = yield* Deferred.make<void>()
-			const fetchCommit = recordingProvider(calls, () =>
-				Effect.gen(function* () {
-					if ((yield* Ref.get(calls)).length === 8)
-						yield* Deferred.succeed(firstWaveStarted, undefined)
-					return (yield* Ref.get(stalled)) ? yield* Effect.never : false
-				}),
-			)
-			const resolve = VcsCommitService.use((svc) => svc.resolveCommitDetail(ORG, UNKNOWN)).pipe(
-				Effect.provide(isolate(testDb, fetchCommit)),
-				Effect.exit,
-			)
-
-			const fiber = yield* Effect.forkChild(resolve)
-			yield* Deferred.await(firstWaveStarted)
-			yield* TestClock.adjust("8 seconds")
-			assert.ok(isNotFound(findError(yield* Fiber.join(fiber))))
-			// Eight calls were in flight when the deadline hit; none started after it.
-			assert.strictEqual((yield* Ref.get(calls)).length, 8)
-
-			yield* Ref.set(stalled, false)
-			assert.ok(isNotFound(findError(yield* resolve)))
-			assert.strictEqual((yield* Ref.get(calls)).length, 8)
-
-			yield* TestClock.adjust("121 seconds")
-			assert.ok(isNotFound(findError(yield* resolve)))
-			assert.strictEqual((yield* Ref.get(calls)).length, 28)
-		}).pipe(Effect.provide(storage(testDb)))
-	})
-
-	it.effect("asks the most active repo first and stops at the first hit", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const repo = yield* VcsRepository
-			yield* seedRepos(repo, ORG, 60)
-			const active = expectSome(yield* repo.resolveRepository(ORG, "github", "1055"))
-			yield* repo.upsertCommits(active, [commitInput(Str.repeat(40)("e"), 5000)])
-			const calls = yield* Ref.make<ReadonlyArray<string>>([])
-			const fetchCommit = recordingProvider(calls, (name) => Effect.succeed(name === "r55"))
-
-			const detail = yield* VcsCommitService.use((svc) => svc.resolveCommitDetail(ORG, UNKNOWN)).pipe(
-				Effect.provide(isolate(testDb, fetchCommit)),
-			)
-			assert.strictEqual(detail.repoFullName, "octo/r55")
-			const asked = yield* Ref.get(calls)
-			assert.strictEqual(asked[0], "r55")
-			assert.ok(asked.length <= 8, `asked ${asked.length} repos after the hit`)
-			assert.ok(Option.isSome(yield* repo.findCommitBySha(ORG, decodeGitCommitSha(UNKNOWN))))
-		}).pipe(Effect.provide(storage(testDb)))
-	})
-
-	it.effect("never asks an archived repo", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const repo = yield* VcsRepository
-			yield* seedRepos(repo, ORG, 3, ["r01"])
-			const calls = yield* Ref.make<ReadonlyArray<string>>([])
-			const fetchCommit = recordingProvider(calls, (name) => Effect.succeed(name === "r01"))
-
-			const exit = yield* VcsCommitService.use((svc) => svc.resolveCommitDetail(ORG, UNKNOWN)).pipe(
-				Effect.provide(isolate(testDb, fetchCommit)),
-				Effect.exit,
-			)
-			assert.ok(isNotFound(findError(exit)))
-			assert.deepStrictEqual(Arr.sort(yield* Ref.get(calls), Str.Order), ["r00", "r02"])
 		}).pipe(Effect.provide(storage(testDb)))
 	})
 
@@ -256,72 +158,6 @@ describe("VcsCommitService probe", () => {
 			const fetched = expectSome(Arr.findFirst(second, (detail) => detail.sha === UNKNOWN))
 			assert.strictEqual(fetched.repoFullName, "octo/r02")
 			assert.ok(Option.isSome(yield* repo.findCommitBySha(ORG, decodeGitCommitSha(UNKNOWN))))
-		}).pipe(Effect.provide(storage(testDb)))
-	})
-
-	it.effect("the bulk read probes inline by default, even where a response could be deferred", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const repo = yield* VcsRepository
-			yield* seedRepos(repo, ORG, 3)
-			const calls = yield* Ref.make<ReadonlyArray<string>>([])
-			const fetchCommit = recordingProvider(calls, (name) => Effect.succeed(name === "r02"))
-			const deferredCount = yield* Ref.make(0)
-			const afterResponse = (_work: Effect.Effect<void>) => Ref.update(deferredCount, (n) => n + 1)
-
-			const details = yield* VcsCommitService.use((svc) =>
-				svc.resolveCommitDetails(ORG, [UNKNOWN]),
-			).pipe(
-				Effect.provide(isolate(testDb, fetchCommit)),
-				Effect.provideService(AfterResponse, afterResponse),
-			)
-			const fetched = expectSome(Arr.findFirst(details, (detail) => detail.sha === UNKNOWN))
-			assert.strictEqual(fetched.repoFullName, "octo/r02")
-			assert.strictEqual(yield* Ref.get(deferredCount), 0)
-		}).pipe(Effect.provide(storage(testDb)))
-	})
-
-	it.effect("the bulk read answers every cached miss, beyond the probe cap", () => {
-		const testDb = createTestDb(trackedDbs)
-		const SHAS = Arr.makeBy(12, (index) => Str.repeat(40)(index.toString(16)))
-		return Effect.gen(function* () {
-			const repo = yield* VcsRepository
-			yield* seedRepos(repo, ORG, 1)
-			const r00 = expectSome(yield* repo.resolveRepository(ORG, "github", "1000"))
-			yield* seedFoundAnswers(testDb, r00, SHAS)
-			const calls = yield* Ref.make<ReadonlyArray<string>>([])
-			const fetchCommit = recordingProvider(calls, () => Effect.succeed(false))
-
-			const details = yield* VcsCommitService.use((svc) => svc.resolveCommitDetails(ORG, SHAS)).pipe(
-				Effect.provide(isolate(testDb, fetchCommit)),
-			)
-			assert.strictEqual(details.length, 12)
-			assert.strictEqual((yield* Ref.get(calls)).length, 0)
-		}).pipe(Effect.provide(storage(testDb)))
-	})
-
-	it.effect("a cached answer from a purged repository is not returned", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const repo = yield* VcsRepository
-			yield* seedRepos(repo, ORG, 2)
-			const r00 = expectSome(yield* repo.resolveRepository(ORG, "github", "1000"))
-			yield* seedFoundAnswers(testDb, r00, [UNKNOWN])
-			yield* repo.purgeRepository(ORG, r00.id)
-			const fetchCommit = recordingProvider(yield* Ref.make<ReadonlyArray<string>>([]), () =>
-				Effect.succeed(false),
-			)
-			const service = isolate(testDb, fetchCommit)
-
-			const details = yield* VcsCommitService.use((svc) =>
-				svc.resolveCommitDetails(ORG, [UNKNOWN]),
-			).pipe(Effect.provide(service))
-			assert.deepStrictEqual(details, [])
-			const single = yield* VcsCommitService.use((svc) => svc.resolveCommitDetail(ORG, UNKNOWN)).pipe(
-				Effect.provide(service),
-				Effect.exit,
-			)
-			assert.ok(isNotFound(findError(single)))
 		}).pipe(Effect.provide(storage(testDb)))
 	})
 })

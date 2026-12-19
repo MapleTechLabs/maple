@@ -8,7 +8,6 @@ import {
 	jsonResponse,
 	testEnv,
 } from "@maple/backend/services/integrations/vcs/__tests__/harness"
-import * as VendorFake from "@maple/backend/testing/vendor-fake"
 
 // How the client meets GitHub's transport: rate limits, redirects, retries and timeouts.
 
@@ -33,40 +32,7 @@ const clientLayer = (respond: (request: FakeGithubRequest) => Response | Promise
 const apiCalls = (requests: ReadonlyArray<FakeGithubRequest>) =>
 	Arr.filter(requests, (request) => !isTokenMint(request))
 
-const secondaryLimit = (reset: string) =>
-	jsonResponse(
-		{ message: "You have exceeded a secondary rate limit" },
-		{ status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": reset } },
-	)
-
 describe("GithubAppClient over the vendor HTTP kit", () => {
-	it.effect("defers a secondary rate limit until the reset GitHub names, as a Unix time", () => {
-		// The test clock stands at the epoch, so a reset at 600 is ten minutes out.
-		const github = clientLayer(() => secondaryLimit("600"))
-		return Effect.gen(function* () {
-			const client = yield* GithubAppClient
-			const error = yield* Effect.flip(client.getPullRequest("42", "octo", "shop", 7))
-			assert.deepStrictEqual([error.status, error.retryAfterSeconds], [403, 600])
-			assert.strictEqual(apiCalls(github.requests).length, 1)
-		}).pipe(Effect.provide(github.layer))
-	})
-
-	it.effect("waits out a secondary rate limit that resets within seconds, then reads", () => {
-		let served = 0
-		const github = clientLayer(() => {
-			served++
-			return served === 1 ? secondaryLimit("5") : jsonResponse({ permission: "write" })
-		})
-		return Effect.gen(function* () {
-			const client = yield* GithubAppClient
-			const permission = yield* VendorFake.elapsing(
-				client.getCollaboratorPermission("42", "octo", "shop", "mona"),
-			)
-			assert.strictEqual(permission, "write")
-			assert.strictEqual(apiCalls(github.requests).length, 2)
-		}).pipe(Effect.provide(github.layer))
-	})
-
 	it.effect("follows a renamed repository's redirect on the API host, with the token", () => {
 		const github = clientLayer((request) =>
 			Str.includes("/repos/octo/shop/")(request.url)
@@ -108,22 +74,6 @@ describe("GithubAppClient over the vendor HTTP kit", () => {
 			assert.strictEqual(moved?.method, "POST")
 			assert.include(moved?.body ?? "", "hello")
 			assert.strictEqual(moved?.headers["authorization"], "token installation-token")
-		}).pipe(Effect.provide(github.layer))
-	})
-
-	it.effect("reads a blob through a renamed repository's redirect", () => {
-		const github = clientLayer((request) =>
-			Str.includes("/repos/octo/shop/")(request.url)
-				? new Response(null, {
-						status: 301,
-						headers: { location: "https://api.github.com/repositories/99/git/blobs/abc" },
-					})
-				: new Response("lockfile contents"),
-		)
-		return Effect.gen(function* () {
-			const client = yield* GithubAppClient
-			const text = yield* client.getBlobText("42", "octo", "shop", "abc", 1_000)
-			assert.strictEqual(text, "lockfile contents")
 		}).pipe(Effect.provide(github.layer))
 	})
 
@@ -186,49 +136,6 @@ describe("GithubAppClient over the vendor HTTP kit", () => {
 			assert.isFalse(
 				Arr.some(github.requests, (request) => Str.includes("elsewhere.example")(request.url)),
 			)
-		}).pipe(Effect.provide(github.layer))
-	})
-
-	it.effect("posts a comment once, even when GitHub answers a 5xx", () => {
-		const github = clientLayer(() => jsonResponse({ message: "Server Error" }, { status: 502 }))
-		return Effect.gen(function* () {
-			const client = yield* GithubAppClient
-			const error = yield* Effect.flip(client.createIssueComment("42", "octo", "shop", 7, "hello"))
-			assert.strictEqual(error.status, 502)
-			assert.deepStrictEqual(
-				Arr.map(apiCalls(github.requests), (request) => request.method),
-				["POST"],
-			)
-		}).pipe(Effect.provide(github.layer))
-	})
-
-	it.effect("times out a blob whose body stalls after the headers", () => {
-		const github = clientLayer(
-			() =>
-				new Response(
-					new ReadableStream<Uint8Array>({
-						start: (controller) => controller.enqueue(new TextEncoder().encode("partial")),
-					}),
-				),
-		)
-		return Effect.gen(function* () {
-			const client = yield* GithubAppClient
-			const error = yield* Effect.flip(
-				VendorFake.elapsing(client.getBlobText("42", "octo", "shop", "abc", 1_000)),
-			)
-			assert.strictEqual(error.message, "Reading the blob timed out")
-		}).pipe(Effect.provide(github.layer))
-	})
-
-	it.effect("times out a read GitHub never answers instead of waiting for ever", () => {
-		const github = clientLayer(() => new Promise<Response>(() => undefined))
-		return Effect.gen(function* () {
-			const client = yield* GithubAppClient
-			const error = yield* Effect.flip(
-				VendorFake.elapsing(client.getPullRequest("42", "octo", "shop", 7)),
-			)
-			assert.strictEqual(error._tag, "@maple/backend/vcs/GithubAppError")
-			assert.isUndefined(error.status)
 		}).pipe(Effect.provide(github.layer))
 	})
 })

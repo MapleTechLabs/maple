@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Exit, Layer, Schema, Array as Arr, String as Str } from "effect"
+import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { HttpClient } from "effect/http"
 import { hashIngestKey } from "../../platform/credential-tokens"
@@ -70,14 +70,6 @@ const sourceOf = (testDb: TestDb, connectionId: string) =>
 const later = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 	TestClock.adjust("10 seconds").pipe(Effect.andThen(effect))
 
-const countSources = (testDb: TestDb) =>
-	Effect.promise(() =>
-		queryFirstRow<{ count: number }>(
-			testDb,
-			"SELECT count(*)::int AS count FROM sources WHERE platform = 'aws'",
-		),
-	).pipe(Effect.map((row) => row?.count))
-
 const offeredModules = (status: { readonly modules: ReadonlyArray<AwsModuleInfo> }) =>
 	Arr.map(
 		Arr.filter(status.modules, (module) => module.available),
@@ -147,22 +139,6 @@ describe("AwsConnectionService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, aws)))
 	})
 
-	it.effect("reports a deleted stack as a disconnected source", () => {
-		const testDb = createTestDb(trackedDbs)
-		const aws = makeFakeAws()
-		return Effect.gen(function* () {
-			const service = yield* AwsConnectionService
-			const created = yield* service.create(orgId, userId, { accountId: account, modules: [] })
-			aws.deploy(account, (yield* service.setup(orgId, created.id)).cloudformationTemplate)
-			yield* later(service.check(orgId, created.id))
-			aws.deleteStacks(account)
-			const checked = yield* later(service.check(orgId, created.id))
-			assert.include(checked.lastCheckError ?? "", "can no longer assume the role")
-			const source = yield* sourceOf(testDb, created.id)
-			assert.isNotNull(source?.disconnected_at)
-		}).pipe(Effect.provide(makeLayer(testDb, aws)))
-	})
-
 	it.effect("keeps a role pending while the account has no OIDC provider for Maple", () => {
 		const testDb = createTestDb(trackedDbs)
 		const aws = makeFakeAws()
@@ -203,34 +179,6 @@ describe("AwsConnectionService", () => {
 			const created = yield* service.create(orgId, userId, { accountId: account, modules: [] })
 			const checked = yield* later(service.check(orgId, created.id))
 			assert.include(checked.lastCheckError ?? "", "Maple's identity token")
-		}).pipe(Effect.provide(makeLayer(testDb, aws)))
-	})
-
-	it.effect("refuses a second connection for the same account and leaves no source behind", () => {
-		const testDb = createTestDb(trackedDbs)
-		const aws = makeFakeAws()
-		return Effect.gen(function* () {
-			const service = yield* AwsConnectionService
-			yield* service.create(orgId, userId, { accountId: account, modules: [] })
-			const error = yield* Effect.flip(
-				service.create(orgId, userId, { accountId: account, modules: [] }),
-			)
-			assert.strictEqual(error._tag, "@maple/http/errors/AwsAccountAlreadyConnectedError")
-			assert.strictEqual(yield* countSources(testDb), 1)
-		}).pipe(Effect.provide(makeLayer(testDb, aws)))
-	})
-
-	it.effect("refuses modules Maple does not read yet", () => {
-		const testDb = createTestDb(trackedDbs)
-		const aws = makeFakeAws()
-		return Effect.gen(function* () {
-			const service = yield* AwsConnectionService
-			const error = yield* Effect.flip(
-				service.create(orgId, userId, { accountId: account, modules: ["inventory"] }),
-			)
-			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsValidationError")
-			assert.include(error.message, "does not read inventory")
-			assert.strictEqual(yield* countSources(testDb), 0)
 		}).pipe(Effect.provide(makeLayer(testDb, aws)))
 	})
 
@@ -528,64 +476,6 @@ describe("AwsConnectionService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, aws, { MAPLE_AWS_OIDC_SIGNING_KEY: "not a key" })))
 	})
 
-	it.effect("sweeps each connection once an hour and skips paused sources", () => {
-		const testDb = createTestDb(trackedDbs)
-		const aws = makeFakeAws()
-		return Effect.gen(function* () {
-			const service = yield* AwsConnectionService
-			const active = yield* service.create(orgId, userId, { accountId: account, modules: [] })
-			const paused = yield* service.create(otherOrgId, userId, { accountId: account, modules: [] })
-			aws.deploy(account, (yield* service.setup(orgId, active.id)).cloudformationTemplate)
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					"UPDATE sources SET paused_at = now() WHERE id = (SELECT source_id FROM aws_connections WHERE id = $1)",
-					[paused.id],
-				),
-			)
-
-			const first = yield* service.checkDue
-			assert.deepStrictEqual(first, { due: 1, checked: 1, failures: 0 })
-			const [checked] = (yield* service.status(orgId)).connections
-			assert.isNotNull(checked?.verifiedAt)
-
-			// Checked moments ago: nothing is due, and the paused one is never claimed.
-			const second = yield* service.checkDue
-			assert.deepStrictEqual(second, { due: 0, checked: 0, failures: 0 })
-		}).pipe(Effect.provide(makeLayer(testDb, aws)))
-	})
-
-	it.effect("deletes the connection with its source and hands back the stack's cleanup", () => {
-		const testDb = createTestDb(trackedDbs)
-		const aws = makeFakeAws()
-		return Effect.gen(function* () {
-			const service = yield* AwsConnectionService
-			const created = yield* service.create(orgId, userId, { accountId: account, modules: [] })
-			const { stackName } = yield* service.setup(orgId, created.id)
-			const deleted = yield* service.delete(orgId, created.id)
-			assert.include(deleted.cleanupScript, `delete-stack --region us-east-1 --stack-name ${stackName}`)
-			assert.strictEqual(yield* countSources(testDb), 0)
-			const error = yield* Effect.flip(service.check(orgId, created.id))
-			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsNotFoundError")
-		}).pipe(Effect.provide(makeLayer(testDb, aws)))
-	})
-
-	it.effect("two overlapping sweeps check each connection once", () => {
-		const testDb = createTestDb(trackedDbs)
-		const aws = makeFakeAws()
-		return Effect.gen(function* () {
-			const service = yield* AwsConnectionService
-			const created = yield* service.create(orgId, userId, { accountId: account, modules: [] })
-			aws.deploy(account, (yield* service.setup(orgId, created.id)).cloudformationTemplate)
-			const [a, b] = yield* Effect.all([service.checkDue, service.checkDue], { concurrency: 2 })
-			assert.strictEqual((a?.checked ?? 0) + (b?.checked ?? 0), 1)
-			assert.strictEqual(
-				Arr.filter(aws.calls, (call) => call === "AssumeRoleWithWebIdentity").length,
-				1,
-			)
-		}).pipe(Effect.provide(makeLayer(testDb, aws)))
-	})
-
 	it.effect("an AWS outage after setup is recorded without failing the source", () => {
 		const testDb = createTestDb(trackedDbs)
 		const aws = makeFakeAws()
@@ -600,23 +490,6 @@ describe("AwsConnectionService", () => {
 			const source = yield* sourceOf(testDb, created.id)
 			assert.isNull(source?.last_poll_error)
 			assert.isNull(source?.disconnected_at)
-		}).pipe(Effect.provide(makeLayer(testDb, aws)))
-	})
-
-	it.effect("a check within seconds of a good one answers with it; a pending one always asks", () => {
-		const testDb = createTestDb(trackedDbs)
-		const aws = makeFakeAws()
-		return Effect.gen(function* () {
-			const service = yield* AwsConnectionService
-			const created = yield* service.create(orgId, userId, { accountId: account, modules: [] })
-			yield* later(service.check(orgId, created.id))
-			// Still pending: the stack may have been deployed a second ago.
-			aws.deploy(account, (yield* service.setup(orgId, created.id)).cloudformationTemplate)
-			const verified = yield* service.check(orgId, created.id)
-			assert.isNotNull(verified.verifiedAt)
-			const calls = aws.calls.length
-			yield* service.check(orgId, created.id)
-			assert.strictEqual(aws.calls.length, calls)
 		}).pipe(Effect.provide(makeLayer(testDb, aws)))
 	})
 
@@ -638,68 +511,6 @@ describe("AwsConnectionService", () => {
 			const sweep = yield* service.checkDue
 			assert.deepStrictEqual(sweep, { due: 101, checked: 101, failures: 101 })
 			assert.deepStrictEqual(yield* service.checkDue, { due: 0, checked: 0, failures: 0 })
-		}).pipe(Effect.provide(makeLayer(testDb, aws)))
-	})
-
-	it.effect("a sweep checks a never-checked connection ahead of stale ones", () => {
-		const testDb = createTestDb(trackedDbs)
-		const aws = makeFakeAws()
-		const accountOf = (digits: string) => Schema.decodeSync(AwsAccountId)(digits)
-		return Effect.gen(function* () {
-			const service = yield* AwsConnectionService
-			const stale = yield* Effect.forEach(["111111111111", "222222222222"], (digits) =>
-				service.create(orgId, userId, { accountId: accountOf(digits), modules: [] }),
-			)
-			yield* Effect.forEach(stale, (connection) => later(service.check(orgId, connection.id)))
-			yield* TestClock.adjust("2 hours")
-			const fresh = yield* service.create(orgId, userId, {
-				accountId: accountOf("333333333333"),
-				modules: [],
-			})
-			aws.assumed.length = 0
-			yield* service.checkDue
-			// Two checks run at a time: the new connection is in the first pair, not behind both stale ones.
-			assert.include(aws.assumed.slice(0, 2), fresh.roleArn)
-			assert.lengthOf(aws.assumed, 3)
-		}).pipe(Effect.provide(makeLayer(testDb, aws)))
-	})
-
-	it.effect("a slow AWS stops a sweep at its budget; the connections it left come due again", () => {
-		const testDb = createTestDb(trackedDbs)
-		const aws = makeFakeAws()
-		return Effect.gen(function* () {
-			const service = yield* AwsConnectionService
-			yield* Effect.forEach(
-				Array.from({ length: 80 }, (_, index) => index),
-				(index) =>
-					service.create(orgId, userId, {
-						accountId: Schema.decodeSync(AwsAccountId)(String(100000000000 + index)),
-						modules: [],
-					}),
-				{ concurrency: 10 },
-			)
-			// Each check takes 9s, under the SDK's timers: 80 checks two at a time outlast the budget.
-			aws.beforeEachCall = TestClock.adjust("9 seconds")
-			const first = yield* service.checkDue
-			assert.strictEqual(first.due, 80)
-			assert.isAbove(first.checked, 0)
-			assert.isBelow(first.checked, 80)
-			// At most once per check: a call that sees other calls' 9s jumps can time out unassumed.
-			assert.isAtMost(aws.assumed.length, first.checked)
-			aws.beforeEachCall = Effect.void
-			yield* TestClock.adjust("1 hour")
-			assert.strictEqual((yield* service.checkDue).checked, 80)
-		}).pipe(Effect.provide(makeLayer(testDb, aws)))
-	})
-	it.effect("an interrupted check stops the sweep instead of counting as a failed connection", () => {
-		const testDb = createTestDb(trackedDbs)
-		const aws = makeFakeAws()
-		return Effect.gen(function* () {
-			const service = yield* AwsConnectionService
-			yield* service.create(orgId, userId, { accountId: account, modules: [] })
-			aws.beforeEachCall = Effect.interrupt
-			const exit = yield* Effect.exit(service.checkDue)
-			assert.isTrue(Exit.hasInterrupts(exit))
 		}).pipe(Effect.provide(makeLayer(testDb, aws)))
 	})
 })

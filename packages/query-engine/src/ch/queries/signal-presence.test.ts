@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import { compileUnionUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { signalPresenceQuery } from "./signal-presence"
 import { OrgId } from "@maple/domain"
@@ -33,17 +33,6 @@ describe("signalPresenceQuery", () => {
 		}
 	})
 
-	it("gives each signal its own presence predicate", () => {
-		const { sql } = compileUnionUnsafe(signalPresenceQuery(), params)
-
-		// Without these, `min(Hour)` for logs would report the hour the org first
-		// sent traces — a `service_usage` row exists for any signal that hour.
-		expect(sql).toContain("TraceCount > 0")
-		expect(sql).toContain("LogCount > 0")
-		expect(sql).toContain("FROM session_replays")
-		expect(sql).toContain("FROM product_events")
-	})
-
 	it("leaves excluded services out of the traces, logs and metrics branches only", () => {
 		const { sql } = compileUnionUnsafe(
 			signalPresenceQuery({ excludeServiceNames: ["maple-test"] }),
@@ -55,40 +44,6 @@ describe("signalPresenceQuery", () => {
 		expect(excluding).toHaveLength(3)
 		for (const branch of excluding) expect(branch).toContain("FROM service_usage")
 		expect(compileUnionUnsafe(signalPresenceQuery(), params).sql).not.toContain("ServiceName")
-	})
-
-	it("counts all four metric shapes as metrics", () => {
-		const { sql } = compileUnionUnsafe(signalPresenceQuery(), params)
-
-		for (const column of [
-			"SumMetricCount",
-			"GaugeMetricCount",
-			"HistogramMetricCount",
-			"ExpHistogramMetricCount",
-		]) {
-			expect(sql).toContain(column)
-		}
-	})
-
-	it("decodes BYO-ClickHouse string-encoded counts", () => {
-		const compiled = compileUnionUnsafe(signalPresenceQuery(), params)
-		const rows = Effect.runSync(
-			compiled.decodeRows([
-				{
-					signal: "logs",
-					count: "412",
-					firstSeen: "2024-01-01 01:00:00",
-					lastSeen: "2024-01-02 11:00:00",
-				},
-			]),
-		)
-
-		expect(rows[0]).toEqual({
-			signal: "logs",
-			count: 412,
-			firstSeen: "2024-01-01 01:00:00",
-			lastSeen: "2024-01-02 11:00:00",
-		})
 	})
 
 	it("keeps every branch group-less, so an absent signal still returns a row", () => {

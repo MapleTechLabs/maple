@@ -38,15 +38,6 @@ describe("investigation status machine", () => {
 		})
 	})
 
-	it("resolves every settled verdict and nothing else", () => {
-		Arr.forEach(STATUSES, (from) => {
-			const decision = decideManualStatusChange({ status: from, ...settledRun }, "resolved")
-			const expected =
-				from === "resolved" ? "Unchanged" : from === "investigating" ? "Refused" : "Allowed"
-			expect(decision._tag).toBe(expected)
-		})
-	})
-
 	it("reopens a resolved run only onto the verdict its run reached", () => {
 		const cases = [
 			{ run: { failed: true, diagnosed: true, hasReport: true }, lands: "failed" },

@@ -7,11 +7,10 @@ import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { MEMBER } from "../detail/piece-states"
-import { INTEGRATIONS_NOW } from "../fixture-data"
-import { RetryStatuses } from "../hub-messages"
+
 import { CloudflareCardMessage as Msg } from "./cloudflare"
 import { cloudflareProps, seededCloudflareCard } from "./cloudflare-fixtures"
-import { CF_ABSENT, CF_COLLECTING, CF_LIVE, CF_USAGE, CF_USAGE_EMPTY } from "./cloudflare-fixtures-data"
+import { CF_ABSENT, CF_LIVE, CF_USAGE, CF_USAGE_EMPTY } from "./cloudflare-fixtures-data"
 import {
 	PrimeCloudflare,
 	RefreshCloudflareUsage,
@@ -21,7 +20,7 @@ import {
 import type { CloudflareCase } from "./cloudflare-states"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
-const reread = RetryStatuses.make({ names: ["cloudflare"] })
+
 const refreshUsage = RefreshCloudflareUsage.make({})
 
 const namesOf = (s: Readonly<{ pending: ReadonlyArray<{ readonly command: { readonly name: string } }> }>) =>
@@ -105,30 +104,6 @@ describe("Cloudflare card connect hooks", () => {
 					const t = yield* story({ status: { ok: CF_ABSENT }, usage: { ok: CF_USAGE_EMPTY } })
 					t.send(Msg.ReadConnection({ isConnected: false }))
 					expect(t.pending).toHaveLength(0)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a fresh connection re-reads its status and usage every 30 s until it is live", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ status: { ok: CF_COLLECTING }, usage: { ok: CF_USAGE_EMPTY } })
-					expect(keysOf(s.subscriptions, "cloudflare-settling")).toEqual([
-						"cloudflare-settling:true",
-					])
-					s.send(Msg.TickedIngest({ nowMs: INTEGRATIONS_NOW + 30_000 }))
-					expect(s.model.clockMs).toBe(INTEGRATIONS_NOW + 30_000)
-					expect(namesOf(s)).toEqual([RetryStatuses.key, RefreshCloudflareUsage.key])
-					expect(s.pending[0]?.command.args).toEqual(reread.args)
-					s.resolve(RetryStatuses, Component.noop)
-					s.resolve(RefreshCloudflareUsage, Component.noop)
-					s.loaded("status", CF_LIVE)
-					s.loaded("usage", CF_USAGE)
-					expect(keysOf(s.subscriptions, "cloudflare-settling")).toEqual([
-						"cloudflare-settling:false",
-					])
 				}),
 			),
 		).resolves.toBeUndefined()

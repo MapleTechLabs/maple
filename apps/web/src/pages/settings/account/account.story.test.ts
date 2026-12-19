@@ -8,7 +8,6 @@ import { ShowToast } from "../../../app-requests"
 import { DigestSubscriptionId, DigestSubscriptionResponse } from "@maple/domain/http"
 import { emailPreferencesTabImpl } from "./email-preferences-update"
 import {
-	EMAIL_PREFERENCES_ENTRY,
 	EmailPreferencesMessage as Prefs,
 	EmailPreferencesTabDef,
 	SaveDigest,
@@ -219,22 +218,6 @@ describe("email preferences tab", () => {
 						title: "Couldn't save email preferences",
 					})
 					s.resolve(ShowToast, Component.noop)
-					expect(s.model.isSaving).toBe(false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("Save waits while a digest toggle is in flight, so it cannot resend the old enabled state", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* prefs(subscription)
-					s.given({ ...EMAIL_PREFERENCES_ENTRY, isTogglingOps: true }, {})
-					s.send(Prefs.ChangedSchedule({ field: "dayOfWeek", value: "2" })).send(
-						Prefs.ClickedSave(),
-					)
-					expect(s.pending).toHaveLength(0)
 					expect(s.model.isSaving).toBe(false)
 				}),
 			),

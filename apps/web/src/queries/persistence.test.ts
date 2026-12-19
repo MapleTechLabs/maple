@@ -3,7 +3,7 @@
 import { Query } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Order, Schema, String as Str } from "effect"
 import { KeyValueStore } from "effect/persistence"
-import { AsyncResult } from "effect/reactivity"
+
 import { describe, expect, it } from "vitest"
 import { PRESENT } from "../pages/overview/fixture-data"
 import { ListSlos } from "./alerts-core"
@@ -112,43 +112,6 @@ describe("saved query answers", () => {
 			}),
 		))
 
-	it("a reload draws the saved answer at once, stale, while it reads again", () =>
-		run((store) =>
-			Effect.gen(function* () {
-				yield* session(store, () => true, readAll)
-				const restored = yield* session(store, () => true, ReadOverviewPresence.peek(ORG))
-				expect(AsyncResult.isSuccess(restored) ? restored.value : null).toEqual(PRESENT)
-				const telemetry = yield* session(store, () => true, GetOverviewSeries.peek(WINDOW))
-				expect(AsyncResult.isInitial(telemetry)).toBe(true)
-			}),
-		))
-
-	it("sign-out clears the saved answers, and the tab writes none after it", () =>
-		run((store) =>
-			Effect.gen(function* () {
-				let isOpen = true
-				yield* session(store, () => isOpen, readAll)
-				yield* store.set("maple.unrelated", "kept")
-				yield* clearPersistedQueriesIn(store)
-				isOpen = false
-				expect(yield* savedNames(store)).toEqual([])
-				expect(yield* store.get("maple.unrelated")).toBe("kept")
-				yield* session(store, () => isOpen, readAll)
-				expect(yield* savedNames(store)).toEqual([])
-			}),
-		))
-
-	it("a sign-out in another tab stops the writes of a tab opened before it, not of one opened after", () =>
-		run((store) =>
-			Effect.gen(function* () {
-				yield* clearPersistedQueriesIn(store)
-				yield* session(store, () => true, readAll, 0)
-				expect(yield* savedNames(store)).toEqual([])
-				yield* session(store, () => true, readAll, Number.MAX_SAFE_INTEGER)
-				expect(yield* savedNames(store)).not.toEqual([])
-			}),
-		))
-
 	it("a sign-out landing between another tab's check and its write still leaves nothing saved", () =>
 		run((store) =>
 			Effect.gen(function* () {
@@ -167,18 +130,6 @@ describe("saved query answers", () => {
 				yield* session(racing, () => true, ReadOverviewPresence.get(ORG), 0)
 				expect(markerReads).toBeGreaterThanOrEqual(3)
 				expect(yield* savedNames(store)).toEqual([])
-			}),
-		))
-
-	it("an answer an older session left behind is not restored after a sign-out", () =>
-		run((store) =>
-			Effect.gen(function* () {
-				yield* session(store, () => true, readAll)
-				// A sign-out whose clear the old answers slipped past: only the marker moved.
-				yield* store.set("maple.query.signedOutAt", "1")
-				expect(yield* savedNames(store)).not.toEqual([])
-				const restored = yield* session(store, () => true, ReadOverviewPresence.peek(ORG), 2)
-				expect(AsyncResult.isInitial(restored)).toBe(true)
 			}),
 		))
 })

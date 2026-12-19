@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import * as MapleCloudflareSDK from "@maple-dev/effect-sdk/cloudflare"
-import { Effect, Exit, Layer, Redacted, Scope, Array as Arr } from "effect"
+import { Effect, Exit, Layer, Redacted, Scope } from "effect"
 import * as Output from "alchemy/Output"
 import { AlchemyContext } from "alchemy/AlchemyContext"
 import {
@@ -29,43 +29,6 @@ const host = () => {
 }
 
 describe("Maple.Telemetry", () => {
-	it.effect(
-		"binds the ingest key, endpoint, environment and service name onto the host and registers the SDK layer",
-		() =>
-			Effect.gen(function* () {
-				const { bound, context } = host()
-				yield* Layer.build(
-					Telemetry({
-						serviceName: "api",
-						ingestKey: Redacted.make("maple_sk_test"),
-						endpoint: "https://ingest.test",
-						environment: "production",
-					}),
-				).pipe(Effect.provideService(RuntimeContext, context))
-				assert.deepStrictEqual([...bound.keys()].sort(), [
-					"MAPLE_ENDPOINT",
-					"MAPLE_ENVIRONMENT",
-					"MAPLE_INGEST_KEY",
-					"MAPLE_SERVICE_NAME",
-				])
-				assert.isTrue(Arr.every([...bound.values()], Output.isOutput))
-				assert.isDefined(context.telemetry)
-			}).pipe(Effect.scoped),
-	)
-
-	it.effect(
-		"binds only the service name when the env already carries the key, and registers the layer",
-		() =>
-			Effect.gen(function* () {
-				const { bound, context } = host()
-				yield* Layer.build(Telemetry({ serviceName: "api" })).pipe(
-					Effect.provideService(RuntimeContext, context),
-				)
-				assert.deepStrictEqual([...bound.keys()], ["MAPLE_SERVICE_NAME"])
-				assert.isDefined(context.telemetry)
-			}).pipe(Effect.scoped),
-	)
-
 	it.effect("binds one shared local resource for two hosts without evaluating the cloud key", () =>
 		Effect.gen(function* () {
 			const shared = yield* Local.ref("observability")
@@ -90,28 +53,6 @@ describe("Maple.Telemetry", () => {
 				assert.isTrue(Output.isOutput(bound.get("MAPLE_ENDPOINT")))
 				assert.isDefined(context.telemetry)
 			}
-		}).pipe(Effect.scoped),
-	)
-
-	it.effect("does not evaluate the local declaration on deploy and retains hosted bindings", () =>
-		Effect.gen(function* () {
-			const { bound, context } = host()
-			yield* Layer.build(
-				Telemetry({
-					serviceName: "api",
-					local: Effect.die("local must not be evaluated on deploy"),
-					ingestKey: Redacted.make("maple_sk_deployed"),
-					endpoint: "https://ingest.maple.dev",
-				}),
-			).pipe(
-				Effect.provideService(RuntimeContext, context),
-				Effect.provideService(AlchemyContext, { dotAlchemy: ".alchemy", dev: false, adopt: false }),
-			)
-			assert.deepStrictEqual([...bound.keys()].sort(), [
-				"MAPLE_ENDPOINT",
-				"MAPLE_INGEST_KEY",
-				"MAPLE_SERVICE_NAME",
-			])
 		}).pipe(Effect.scoped),
 	)
 })

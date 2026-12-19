@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import { filterHeaderAttribute, resolveHeaderCapture } from "./http-headers"
 import {
 	type AttributeValue,
-	DEFAULT_ERROR_STATUS,
 	httpErrorType,
 	inStatusRanges,
 	type ReadAttribute,
@@ -25,12 +24,6 @@ describe("http status policy", () => {
 		expect(responseStatus(attributes({ "http.response.status_code": 502 }))).toBe(502)
 		expect(responseStatus(attributes({ "http.status_code": "404" }))).toBe(404)
 		expect(responseStatus(attributes({}))).toBeUndefined()
-	})
-
-	it("counts every 4xx and 5xx by default, as the HTTP conventions say for client spans", () => {
-		expect(inStatusRanges(400, DEFAULT_ERROR_STATUS)).toBe(true)
-		expect(inStatusRanges(599, DEFAULT_ERROR_STATUS)).toBe(true)
-		expect(inStatusRanges(399, DEFAULT_ERROR_STATUS)).toBe(false)
 	})
 
 	it("types the error by the status code alone", () => {

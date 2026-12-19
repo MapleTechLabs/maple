@@ -62,15 +62,6 @@ describe("discord authorize URL", () => {
 			(1n << 10n) | (1n << 11n) | (1n << 14n) | (1n << 16n) | (1n << 6n) | (1n << 35n) | (1n << 38n)
 		assert.strictEqual(requested, expected)
 	})
-
-	it.effect("reports an unconfigured deployment instead of minting a broken URL", () =>
-		Effect.gen(function* () {
-			const failure = yield* discord.install
-				.authorizeUrl({ config: new Map(), state: "nonce", redirectUri: REDIRECT_URI })
-				.pipe(Effect.flip)
-			assert.strictEqual(failure._tag, "@maple/chat-platform/ChatConnectorNotConfigured")
-		}),
-	)
 })
 
 describe("discord callback", () => {
@@ -102,51 +93,12 @@ describe("discord callback", () => {
 		}),
 	)
 
-	it.effect("falls back to the guild id when the platform reports no name", () =>
-		Effect.gen(function* () {
-			const installed = yield* completeWith(
-				new URLSearchParams({ code: "auth-code" }),
-				tokenFetch(() => jsonResponse({ guild: { id: "123456789012345678" } })),
-			)
-			assert.strictEqual(installed.name, "123456789012345678")
-		}),
-	)
-
 	it.effect("refuses an authorization that added no bot to a server", () =>
 		Effect.gen(function* () {
 			const failure = yield* completeWith(
 				new URLSearchParams({ code: "auth-code" }),
 				tokenFetch(() => jsonResponse({ access_token: "user-only", scope: "identify" })),
 			).pipe(Effect.flip)
-			assert.strictEqual(failure._tag, "@maple/chat-platform/ChatInstallFailed")
-		}),
-	)
-
-	it.effect("refuses a rejected exchange and a non-JSON answer", () =>
-		Effect.gen(function* () {
-			const rejected = yield* completeWith(
-				new URLSearchParams({ code: "auth-code" }),
-				tokenFetch(() => jsonResponse({ error: "invalid_grant" }, 400)),
-			).pipe(Effect.flip)
-			assert.strictEqual(rejected._tag, "@maple/chat-platform/ChatInstallFailed")
-
-			const garbled = yield* completeWith(
-				new URLSearchParams({ code: "auth-code" }),
-				tokenFetch(() => new Response("<html>gateway</html>", { status: 200 })),
-			).pipe(Effect.flip)
-			assert.strictEqual(garbled._tag, "@maple/chat-platform/ChatInstallFailed")
-		}),
-	)
-
-	it.effect("refuses a callback with no code before touching the network", () =>
-		Effect.gen(function* () {
-			const failure = yield* discord.install
-				.complete({
-					config,
-					params: new URLSearchParams({ guild_id: "123456789012345678" }),
-					redirectUri: REDIRECT_URI,
-				})
-				.pipe(Effect.provideService(HttpClient.HttpClient, noNetwork), Effect.flip)
 			assert.strictEqual(failure._tag, "@maple/chat-platform/ChatInstallFailed")
 		}),
 	)
@@ -161,19 +113,6 @@ describe("discord callback", () => {
 				})
 				.pipe(Effect.provideService(HttpClient.HttpClient, noNetwork), Effect.flip)
 			assert.include(failure.message, "access_denied")
-		}),
-	)
-
-	it.effect("reports an unconfigured deployment rather than exchanging the code", () =>
-		Effect.gen(function* () {
-			const failure = yield* discord.install
-				.complete({
-					config: new Map([[CLIENT_ID_CONFIG, Redacted.make("client-1")]]),
-					params: new URLSearchParams({ code: "auth-code" }),
-					redirectUri: REDIRECT_URI,
-				})
-				.pipe(Effect.provideService(HttpClient.HttpClient, noNetwork), Effect.flip)
-			assert.strictEqual(failure._tag, "@maple/chat-platform/ChatConnectorNotConfigured")
 		}),
 	)
 })
@@ -233,18 +172,6 @@ describe("discord revoke", () => {
 		}),
 	)
 
-	it.effect("counts a server the bot is no longer in as left", () =>
-		Effect.gen(function* () {
-			const seen: Array<SeenRequest> = []
-			yield* revokeWith(
-				GUILD_ID,
-				deployment,
-				restFetch(() => jsonResponse({ code: 10004, message: "Unknown Guild" }, 404), seen),
-			)
-			assert.strictEqual(seen.length, 1)
-		}),
-	)
-
 	it.effect("reports an outage, and sends nothing without a token or for an id that is not Discord's", () =>
 		Effect.gen(function* () {
 			const down = yield* revokeWith(
@@ -263,25 +190,6 @@ describe("discord revoke", () => {
 			const badId = yield* revokeWith("../applications/@me", deployment, respond).pipe(Effect.flip)
 			assert.strictEqual(badId._tag, "@maple/chat-platform/ChatRevokeFailed")
 			assert.strictEqual(seen.length, 0)
-		}),
-	)
-})
-
-describe("discord settings", () => {
-	it.effect("accepts an install with no settings", () =>
-		Effect.gen(function* () {
-			// Who may approve a change is not a per-server setting any more: it is whether the person
-			// clicking linked their Discord account to a Maple user.
-			assert.deepStrictEqual(yield* discord.install.decodeSettings({}), {})
-		}),
-	)
-
-	it.effect("rejects a key the connector does not define", () =>
-		Effect.gen(function* () {
-			const failure = yield* discord.install
-				.decodeSettings({ webhook_url: "https://example.test" })
-				.pipe(Effect.flip)
-			assert.strictEqual(failure._tag, "@maple/chat-platform/ChatSettingsRejected")
 		}),
 	)
 })

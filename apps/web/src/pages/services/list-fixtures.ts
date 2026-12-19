@@ -26,7 +26,6 @@ import {
 	ResolveServicesWindow,
 } from "../../queries/services"
 import { ReadSignalPresence } from "../../queries/users"
-import { silentRequests } from "../metrics/fixtures"
 import type { CommitSummary, LatencyBaseline, ServiceRow, ServicesFacets, Sparklines } from "./list-data"
 import { SERVICES_NOW, SERVICES_WINDOW } from "./list-fixture-data"
 import { RefreshServices, RefreshServicesAnomalies, RetryServicesFacets } from "./list-messages"
@@ -142,10 +141,6 @@ const listData = (answers: ServicesListAnswers) =>
 		RetryServicesFacets.toLayer(() => Effect.void),
 		setupPromptFixture(),
 	)
-
-/** Every service the list needs, app requests dropped. */
-export const servicesListFixtureLayer = (answers: ServicesListAnswers) =>
-	Layer.mergeAll(listData(answers), silentRequests)
 
 /** The list's reads with the real app requests, for the shell lab's island. */
 export const servicesListIslandLayers = (answers: ServicesListAnswers) =>

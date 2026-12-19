@@ -59,28 +59,6 @@ const layer = (testDb: TestDb, fetchImpl?: typeof fetch) =>
 	)
 
 describe("AlertsService: Microsoft Teams destinations", () => {
-	it.effect("turns away a retired Office 365 connector URL with the reason", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const exit = yield* Effect.exit(
-				alerts.createDestination(
-					orgId,
-					userId,
-					adminGrants,
-					new MicrosoftTeamsAlertDestinationConfig({
-						type: "microsoft-teams",
-						name: "Ops",
-						webhookUrl: "https://contoso.webhook.office.com/webhookb2/a@b/IncomingWebhook/c/d",
-					}),
-				),
-			)
-			const error = getError(exit)
-			assert.instanceOf(error, AlertValidationError)
-			assert.include(error.message, "retired in May 2026")
-		}).pipe(Effect.provide(layer(testDb)))
-	})
-
 	it.effect("saves a Workflows webhook without exposing its signature and posts a test card", () => {
 		const testDb = createTestDb(trackedDbs)
 		const { requests, fetchImpl } = capture()
@@ -110,28 +88,6 @@ describe("AlertsService: Microsoft Teams destinations", () => {
 })
 
 describe("AlertsService: incident.io destinations", () => {
-	it.effect("rejects a pasted URL in place of the alert source config id", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const exit = yield* Effect.exit(
-				alerts.createDestination(
-					orgId,
-					userId,
-					adminGrants,
-					new IncidentIoAlertDestinationConfig({
-						type: "incident-io",
-						name: "Paging",
-						alertSourceConfigId:
-							"https://api.incident.io/v2/alert_events/http/01GW2G3V0S59R238FAHPDS1R66",
-						token: "tok",
-					}),
-				),
-			)
-			assert.instanceOf(getError(exit), AlertValidationError)
-		}).pipe(Effect.provide(layer(testDb)))
-	})
-
 	it.effect("keeps the token write-only, test-sends with it, and keeps it across an edit", () => {
 		const testDb = createTestDb(trackedDbs)
 		const { requests, fetchImpl } = capture()

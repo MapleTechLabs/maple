@@ -4,7 +4,7 @@ import { PGlite } from "@electric-sql/pglite"
 import { EdgeCacheService, makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import { Number as Num, Effect, Layer, Option, Schema, Tracer, Array as Arr, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import { inject } from "vitest"
+import { afterAll, afterEach, beforeEach, inject } from "vitest"
 
 import { FixtureMemoryFS, type PgliteFixture } from "../../test/pglite-fixture"
 import { Database, DatabaseError, type DatabaseApi } from "../platform/DatabaseLive"
@@ -142,6 +142,35 @@ export const makeReusableTestDb = () => {
 }
 
 const edgeCaches = new WeakMap<TestDb, Layer.Layer<EdgeCacheService>>()
+
+/**
+ * Opt in once per sequential suite that only changes rows. The first harness in
+ * each test gets the restored database with empty tables and a new edge cache.
+ * Extra harnesses still get independent databases. Use createTestDb directly
+ * for DDL, connection state, or tests that close the database themselves.
+ */
+export const useFreshTestDb = () => {
+	let reusable: ReturnType<typeof makeReusableTestDb> | undefined
+	const extra: TestDb[] = []
+	let taken = false
+	beforeEach(async ({ task }) => {
+		if (task.concurrent) throw new Error("useFreshTestDb requires sequential tests")
+		if (taken && reusable !== undefined) {
+			await Effect.runPromise(reusable.fresh)
+			edgeCaches.delete(reusable.db)
+			taken = false
+		}
+	})
+	afterEach(() => cleanupTestDbs(extra))
+	afterAll(() => reusable?.db.close())
+
+	return () => {
+		if (taken) return createTestDb(extra)
+		reusable ??= makeReusableTestDb()
+		taken = true
+		return reusable.db
+	}
+}
 
 /** An in-memory edge cache, a new one for each layer build it is provided to. */
 /** A read horizon memo of its own for each layer build, as each isolate has one. */

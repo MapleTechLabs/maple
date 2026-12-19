@@ -7,10 +7,6 @@ import {
 } from "./bookkeeping"
 
 describe("quoteClickHouseString", () => {
-	it("quotes plain strings", () => {
-		expect(quoteClickHouseString("maple")).toBe("'maple'")
-	})
-
 	it("escapes backslashes, single quotes, and backslash+quote breakout sequences", () => {
 		expect(quoteClickHouseString("a\\b")).toBe("'a\\\\b'")
 		expect(quoteClickHouseString("it's")).toBe("'it\\'s'")

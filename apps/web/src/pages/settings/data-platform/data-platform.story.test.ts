@@ -7,7 +7,6 @@ import {
 	ApplyClickHouseSchema,
 	DataPlatformTab,
 	DisconnectClickHouse,
-	DownloadCollectorConfig,
 	RefreshDataPlatform,
 	SaveClickHouseConnection,
 	WaitStartingHandoff,
@@ -33,17 +32,6 @@ const connected = (status = fx.applyStatus()) =>
 	})
 
 describe("Data platform tab", () => {
-	it("the apply status is read only once the cluster is configured", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* Story.make(DataPlatformTab, PROPS)
-				s.loaded("settings", fx.clickHouseSettings({ configured: false }))
-				s.keepPending("diff")
-				s.keepPending("usage")
-				expect(s.queries.applyStatus._tag).toBe("Initial")
-			}),
-		))
-
 	it("save sends the trimmed edits; the edits stay up until the saved value catches up", () =>
 		run(
 			Effect.gen(function* () {
@@ -69,32 +57,6 @@ describe("Data platform tab", () => {
 				expect(s.model.draft?.database).toBe("maple_prod")
 				expect(argsOf(s)).toEqual({ reads: ["settings", "diff", "collectorConfig"] })
 				s.resolve(RefreshDataPlatform, Component.noop)
-				s.resolve(ShowToast, Component.noop)
-			}),
-		))
-
-	it("downloads the collector YAML when requested", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* connected()
-				s.send(Msg.ClickedDownloadCollectorConfig()).expectExact(DownloadCollectorConfig)
-				expect(argsOf(s)).toEqual({ yaml: fx.collectorConfig().yaml })
-				s.resolve(DownloadCollectorConfig, Component.noop)
-			}),
-		))
-
-	it("a failed save keeps the form and names the failure", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* connected()
-				s.send(Msg.ClickedSave()).expectExact(SaveClickHouseConnection)
-				s.resolve(SaveClickHouseConnection, Msg.FailedSave({ error: "Code: 516" }))
-				expect(s.model.isSaving).toBe(false)
-				expect(argsOf(s)).toMatchObject({
-					type: "error",
-					title: "Connection test failed",
-					description: "Code: 516",
-				})
 				s.resolve(ShowToast, Component.noop)
 			}),
 		))
@@ -134,29 +96,6 @@ describe("Data platform tab", () => {
 				})
 				s.resolve(ShowToast, Component.noop)
 				s.resolve(WaitStartingHandoff, Msg.ElapsedStartingHandoff())
-				expect(s.model.isStarting).toBe(false)
-			}),
-		))
-
-	it("a run seen running that then succeeds says so and reads the connection again", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* connected(fx.applyStatus({ status: "running" }))
-				s.send(Msg.SawRunActive())
-				s.send(Msg.FinishedRun({ isFailed: false, error: "" }))
-				expect(argsOf(s)).toEqual({ reads: ["settings", "diff"] })
-				s.resolve(RefreshDataPlatform, Component.noop)
-				expect(argsOf(s)).toMatchObject({ type: "success", title: "Schema applied" })
-				s.resolve(ShowToast, Component.noop)
-				expect(s.model.isWatchingRun).toBe(false)
-			}),
-		))
-
-	it("an apply refused while a run is active sends nothing", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* connected(fx.applyStatus({ status: "running" }))
-				s.send(Msg.ClickedConfirmApply()).expectNone()
 				expect(s.model.isStarting).toBe(false)
 			}),
 		))

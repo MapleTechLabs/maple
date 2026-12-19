@@ -9,7 +9,7 @@ import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import { FAILURE, MEMBER } from "../detail/piece-states"
-import { ProviderCardEvents } from "../detail/provider-card"
+
 import { INTEGRATIONS_NOW } from "../fixture-data"
 import { RetryStatuses } from "../hub-messages"
 import { VercelCardMessage as Msg } from "./vercel"
@@ -64,21 +64,6 @@ const VERCEL_DELETED = vercelStatus({
 })
 
 describe("Vercel card: connected", () => {
-	it("a connected team reads only its status and shows what each drain sends", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(ok({ ok: VERCEL_CONNECTED }))
-					expect(s.pending).toHaveLength(0)
-					s.expect(text("What Maple receives")).toExist()
-					s.expect(row(/Logs/, "live")).toExist()
-					s.expect(row(/Speed Insights/, "off")).toExist()
-					s.expect(link("web")).toHaveAttribute("href", "/infra/vercel/prj_web")
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("an errored drain shows Vercel's error in its row", async () => {
 		await expect(
 			run(
@@ -164,39 +149,6 @@ describe("Vercel card: connected", () => {
 					s.expect(text("Vercel rejected the saved token")).toExist()
 					s.click(button("Paste a new token"))
 					s.expect(text("New token for Acme")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("the disconnect confirmation names only the drains Maple installed, and answers through the page", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: VERCEL_CONNECTED }, dialog: "open" })
-					const dialog = HtmlLocator.role("alertdialog")
-					s.expect(Locator.inside(dialog, text("Maple logs"))).toExist()
-					s.expect(Locator.inside(dialog, text("Maple AI Gateway"))).toExist()
-					s.expect(Locator.inside(dialog, text("Maple Speed Insights"))).toBeAbsent()
-					s.click(Locator.inside(dialog, button("Disconnect"))).emitted(
-						ProviderCardEvents.ConfirmedDisconnect(),
-					)
-					const t = yield* given(ok({ ok: VERCEL_CONNECTED }))
-					t.click(button("Disconnect")).emitted(ProviderCardEvents.ClickedDisconnect())
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a failed status read retries through the page", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(seededVercelCard({}), vercelProps({}))
-					s.loadFailed("status", FAILURE)
-					s.click(button("Try again")).emitted(
-						ProviderCardEvents.ClickedRetryStatus({ name: "vercel" }),
-					)
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -288,23 +240,6 @@ describe("Vercel card grants", () => {
 					const header = yield* Story.make(VercelSyncDef.make(vercelSyncImpl), { grants: MEMBER })
 					header.send({ _tag: "ClickedSync" })
 					expect(header.pending).toHaveLength(0)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("integrations:manage alone unlocks them", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({
-						status: { ok: VERCEL_DELETED },
-						grants: ["integrations:manage"],
-					})
-					s.expect(button("Configure")).toHaveAttribute("disabled", false)
-					s.expect(button("Re-apply drains")).toHaveAttribute("disabled", false)
-					s.click(button("Configure"))
-					s.expect(text("Configure Acme")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

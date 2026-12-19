@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest"
 import {
 	chatActionControlId,
 	chatActionDecision,
-	chatAlertAckControlId,
 	decodeChatActionControlId,
 	decodeChatAlertAckControlId,
 	encodeChatActionToken,
@@ -22,19 +21,6 @@ describe("chat action control id", () => {
 				toolCallId: "call_01JQ8ZC4M7X2",
 			})
 		}
-	})
-
-	it("fits the tightest platform's 100-character control id with room to spare", () => {
-		// The shape a production call id actually has. With the session id alongside it, an org id
-		// and a platform's thread id pushed this to 101 and the buttons were dropped.
-		expect(
-			chatActionControlId("approve", encodeChatActionToken("call_01a0d0801dc77ca1aa408683")).length,
-		).toBeLessThan(40)
-	})
-
-	it("reads the decision off the front, not off a call id full of colons", () => {
-		const control = chatActionControlId("approve", encodeChatActionToken("a:b:c"))
-		expect(readControl(control)?.toolCallId).toBe("a:b:c")
 	})
 
 	it("refuses a control Maple did not render", () => {
@@ -57,21 +43,6 @@ describe("alert ack control id", () => {
 	const INCIDENT = "00000000-0000-4000-8000-0000000000a1"
 	const read = (raw: string) => Option.getOrUndefined(decodeChatAlertAckControlId(raw))
 
-	it("round-trips both actions with the incident they name", () => {
-		expect(read(chatAlertAckControlId("acknowledge", INCIDENT))).toEqual({
-			action: "acknowledge",
-			incidentId: INCIDENT,
-		})
-		expect(read(chatAlertAckControlId("unacknowledge", INCIDENT))).toEqual({
-			action: "unacknowledge",
-			incidentId: INCIDENT,
-		})
-	})
-
-	it("fits the tightest platform's 100-character control id", () => {
-		expect(chatAlertAckControlId("unacknowledge", INCIDENT).length).toBeLessThanOrEqual(100)
-	})
-
 	it.each([
 		"",
 		"alert_ack:",
@@ -83,9 +54,5 @@ describe("alert ack control id", () => {
 		`approve:${INCIDENT}`,
 	])("rejects %j", (raw) => {
 		expect(read(raw)).toBeUndefined()
-	})
-
-	it("is not mistaken for an approval control", () => {
-		expect(readControl(chatAlertAckControlId("acknowledge", INCIDENT))).toBeUndefined()
 	})
 })

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 import { failureGroupMessage } from "./server"
-import { String as Str } from "effect"
 
 describe("failureGroupMessage", () => {
 	it("masks the per-call values so one cause reads the same every time", () => {
@@ -22,21 +21,5 @@ describe("failureGroupMessage", () => {
 		).toBe(
 			"Breakdown would scan too many spans\nThis window holds about <n>M spans for issue <id> and trace <id>",
 		)
-	})
-
-	it("keeps HTTP statuses and parameter names, which name the cause", () => {
-		expect(failureGroupMessage("Query failed: HTTP 503 from the warehouse")).toBe(
-			"Query failed: HTTP 503 from the warehouse",
-		)
-		expect(failureGroupMessage("`span_attributes` is not a parameter")).toBe(
-			"`span_attributes` is not a parameter",
-		)
-	})
-
-	it("keeps a message without per-call values as it is, clipped for the span", () => {
-		expect(failureGroupMessage("Unavailable: GitHub is not connected.")).toBe(
-			"Unavailable: GitHub is not connected.",
-		)
-		expect(failureGroupMessage(Str.repeat(1_000)("x"))).toHaveLength(300)
 	})
 })

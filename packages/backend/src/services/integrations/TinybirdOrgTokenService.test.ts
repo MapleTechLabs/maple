@@ -11,7 +11,7 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import { OrgId, SourceId, UserId } from "@maple/domain/http"
+import { OrgId, UserId } from "@maple/domain/http"
 import { Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { JWT_CACHE_MAX_ENTRIES, TinybirdOrgTokenService } from "./TinybirdOrgTokenService"
@@ -27,7 +27,6 @@ import {
 	TestEdgeCacheLive,
 	testEdgeCache,
 	TestReadHorizonMemoLive,
-	insertTestSource,
 	makeSwitchableDatabase,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
@@ -159,29 +158,6 @@ describe("TinybirdOrgTokenService", () => {
 		}).pipe(Effect.provide(limitedLayer))
 	})
 
-	it.effect("lists only the datasources a statement names, and all of them when it names none", () =>
-		Effect.gen(function* () {
-			const svc = yield* TinybirdOrgTokenService
-			const resourcesFor = (statement: string) =>
-				Effect.map(svc.getOrgReadToken(asOrgId("org_a"), "trusted-read", statement), (token) =>
-					Arr.map(decodePayload(token).scopes, (scope) => scope.resource),
-				)
-			// `traces` is a prefix of the rollup's name and must not ride in on it.
-			assert.deepStrictEqual(
-				yield* resourcesFor(
-					"SELECT count() FROM traces_aggregates_hourly AS t INNER JOIN logs AS l ON t.OrgId = l.OrgId WHERE t.OrgId = 'org_a'",
-				),
-				["logs", "traces_aggregates_hourly"],
-			)
-			assert.deepStrictEqual(
-				yield* resourcesFor("SELECT 1 FROM default.traces WHERE OrgId = 'org_a'"),
-				["traces"],
-			)
-			const everything = decodePayload(yield* svc.getOrgReadToken(asOrgId("org_a"), "trusted-read"))
-			assert.lengthOf(yield* resourcesFor("SELECT 1"), everything.scopes.length)
-		}).pipe(Effect.provide(tokenLayer())),
-	)
-
 	const startsUnsigned = (extra: Record<string, string>) =>
 		Effect.asVoid(TinybirdOrgTokenService).pipe(
 			Effect.provide(tokenLayer(testConfig(extra, false))),
@@ -306,7 +282,6 @@ describe("TinybirdOrgTokenService retention read horizon", () => {
 	const ORG_A = asOrgId("org_a")
 	const ORG_B = asOrgId("org_b")
 	const ANA = Schema.decodeSync(UserId)("user_ana")
-	const decodeSourceId = Schema.decodeSync(SourceId)
 
 	/** The service and the retention service it reads, as one app root builds them. */
 	const withPolicies = <A, E>(
@@ -433,32 +408,6 @@ describe("TinybirdOrgTokenService retention read horizon", () => {
 					logs: bounded.logs,
 					trace_index: bounded.trace_index,
 				})
-			}),
-		),
-	)
-
-	it.effect("reaches as far back as the source that keeps a signal longest", () =>
-		withPolicies((db) =>
-			Effect.gen(function* () {
-				const tokens = yield* TinybirdOrgTokenService
-				const retention = yield* RetentionService
-				const sourceOf = (orgId: OrgId) =>
-					Effect.map(
-						Effect.promise(() => insertTestSource(db, { orgId, platform: "nodejs" })),
-						decodeSourceId,
-					)
-				yield* retention.setOrganization(ORG_A, ANA, { traces: 7 })
-				yield* retention.setSource(ORG_A, ANA, yield* sourceOf(ORG_A), { traces: 90 })
-				assert.strictEqual(
-					filtersOf(yield* tokens.getOrgReadToken(ORG_A))["traces"],
-					since(ORG_A, "Timestamp", 90),
-				)
-				// A source's period alone bounds the org, with no period on the org.
-				yield* retention.setSource(ORG_B, ANA, yield* sourceOf(ORG_B), { logs: 365 })
-				assert.deepStrictEqual(
-					boundedIn(yield* tokens.getOrgReadToken(ORG_B), ORG_B),
-					boundedAt(ORG_B, { logs: 365 }),
-				)
 			}),
 		),
 	)

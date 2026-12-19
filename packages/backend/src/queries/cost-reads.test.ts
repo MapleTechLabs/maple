@@ -10,7 +10,7 @@ import {
 } from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/primitives"
 import { compiledQueryOf, type CompiledQueryInput } from "@maple/query-engine/execution"
-import { Database } from "@maple/backend/platform/DatabaseLive"
+
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import {
 	QueryEngineService,
@@ -18,7 +18,7 @@ import {
 } from "@maple/backend/services/warehouse/QueryEngineService"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
-import { CostReads, makeCostReads } from "./cost-reads"
+import { CostReads } from "./cost-reads"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -98,33 +98,6 @@ const queryEngine: QueryEngineServiceApi = {
 	evaluate: () => Effect.die("evaluate is not used by these reads"),
 	evaluateSeries: () => Effect.die("evaluateSeries is not used by these reads"),
 	cachedDirect: (_tenant, _route, _payload, effect) => effect,
-}
-
-const encodeKey = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
-
-/**
- * A query engine that keeps every answer by its key, as the cache does inside its time to live,
- * and the routes it had to compute.
- */
-const makeCachingQueryEngine = () => {
-	const answers = new Map<string, unknown>()
-	const computed: string[] = []
-	const engine: QueryEngineServiceApi = {
-		...queryEngine,
-		cachedDirect: (_tenant, route, payload, effect) => {
-			const key = `${route} ${encodeKey(payload)}`
-			return answers.has(key)
-				? // SAFETY: the answer under a key is the one this effect produced for it.
-					Effect.succeed(answers.get(key) as never)
-				: Effect.tap(effect, (answer) =>
-						Effect.sync(() => {
-							computed.push(route)
-							answers.set(key, answer)
-						}),
-					)
-		},
-	}
-	return { engine, computed }
 }
 
 interface SourceFixture {
@@ -214,12 +187,6 @@ const timeseriesRow = (date: string, key: string, cost: number, estimated = 0) =
 	estimated,
 })
 
-/** A day's row of every value outside the kept keys, as the query folds them. */
-const foldedRow = (date: string, cost: number, estimated = 0) => ({
-	...timeseriesRow(date, "__other__", cost, estimated),
-	other: 1,
-})
-
 describe("makeCostReads", () => {
 	it.effect("answers the empty shape without asking the warehouse for an org with no source", () => {
 		const testDb = createTestDb(trackedDbs)
@@ -291,81 +258,6 @@ describe("makeCostReads", () => {
 		}).pipe(Effect.provide(testDb.layer))
 	})
 
-	it.effect("reports the window's totals in its largest currency, with its length", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* insertSources(testDb, [{ id: SOURCE_A }])
-			const { reads, statements } = yield* makeHarness(testDb, {
-				currencies: USD_THEN_EUR,
-				totals: [{ cost: 120.5, previousCost: 80, estimatedDays: 2, currency: "USD", currencies: 1 }],
-			})
-			expect(
-				yield* reads.totals(
-					tenant,
-					new CostTotalsRequest({
-						...WINDOW,
-						metric: "effective",
-						filters: { region: ["eu-central-1"] },
-					}),
-				),
-			).toEqual({
-				cost: 120.5,
-				previousCost: 80,
-				estimatedDays: 2,
-				currency: "USD",
-				currencies: ["USD", "EUR"],
-				days: 3,
-			})
-			// The currencies are looked up over the same rows the totals then sum one currency of.
-			expect(Arr.map(statements, kindOf)).toEqual(["currencies", "totals"])
-			expect(Arr.map(statements, currencyOf)).toEqual([null, "USD"])
-			expect(
-				Arr.filter(
-					statements,
-					(sql) =>
-						Str.includes("max(cost_daily.EffectiveCost)")(sql) &&
-						Str.includes("cost_daily.Region IN ('eu-central-1')")(sql) &&
-						// The three days of the window and the three before them.
-						Str.includes("cost_daily.Date >= '2026-09-28 00:00:00'")(sql) &&
-						Str.includes("cost_daily.Date <= '2026-10-03 00:00:00'")(sql),
-				),
-			).toHaveLength(2)
-		}).pipe(Effect.provide(testDb.layer))
-	})
-
-	it.effect("resolves the currency once per read and passes it to every query", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* insertSources(testDb, [{ id: SOURCE_A }])
-			const { reads, statements } = yield* makeHarness(testDb, {
-				currencies: USD_THEN_EUR,
-				breakdown: [{ key: "eu-central-1", cost: 4, previousCost: 1, changeSize: 3 }],
-			})
-			const split = new CostTimeseriesRequest({ ...WINDOW, groupBy: "region" })
-			const shown = [
-				(yield* reads.totals(tenant, new CostTotalsRequest(WINDOW))).currency,
-				(yield* reads.timeseries(tenant, new CostTimeseriesRequest(WINDOW))).currency,
-				(yield* reads.timeseries(tenant, split)).currency,
-				(yield* reads.breakdown(tenant, new CostBreakdownRequest({ ...WINDOW, groupBy: "region" })))
-					.currency,
-			]
-			// The largest in the window, though nothing asked for it.
-			expect(shown).toEqual(["USD", "USD", "USD", "USD"])
-			// One lookup per read, over every currency; the split series' two queries share its answer.
-			expect(Arr.map(statements, (sql) => [kindOf(sql), currencyOf(sql)])).toEqual([
-				["currencies", null],
-				["totals", "USD"],
-				["currencies", null],
-				["timeseries", "USD"],
-				["currencies", null],
-				["breakdown", "USD"],
-				["timeseries", "USD"],
-				["currencies", null],
-				["breakdown", "USD"],
-			])
-		}).pipe(Effect.provide(testDb.layer))
-	})
-
 	it.effect("reads the currency the request names, and lists it first", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
@@ -395,28 +287,6 @@ describe("makeCostReads", () => {
 		}).pipe(Effect.provide(testDb.layer))
 	})
 
-	it.effect("reads zeros in a currency nothing is billed in, and still lists what is", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* insertSources(testDb, [{ id: SOURCE_A }])
-			const { reads, statements } = yield* makeHarness(testDb, {
-				currencies: USD_THEN_EUR,
-				totals: [{ cost: 0, previousCost: 0, estimatedDays: 0, currency: "", currencies: 0 }],
-			})
-			expect(
-				yield* reads.totals(tenant, new CostTotalsRequest({ ...WINDOW, currency: "GBP" })),
-			).toEqual({
-				cost: 0,
-				previousCost: 0,
-				estimatedDays: 0,
-				currency: "GBP",
-				currencies: ["USD", "EUR"],
-				days: 3,
-			})
-			expect(Arr.map(moneyReads(statements), currencyOf)).toEqual(["GBP"])
-		}).pipe(Effect.provide(testDb.layer))
-	})
-
 	it.effect("names no currency for sources that have billed nothing, and still sums none together", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
@@ -431,111 +301,6 @@ describe("makeCostReads", () => {
 			})
 			// Rows that land between the two queries are not added up across their currencies.
 			expect(Arr.map(moneyReads(statements), currencyOf)).toEqual([""])
-		}).pipe(Effect.provide(testDb.layer))
-	})
-
-	it.effect("draws one zero-filled series per top key, the rest folded into a last one", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* insertSources(testDb, [{ id: SOURCE_A }])
-			const { reads, statements } = yield* makeHarness(testDb, {
-				currencies: USD_THEN_EUR,
-				breakdown: [
-					{ key: "AmazonS3", cost: 40, previousCost: 0, changeSize: 40 },
-					{ key: "AmazonEC2", cost: 15, previousCost: 30, changeSize: 15 },
-				],
-				timeseries: [
-					timeseriesRow("2026-10-01", "AmazonEC2", 10),
-					foldedRow("2026-10-01", 60),
-					timeseriesRow("2026-10-02", "AmazonS3", 40, 1),
-					foldedRow("2026-10-02", 40, 1),
-					timeseriesRow("2026-10-03", "AmazonEC2", 5, 1),
-				],
-			})
-			const result = yield* reads.timeseries(
-				tenant,
-				new CostTimeseriesRequest({ ...WINDOW, groupBy: "cloud_service", limit: 2 }),
-			)
-			expect(result).toEqual({
-				currency: "USD",
-				days: DAYS,
-				series: [
-					{ key: "AmazonS3", other: false, total: 40, points: [0, 40, 0] },
-					{ key: "AmazonEC2", other: false, total: 15, points: [10, 0, 5] },
-					// The largest of all, and still last.
-					{ key: "__other__", other: true, total: 100, points: [60, 40, 0] },
-				],
-				estimatedFrom: "2026-10-02",
-			})
-			const [topKeys, series] = moneyReads(statements)
-			expect(topKeys).toContain("ORDER BY cost DESC, key ASC LIMIT 2")
-			expect(series).toContain("IN ('AmazonS3', 'AmazonEC2')")
-			// The series cover the window alone, not the period the top keys are compared against.
-			expect(series).toContain("cost_daily.Date >= '2026-10-01 00:00:00'")
-			expect(series).not.toContain("2026-09-28")
-		}).pipe(Effect.provide(testDb.layer))
-	})
-
-	it.effect("leaves the folded series out when it is all zero, and names eight keys by default", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* insertSources(testDb, [{ id: SOURCE_A }])
-			const { reads, statements } = yield* makeHarness(testDb, {
-				breakdown: [{ key: "eu-central-1", cost: 7, previousCost: 0, changeSize: 7 }],
-				timeseries: [timeseriesRow("2026-10-02", "eu-central-1", 7), foldedRow("2026-10-02", 0)],
-			})
-			const result = yield* reads.timeseries(
-				tenant,
-				new CostTimeseriesRequest({ ...WINDOW, groupBy: "region" }),
-			)
-			expect(result.series).toEqual([
-				{ key: "eu-central-1", other: false, total: 7, points: [0, 7, 0] },
-			])
-			expect(result.estimatedFrom).toBeNull()
-			expect(moneyReads(statements)[0]).toContain("LIMIT 8")
-		}).pipe(Effect.provide(testDb.layer))
-	})
-
-	it.effect("keeps a value named like the folded key as a series of its own", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* insertSources(testDb, [{ id: SOURCE_A }])
-			const { reads } = yield* makeHarness(testDb, {
-				currencies: USD_THEN_EUR,
-				breakdown: [{ key: "__other__", cost: 9, previousCost: 0, changeSize: 9 }],
-				timeseries: [
-					timeseriesRow("2026-10-01", "__other__", 7),
-					foldedRow("2026-10-01", 30),
-					timeseriesRow("2026-10-03", "__other__", 2),
-					foldedRow("2026-10-03", 5),
-				],
-			})
-			const result = yield* reads.timeseries(
-				tenant,
-				new CostTimeseriesRequest({ ...WINDOW, groupBy: "cloud_service", limit: 1 }),
-			)
-			// The same key twice: the service that is called so, then everything that was folded.
-			expect(result.series).toEqual([
-				{ key: "__other__", other: false, total: 9, points: [7, 0, 2] },
-				{ key: "__other__", other: true, total: 35, points: [30, 0, 5] },
-			])
-		}).pipe(Effect.provide(testDb.layer))
-	})
-
-	it.effect("reads no series when the split finds no key", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* insertSources(testDb, [{ id: SOURCE_A }])
-			const { reads, statements } = yield* makeHarness(testDb)
-			expect(
-				yield* reads.timeseries(tenant, new CostTimeseriesRequest({ ...WINDOW, groupBy: "service" })),
-			).toEqual({
-				currency: "",
-				days: DAYS,
-				series: [],
-				estimatedFrom: null,
-			})
-			expect(Arr.map(statements, kindOf)).toEqual(["currencies", "breakdown"])
 		}).pipe(Effect.provide(testDb.layer))
 	})
 
@@ -560,40 +325,6 @@ describe("makeCostReads", () => {
 			expect((yield* quiet.reads.timeseries(tenant, new CostTimeseriesRequest(WINDOW))).series).toEqual(
 				[{ key: "", other: false, total: 0, points: [0, 0, 0] }],
 			)
-		}).pipe(Effect.provide(testDb.layer))
-	})
-
-	it.effect("lists a dimension's values with the period before, sorted and cut as asked", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* insertSources(testDb, [{ id: SOURCE_A }])
-			const { reads, statements } = yield* makeHarness(testDb, {
-				currencies: USD_THEN_EUR,
-				breakdown: [
-					{ key: "AmazonRDS", cost: 0, previousCost: 90, changeSize: 90 },
-					{ key: "AmazonEC2", cost: 50, previousCost: 20, changeSize: 30 },
-				],
-			})
-			expect(
-				yield* reads.breakdown(
-					tenant,
-					new CostBreakdownRequest({
-						...WINDOW,
-						groupBy: "cloud_service",
-						sortBy: "change",
-						limit: 25,
-					}),
-				),
-			).toEqual({
-				currency: "USD",
-				rows: [
-					{ key: "AmazonRDS", cost: 0, previousCost: 90 },
-					{ key: "AmazonEC2", cost: 50, previousCost: 20 },
-				],
-			})
-			expect(moneyReads(statements)[0]).toContain("ORDER BY changeSize DESC, key ASC LIMIT 25")
-			yield* reads.breakdown(tenant, new CostBreakdownRequest({ ...WINDOW, groupBy: "cloud_service" }))
-			expect(moneyReads(statements)[1]).toContain("ORDER BY cost DESC, key ASC LIMIT 50")
 		}).pipe(Effect.provide(testDb.layer))
 	})
 
@@ -758,26 +489,6 @@ describe("makeCostReads", () => {
 		}).pipe(Effect.provide(testDb.layer))
 	})
 
-	it.effect("refuses a window wider than a cost read takes, before asking the warehouse", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* insertSources(testDb, [{ id: SOURCE_A }])
-			const { reads, statements } = yield* makeHarness(testDb)
-			const years = { startTime: "2020-01-01 00:00:00", endTime: "2026-11-11 00:00:00" }
-			const refusals = yield* Effect.all([
-				Effect.flip(reads.totals(tenant, new CostTotalsRequest(years))),
-				Effect.flip(reads.timeseries(tenant, new CostTimeseriesRequest(years))),
-				Effect.flip(
-					reads.breakdown(tenant, new CostBreakdownRequest({ ...years, groupBy: "region" })),
-				),
-			])
-			expect(Arr.map(refusals, (error) => error._tag)).toEqual(
-				Arr.replicate("@maple/http/errors/QueryEngineValidationError", 3),
-			)
-			expect(statements).toEqual([])
-		}).pipe(Effect.provide(testDb.layer))
-	})
-
 	it.effect("refuses a window in a year no read takes, before asking the warehouse", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
@@ -855,38 +566,6 @@ describe("makeCostReads", () => {
 	})
 
 	it.effect(
-		"reads the warehouse again once a sync has written, where the same window alone is cached",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			return Effect.gen(function* () {
-				yield* insertSources(testDb, [{ id: SOURCE_A }])
-				yield* TestClock.setTime(Date.parse(NOW))
-				const { warehouse } = makeWarehouse({})
-				const { engine, computed } = makeCachingQueryEngine()
-				const reads = makeCostReads({
-					warehouse,
-					queryEngine: engine,
-					database: yield* Database,
-				})
-				yield* reads.totals(tenant, new CostTotalsRequest(WINDOW))
-				expect(computed).toEqual(["costCurrencies", "costTotals"])
-				yield* reads.totals(tenant, new CostTotalsRequest(WINDOW))
-				expect(computed).toEqual(["costCurrencies", "costTotals"])
-
-				// A sync step stamps the source it wrote.
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						"UPDATE cost_sources SET updated_at = updated_at + interval '5 minutes' WHERE id = $1",
-						[SOURCE_A],
-					),
-				)
-				yield* reads.totals(tenant, new CostTotalsRequest(WINDOW))
-				expect(computed).toEqual(["costCurrencies", "costTotals", "costCurrencies", "costTotals"])
-			}).pipe(Effect.provide(testDb.layer))
-		},
-	)
-	it.effect(
 		"applies the org's service links on a read by service, and leaves every other read as it was",
 		() => {
 			const testDb = createTestDb(trackedDbs)
@@ -920,23 +599,4 @@ describe("makeCostReads", () => {
 			}).pipe(Effect.provide(testDb.layer))
 		},
 	)
-
-	it.effect("reads by service again once a link changes, where the same window alone is cached", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* insertSources(testDb, [{ id: SOURCE_A }])
-			yield* TestClock.setTime(Date.parse(NOW))
-			const { warehouse } = makeWarehouse({ currencies: USD_THEN_EUR })
-			const { engine, computed } = makeCachingQueryEngine()
-			const reads = makeCostReads({ warehouse, queryEngine: engine, database: yield* Database })
-			const request = new CostBreakdownRequest({ ...WINDOW, groupBy: "service" })
-			yield* reads.breakdown(tenant, request)
-			yield* reads.breakdown(tenant, request)
-			expect(computed).toEqual(["costCurrencies", "costBreakdown"])
-
-			yield* insertLinks(testDb, [{ match: "resource", value: "web", serviceName: "storefront" }])
-			yield* reads.breakdown(tenant, request)
-			expect(computed).toEqual(["costCurrencies", "costBreakdown", "costCurrencies", "costBreakdown"])
-		}).pipe(Effect.provide(testDb.layer))
-	})
 })

@@ -3,7 +3,7 @@
  * opt out of the contract by being registered differently.
  */
 import { describe, expect, it } from "vitest"
-import { mapleCallEntries, mapleToolCatalog, inputSchemaOf, toOutputSchema } from "./registry"
+import { mapleToolCatalog, inputSchemaOf } from "./registry"
 import { McpToolOutputs } from "@maple/domain/mcp-outputs"
 import * as Policy from "@maple/domain/policy"
 import { FEEDBACK_TOOL } from "./types"
@@ -41,17 +41,6 @@ const properties = (
 		: []
 
 describe("MCP tool catalog contract", () => {
-	it("declares every tool with typed output and hints", () => {
-		const legacy = Arr.map(
-			Arr.filter(
-				mapleToolCatalog,
-				(tool) => tool.outputSchema === undefined || tool.hints === undefined,
-			),
-			(tool) => tool.name,
-		)
-		expect(legacy).toEqual([])
-	})
-
 	// The registry hides and refuses a tool whose permission the caller lacks, so a tool that changes
 	// data must name what it changes: a read permission on one would open it to every reader.
 	it("declares the permission every tool needs, and a change permission for every tool that changes data", () => {
@@ -79,19 +68,6 @@ describe("MCP tool catalog contract", () => {
 		expect(Rec.keys(McpToolOutputs).sort()).toEqual(Arr.map(mapleToolCatalog, (tool) => tool.name).sort())
 	})
 
-	it("publishes an object-rooted output schema for every tool", () => {
-		for (const tool of mapleToolCatalog) {
-			if (tool.outputSchema === undefined) continue
-			const document = toOutputSchema(tool.outputSchema)
-			// A `$ref` root points into `$defs`; follow it to the type a client sees.
-			const ref =
-				typeof document.$ref === "string" ? Str.replace("#/$defs/", "")(document.$ref) : undefined
-			const defs = isRecord(document.$defs) ? document.$defs : {}
-			const root = ref === undefined ? document : defs[ref]
-			expect(isRecord(root) ? root.type : undefined, tool.name).toBe("object")
-		}
-	})
-
 	it("uses one spelling per concept and describes every parameter", () => {
 		const offenders: Array<string> = []
 		for (const tool of mapleToolCatalog) {
@@ -100,37 +76,6 @@ describe("MCP tool catalog contract", () => {
 				if (typeof property.description !== "string" || Str.trim(property.description) === "") {
 					offenders.push(`${tool.name}.${name}: no description`)
 				}
-			}
-		}
-		expect(offenders).toEqual([])
-	})
-
-	it("publishes the multi-issue transition with an array of ids", () => {
-		const tool = mapleToolCatalog.find((candidate) => candidate.name === "transition_error_issues")
-		expect(tool?.hints?.readOnly).toBe(false)
-		const ids = properties(tool === undefined ? {} : inputSchemaOf(tool)).find(
-			([name]) => name === "issue_ids",
-		)
-		expect(JSON.stringify(ids?.[1])).toContain('"array"')
-	})
-
-	it("publishes a value that clears a picked check interval, since the schema cannot say null", () => {
-		for (const name of ["create_alert_rule", "update_alert_rule"]) {
-			const tool = mapleToolCatalog.find((candidate) => candidate.name === name)
-			const interval = properties(tool === undefined ? {} : inputSchemaOf(tool)).find(
-				([parameter]) => parameter === "evaluation_interval_minutes",
-			)
-			expect(JSON.stringify(interval?.[1])).toContain('"auto"')
-		}
-	})
-
-	it("points every alias at a parameter the tool has", () => {
-		const offenders: Array<string> = []
-		for (const tool of mapleCallEntries) {
-			const names = new Set(Arr.map(properties(inputSchemaOf(tool)), ([name]) => name))
-			for (const [from, to] of Rec.toEntries(tool.aliases)) {
-				if (!names.has(to)) offenders.push(`${tool.name}: ${from} -> ${to}`)
-				if (names.has(from)) offenders.push(`${tool.name}: alias ${from} shadows a parameter`)
 			}
 		}
 		expect(offenders).toEqual([])

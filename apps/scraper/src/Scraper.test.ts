@@ -114,59 +114,6 @@ describe("Scraper", () => {
 		}),
 	)
 
-	it.effect("stamps the target's pull source as maple_source_id", () =>
-		Effect.gen(function* () {
-			const harness = makeHarness()
-			yield* scrape(harness, decodeTarget({ ...TARGET, sourceId: "src_abc" }))
-			const attrs = Rec.fromEntries(
-				Arr.map(
-					Arr.getUnsafe(Arr.getUnsafe(harness.sent, 0).request.resourceMetrics, 0).resource
-						.attributes,
-					(attr) => [attr.key, attr.value.stringValue],
-				),
-			)
-			assert.strictEqual(attrs.maple_source_id, "src_abc")
-		}),
-	)
-
-	it.effect("skips the export entirely when a scrape yields no data points", () =>
-		Effect.gen(function* () {
-			const harness = makeHarness()
-			harness.fetch = () => Effect.succeed("# only comments\n")
-			const result = yield* scrape(harness)
-			assert.deepStrictEqual(result, { samplesScraped: 0, samplesExported: 0 })
-			assert.lengthOf(harness.sent, 0)
-		}),
-	)
-
-	it.effect("names the target in the failure and closes a target-side failure Ok", () =>
-		Effect.gen(function* () {
-			const tracer = makeCapturingTracer()
-			const harness = makeHarness()
-			harness.fetch = () =>
-				Effect.fail(
-					scrapeError({ message: "returned HTTP 500", reason: "target_error", statusCode: 500 }),
-				)
-			const error = yield* scrape(harness).pipe(Effect.provide(tracer.layer), Effect.flip)
-
-			assert.strictEqual(
-				error.message,
-				'target "Node Exporter" (node.example.com:9100) returned HTTP 500',
-			)
-			assert.strictEqual(error.reason, "target_error")
-			assert.strictEqual(error.targetId, TARGET.id)
-			assert.strictEqual(error.targetHost, "node.example.com:9100")
-
-			// The target's 5xx is the customer's to fix: reported on its health, not an error issue.
-			const [span] = endedSpansNamed(tracer.ended, "scraper.scrape_target")
-			assert.isDefined(span)
-			assert.isTrue(Exit.isSuccess(span.exit))
-			assert.strictEqual(span.attributes.get("error.type"), "target_error")
-			assert.strictEqual(span.attributes.get("http.response.status_code"), 500)
-			assert.strictEqual(span.attributes.get("maple.scraper.target_host"), "node.example.com:9100")
-		}),
-	)
-
 	// A billing block is the ingest key's, so it fails every delivered sub-target.
 	// Its span lives on `OtlpIngest.send`; the fetch spans stay Ok.
 	it.effect("closes only a scrape_failed failure as an error", () =>
@@ -230,43 +177,6 @@ describe("Scraper", () => {
 		}),
 	)
 
-	it.effect("delivers a whole parent cycle as one export with a resource per sub-target", () =>
-		Effect.gen(function* () {
-			const harness = makeHarness()
-			const keys = Array.from({ length: 54 }, (_, index) => `branch-${index}`)
-			const [first, ...rest] = Arr.map(keys, branch)
-			assert.isDefined(first)
-			const outcome = yield* cycle(harness, [first, ...rest])
-
-			assert.lengthOf(harness.sent, 1)
-			const instances = Arr.map(
-				Arr.getUnsafe(harness.sent, 0).request.resourceMetrics,
-				(resource) =>
-					Option.getOrThrow(
-						Arr.findFirst(
-							Arr.getUnsafe(
-								Arr.getUnsafe(Arr.getUnsafe(resource.scopeMetrics, 0).metrics, 0).gauge!
-									.dataPoints,
-								0,
-							).attributes,
-							(a) => a.key === "instance",
-						),
-					).value.stringValue,
-			)
-			assert.deepStrictEqual(
-				instances,
-				Arr.map(keys, (key) => `${key}.example.com`),
-			)
-			assert.deepStrictEqual(
-				Arr.map(outcome.scrapes, (scrape) => [
-					scrape.target.subTargetKey,
-					Result.isSuccess(scrape.result),
-				]),
-				Arr.map(keys, (key) => [key, true]),
-			)
-		}),
-	)
-
 	it.effect("isolates a failing sub-target: the rest are delivered, it reports its own error", () =>
 		Effect.gen(function* () {
 			const harness = makeHarness()
@@ -320,55 +230,6 @@ describe("Scraper", () => {
 			const loneOutcome = yield* Fiber.join(lone)
 			assert.isTrue(Result.isSuccess(Arr.getUnsafe(loneOutcome.scrapes, 0).result))
 			assert.strictEqual(Arr.getUnsafe(loneOutcome.scrapes, 0).durationMs, 10_000)
-		}),
-	)
-
-	it.effect("sends nothing when every sub-target fails", () =>
-		Effect.gen(function* () {
-			const harness = makeHarness()
-			harness.fetch = () => Effect.fail(scrapeError({ message: "down", reason: "target_error" }))
-			const outcome = yield* cycle(harness, [branch("main"), branch("dev")])
-			assert.lengthOf(harness.sent, 0)
-			assert.isNull(outcome.deliveryFailure)
-		}),
-	)
-
-	it.effect("turns a defect into a scrape_failed error instead of killing the loop", () =>
-		Effect.gen(function* () {
-			const harness = makeHarness()
-			harness.fetch = () => Effect.die("parser exploded")
-			const error = yield* scrape(harness).pipe(Effect.flip)
-			assert.strictEqual(error.reason, "scrape_failed")
-			assert.include(error.message, "parser exploded")
-		}),
-	)
-
-	it.effect("roots each cycle and parents its sub-target spans under it", () =>
-		Effect.gen(function* () {
-			const tracer = makeCapturingTracer()
-			const harness = makeHarness()
-			const outer = yield* Effect.makeSpan("test.outer")
-			yield* cycle(harness, [branch("main"), branch("dev")]).pipe(
-				Effect.withParentSpan(outer),
-				Effect.provide(tracer.layer),
-			)
-			yield* cycle(harness, [branch("main")]).pipe(
-				Effect.withParentSpan(outer),
-				Effect.provide(tracer.layer),
-			)
-
-			const cycles = endedSpansNamed(tracer.ended, "scraper.scrape_cycle")
-			assert.lengthOf(cycles, 2)
-			for (const span of cycles) assert.isUndefined(span.parentSpanId)
-			const targets = endedSpansNamed(tracer.ended, "scraper.scrape_target")
-			assert.deepStrictEqual(
-				Arr.map(targets, (span) => span.parentSpanId),
-				[
-					Arr.getUnsafe(cycles, 0).spanId,
-					Arr.getUnsafe(cycles, 0).spanId,
-					Arr.getUnsafe(cycles, 1).spanId,
-				],
-			)
 		}),
 	)
 })

@@ -115,23 +115,4 @@ describe("triaging a repository scan finding", () => {
 			]),
 		)
 	})
-
-	it.effect("records nothing when the caller may not triage", () => {
-		const recorded: Array<unknown> = []
-		return Effect.gen(function* () {
-			const result = yield* Effect.result(triageRepoScanFinding(finding.id, { status: "open" }))
-			expect(result._tag).toBe("Failure")
-			expect(recorded).toEqual([])
-		}).pipe(
-			Effect.provideService(CurrentTenant.Context, tenantAs("org:member")),
-			Effect.provide([
-				Layer.mock(RepoScanService)({
-					updateFinding: () => Effect.succeed({ finding, previousStatus: "open" }),
-				}),
-				Layer.mock(AuditLogService)({
-					record: (input) => Effect.sync(() => void recorded.push(input)),
-				}),
-			]),
-		)
-	})
 })

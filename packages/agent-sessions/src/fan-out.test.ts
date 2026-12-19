@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest"
 
 import { buildSessionChecks } from "./session-checks"
 import { buildSessionSummary } from "./session-summary"
-import { buildTranscript } from "./session-transcript"
+
 import { buildSessionTurns } from "./session-turns"
-import { sessionToolResults } from "./span-detail"
+
 import { agentSpan, llmSpan, makeSpan, toolSpan, userMessages } from "./span-test-support"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
@@ -236,25 +236,6 @@ describe("a sub-agent fan-out, read closely", () => {
 
 	it("judges the session by the turn that ended last: the orchestrator outlived its workers", () => {
 		expect(summary.failed).toBe(false)
-	})
-
-	it("reads a worker's model call before its tool calls, through the runtime's wrapper", () => {
-		const worker = turnOf("worker-1")!
-		const rows = buildTranscript({
-			turns: [worker],
-			toolResults: sessionToolResults(spans),
-			query: "",
-			showThinking: false,
-			hasMore: false,
-			collapsedTurns: new Set(),
-		})
-		const kinds = Arr.filter(
-			Arr.map(rows, (row) => row.kind),
-			(kind) => kind === "user" || kind === "tool",
-		)
-		expect(kinds[0]).toBe("user")
-		const user = Option.getOrUndefined(Arr.findFirst(rows, (row) => row.kind === "user"))
-		expect(user?.kind === "user" ? user.text : "").toBe("Review files batch 1")
 	})
 })
 

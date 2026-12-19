@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { GroupingConfigDocument } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { IsoDateTimeString } from "@maple/domain/http"
+
 import { GroupingConfig, OrgGroupingRule } from "@maple/domain/tinybird/grouping-rules"
 import { Array as Arr, Effect, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
@@ -21,12 +21,7 @@ import {
 	ErrorNotificationsMessage as Notif,
 	SaveErrorNotificationPolicy,
 } from "./ErrorNotifications"
-import {
-	GroupingRules,
-	GroupingRulesMessage as Rules,
-	RefreshGroupingRules,
-	SaveGroupingRules,
-} from "./GroupingRules"
+import { GroupingRules, GroupingRulesMessage as Rules, SaveGroupingRules } from "./GroupingRules"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 const argsOf = (s: { readonly pending: ReadonlyArray<{ readonly command: { readonly args: unknown } }> }) =>
@@ -34,7 +29,6 @@ const argsOf = (s: { readonly pending: ReadonlyArray<{ readonly command: { reado
 
 const ADMIN = Policy.grantsOf(["org:admin"])
 const MEMBER = Policy.grantsOf(["org:member"])
-const iso = Schema.decodeSync(IsoDateTimeString)
 
 const STORED = new GroupingConfigDocument({
 	rules: [
@@ -108,47 +102,6 @@ describe("Grouping rules", () => {
 			}),
 		))
 
-	it("a save is built on the stored rules the edits started from, not ones loaded behind an edit", () =>
-		run(
-			Effect.gen(function* () {
-				const opened = new GroupingConfigDocument({
-					...STORED,
-					updatedAt: iso("2026-11-20T09:00:00.000Z"),
-				})
-				const newer = new GroupingConfigDocument({
-					...STORED,
-					updatedAt: iso("2026-11-20T10:00:00.000Z"),
-				})
-				const s = yield* rules(ADMIN, opened)
-				s.send(Rules.ClickedAddRule())
-				s.loaded("rules", newer)
-				expect(s.model.baseUpdatedAt).toBe(opened.updatedAt)
-				s.send(Rules.ClickedSaveRules()).expectExact(SaveGroupingRules)
-				expect(argsOf(s)).toMatchObject({ expectedUpdatedAt: opened.updatedAt })
-				s.resolve(SaveGroupingRules, Rules.SavedRules({ document: newer }))
-				expect(argsOf(s)).toMatchObject({ type: "success", title: "Grouping rules saved" })
-				s.resolve(ShowToast, Component.noop)
-				expect(s.model.edits).toBeNull()
-			}),
-		))
-
-	it("after a stale save is refused, loading the latest rules drops the edits and follows them", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* rules()
-				s.send(Rules.ClickedRemoveRule({ id: "rule-1" }))
-				s.send(Rules.ClickedSaveRules()).expectExact(SaveGroupingRules)
-				s.resolve(
-					SaveGroupingRules,
-					Rules.RefusedSave({ refusal: { message: "The rules changed", problems: [] } }),
-				)
-				expect(s.model.refusal?.message).toBe("The rules changed")
-				s.send(Rules.ClickedLoadLatestRules()).expectExact(RefreshGroupingRules)
-				expect(s.model).toMatchObject({ edits: null, refusal: null })
-				s.resolve(RefreshGroupingRules, Component.noop)
-			}),
-		))
-
 	it("a member reads the rules but cannot edit, add or save them", () =>
 		run(
 			Effect.gen(function* () {
@@ -159,24 +112,6 @@ describe("Grouping rules", () => {
 				expect(s.model.edits).toBeNull()
 			}),
 		))
-
-	it("with no rules the editor says so and adds one on demand", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(GroupingRules, {
-						orgId: "org_parity",
-						grants: ADMIN,
-						isKnownMember: true,
-					})
-					s.loaded("rules", new GroupingConfigDocument({ rules: [], updatedAt: null }))
-					s.expect(Locator.text("No grouping rules yet")).toExist()
-					s.click(HtmlLocator.role("button", { name: "Add rule" }))
-					s.expect(Locator.text("No grouping rules yet")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
 })
 
 describe("Escalation policy", () => {

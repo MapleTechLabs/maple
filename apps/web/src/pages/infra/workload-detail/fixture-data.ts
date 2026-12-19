@@ -11,8 +11,6 @@ import {
 	seriesOf,
 } from "../kit/k8s-fixture-data"
 
-export { NOW, WINDOW } from "../hosts-list/fixture-data"
-
 export type WorkloadSummary = WorkloadDetailSummaryResponse["data"]
 export type WorkloadDetailSearch = typeof InfraKubernetesWorkloadSearch.Type
 export type WorkloadMetric = "cpu_limit" | "memory_limit" | "cpu_usage"

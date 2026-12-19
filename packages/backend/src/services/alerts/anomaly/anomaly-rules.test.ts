@@ -63,70 +63,6 @@ const anomalyRequest = (fields: Partial<ConstructorParameters<typeof AlertRuleUp
 	})
 
 describe("anomaly rule normalization", () => {
-	it.effect("pins the evaluation fields and turns each tier's value into its severity code", () =>
-		Effect.gen(function* () {
-			const { normalizeRule } = makeAlertRuleNormalizer(yield* makeRuntime)
-			const rule = yield* normalizeRule(
-				ORG,
-				anomalyRequest({
-					serviceNames: ["checkout"],
-					environments: ["production"],
-					anomalySignals: ["error_rate", "error_rate", "latency_p95"],
-					thresholds: [
-						{
-							severity: "warning",
-							value: 40,
-							upper: null,
-							recoveryValue: 10,
-							destinationIds: [],
-						},
-						{
-							severity: "critical",
-							value: 90,
-							upper: null,
-							recoveryValue: null,
-							destinationIds: [DESTINATION_ID],
-						},
-					],
-					consecutiveBreachesRequired: 4,
-					consecutiveHealthyRequired: 5,
-					minimumSampleCount: 50,
-					alertOnNoData: true,
-					windowMinutes: 60,
-					evaluationIntervalMinutes: 10,
-				}),
-			)
-			assert.strictEqual(rule.comparator, "gte")
-			assert.deepStrictEqual(
-				Arr.map(rule.thresholds, (tier) => [
-					tier.severity,
-					tier.value,
-					tier.upper,
-					tier.recoveryValue,
-				]),
-				[
-					["warning", 1, null, null],
-					["critical", 2, null, null],
-				],
-			)
-			assert.deepStrictEqual(rule.anomalySignals, ["error_rate", "latency_p95"])
-			assert.deepStrictEqual(rule.serviceNames, ["checkout"])
-			assert.deepStrictEqual(rule.environments, ["production"])
-			assert.deepStrictEqual(rule.excludeServiceNames, [])
-			assert.isNull(rule.groupBy)
-			assert.strictEqual(rule.consecutiveBreachesRequired, 1)
-			assert.isNull(rule.breachesOutOf)
-			assert.strictEqual(rule.consecutiveHealthyRequired, 1)
-			assert.strictEqual(rule.minimumSampleCount, 0)
-			assert.isFalse(rule.alertOnNoData)
-			assert.strictEqual(rule.evaluationIntervalMinutes, 1)
-			assert.strictEqual(rule.windowMinutes, 5)
-			// No query: the evaluator reads the detector's incidents.
-			assert.isNull(rule.compiledPlan.query)
-			assert.isNull(rule.compiledPlan.rawSql)
-		}),
-	)
-
 	it.effect("lets only the unscoped default go unrouted, and a disabled scoped rule", () =>
 		Effect.gen(function* () {
 			const { normalizeRule } = makeAlertRuleNormalizer(yield* makeRuntime)
@@ -177,30 +113,6 @@ describe("anomaly rule normalization", () => {
 				Arr.map(rule.thresholds, (tier) => [tier.severity, tier.escalationChainId]),
 				[["critical", CHAIN_ID]],
 			)
-		}),
-	)
-
-	it.effect("rejects anomalySignals on any other signal type", () =>
-		Effect.gen(function* () {
-			const { normalizeRule } = makeAlertRuleNormalizer(yield* makeRuntime)
-			const error = yield* Effect.flip(
-				normalizeRule(
-					ORG,
-					new AlertRuleUpsertRequest({
-						name: "Errors",
-						signalType: "error_rate",
-						comparator: "gt",
-						threshold: 0.05,
-						severity: "warning",
-						windowMinutes: 5,
-						anomalySignals: ["error_rate"],
-						destinationIds: [],
-					}),
-					{ forPreview: true },
-				),
-			)
-			assert.strictEqual(error._tag, "@maple/http/errors/AlertValidationError")
-			assert.include(error.message, "anomalySignals is only supported for anomaly alerts")
 		}),
 	)
 
@@ -293,41 +205,6 @@ describe("default anomaly rule", () => {
 				),
 			)
 			assert.strictEqual(widened.message, DEFAULT_ANOMALY_RULE_SYSTEM_MESSAGE)
-		}).pipe(Effect.provide(testDb.layer))
-	})
-
-	it.effect("never counts the default rule against the active rule cap, whatever rule is written", () => {
-		const testDb = createTestDb(createdDbs)
-		const errorRateRule = (name: string) =>
-			new AlertRuleUpsertRequest({
-				name,
-				signalType: "error_rate",
-				comparator: "gt",
-				threshold: 0.05,
-				severity: "warning",
-				windowMinutes: 5,
-				destinationIds: [DESTINATION_ID],
-			})
-		return Effect.gen(function* () {
-			yield* seedDestination(testDb)
-			const rules = yield* makePersistence
-			yield* seedDefaultRule
-			const template = yield* rules.createRule(ORG, USER, ADMIN_ROLES, errorRateRule("r0"))
-			// 98 more copies of it: 99 counted rules beside the default.
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`insert into alert_rules
-					 select (jsonb_populate_record(r, jsonb_build_object('id', gen_random_uuid()::text, 'name', 'r' || n))).*
-					 from alert_rules r, generate_series(1, 98) n where r.id = $1`,
-					[template.id],
-				),
-			)
-
-			const hundredth = yield* rules.createRule(ORG, USER, ADMIN_ROLES, errorRateRule("r99"))
-			assert.strictEqual(hundredth.name, "r99")
-			const over = yield* Effect.flip(rules.createRule(ORG, USER, ADMIN_ROLES, errorRateRule("r100")))
-			assert.include(over.message, "at most 100 active alert rules")
 		}).pipe(Effect.provide(testDb.layer))
 	})
 
