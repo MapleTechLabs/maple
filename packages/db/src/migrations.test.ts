@@ -171,14 +171,20 @@ describe("migrations", () => {
 			const migration = readMigrationSql(name)
 			await pg.exec(migration)
 			await pg.exec(migration)
-			const tiers = await pg.query("SELECT id, thresholds_json FROM alert_rules ORDER BY id")
+			const tiers = await pg.query(
+				"SELECT id, thresholds_json, destination_ids_json FROM alert_rules ORDER BY id",
+			)
 			const tier = (destinationIds: ReadonlyArray<string>) => [
 				{ severity: "critical", value: 0.05, upper: null, recoveryValue: null, destinationIds },
 			]
 			expect(tiers.rows).toEqual([
-				{ id: "json-null", thresholds_json: tier(["b", "a"]) },
-				{ id: "no-destinations", thresholds_json: tier([]) },
-				{ id: "tiered", thresholds_json: [{ severity: "warning", value: 12 }] },
+				{ id: "json-null", thresholds_json: tier(["b", "a"]), destination_ids_json: ["b", "a"] },
+				{ id: "no-destinations", thresholds_json: tier([]), destination_ids_json: [] },
+				{
+					id: "tiered",
+					thresholds_json: [{ severity: "warning", value: 12 }],
+					destination_ids_json: ["a"],
+				},
 			])
 		} finally {
 			await pg.close()

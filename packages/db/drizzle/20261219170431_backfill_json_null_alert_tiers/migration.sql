@@ -10,3 +10,8 @@ SET thresholds_json = jsonb_build_array(jsonb_build_object(
 	'destinationIds', CASE WHEN jsonb_typeof(destination_ids_json) = 'array' THEN destination_ids_json ELSE '[]'::jsonb END
 ))
 WHERE jsonb_typeof(thresholds_json) IS DISTINCT FROM 'array';
+--> statement-breakpoint
+-- The backend reads the legacy destinations too: a JSON null there would still reject the rule.
+UPDATE alert_rules
+SET destination_ids_json = '[]'::jsonb
+WHERE jsonb_typeof(destination_ids_json) IS DISTINCT FROM 'array';
