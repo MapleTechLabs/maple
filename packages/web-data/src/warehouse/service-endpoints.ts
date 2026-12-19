@@ -10,8 +10,8 @@ import {
 	ServiceName,
 	SpanName,
 } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 export interface ServiceEndpoint {
 	/** Normalized name ("GET /api/users") — valid as a /traces `spanNames` filter. */
@@ -59,18 +59,15 @@ export const getServiceEndpoints = Effect.fn("QueryEngine.getServiceEndpoints")(
 }) {
 	const input = yield* decodeInput(GetServiceEndpointsInput, data, "getServiceEndpoints")
 
-	const result = yield* runWarehouseQuery("serviceEndpoints", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.serviceEndpoints({
-				payload: new ServiceEndpointsRequest({
-					serviceName: input.serviceName,
-					startTime: input.startTime,
-					endTime: input.endTime,
-					environments: input.environments,
-					limit: input.limit,
-				}),
-			})
+	const result = yield* runInternalHttp("serviceEndpoints", (client) =>
+		client.queryEngine.serviceEndpoints({
+			payload: new ServiceEndpointsRequest({
+				serviceName: input.serviceName,
+				startTime: input.startTime,
+				endTime: input.endTime,
+				environments: input.environments,
+				limit: input.limit,
+			}),
 		}),
 	)
 
@@ -152,20 +149,17 @@ export const getServiceApiOverview = Effect.fn("QueryEngine.getServiceApiOvervie
 	data: GetServiceApiOverviewInput
 }) {
 	const input = yield* decodeInput(GetServiceApiOverviewInput, data, "getServiceApiOverview")
-	const result = yield* runWarehouseQuery("serviceApiOverview", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.serviceApiOverview({
-				payload: new ServiceApiOverviewRequest({
-					serviceName: input.serviceName,
-					startTime: input.startTime,
-					endTime: input.endTime,
-					previousStartTime: input.previousStartTime,
-					previousEndTime: input.previousEndTime,
-					environments: input.environments,
-					bucketSeconds: input.bucketSeconds,
-				}),
-			})
+	const result = yield* runInternalHttp("serviceApiOverview", (client) =>
+		client.queryEngine.serviceApiOverview({
+			payload: new ServiceApiOverviewRequest({
+				serviceName: input.serviceName,
+				startTime: input.startTime,
+				endTime: input.endTime,
+				previousStartTime: input.previousStartTime,
+				previousEndTime: input.previousEndTime,
+				environments: input.environments,
+				bucketSeconds: input.bucketSeconds,
+			}),
 		}),
 	)
 	return {
@@ -194,19 +188,16 @@ export const getServiceEndpointsTimeseries = Effect.fn("QueryEngine.getServiceEn
 			data,
 			"getServiceEndpointsTimeseries",
 		)
-		const result = yield* runWarehouseQuery("serviceEndpointsTimeseries", () =>
-			Effect.gen(function* () {
-				const client = yield* MapleInternalHttp
-				return yield* client.queryEngine.serviceEndpointsTimeseries({
-					payload: new ServiceEndpointsTimeseriesRequest({
-						serviceName: input.serviceName,
-						startTime: input.startTime,
-						endTime: input.endTime,
-						environments: input.environments,
-						bucketSeconds: input.bucketSeconds,
-						spanNames: input.spanNames,
-					}),
-				})
+		const result = yield* runInternalHttp("serviceEndpointsTimeseries", (client) =>
+			client.queryEngine.serviceEndpointsTimeseries({
+				payload: new ServiceEndpointsTimeseriesRequest({
+					serviceName: input.serviceName,
+					startTime: input.startTime,
+					endTime: input.endTime,
+					environments: input.environments,
+					bucketSeconds: input.bucketSeconds,
+					spanNames: input.spanNames,
+				}),
 			}),
 		)
 		return { buckets: Arr.map(result.buckets, toBucket) }
@@ -244,18 +235,15 @@ export const getServiceEndpointStatusBreakdown = Effect.fn("QueryEngine.getServi
 			data,
 			"getServiceEndpointStatusBreakdown",
 		)
-		const result = yield* runWarehouseQuery("serviceEndpointStatusBreakdown", () =>
-			Effect.gen(function* () {
-				const client = yield* MapleInternalHttp
-				return yield* client.queryEngine.serviceEndpointStatusBreakdown({
-					payload: new ServiceEndpointStatusBreakdownRequest({
-						serviceName: input.serviceName,
-						startTime: input.startTime,
-						endTime: input.endTime,
-						environments: input.environments,
-						spanName: input.spanName,
-					}),
-				})
+		const result = yield* runInternalHttp("serviceEndpointStatusBreakdown", (client) =>
+			client.queryEngine.serviceEndpointStatusBreakdown({
+				payload: new ServiceEndpointStatusBreakdownRequest({
+					serviceName: input.serviceName,
+					startTime: input.startTime,
+					endTime: input.endTime,
+					environments: input.environments,
+					spanName: input.spanName,
+				}),
 			}),
 		)
 		const rows: ServiceEndpointStatusRow[] = Arr.map(result.rows, (row) => ({ ...row }))
@@ -300,18 +288,15 @@ export const getServiceEndpointDetail = Effect.fn("QueryEngine.getServiceEndpoin
 	data: GetServiceEndpointDetailInput
 }) {
 	const input = yield* decodeInput(GetServiceEndpointDetailInput, data, "getServiceEndpointDetail")
-	const result = yield* runWarehouseQuery("serviceEndpointDetail", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.serviceEndpointDetail({
-				payload: new ServiceEndpointDetailRequest({
-					serviceName: input.serviceName,
-					spanName: input.spanName,
-					startTime: input.startTime,
-					endTime: input.endTime,
-					environments: input.environments,
-				}),
-			})
+	const result = yield* runInternalHttp("serviceEndpointDetail", (client) =>
+		client.queryEngine.serviceEndpointDetail({
+			payload: new ServiceEndpointDetailRequest({
+				serviceName: input.serviceName,
+				spanName: input.spanName,
+				startTime: input.startTime,
+				endTime: input.endTime,
+				environments: input.environments,
+			}),
 		}),
 	)
 	const detail: ServiceEndpointDetail = {

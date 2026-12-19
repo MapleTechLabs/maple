@@ -6,8 +6,8 @@ import {
 	AwsInfraSparklinesRequest,
 	AwsInfraTimeseriesRequest,
 } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 /** /infra/aws data access over the `aws.*` metrics the CloudWatch metric stream sends. */
 
@@ -34,11 +34,8 @@ const TimeseriesInputSchema = Schema.Struct({
 const getAwsInfraPresence = Effect.fn("QueryEngine.getAwsInfraPresence")(function* (
 	input: (typeof WindowInputSchema)["Type"],
 ) {
-	const result = yield* runWarehouseQuery("awsInfraPresence", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.awsInfraPresence({ payload: new AwsInfraPresenceRequest(input) })
-		}),
+	const result = yield* runInternalHttp("awsInfraPresence", (client) =>
+		client.queryEngine.awsInfraPresence({ payload: new AwsInfraPresenceRequest(input) }),
 	)
 	return result.kinds
 })
@@ -58,12 +55,9 @@ export const getAwsInfraFleet = Effect.fn("QueryEngine.getAwsInfraFleet")(functi
 		kinds: yield* Effect.forEach(
 			kinds,
 			(kind) =>
-				runWarehouseQuery("awsInfraMetrics", () =>
-					Effect.gen(function* () {
-						const client = yield* MapleInternalHttp
-						return yield* client.queryEngine.awsInfraMetrics({
-							payload: new AwsInfraMetricsRequest({ ...input, kind }),
-						})
+				runInternalHttp("awsInfraMetrics", (client) =>
+					client.queryEngine.awsInfraMetrics({
+						payload: new AwsInfraMetricsRequest({ ...input, kind }),
 					}),
 				).pipe(
 					Effect.map((result) => ({ kind, points: result.data, failed: false })),
@@ -85,12 +79,9 @@ export const getAwsInfraSparklines = Effect.fn("QueryEngine.getAwsInfraSparkline
 		kinds: yield* Effect.forEach(
 			kinds,
 			(kind) =>
-				runWarehouseQuery("awsInfraSparklines", () =>
-					Effect.gen(function* () {
-						const client = yield* MapleInternalHttp
-						return yield* client.queryEngine.awsInfraSparklines({
-							payload: new AwsInfraSparklinesRequest({ ...input, kind }),
-						})
+				runInternalHttp("awsInfraSparklines", (client) =>
+					client.queryEngine.awsInfraSparklines({
+						payload: new AwsInfraSparklinesRequest({ ...input, kind }),
 					}),
 				).pipe(
 					Effect.map((result) => ({ kind, points: result.data })),
@@ -108,12 +99,9 @@ export const getAwsInfraTimeseries = Effect.fn("QueryEngine.getAwsInfraTimeserie
 	data: (typeof TimeseriesInputSchema)["Encoded"]
 }) {
 	const input = yield* decodeInput(TimeseriesInputSchema, data, "getAwsInfraTimeseries")
-	const result = yield* runWarehouseQuery("awsInfraTimeseries", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.awsInfraTimeseries({
-				payload: new AwsInfraTimeseriesRequest({ ...input, keys: [...input.keys] }),
-			})
+	const result = yield* runInternalHttp("awsInfraTimeseries", (client) =>
+		client.queryEngine.awsInfraTimeseries({
+			payload: new AwsInfraTimeseriesRequest({ ...input, keys: [...input.keys] }),
 		}),
 	)
 	return { points: result.data }

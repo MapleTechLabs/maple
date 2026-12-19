@@ -28,7 +28,6 @@ import {
 	TraceSpanEventsRequest,
 } from "@maple/domain/http"
 import type { SpanEventsBySpanId } from "@maple/ui/lib/span-event-markers"
-import { MapleInternalHttp } from "./warehouse-services"
 import { computeTraceTimeWindow } from "../lib/trace-time-window"
 import {
 	WarehouseDateTimeString,
@@ -38,8 +37,8 @@ import {
 	extractAttributeValues,
 	extractFacets,
 	extractStats,
-	runWarehouseQuery,
 } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 import { getHttpInfo, type HttpInfo } from "@maple/ui/lib/http"
 import type { Span, SpanNode } from "@maple/ui/lib/types"
 import {
@@ -618,16 +617,13 @@ const getSpanHierarchyEffect = Effect.fn("QueryEngine.getSpanHierarchy")(functio
 
 	const range = computeTraceTimeWindow(input.timestamp)
 
-	const result = yield* runWarehouseQuery("spanHierarchy", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.spanHierarchy({
-				payload: new SpanHierarchyRequest({
-					traceId: input.traceId,
-					spanId: input.spanId,
-					...(range && { startTime: range.startTime, endTime: range.endTime }),
-				}),
-			})
+	const result = yield* runInternalHttp("spanHierarchy", (client) =>
+		client.queryEngine.spanHierarchy({
+			payload: new SpanHierarchyRequest({
+				traceId: input.traceId,
+				spanId: input.spanId,
+				...(range && { startTime: range.startTime, endTime: range.endTime }),
+			}),
 		}),
 	)
 
@@ -703,16 +699,13 @@ const getSpanDetailEffect = Effect.fn("QueryEngine.getSpanDetail")(function* ({
 
 	const range = computeTraceTimeWindow(input.timestamp)
 
-	const result = yield* runWarehouseQuery("spanDetail", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.spanDetail({
-				payload: new SpanDetailRequest({
-					traceId: input.traceId,
-					spanId: input.spanId,
-					...(range && { startTime: range.startTime, endTime: range.endTime }),
-				}),
-			})
+	const result = yield* runInternalHttp("spanDetail", (client) =>
+		client.queryEngine.spanDetail({
+			payload: new SpanDetailRequest({
+				traceId: input.traceId,
+				spanId: input.spanId,
+				...(range && { startTime: range.startTime, endTime: range.endTime }),
+			}),
 		}),
 	)
 
@@ -787,16 +780,13 @@ const getSpanLinkedFromEffect = Effect.fn("QueryEngine.getSpanLinkedFrom")(funct
 	if (Number.isNaN(spanStartMs)) return none
 	const nowMs = yield* Clock.currentTimeMillis
 
-	const result = yield* runWarehouseQuery("spanLinkedFrom", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.spanLinkedFrom({
-				payload: new SpanLinkedFromRequest({
-					traceId: input.traceId,
-					spanId: input.spanId,
-					...linkedFromWindow(spanStartMs, nowMs),
-				}),
-			})
+	const result = yield* runInternalHttp("spanLinkedFrom", (client) =>
+		client.queryEngine.spanLinkedFrom({
+			payload: new SpanLinkedFromRequest({
+				traceId: input.traceId,
+				spanId: input.spanId,
+				...linkedFromWindow(spanStartMs, nowMs),
+			}),
 		}),
 	)
 
@@ -980,18 +970,15 @@ const getTraceSpanEventsEffect = Effect.fn("QueryEngine.getTraceSpanEvents")(fun
 	const startMs = Date.parse(input.traceStartTime)
 	if (Number.isNaN(startMs)) return new Map() satisfies SpanEventsBySpanId
 
-	const result = yield* runWarehouseQuery("traceSpanEvents", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.traceSpanEvents({
-				payload: new TraceSpanEventsRequest({
-					traceId: input.traceId,
-					startTime: formatWarehouseDateTime(Num.subtract(startMs, TRACE_EVENTS_SLACK_MS)),
-					endTime: formatWarehouseDateTime(
-						Num.sum(Num.sum(startMs, input.totalDurationMs), TRACE_EVENTS_SLACK_MS),
-					),
-				}),
-			})
+	const result = yield* runInternalHttp("traceSpanEvents", (client) =>
+		client.queryEngine.traceSpanEvents({
+			payload: new TraceSpanEventsRequest({
+				traceId: input.traceId,
+				startTime: formatWarehouseDateTime(Num.subtract(startMs, TRACE_EVENTS_SLACK_MS)),
+				endTime: formatWarehouseDateTime(
+					Num.sum(Num.sum(startMs, input.totalDurationMs), TRACE_EVENTS_SLACK_MS),
+				),
+			}),
 		}),
 	)
 

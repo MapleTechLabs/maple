@@ -1,8 +1,8 @@
 import { Effect, Schema, Array as Arr } from "effect"
 import { coerceServiceOverviewRows, windowDurationSeconds } from "@maple/query-client"
 import { ServiceName, ServiceNamespace, ServiceOverviewRequest } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
-import { decodeInput, runWarehouseQuery } from "./effect-utils"
+import { decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 export interface NamespaceServiceScope {
 	/** Services filter to apply, already intersected with the caller's own. */
@@ -30,16 +30,13 @@ export const scopeServicesToNamespaces = Effect.fn("QueryEngine.scopeServicesToN
 		return { services: opts.services, empty: false, memberServices: null } satisfies NamespaceServiceScope
 	}
 
-	const result = yield* runWarehouseQuery("namespaceServices", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.serviceOverview({
-				payload: new ServiceOverviewRequest({
-					startTime: opts.startTime,
-					endTime: opts.endTime,
-					namespaces: opts.namespaces,
-				}),
-			})
+	const result = yield* runInternalHttp("namespaceServices", (client) =>
+		client.queryEngine.serviceOverview({
+			payload: new ServiceOverviewRequest({
+				startTime: opts.startTime,
+				endTime: opts.endTime,
+				namespaces: opts.namespaces,
+			}),
 		}),
 	)
 

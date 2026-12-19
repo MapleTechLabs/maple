@@ -8,9 +8,9 @@ import {
 	ServiceName,
 	ServicePlanetScaleStatsRequest,
 } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
 import { summarizeSampling } from "@maple/query-client"
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery, wireString } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput, wireString } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 import { transformExternalEdge } from "./service-external-edges"
 import { coerceOverviewRows } from "./services"
 
@@ -164,17 +164,14 @@ export const getServiceDependenciesBundle = Effect.fn("QueryEngine.getServiceDep
 	const startTime = input.startTime ?? fallback.startTime
 	const endTime = input.endTime ?? fallback.endTime
 
-	const result = yield* runWarehouseQuery("serviceDependenciesBundle", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.serviceDependenciesBundle({
-				payload: new ServiceDependenciesBundleRequest({
-					serviceName: input.serviceName,
-					startTime,
-					endTime,
-					deploymentEnv: input.deploymentEnv,
-				}),
-			})
+	const result = yield* runInternalHttp("serviceDependenciesBundle", (client) =>
+		client.queryEngine.serviceDependenciesBundle({
+			payload: new ServiceDependenciesBundleRequest({
+				serviceName: input.serviceName,
+				startTime,
+				endTime,
+				deploymentEnv: input.deploymentEnv,
+			}),
 		}),
 	)
 
@@ -266,15 +263,12 @@ export const getServiceMapCloudflare = Effect.fn("QueryEngine.getServiceMapCloud
 	const now = yield* Clock.currentTimeMillis
 	const fallback = defaultTimeRange(now)
 
-	const result = yield* runWarehouseQuery("serviceCloudflareStats", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.serviceCloudflareStats({
-				payload: new ServiceCloudflareStatsRequest({
-					startTime: input.startTime ?? fallback.startTime,
-					endTime: input.endTime ?? fallback.endTime,
-				}),
-			})
+	const result = yield* runInternalHttp("serviceCloudflareStats", (client) =>
+		client.queryEngine.serviceCloudflareStats({
+			payload: new ServiceCloudflareStatsRequest({
+				startTime: input.startTime ?? fallback.startTime,
+				endTime: input.endTime ?? fallback.endTime,
+			}),
 		}),
 	)
 
@@ -338,15 +332,12 @@ export const getServiceMapPlanetScale = Effect.fn("QueryEngine.getServiceMapPlan
 	const now = yield* Clock.currentTimeMillis
 	const fallback = defaultTimeRange(now)
 
-	const result = yield* runWarehouseQuery("servicePlanetScaleStats", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.servicePlanetScaleStats({
-				payload: new ServicePlanetScaleStatsRequest({
-					startTime: input.startTime ?? fallback.startTime,
-					endTime: input.endTime ?? fallback.endTime,
-				}),
-			})
+	const result = yield* runInternalHttp("servicePlanetScaleStats", (client) =>
+		client.queryEngine.servicePlanetScaleStats({
+			payload: new ServicePlanetScaleStatsRequest({
+				startTime: input.startTime ?? fallback.startTime,
+				endTime: input.endTime ?? fallback.endTime,
+			}),
 		}),
 	)
 
@@ -372,16 +363,13 @@ export const getPlanetScaleBranchStats = Effect.fn("QueryEngine.getPlanetScaleBr
 	const now = yield* Clock.currentTimeMillis
 	const fallback = defaultTimeRange(now)
 
-	const result = yield* runWarehouseQuery("planetscaleBranchStats", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.servicePlanetScaleStats({
-				payload: new ServicePlanetScaleStatsRequest({
-					startTime: input.startTime ?? fallback.startTime,
-					endTime: input.endTime ?? fallback.endTime,
-					database: input.database,
-				}),
-			})
+	const result = yield* runInternalHttp("planetscaleBranchStats", (client) =>
+		client.queryEngine.servicePlanetScaleStats({
+			payload: new ServicePlanetScaleStatsRequest({
+				startTime: input.startTime ?? fallback.startTime,
+				endTime: input.endTime ?? fallback.endTime,
+				database: input.database,
+			}),
 		}),
 	)
 
@@ -402,21 +390,18 @@ export const getServiceDbQuerySummary = Effect.fn("QueryEngine.getServiceDbQuery
 	const now = yield* Clock.currentTimeMillis
 	const fallback = defaultTimeRange(now)
 
-	const result = yield* runWarehouseQuery("serviceDbQuerySummary", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.serviceDbQuerySummary({
-				payload: new ServiceDbQuerySummaryRequest({
-					dbSystem: input.dbSystem,
-					dbNamespace: input.dbNamespace,
-					startTime: input.startTime ?? fallback.startTime,
-					endTime: input.endTime ?? fallback.endTime,
-					sourceService: input.sourceService,
-					deploymentEnv: input.deploymentEnv,
-					bucketSeconds: input.bucketSeconds,
-					topN: input.topN,
-				}),
-			})
+	const result = yield* runInternalHttp("serviceDbQuerySummary", (client) =>
+		client.queryEngine.serviceDbQuerySummary({
+			payload: new ServiceDbQuerySummaryRequest({
+				dbSystem: input.dbSystem,
+				dbNamespace: input.dbNamespace,
+				startTime: input.startTime ?? fallback.startTime,
+				endTime: input.endTime ?? fallback.endTime,
+				sourceService: input.sourceService,
+				deploymentEnv: input.deploymentEnv,
+				bucketSeconds: input.bucketSeconds,
+				topN: input.topN,
+			}),
 		}),
 	)
 
@@ -438,17 +423,14 @@ export const getServiceMapBundle = Effect.fn("QueryEngine.getServiceMapBundle")(
 	const startTime = input.startTime ?? fallback.startTime
 	const endTime = input.endTime ?? fallback.endTime
 
-	const result = yield* runWarehouseQuery("serviceMapBundle", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.serviceMapBundle({
-				payload: new ServiceMapBundleRequest({
-					startTime,
-					endTime,
-					deploymentEnv: input.deploymentEnv,
-					environments: input.deploymentEnv ? [input.deploymentEnv] : undefined,
-				}),
-			})
+	const result = yield* runInternalHttp("serviceMapBundle", (client) =>
+		client.queryEngine.serviceMapBundle({
+			payload: new ServiceMapBundleRequest({
+				startTime,
+				endTime,
+				deploymentEnv: input.deploymentEnv,
+				environments: input.deploymentEnv ? [input.deploymentEnv] : undefined,
+			}),
 		}),
 	)
 

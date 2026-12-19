@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect"
 import { PromqlDiscoverRequest, PromqlExecuteRequest, RawSqlDisplayType } from "@maple/domain/http"
 import { MAX_PROMQL_LEGEND_LENGTH, MAX_PROMQL_QUERY_LENGTH } from "@maple/primitives"
-import { MapleInternalHttp } from "./warehouse-services"
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 // PromQL chart server function (widget data source `promql_chart`). The API picks the
 // step, fills `$__interval` and friends, and shapes the rows for `displayType` the same
@@ -31,24 +31,19 @@ export const getPromqlChart = Effect.fn("QueryEngine.getPromqlChart")(function* 
 	const input = yield* decodeInput(GetPromqlChartInputSchema, data, "getPromqlChart")
 	const displayType = Schema.is(RawSqlDisplayType)(input.displayType) ? input.displayType : undefined
 
-	const result = yield* runWarehouseQuery("promqlChart", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.executePromql({
-				payload: new PromqlExecuteRequest({
-					query: input.promql,
-					startTime: input.startTime,
-					endTime: input.endTime,
-					...(input.legendFormat === undefined ? undefined : { legendFormat: input.legendFormat }),
-					...(input.minStepSeconds === undefined
-						? undefined
-						: { minStepSeconds: input.minStepSeconds }),
-					...(input.maxDataPoints === undefined
-						? undefined
-						: { maxDataPoints: input.maxDataPoints }),
-					...(displayType === undefined ? undefined : { displayType }),
-				}),
-			})
+	const result = yield* runInternalHttp("promqlChart", (client) =>
+		client.queryEngine.executePromql({
+			payload: new PromqlExecuteRequest({
+				query: input.promql,
+				startTime: input.startTime,
+				endTime: input.endTime,
+				...(input.legendFormat === undefined ? undefined : { legendFormat: input.legendFormat }),
+				...(input.minStepSeconds === undefined
+					? undefined
+					: { minStepSeconds: input.minStepSeconds }),
+				...(input.maxDataPoints === undefined ? undefined : { maxDataPoints: input.maxDataPoints }),
+				...(displayType === undefined ? undefined : { displayType }),
+			}),
 		}),
 	)
 
@@ -67,18 +62,15 @@ export type PromqlDiscoverInput = Readonly<{
 }>
 
 export const discoverPromql = Effect.fn("QueryEngine.discoverPromql")(function* (input: PromqlDiscoverInput) {
-	const result = yield* runWarehouseQuery("promqlDiscover", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.discoverPromql({
-				payload: new PromqlDiscoverRequest({
-					startTime: input.startTime,
-					endTime: input.endTime,
-					...(input.label === undefined ? undefined : { label: input.label }),
-					...(input.match === undefined ? undefined : { match: input.match }),
-					...(input.limit === undefined ? undefined : { limit: input.limit }),
-				}),
-			})
+	const result = yield* runInternalHttp("promqlDiscover", (client) =>
+		client.queryEngine.discoverPromql({
+			payload: new PromqlDiscoverRequest({
+				startTime: input.startTime,
+				endTime: input.endTime,
+				...(input.label === undefined ? undefined : { label: input.label }),
+				...(input.match === undefined ? undefined : { match: input.match }),
+				...(input.limit === undefined ? undefined : { limit: input.limit }),
+			}),
 		}),
 	)
 	return result.data

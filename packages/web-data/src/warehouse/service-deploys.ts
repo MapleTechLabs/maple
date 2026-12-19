@@ -6,10 +6,10 @@ import {
 	ServiceName,
 	type DeployVerificationRow,
 } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
 import { toEnvFilter } from "./custom-charts"
 import { toIsoBucket } from "./timeseries-utils"
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 const GetServiceDeploysInput = Schema.Struct({
 	serviceName: Schema.optional(ServiceName),
@@ -35,18 +35,15 @@ export const getServiceDeploys = Effect.fn("QueryEngine.getServiceDeploys")(func
 	data: GetServiceDeploysInput
 }) {
 	const input = yield* decodeInput(GetServiceDeploysInput, data, "getServiceDeploys")
-	const result = yield* runWarehouseQuery("serviceDeploys", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.serviceDeploys({
-				payload: new ServiceDeploysRequest({
-					serviceName: input.serviceName,
-					commitSha: input.commitSha,
-					startTime: input.startTime,
-					endTime: input.endTime,
-					environments: toEnvFilter(input.environments),
-				}),
-			})
+	const result = yield* runInternalHttp("serviceDeploys", (client) =>
+		client.queryEngine.serviceDeploys({
+			payload: new ServiceDeploysRequest({
+				serviceName: input.serviceName,
+				commitSha: input.commitSha,
+				startTime: input.startTime,
+				endTime: input.endTime,
+				environments: toEnvFilter(input.environments),
+			}),
 		}),
 	)
 	return {
