@@ -1,4 +1,4 @@
-import { Clock, Effect, Number as Num, Option, Schema } from "effect"
+import { Cause, Clock, Effect, Number as Num, Option, Result, Schema } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type { ChatEventInput } from "@maple/domain/chat-session"
 import type { TenantContext } from "@maple/domain/http"
@@ -9,6 +9,7 @@ import {
 	probeOutcome,
 	type InvestigationProbe,
 	type ProbePair,
+	type VerifyProbe,
 } from "@maple/domain/http/probes"
 import * as Policy from "@maple/domain/policy"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
@@ -68,32 +69,122 @@ function evidenceTable(pair: ProbePair) {
 	return `${statement}\n\n| Request | Trace | Probe span | Root duration |\n| --- | --- | --- | --- |\n${normal}\n${observed}\n\n`
 }
 
+// Keep executor diagnostics out of chat. Tool text, defects and rejected rows
+// can contain query details or captured values. Only report stable reasons.
+class ProbeCallError extends Schema.TaggedError<ProbeCallError>()("@maple/ai/chat/ProbeCallError", {
+	reason: Schema.Literals([
+		"tool_not_found",
+		"executor_defect",
+		"query_failed",
+		"access_denied",
+		"unavailable",
+		"tool_error",
+		"timeout",
+		"invalid_response",
+	]),
+	category: Schema.optional(Schema.String),
+}) {}
+
+const executeProbe = (
+	{ executor, tenant }: Pick<ProbeContext, "executor" | "tenant">,
+	tool: "verify_probe" | "stop_probe",
+	input: typeof VerifyProbe.Type,
+) =>
+	Effect.gen(function* () {
+		const result = yield* Effect.suspend(() => executor.execute(tenant, tool, input, "chat")).pipe(
+			Effect.mapError(() => new ProbeCallError({ reason: "tool_not_found" })),
+			Effect.catchDefect((defect) =>
+				Effect.fail(
+					new ProbeCallError({
+						reason: "executor_defect",
+						category: defect instanceof Error ? defect.name : "Unknown",
+					}),
+				),
+			),
+		)
+		if (!result.isError) return result.structuredContent
+		const category = result.failureCategory
+		const reason =
+			category === "query"
+				? "query_failed"
+				: category === "permission" || category === "auth"
+					? "access_denied"
+					: category === "unavailable" || category === "not_ready"
+						? "unavailable"
+						: "tool_error"
+		return yield* new ProbeCallError({ reason, category })
+	})
+
+const observeProbeCall = <A>(
+	operation: "stop" | "verify",
+	revision: number,
+	call: Effect.Effect<A, ProbeCallError | Cause.TimeoutError>,
+) =>
+	call.pipe(
+		Effect.mapError((error) =>
+			Cause.isTimeoutError(error) ? new ProbeCallError({ reason: "timeout" }) : error,
+		),
+		Effect.tapError(({ reason, category }) =>
+			Effect.gen(function* () {
+				yield* Effect.annotateCurrentSpan({
+					"maple.probe.revision": revision,
+					[`maple.probe.${operation}.failure_reason`]: reason,
+				})
+				yield* Effect.logWarning(
+					operation === "stop"
+						? "Could not confirm early stop of approved probe"
+						: "Could not verify approved probe",
+				).pipe(Effect.annotateLogs({ revision, reason, category }))
+			}),
+		),
+		Effect.result,
+	)
+
 export const stopApprovedProbe = (ctx: Pick<ProbeContext, "executor" | "tenant">, probe: ProbeFollowUp) =>
 	Effect.gen(function* () {
 		const now = yield* Clock.currentTimeMillis
 		if (now >= probe.expires_at_ms) return false
 		const input = { ...scopeOf(probe), revision: probe.revision }
-		const result = yield* ctx.executor.execute(ctx.tenant, "stop_probe", input, "chat")
-		const config = Schema.decodeUnknownOption(ProbeConfiguration)(result.structuredContent)
-		return (
-			result.isError !== true &&
-			Option.isSome(config) &&
-			config.value.service === input.service &&
-			config.value.environment === input.environment &&
-			config.value.snapshot.target === null &&
-			config.value.snapshot.revision === Num.increment(input.revision)
+		const stop = Effect.gen(function* () {
+			const response = yield* executeProbe(ctx, "stop_probe", input)
+			const config = Schema.decodeUnknownOption(ProbeConfiguration)(response)
+			if (
+				Option.isNone(config) ||
+				config.value.service !== input.service ||
+				config.value.environment !== input.environment ||
+				config.value.snapshot.target !== null ||
+				config.value.snapshot.revision !== Num.increment(input.revision)
+			)
+				return yield* new ProbeCallError({ reason: "invalid_response" })
+		})
+		const outcome = yield* observeProbeCall(
+			"stop",
+			probe.revision,
+			stop.pipe(Effect.timeout("5 seconds")),
 		)
-	}).pipe(
-		Effect.timeoutOption("5 seconds"),
-		Effect.map((result) => Option.getOrElse(result, () => false)),
-		Effect.orElseSucceed(() => false),
-	)
+		return Result.isSuccess(outcome)
+	})
+
+// Publication predates model admission. The turn owns cleanup until collection
+// has actually attempted it, including on an interrupted or refused preflight.
+export function makeProbeCleanup<R>(
+	probe: ProbeFollowUp | undefined,
+	stop: (probe: ProbeFollowUp) => Effect.Effect<boolean, never, R>,
+) {
+	let attempted = false
+	return {
+		onCleanup: () => {
+			attempted = true
+		},
+		fallback: Effect.suspend(() => (probe && !attempted ? Effect.asVoid(stop(probe)) : Effect.void)),
+	}
+}
 
 // The controller, not the model, owns polling and cleanup. Each executor call
 // has its own connection scope so no Postgres connection is held between polls.
 export const collectProbeEvidence = (ctx: ProbeContext, probe: ProbeFollowUp, onCleanup?: () => void) =>
 	Effect.gen(function* () {
-		const { executor, tenant, messageId, append } = ctx
+		const { messageId, append } = ctx
 		const stopInput = { ...scopeOf(probe), revision: probe.revision }
 		const { comparison } = probe
 		const input = { ...stopInput, ...(comparison ? { comparison } : undefined) }
@@ -118,10 +209,9 @@ export const collectProbeEvidence = (ctx: ProbeContext, probe: ProbeFollowUp, on
 			}),
 		)
 		const verify = Effect.gen(function* () {
-			const result = yield* executor.execute(tenant, "verify_probe", input, "chat")
-			if (result.isError) return Option.none()
-			return Option.filter(
-				Schema.decodeUnknownOption(ProbeVerification)(result.structuredContent),
+			const response = yield* executeProbe(ctx, "verify_probe", input)
+			const verified = Option.filter(
+				Schema.decodeUnknownOption(ProbeVerification)(response),
 				(row) =>
 					row.service === input.service &&
 					row.environment === input.environment &&
@@ -138,7 +228,9 @@ export const collectProbeEvidence = (ctx: ProbeContext, probe: ProbeFollowUp, on
 							probeOutcome(comparison, row.pair.reference) === "reference" &&
 							probeOutcome(comparison, row.pair.affected) === "affected")),
 			)
-		}).pipe(Effect.orElseSucceed(() => Option.none()))
+			if (Option.isNone(verified)) return yield* new ProbeCallError({ reason: "invalid_response" })
+			return verified.value
+		})
 		let attempt = 0
 		const poll = Effect.gen(function* () {
 			const now = yield* Clock.currentTimeMillis
@@ -152,19 +244,18 @@ export const collectProbeEvidence = (ctx: ProbeContext, probe: ProbeFollowUp, on
 			Effect.repeat({
 				while: ({ row, checkedAt }) =>
 					checkedAt < deadline &&
-					Option.isSome(row) &&
-					(row.value.status !== "delivered" || (comparison !== undefined && !row.value.pair)),
+					(row.status !== "delivered" || (comparison !== undefined && !row.pair)),
 				times: 14,
 			}),
 			Effect.map(({ row }) => row),
 		)
 		const evidence = yield* announce.pipe(
-			Effect.andThen(poll),
-			Effect.timeoutOption("75 seconds"),
-			Effect.map(Option.flatten),
+			Effect.andThen(
+				observeProbeCall("verify", probe.revision, poll.pipe(Effect.timeout("75 seconds"))),
+			),
 			Effect.ensuring(stop),
 		)
-		const row = Option.getOrUndefined(evidence)
+		const row = Result.getOrUndefined(evidence)
 		const status = !row
 			? "verification_failed"
 			: comparison && row.status === "delivered" && !row.pair
@@ -172,6 +263,7 @@ export const collectProbeEvidence = (ctx: ProbeContext, probe: ProbeFollowUp, on
 				: row.status
 		const result = {
 			status,
+			...(Result.isFailure(evidence) ? { failure_reason: evidence.failure.reason } : undefined),
 			trace_id: row?.trace_id ?? null,
 			span_id: row?.span_id ?? null,
 			...(row?.pair ? { pair: row.pair } : undefined),
@@ -182,7 +274,7 @@ export const collectProbeEvidence = (ctx: ProbeContext, probe: ProbeFollowUp, on
 			messageId,
 			callId,
 			output: result,
-			...(Option.isNone(evidence) ? { isError: true } : undefined),
+			...(Result.isFailure(evidence) ? { isError: true } : undefined),
 		})
 		const table = result.pair && evidenceTable(result.pair)
 		if (table) append({ type: "text-delta", messageId, text: table })

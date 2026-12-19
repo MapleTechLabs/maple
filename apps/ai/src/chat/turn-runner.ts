@@ -61,7 +61,7 @@ import {
 	type ReviewCheckpoint,
 } from "./review/checkpoint"
 import { reviewFailureError } from "./review/failure"
-import { collectProbeEvidence, stopApprovedProbe, suggestProbe } from "./probe-follow-up"
+import { collectProbeEvidence, makeProbeCleanup, stopApprovedProbe, suggestProbe } from "./probe-follow-up"
 import type { ProbeFollowUp } from "./apply-proposal"
 import { diagnosisCompletion } from "./investigation"
 import { replyCompletion } from "./reply"
@@ -412,7 +412,12 @@ export const runChatSessionTurn = (
 				})
 			})
 
-		let cleanupAttempted = false
+		const probeCleanup = makeProbeCleanup(input.probe, (probe) =>
+			Effect.gen(function* () {
+				const executor = yield* McpToolExecutor
+				return yield* withPgConnectionScope(stopApprovedProbe({ tenant, executor }, probe))
+			}),
+		)
 		const turnBody = (orgKey: Option.Option<Redacted.Redacted>) =>
 			Effect.gen(function* () {
 				const dbConnection = yield* MapleDbConnection
@@ -950,9 +955,11 @@ export const runChatSessionTurn = (
 
 				// A probe posts an assessment to the conversation without replacing the filed diagnosis.
 				if (input.probe && investigationId !== undefined && origin.kind === "app") {
-					const evidence = yield* collectProbeEvidence(probeContext, input.probe, () => {
-						cleanupAttempted = true
-					})
+					const evidence = yield* collectProbeEvidence(
+						probeContext,
+						input.probe,
+						probeCleanup.onCleanup,
+					)
 					if (!holdsTurn()) return
 					observability.compactions = (yield* run({
 						history: spoken,
@@ -1072,15 +1079,7 @@ export const runChatSessionTurn = (
 				),
 			)
 		}).pipe(
-			// Publication predates model admission. Even a refused or interrupted
-			// preflight must release the exact revision the user approved.
-			Effect.ensuring(
-				Effect.gen(function* () {
-					if (!input.probe || cleanupAttempted) return
-					const executor = yield* McpToolExecutor
-					yield* withPgConnectionScope(stopApprovedProbe({ tenant, executor }, input.probe))
-				}),
-			),
+			Effect.ensuring(probeCleanup.fallback),
 			Effect.tapCause((cause) => {
 				observability.outcome = "error"
 				observability.failureReason ??= "UnhandledTurnFailure"

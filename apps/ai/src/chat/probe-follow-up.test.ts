@@ -1,10 +1,11 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Clock, Effect, Exit, Fiber, Schema } from "effect"
+import { Clock, Effect, Exit, Fiber, Logger, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/primitives"
+import { McpToolNotFoundError } from "@maple/domain/mcp-tool-contract"
 import type { ChatEventInput } from "@maple/domain/chat-session"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
-import { collectProbeEvidence, stopApprovedProbe, suggestProbe } from "./probe-follow-up"
+import { collectProbeEvidence, makeProbeCleanup, stopApprovedProbe, suggestProbe } from "./probe-follow-up"
 
 const scope = { service: "api", environment: "prod" }
 const selection = { target: "payments.charge", parameter: "provider" }
@@ -120,6 +121,7 @@ describe("investigation probe follow-up", () => {
 				const result = yield* collectProbeEvidence(ctx, activation)
 				assert.deepStrictEqual(result, {
 					status: "verification_failed",
+					failure_reason: "invalid_response",
 					trace_id: null,
 					span_id: null,
 					early_stop_confirmed: false,
@@ -142,6 +144,109 @@ describe("investigation probe follow-up", () => {
 			assert.isFalse(yield* stopApprovedProbe(ctx, activation))
 			assert.deepStrictEqual(calls, ["stop_probe"])
 		}),
+	)
+	it.effect("warns on a timed out teardown after failed preflight and preserves the original failure", () =>
+		Effect.gen(function* () {
+			const warnings: string[] = []
+			const logs = Logger.layer([
+				Logger.make(({ message, logLevel }) => {
+					if (logLevel === "Warn") warnings.push(String(message))
+				}),
+			])
+			const calls: string[] = []
+			const ctx = harness((_tenant, name, input) => {
+				calls.push(name)
+				assert.deepStrictEqual(input, { ...scope, revision: 3 })
+				return Effect.never
+			})
+			const cleanup = makeProbeCleanup(activation, (probe) => stopApprovedProbe(ctx, probe))
+			const turn = yield* Effect.currentSpan
+			const fiber = yield* Effect.fail("preflight failed").pipe(
+				Effect.ensuring(cleanup.fallback),
+				Effect.flip,
+				Effect.provide(logs),
+				Effect.forkChild,
+			)
+			yield* TestClock.adjust("5 seconds")
+			assert.equal(yield* Fiber.join(fiber), "preflight failed")
+			assert.deepStrictEqual(calls, ["stop_probe"])
+			assert.deepStrictEqual(warnings, ["Could not confirm early stop of approved probe"])
+			assert.equal(turn.attributes.get("maple.probe.revision"), 3)
+			assert.equal(turn.attributes.get("maple.probe.stop.failure_reason"), "timeout")
+		}).pipe(Effect.withSpan("chat.turn")),
+	)
+	it.effect("records a rejected stop once even when both cleanup finalizers run", () =>
+		Effect.gen(function* () {
+			const calls: string[] = []
+			const ctx = harness((_tenant, name) => {
+				calls.push(name)
+				return name === "verify_probe"
+					? Effect.succeed({ content: [], structuredContent: verification("delivered") })
+					: Effect.succeed({ content: [], isError: true, failureCategory: "permission" })
+			})
+			const cleanup = makeProbeCleanup(activation, (probe) => stopApprovedProbe(ctx, probe))
+			const turn = yield* Effect.currentSpan
+			const result = yield* collectProbeEvidence(ctx, activation, cleanup.onCleanup).pipe(
+				Effect.ensuring(cleanup.fallback),
+			)
+			assert.isFalse(result.early_stop_confirmed)
+			assert.deepStrictEqual(calls, ["verify_probe", "stop_probe"])
+			assert.equal(turn.attributes.get("maple.probe.stop.failure_reason"), "access_denied")
+		}).pipe(Effect.withSpan("chat.turn")),
+	)
+	it.effect("records verification errors without exposing raw tool text or defects", () =>
+		Effect.gen(function* () {
+			const turn = yield* Effect.currentSpan
+			for (const [reason, failure] of [
+				[
+					"query_failed",
+					Effect.succeed({
+						content: [{ type: "text" as const, text: "private query" }],
+						isError: true,
+						failureCategory: "query",
+					}),
+				],
+				["executor_defect", Effect.die(new Error("private defect"))],
+				[
+					"tool_not_found",
+					Effect.fail(
+						new McpToolNotFoundError({ toolName: "verify_probe", message: "private detail" }),
+					),
+				],
+			] as const) {
+				const ctx = harness((_tenant, name) =>
+					name === "verify_probe"
+						? failure
+						: Effect.succeed({
+								content: [],
+								structuredContent: { ...scope, snapshot: { revision: 4, target: null } },
+							}),
+				)
+				const result = yield* collectProbeEvidence(ctx, activation)
+				assert.deepStrictEqual(result, {
+					status: "verification_failed",
+					failure_reason: reason,
+					trace_id: null,
+					span_id: null,
+					early_stop_confirmed: true,
+				})
+				assert.include(ctx.events[1], { type: "tool-result", output: result, isError: true })
+				assert.equal(turn.attributes.get("maple.probe.verify.failure_reason"), reason)
+			}
+		}).pipe(Effect.withSpan("chat.turn")),
+	)
+	it.effect("distinguishes a verification timeout from expiry without evidence", () =>
+		Effect.gen(function* () {
+			const ctx = harness(() => Effect.never)
+			const turn = yield* Effect.currentSpan
+			const fiber = yield* collectProbeEvidence(ctx, activation).pipe(Effect.forkChild)
+			yield* TestClock.adjust("75 seconds")
+			const result = yield* Fiber.join(fiber)
+			assert.equal(result.status, "verification_failed")
+			assert.equal(result.failure_reason, "timeout")
+			assert.equal(turn.attributes.get("maple.probe.verify.failure_reason"), "timeout")
+			assert.isFalse(turn.attributes.has("maple.probe.stop.failure_reason"))
+		}).pipe(Effect.withSpan("chat.turn")),
 	)
 	it.effect("accepts a delayed export after an operator stop", () =>
 		Effect.gen(function* () {
