@@ -34,7 +34,7 @@ export class LruCache<V> {
 	private tail: number | null = null
 
 	constructor(capacity: number) {
-		this.capacity = capacity
+		this.capacity = Math.floor(capacity)
 	}
 
 	/**
@@ -74,6 +74,8 @@ export class LruCache<V> {
 
 	/** Insert or update. Returns the evicted [key, value] if cache was at capacity. */
 	put(key: number, value: V): [number, V] | undefined {
+		// A disabled cache has no tail to evict and must never allocate its first slot.
+		if (!(this.capacity > 0)) return undefined
 		const existingSlot = this.map.get(key)
 		if (existingSlot !== undefined) {
 			this.entryAt(existingSlot).value = value

@@ -11,6 +11,7 @@ import {
 	itemRect,
 	type Layout,
 	moveItem,
+	normalizeLayout,
 	nudgeItem,
 	resizeItem,
 	sameLayout,
@@ -74,8 +75,10 @@ const holds = (grid: CanvasGrid, widgetId: string) =>
 	Arr.some(grid.widgets, (widget) => widget.id === widgetId)
 
 /** What the grid draws now: a live gesture's preview, a just-dropped layout, or the stored one. */
-export const shownLayoutOf = (state: GridState, grid: CanvasGrid): Layout =>
-	state.gesture !== null && state.gesture.isStarted && holds(grid, state.gesture.widgetId)
+export const shownLayoutOf = (state: GridState, grid: CanvasGrid): Layout => {
+	// Previews and pending writes use canonical coordinates, even after the canvas narrows.
+	if (!grid.tier.canonical) return grid.layout
+	return state.gesture !== null && state.gesture.isStarted && holds(grid, state.gesture.widgetId)
 		? state.gesture.preview
 		: state.keyboardMove !== null && holds(grid, state.keyboardMove.widgetId)
 			? state.keyboardMove.preview
@@ -84,6 +87,7 @@ export const shownLayoutOf = (state: GridState, grid: CanvasGrid): Layout =>
 				  state.layoutWrite.key === grid.key
 				? state.layoutWrite.layout
 				: grid.layout
+}
 
 const send = (
 	state: GridState,
@@ -108,12 +112,17 @@ const commitLayout = (
 	frame: GridFrame,
 	widgetId: string,
 	origin: Layout,
-	final: Layout,
+	preview: Layout,
 ): GridStep => {
 	const grid = gridOfWidget(frame, widgetId)
-	if (grid === null || sameLayout(final, origin)) return stay(state)
+	if (grid === null || sameLayout(preview, origin)) return stay(state)
 	// Tiles a write in flight moved are written again: dropping one back must undo that write too.
-	const pending = state.layoutWrite?._tag === "Saving" ? state.layoutWrite.changes : []
+	const prior = state.layoutWrite?.key === grid.key ? state.layoutWrite : null
+	const pending = prior?._tag === "Saving" ? prior.changes : []
+	// A board update can land during a move. Keep its untouched tiles, including additions and removals.
+	const final = sameLayout(origin, grid.layout)
+		? preview
+		: rebaseDrop(grid, origin, preview, prior?._tag === "Saved" ? prior.changes : pending)
 	const movedIds = new Set(Arr.map(changedItems(grid.stored, final), ({ i }) => i))
 	const changes = Arr.map(
 		Arr.filter(final, ({ i }) => movedIds.has(i) || Arr.some(pending, (change) => change.i === i)),
@@ -126,6 +135,18 @@ const commitLayout = (
 		nextLayoutGeneration: Num.increment(generation),
 		layoutWrite: { _tag: "Saved", generation, key: grid.key, layout: final, changes },
 	})
+}
+
+const rebaseDrop = (
+	grid: CanvasGrid,
+	origin: Layout,
+	preview: Layout,
+	prior: ReadonlyArray<LayoutChange>,
+): Layout => {
+	const byId = new Map(Arr.map(prior, (item) => [item.i, item] as const))
+	for (const item of changedItems(origin, preview)) byId.set(item.i, item)
+	const merged = Arr.map(grid.layout, (item) => ({ ...item, ...byId.get(item.i) }))
+	return normalizeLayout(merged, grid.geometry.cols, "vertical")
 }
 
 /** A drop's write settled: a failure draws the stored layout again. `null`: a later drop superseded it. */
@@ -310,7 +331,7 @@ type GripKey = Readonly<{ widgetId: string; label: string; key: string; isShift:
 
 const pickUp = (state: GridState, frame: GridFrame, key: GripKey): GridState => {
 	const grid = gridOfWidget(frame, key.widgetId)
-	if (grid === null || state.gesture !== null || !frame.isEditing || !grid.tier.canonical) return state
+	if (grid === null || state.gesture?.isStarted || !frame.isEditing || !grid.tier.canonical) return state
 	const origin = shownLayoutOf(state, grid)
 	const label = key.label === "" ? "Widget" : key.label
 	return Option.match(
@@ -319,6 +340,7 @@ const pickUp = (state: GridState, frame: GridFrame, key: GripKey): GridState => 
 			onNone: () => state,
 			onSome: (item) => ({
 				...state,
+				gesture: null,
 				keyboardMove: {
 					widgetId: key.widgetId,
 					label,

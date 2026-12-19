@@ -49,7 +49,9 @@ export function toBreakdownRows(
 	valueField: string,
 ): BreakdownRow[] {
 	const first = source[0]
-	const isTimeseriesData = first != null && "bucket" in first && !("name" in first)
+	// A numeric "name" in a bucket row is itself a series.
+	const isTimeseriesData =
+		first != null && "bucket" in first && (!("name" in first) || typeof first.name === "number")
 	if (isTimeseriesData) {
 		const totals = new Map<string, number>()
 		for (const row of source) {

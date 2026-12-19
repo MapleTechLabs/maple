@@ -206,10 +206,11 @@ export function clampPosition(item: GridItem, x: number, y: number, cols: number
 
 /** Clamp a requested size into the grid and the item's own min/max. */
 export function clampSize(item: GridItem, w: number, h: number, cols: number): { w: number; h: number } {
-	const inGridW = clamp(w, 1, Math.max(1, cols - item.x))
+	const available = Math.max(1, cols - item.x)
 	const inGridH = Math.max(1, h)
 	return {
-		w: clamp(inGridW, item.minW ?? 1, item.maxW ?? Infinity),
+		// A stored tile can already be narrower than its minimum. Resizing keeps its left edge fixed.
+		w: clamp(clamp(w, item.minW ?? 1, item.maxW ?? Infinity), 1, available),
 		h: clamp(inGridH, item.minH ?? 1, item.maxH ?? Infinity),
 	}
 }

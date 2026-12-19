@@ -192,3 +192,29 @@ describe("calendar arithmetic in an IANA zone", () => {
 		},
 	)
 })
+
+describe("query window boundaries", () => {
+	it.each(["7d", "1w"])("keeps %s within the list limit on the long autumn day", (preset) => {
+		const now = Date.parse("2026-10-25T22:30:00Z")
+		const range = resolveRelativeRange(preset, now, "Europe/Berlin")
+		expect(range).toEqual({ startMs: Date.parse("2026-10-18T22:30:00Z"), endMs: now })
+	})
+	it("keeps a positive anchored window before the first snap boundary", () => {
+		const range = { startTime: "2026-12-01 00:00:00", endTime: "2026-12-01 00:00:01" }
+		expect(snapRangeForCache(range, { anchoredStart: true })).toEqual(range)
+	})
+	it("preserves fractional durations when flooring a rolling window", () => {
+		expect(
+			snapRangeForCache({
+				startTime: "2026-02-01 10:00:00.000",
+				endTime: "2026-02-01 10:01:00.500",
+			}),
+		).toEqual({ startTime: "2026-02-01 09:59:59.500", endTime: "2026-02-01 10:01:00" })
+	})
+	it("budgets the extra aligned endpoint without coarsening unaligned ranges", () => {
+		const options = { maxDataPoints: 1000 }
+		const bucket = computeBucketSecondsForWidth(0, 60_000_000, options)
+		expect(bucketTimeline(0, 60_000_000, bucket).length).toBeLessThanOrEqual(1000)
+		expect(computeBucketSecondsForWidth(1, 60_000_001, options)).toBe(60)
+	})
+})

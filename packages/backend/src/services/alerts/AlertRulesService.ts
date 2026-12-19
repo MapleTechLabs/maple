@@ -44,7 +44,8 @@ import {
 } from "./AlertRuleModel"
 import { tierConditionChanged } from "./alert-thresholds"
 import { lockOrgAlertRules, makePersistenceError } from "./alert-persistence"
-import { ruleStartsFresh } from "./alert-service-shared"
+import { retireAlertGroups } from "./alert-stale-groups"
+import { computeStaleGroupKeys, ruleStartsFresh } from "./alert-service-shared"
 import {
 	DELETED_RULE_RESOLVE_INSERT_CHUNK,
 	deletedRuleResolveRows,
@@ -408,15 +409,18 @@ export const makeAlertRulePersistence = (options: {
 					})
 					// Judged against the row read under the lock, so the retry of an edit that
 					// failed here judges it again instead of finding nothing changed.
-					const startsFresh =
+					const staleKeys =
 						previousRow === undefined
-							? false
+							? []
 							: yield* normalizeRuleRow(previousRow).pipe(
-									Effect.map((stored) => ruleStartsFresh(stored, normalized)),
-									// A stored rule that no longer decodes was judged some other way.
+									Effect.map((stored) =>
+										ruleStartsFresh(stored, normalized)
+											? ("all" as const)
+											: Arr.fromIterable(computeStaleGroupKeys(stored, normalized)),
+									),
 									Effect.catchTag(
 										"@maple/http/errors/AlertRuleStoredConfigInvalidError",
-										() => Effect.succeed(true),
+										() => Effect.succeed("all" as const),
 									),
 								)
 
@@ -449,7 +453,7 @@ export const makeAlertRulePersistence = (options: {
 										// Ticks judged against the old condition must not count toward the new one.
 										// Read under the lock, so a concurrent edit cannot restore it unnoticed.
 										Effect.tap(() =>
-											conditionChanged
+											conditionChanged && staleKeys !== "all"
 												? db.run(
 														PG.update(AlertRuleStates)
 															.set({
@@ -465,21 +469,21 @@ export const makeAlertRulePersistence = (options: {
 													)
 												: Effect.void,
 										),
-										// A fresh start forgets the rule's groups in the write that causes it:
-										// after the commit, a failed delete would leave them for good.
-										Effect.tap(() =>
-											startsFresh
-												? db.run(
-														PG.deleteFrom(AlertRuleStates).where(($) => [
-															$.orgId.eq(orgId),
-															$.ruleId.eq(existingId),
-														]),
-													)
-												: Effect.void,
-										),
 									),
 							)
-					return { rows, startsFresh }
+					const retired = yield* retireAlertGroups(db, orgId, ruleId, staleKeys, timestamp)
+					if (staleKeys === "all") {
+						yield* db.run(
+							PG.update(AlertIncidents)
+								.set({ quietSince: null })
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.ruleId.eq(ruleId),
+									$.quietSince.isNotNull(),
+								]),
+						)
+					}
+					return { rows, retired }
 				}),
 			),
 		)
@@ -487,7 +491,7 @@ export const makeAlertRulePersistence = (options: {
 			normalized,
 			ruleId,
 			timestamp,
-			startsFresh: written.startsFresh,
+			retired: written.retired,
 			txid: readTxid(written.rows),
 		}
 	})
@@ -498,7 +502,12 @@ export const makeAlertRulePersistence = (options: {
 		existingId: AlertRuleId,
 		request: AlertRuleUpsertRequest,
 	) {
-		const { ruleId, txid, startsFresh } = yield* writeRuleRow(orgId, userId, existingId, request)
+		const { ruleId, txid, retired, timestamp, normalized } = yield* writeRuleRow(
+			orgId,
+			userId,
+			existingId,
+			request,
+		)
 		const row = yield* findRuleRow(orgId, ruleId)
 		if (row === undefined) {
 			return yield* new AlertPersistenceError({
@@ -509,7 +518,9 @@ export const makeAlertRulePersistence = (options: {
 		const document = yield* rowToRuleDocument(row, stateByRule.get(ruleId))
 		return {
 			document: txid === undefined ? document : new AlertRuleDocument({ ...document, txid }),
-			startsFresh,
+			retired,
+			timestamp,
+			normalized: { ...normalized, id: ruleId },
 		}
 	})
 

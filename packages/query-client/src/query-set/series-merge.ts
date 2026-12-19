@@ -92,7 +92,8 @@ export function toSeriesDescriptor(
 	}
 
 	return {
-		stableGroupKey: normalizedGroupName,
+		// Trimming is for display only. Distinct warehouse groups can share a label.
+		stableGroupKey: rawGroupName,
 		seriesLabel: singleQuery ? normalizedGroupName : `${displayName}: ${normalizedGroupName}`,
 	}
 }
@@ -101,6 +102,19 @@ export interface MergedSeries {
 	rowsByBucket: Map<string, Record<string, string | number>>
 	seriesNameByStableKey: Map<string, string>
 	seriesNames: string[]
+}
+
+// Series and metadata share the same row. Current, previous and derived columns
+// must claim distinct keys, even when a group already looks like a generated name.
+const claimSeriesName = (used: Set<string>, base: string): string => {
+	let name = base
+	let suffix = 2
+	while (name === "bucket" || name === "partial" || used.has(name)) {
+		name = `${base} (${suffix})`
+		suffix = Num.increment(suffix)
+	}
+	used.add(name)
+	return name
 }
 
 /**
@@ -125,22 +139,6 @@ export function mergeQueryRunResults(
 	const seriesNameByStableKey = new Map<string, string>()
 	const seriesNames: string[] = []
 	const suffix = options?.seriesSuffix ?? ""
-
-	const uniqueName = (base: string): string => {
-		if (!usedSeriesNames.has(base)) {
-			usedSeriesNames.add(base)
-			return base
-		}
-
-		let suffix = 2
-		while (usedSeriesNames.has(`${base} (${suffix})`)) {
-			suffix = Num.increment(suffix)
-		}
-
-		const next = `${base} (${suffix})`
-		usedSeriesNames.add(next)
-		return next
-	}
 
 	// A single plotted query labels its series by group name alone; two or more
 	// prefix the query's display name, or "500" from one query and "500" from
@@ -176,7 +174,7 @@ export function mergeQueryRunResults(
 					let seriesName = seriesNameByStableKey.get(stableKey)
 
 					if (!seriesName) {
-						seriesName = uniqueName(`${descriptor.seriesLabel}${suffix}`)
+						seriesName = claimSeriesName(usedSeriesNames, `${descriptor.seriesLabel}${suffix}`)
 						seriesNameByStableKey.set(stableKey, seriesName)
 						seriesNames.push(seriesName)
 					}
@@ -272,13 +270,17 @@ export function appendPercentChangeSeries(
 	currentSeriesByStableKey: Map<string, string>,
 	previousSeriesByStableKey: Map<string, string>,
 ): void {
+	const usedSeriesNames = new Set([
+		...currentSeriesByStableKey.values(),
+		...previousSeriesByStableKey.values(),
+	])
 	for (const [stableKey, currentSeriesName] of currentSeriesByStableKey.entries()) {
 		const previousSeriesName = previousSeriesByStableKey.get(stableKey)
 		if (!previousSeriesName) {
 			continue
 		}
 
-		const deltaSeriesName = `${currentSeriesName} (%Δ)`
+		const deltaSeriesName = claimSeriesName(usedSeriesNames, `${currentSeriesName} (%Δ)`)
 		for (const row of rows) {
 			const current = row[currentSeriesName]
 			const previous = row[previousSeriesName]

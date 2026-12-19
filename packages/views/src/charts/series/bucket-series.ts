@@ -92,6 +92,14 @@ export function bucketTimeseries<Row extends Record<string, unknown>>(
 	const tailKeys = new Set(ranked.slice(Num.decrement(max)))
 
 	const topSet = new Set(topKeys)
+	// A real group named "Other" can be among the leaders. Keep its label
+	// and give the aggregate its own column in every bucket.
+	let otherKey = OTHER_LABEL
+	let suffix = 2
+	while (topSet.has(otherKey) || otherKey === bucketField) {
+		otherKey = `${OTHER_LABEL} (${suffix})`
+		suffix = Num.increment(suffix)
+	}
 	const newRows = Arr.map(rows, (row) => {
 		const next: Record<string, unknown> = {}
 		next[bucketField] = row[bucketField]
@@ -105,9 +113,9 @@ export function bucketTimeseries<Row extends Record<string, unknown>>(
 				other = Num.sum(other, num)
 			}
 		}
-		next[OTHER_LABEL] = other
+		next[otherKey] = other
 		return next as Row
 	})
 
-	return { rows: newRows, keys: [...topKeys, OTHER_LABEL] }
+	return { rows: newRows, keys: [...topKeys, otherKey] }
 }

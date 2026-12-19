@@ -64,6 +64,12 @@ describe("normalizeLayout", () => {
 })
 
 describe("editing", () => {
+	it("respects the right edge when a stored tile is narrower than its minimum", () => {
+		const tile = { i: "stat", x: 11, y: 0, w: 1, h: 2, minW: 2 }
+		expect(clampSize(tile, 2, 2, cols)).toEqual({ w: 1, h: 2 })
+		expect(clampSize({ ...tile, x: 10 }, 1, 2, cols)).toEqual({ w: 2, h: 2 })
+	})
+
 	it("keeps the board overlap-free, in bounds and packed through any edit sequence", () => {
 		Gen.assert(
 			Gen.all([cleanLayoutArb(cols), Gen.array(opArb(cols), { maxLength: 25 })]),

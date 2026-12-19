@@ -12,7 +12,7 @@ import {
 	AlertIncidentResolvedError,
 	type AlertIncidentDocument,
 	type AlertIncidentId,
-	type AlertPersistenceError,
+	AlertPersistenceError,
 	type OrgId,
 	type UserId,
 } from "@maple/domain/http"
@@ -25,7 +25,7 @@ import {
 	type AlertIncidentRow,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { DateTime, Context, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Context, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -157,8 +157,8 @@ export class AlertIncidentAckService extends Context.Service<
 			})
 
 		/**
-		 * One guarded UPDATE per change, so two people clicking at once write one event: the loser
-		 * matches no row and reads back the state the winner left.
+		 * Serialize decisions on the incident. Even a no-op returns the snapshot on which
+		 * it was decided, before another caller can reverse the acknowledgement.
 		 */
 		const setAcknowledged = (acknowledged: boolean) =>
 			Effect.fn(
@@ -172,17 +172,52 @@ export class AlertIncidentAckService extends Context.Service<
 					"maple.alert.ack_source": actor.source,
 				})
 				const runtime = yield* AlertRuntime
-				const now = yield* runtime.now
-				const eventId = decodeEventId(runtime.makeUuid())
-				const updated = yield* dbExecute((db) =>
+				const { row, changed } = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
-							const changed = yield* db.run(
+							const [current] = yield* db.run(
+								PG.from(AlertIncidents)
+									.select()
+									.where(($) => [$.orgId.eq(orgId), $.id.eq(incidentId)])
+									.forUpdate(),
+							)
+							if (current === undefined) {
+								return yield* new AlertIncidentNotFoundError({
+									message: `No such alert incident: '${incidentId}'`,
+									incidentId,
+								})
+							}
+							if (current.status !== "open") {
+								return yield* new AlertIncidentResolvedError({
+									message: `This alert incident is resolved; only an open incident can be ${acknowledged ? "acknowledged" : "unacknowledged"}.`,
+									incidentId,
+								})
+							}
+							if ((current.acknowledgedAt !== null) === acknowledged) {
+								return { row: current, changed: false }
+							}
+
+							// listEvents orders by milliseconds then UUID. Give successive changes
+							// distinct times even on a clock tie or a backwards step.
+							const [last] = yield* db.run(
+								PG.from(AlertIncidentEvents)
+									.select("createdAt")
+									.where(($) => [$.orgId.eq(orgId), $.incidentId.eq(incidentId)])
+									.orderBy(["createdAt", "desc"])
+									.limit(1),
+							)
+							const clock = yield* runtime.now
+							const now =
+								last === undefined
+									? clock
+									: Num.ReducerMax.combine(clock, Num.increment(last.createdAt))
+							const [updated] = yield* db.run(
 								PG.update(AlertIncidents)
 									.set(
 										acknowledged
 											? {
 													acknowledgedAt: now,
+													firstAcknowledgedAt: current.firstAcknowledgedAt ?? now,
 													acknowledgedByUserId: actor.userId,
 													acknowledgedByName: actor.name,
 													acknowledgedVia: actor.source,
@@ -196,105 +231,66 @@ export class AlertIncidentAckService extends Context.Service<
 													updatedAt: now,
 												},
 									)
-									.where(($) => [
-										$.orgId.eq(orgId),
-										$.id.eq(incidentId),
-										$.status.eq("open"),
-										acknowledged
-											? $.acknowledgedAt.isNull()
-											: $.acknowledgedAt.isNotNull(),
-									])
+									.where(($) => [$.orgId.eq(orgId), $.id.eq(incidentId)])
 									.returning(),
 							)
-							// The first acknowledgement is kept for good: time to acknowledge reads it.
-							const stamped =
-								acknowledged && changed.length > 0
-									? yield* db.run(
-											PG.update(AlertIncidents)
-												.set({ firstAcknowledgedAt: now })
-												.where(($) => [
-													$.orgId.eq(orgId),
-													$.id.eq(incidentId),
-													$.firstAcknowledgedAt.isNull(),
-												])
-												.returning(),
-										)
-									: []
-							const rows = stamped.length > 0 ? stamped : changed
-							const changedRow = Arr.head(rows)
-							if (acknowledged && Option.isSome(changedRow)) {
-								const queued = yield* queuePagerDutyAcknowledge(
-									db,
-									changedRow.value,
-									now,
-									() => runtime.makeUuid(),
+							if (updated === undefined) {
+								return yield* new AlertPersistenceError({
+									message: "Locked alert incident could not be updated",
+								})
+							}
+							if (acknowledged) {
+								const queued = yield* queuePagerDutyAcknowledge(db, updated, now, () =>
+									runtime.makeUuid(),
 								)
 								yield* Effect.annotateCurrentSpan("maple.alert.pagerduty_acks_queued", queued)
 							}
-							if (rows.length > 0) {
-								yield* db.run(
-									PG.insertInto(AlertIncidentEvents).values({
-										id: eventId,
-										orgId,
-										incidentId,
-										type: acknowledged ? "acknowledged" : "unacknowledged",
-										actorUserId: actor.userId,
-										actorName: actor.name,
-										source: actor.source,
-										createdAt: now,
-									}),
-								)
-							}
-							if (
-								acknowledged &&
-								Option.isSome(changedRow) &&
-								changedRow.value.flowRunId !== null
-							) {
+							yield* db.run(
+								PG.insertInto(AlertIncidentEvents).values({
+									id: decodeEventId(runtime.makeUuid()),
+									orgId,
+									incidentId,
+									type: acknowledged ? "acknowledged" : "unacknowledged",
+									actorUserId: actor.userId,
+									actorName: actor.name,
+									source: actor.source,
+									createdAt: now,
+								}),
+							)
+							if (acknowledged && updated.flowRunId !== null) {
 								yield* completeFlowDeferred(db, {
 									orgId,
-									runId: changedRow.value.flowRunId,
+									runId: updated.flowRunId,
 									deferred: IncidentAcknowledgedDeferred,
 									exit: Exit.succeed({ acknowledgedAtMs: now }),
 									nowMs: now,
 								})
 							}
-							return rows
+							return { row: updated, changed: true }
 						}),
 					),
 				)
-				const row = Arr.head(updated)
-				if (Option.isSome(row)) {
-					if (acknowledged && row.value.flowRunId !== null) {
-						const alertingCluster = yield* Effect.serviceOption(AlertingClusterWake)
-						if (Option.isSome(alertingCluster)) {
-							yield* alertingCluster.value
-								.trigger({
-									_tag: "AlertFlowRun",
-									orgId,
-									runId: row.value.flowRunId,
-									immediate: true,
-								})
-								.pipe(
-									Effect.ignore({
-										log: "Warn",
-										message:
-											"Failed to wake AlertFlowRunEntity after incident acknowledgement",
-									}),
-								)
-						}
+				if (changed && acknowledged && row.flowRunId !== null) {
+					const alertingCluster = yield* Effect.serviceOption(AlertingClusterWake)
+					if (Option.isSome(alertingCluster)) {
+						yield* alertingCluster.value
+							.trigger({
+								_tag: "AlertFlowRun",
+								orgId,
+								runId: row.flowRunId,
+								immediate: true,
+							})
+							.pipe(
+								Effect.ignore({
+									log: "Warn",
+									message:
+										"Failed to wake AlertFlowRunEntity after incident acknowledgement",
+								}),
+							)
 					}
-					yield* Effect.annotateCurrentSpan("maple.alert.ack_changed", true)
-					return { incident: rowToIncidentDocument(row.value), changed: true }
 				}
-				const current = yield* findIncident(orgId, incidentId)
-				if (current.status !== "open") {
-					return yield* new AlertIncidentResolvedError({
-						message: `This alert incident is resolved; only an open incident can be ${acknowledged ? "acknowledged" : "unacknowledged"}.`,
-						incidentId,
-					})
-				}
-				yield* Effect.annotateCurrentSpan("maple.alert.ack_changed", false)
-				return { incident: rowToIncidentDocument(current), changed: false }
+				yield* Effect.annotateCurrentSpan("maple.alert.ack_changed", changed)
+				return { incident: rowToIncidentDocument(row), changed }
 			})
 
 		const listEvents = Effect.fn("AlertIncidentAckService.listEvents")(function* (

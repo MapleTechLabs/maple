@@ -558,3 +558,53 @@ describe("a grouped rule that alerts on no data", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
 	})
 })
+
+it.effect("only retires incidents and state that predate the rule edit", () => {
+	const testDb = createTestDb(trackedDbs)
+	const state = { tracesAggregateRows: [failing("payments")] }
+	return Effect.gen(function* () {
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+		const alerts = yield* alertServices
+		const orgId = asOrgId("org_edit_fresh_tick")
+		const rule = yield* createGroupedRule(alerts, orgId, true)
+		yield* alerts.runSchedulerTick()
+		yield* tick(alerts)
+		assert.deepStrictEqual(yield* incidentsOf(alerts, orgId), [["payments", "open", 42]])
+
+		// PGlite has one connection. A deferred trigger puts the next tick's writes
+		// at the commit boundary, after the edit SQL and before any follow-up read.
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`
+			create function next_tick() returns trigger language plpgsql as $$
+			begin
+				insert into alert_rule_states (org_id, rule_id, group_key, consecutive_breaches, updated_at)
+				values (new.org_id, new.id, 'first-breach', 1, now());
+				insert into alert_incidents
+					(id, org_id, rule_id, incident_key, rule_name, group_key, signal_type, severity, status,
+					 comparator, threshold, first_triggered_at, last_triggered_at, last_observed_value,
+					 dedupe_key, created_at, updated_at)
+				values ('00000000-0000-4000-8000-000000000022', new.org_id, new.id, 'new-incident',
+					new.name, 'new-group', 'error_rate', 'critical', 'open', 'gt', 5,
+					now(), now(), 17, 'new-group', now(), now());
+				return new;
+			end $$`,
+			),
+		)
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`
+			create constraint trigger after_rule_edit after update on alert_rules
+			deferrable initially deferred for each row execute function next_tick()`,
+			),
+		)
+		yield* rule.edit({ environments: ["production"] })
+		assert.sameDeepMembers(yield* incidentsOf(alerts, orgId), [
+			["payments", "resolved", 42],
+			["new-group", "open", 17],
+		])
+		assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["first-breach"])
+	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+})

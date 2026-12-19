@@ -90,6 +90,21 @@ const layoutWrite = (s: Scene, generation: number) =>
 	UpdateBoardLayouts.make({ ...TARGET, generation, layouts: s.model.layoutWrite?.changes ?? [] })
 
 describe("a dropped layout's write", () => {
+	it("draws the narrow projection during a save and restores the pending drop on widening", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* editing()
+				drop(s).expectExact(layoutWrite(s, 0))
+				s.keepPending(UpdateBoardLayouts)
+				assert.strictEqual(shownX(s, BOARD, "error-rate"), 9)
+				s.send(ViewMessage.MeasuredGrid({ width: 400 })).expectExact(layoutWrite(s, 0))
+				assert.strictEqual(shownX(s, BOARD, "error-rate"), 0)
+				s.send(ViewMessage.MeasuredGrid({ width: 1200 })).expectExact(layoutWrite(s, 0))
+				assert.strictEqual(shownX(s, BOARD, "error-rate"), 9)
+				s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Synced")))
+			}),
+		))
+
 	it("a document update while the drop saves keeps drawing it, even the store's own echo", () =>
 		run(
 			Effect.gen(function* () {
@@ -117,6 +132,37 @@ const gripKey = (widgetId: string, label: string) => (key: string) =>
 	ViewMessage.PressedGripKey({ widgetId, label, key, isShift: false })
 
 describe("grid gestures", () => {
+	it("keeps an unrelated live change while dropping a keyboard move", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* editing(documentWith("Board", 6))
+				const key = gripKey("total-errors", "Total errors")
+				s.send(key(" ")).send(key("ArrowRight"))
+				const latest = documentWith("Board", 7)
+				board(s, latest)
+				s.send(key(" ")).expectExact(
+					UpdateBoardLayouts.make({
+						...TARGET,
+						generation: 0,
+						layouts: [{ i: "total-errors", x: 1, y: 0, w: 3, h: 2 }],
+					}),
+				)
+				assert.strictEqual(shownX(s, latest, "error-rate"), 7)
+				s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Synced")))
+			}),
+		))
+
+	it("lets Space replace a tap whose pointer release was missed", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* editing()
+				s.send(ViewMessage.PressedGrip({ widgetId: "total-errors", clientX: 100, clientY: 100 }))
+				s.send(gripKey("total-errors", "Total errors")(" "))
+				assert.strictEqual(s.model.gesture, null)
+				assert.strictEqual(s.model.keyboardMove?.widgetId, "total-errors")
+			}),
+		))
+
 	it("a tap whose release was missed does not hijack the next drag", () =>
 		run(
 			Effect.gen(function* () {

@@ -7,6 +7,8 @@ import golden from "./fixtures/golden.json" with { type: "json" }
 // Keep one edit sequence per original dashboard template plus generated cases
 // covering clamping, overlap, and displacement at each grid width. Expected
 // positions come from react-grid-layout 2.3.0, before the native engine replaced it.
+// One intentional difference: in generated:8:vertical:7 the old engine let w6's
+// minimum width cross the grid edge. Its post-resize snapshots now stop at column 8.
 //
 // A move is compared at its settled point: what the library converged to as
 // the pointer kept firing inside one cell (see `moveItem`).

@@ -9,7 +9,13 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
-import { AlertIncidentEvents, AlertIncidents, type AlertIncidentRow, AlertRuleStates } from "@maple/db/tables"
+import {
+	AlertIncidentEvents,
+	AlertIncidents,
+	type AlertIncidentRow,
+	AlertRules,
+	AlertRuleStates,
+} from "@maple/db/tables"
 import {
 	Number as Num,
 	Array as Arr,
@@ -28,7 +34,7 @@ import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { resolveForAlertIncident } from "@maple/backend/services/status-pages/auto-incidents"
-import { closeSignalEpisodes } from "./alert-flow-routing"
+import { retireAlertGroups } from "./alert-stale-groups"
 import { IncidentResolvedDeferred } from "./alert-flow-workflow"
 import { completeFlowDeferred } from "./pg-workflow-engine"
 import { makePersistenceError } from "./alert-persistence"
@@ -364,112 +370,50 @@ export const makeAlertIncidentResolution = (options: {
 	const resolveIncident = (orgId: OrgId, incidentId: AlertIncidentId, actor: AlertIncidentActor) =>
 		closeIncident(orgId, incidentId, { actor, note: manualResolveNote(actor.name) })
 
-	const resolveStaleIncidents = Effect.fn("AlertsService.resolveStaleIncidents")(function* (
+	const announceRetiredIncidents = Effect.fn("AlertsService.announceRetiredIncidents")(function* (
 		orgId: OrgId,
-		ruleId: AlertRuleId,
 		normalized: NormalizedRule,
-		opts: {
-			readonly staleGroupKeys?: HashSet.HashSet<string>
-			readonly resolveAll?: boolean
-			/** Absent on the rule-edit paths, which are one user action. */
-			readonly pushBudget?: IncidentPushBudget
-		},
+		retired: ReadonlyArray<AlertIncidentRow>,
+		timestamp: number,
+		pushBudget: IncidentPushBudget | null,
 	) {
-		yield* Effect.annotateCurrentSpan({ orgId, "maple.alert.rule_id": ruleId })
-		const openIncidents = yield* dbExecute((db) =>
-			db.run(
-				PG.from(AlertIncidents)
-					.select()
-					.where(($) => [
-						$.orgId.eq(orgId),
-						$.ruleId.eq(ruleId),
-						$.status.eq("open"),
-						$.flowId.isNull(),
-					]),
-			),
-		)
-
-		const toResolve = opts.resolveAll
-			? openIncidents
-			: Arr.filter(
-					openIncidents,
-					(i) =>
-						i.groupKey != null &&
-						(opts.staleGroupKeys ? HashSet.has(opts.staleGroupKeys, i.groupKey) : false),
-				)
-
-		// Routed groups have no incident of their own: end their episodes so flows resolve theirs.
-		const staleKeys = opts.resolveAll
-			? ("all" as const)
-			: opts.staleGroupKeys === undefined
-				? []
-				: Arr.fromIterable(opts.staleGroupKeys)
-		const closedAt = yield* now
-		yield* dbExecute((db) => closeSignalEpisodes(db, orgId, ruleId, staleKeys, closedAt))
-
-		if (toResolve.length === 0) return
-
-		const timestamp = yield* now
-		const syntheticEvaluation = makeSyntheticResolveEvaluation(
+		if (retired.length === 0) return
+		const evaluation = makeSyntheticResolveEvaluation(
 			normalized,
 			"Auto-resolved: rule configuration changed",
 		)
-		const staleGroupKeys = Arr.map(toResolve, (i) => i.groupKey ?? UNGROUPED_GROUP_KEY)
-
-		// Same guards as resolveOrphanedGroupIncidents: `status = 'open'` plus
-		// RETURNING skips an incident resolved since the select (no second
-		// all-clear), and a flap-suppressed incident gets no resolve notification.
-		const resolveOutcomes = yield* Effect.forEach(toResolve, (incident) =>
-			Effect.gen(function* () {
-				// A hold is a sub-state of open; a config-driven resolve ends it too.
-				const resolved = yield* dbExecute((db) =>
-					db.run(
-						PG.update(AlertIncidents)
-							.set({
-								status: "resolved",
-								resolvedAt: timestamp,
-								holdReason: null,
-								heldSince: null,
-								silencedAt: null,
-								...clearedAcknowledgement,
-								updatedAt: timestamp,
-							})
-							.where(($) => [$.id.eq(incident.id), $.status.eq("open")])
-							.returning("id"),
-					),
-				)
-				if (resolved.length === 0) return false
-				yield* announceResolved(
-					orgId,
-					normalized,
-					incident,
-					syntheticEvaluation,
-					timestamp,
-					opts.pushBudget ?? null,
-				)
-				return true
-			}),
+		// All rows have already committed. Try each notification even if an earlier one fails.
+		const outcomes = yield* Effect.forEach(retired, (incident) =>
+			Effect.result(announceResolved(orgId, normalized, incident, evaluation, timestamp, pushBudget)),
 		)
+		yield* Metric.update(AlertingMetrics.incidentsResolvedTotal, retired.length)
+		yield* Metric.update(AlertingMetrics.staleIncidentsResolvedTotal, retired.length)
+		const failure = Arr.findFirst(outcomes, Result.isFailure)
+		if (Option.isSome(failure)) return yield* failure.value.failure
+	})
 
-		if (opts.resolveAll) {
-			yield* dbExecute((db) =>
-				db.run(PG.deleteFrom(AlertRuleStates).where(($) => [$.orgId.eq(orgId), $.ruleId.eq(ruleId)])),
-			)
-		} else if (staleGroupKeys.length > 0) {
-			yield* dbExecute((db) =>
-				db.run(
-					PG.deleteFrom(AlertRuleStates).where(($) => [
-						$.orgId.eq(orgId),
-						$.ruleId.eq(ruleId),
-						$.groupKey.in_(...staleGroupKeys),
-					]),
-				),
-			)
-		}
-
-		const resolvedCount = Arr.countBy(resolveOutcomes, (ok) => ok)
-		yield* Metric.update(AlertingMetrics.incidentsResolvedTotal, resolvedCount)
-		yield* Metric.update(AlertingMetrics.staleIncidentsResolvedTotal, resolvedCount)
+	const resolveDisabledRule = Effect.fn("AlertsService.resolveDisabledRule")(function* (
+		orgId: OrgId,
+		normalized: NormalizedRule,
+		pushBudget: IncidentPushBudget,
+	) {
+		const timestamp = yield* now
+		const retired = yield* dbExecute((db) =>
+			db.transaction(
+				Effect.gen(function* () {
+					// A sweep can outlive the disabled rule it read. Recheck under the edit lock.
+					const [disabled] = yield* db.run(
+						PG.from(AlertRules)
+							.select("id")
+							.where(($) => [$.orgId.eq(orgId), $.id.eq(normalized.id), $.enabled.eq(false)])
+							.forUpdate(),
+					)
+					if (!disabled) return []
+					return yield* retireAlertGroups(db, orgId, disabled.id, "all", timestamp)
+				}),
+			),
+		)
+		yield* announceRetiredIncidents(orgId, normalized, retired, timestamp, pushBudget)
 	})
 
 	const resolveOrphanedGroupIncidents = Effect.fn("AlertsService.resolveOrphanedGroupIncidents")(function* (
@@ -772,7 +716,8 @@ export const makeAlertIncidentResolution = (options: {
 	return {
 		closeIncident,
 		resolveIncident,
-		resolveStaleIncidents,
+		resolveDisabledRule,
+		announceRetiredIncidents,
 		resolveOrphanedGroupIncidents,
 	} as const
 }

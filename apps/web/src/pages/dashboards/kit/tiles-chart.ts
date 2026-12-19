@@ -2,8 +2,7 @@
 import { AreaChart } from "@maple/views/kit/charts/AreaChart"
 import { BarChart } from "@maple/views/kit/charts/BarChart"
 import { hiddenChartKeys } from "@maple/views/charts/timeseries-legend"
-import { bucketBarSeries } from "@maple/views/charts/bar-chart"
-import { OTHER_LABEL } from "@maple/views/charts/series/bucket-series"
+import { bucketBarSeries, hoistedBarSeries } from "@maple/views/charts/bar-chart"
 import * as Chart from "@maple/views/charts/chart"
 import { type ChartRuntime, isChartRuntimeReady } from "@maple/views/charts/chart-runtime"
 import { FunnelChart } from "@maple/views/kit/charts/FunnelChart"
@@ -490,11 +489,7 @@ export const chartWidgetTile = <M>(
 					? undefined
 					: serviceLegend(chartId, data, theme, ctx.timeZone, ctx.nowMs)
 				: category === "bar"
-					? Arr.map(hoistedSeries(bucketBarSeries(primitiveRows(data)), theme), (item) =>
-							item.label === OTHER_LABEL
-								? { ...item, color: resolveColor(theme, "--muted-foreground") }
-								: item,
-						)
+					? hoistedBarSeries(primitiveRows(data), theme)
 					: hoistedSeries(data, theme)
 	const legendItems =
 		rawLegendItems !== undefined && category !== "line" && widget.display.stacked === true

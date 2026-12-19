@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 import type { QueryRunResult } from "../formula-results"
-import { appendPercentChangeSeries, mergeQueryRunResults, shiftResultPoints } from "./series-merge"
+import {
+	appendPercentChangeSeries,
+	combineRows,
+	mergeQueryRunResults,
+	shiftResultPoints,
+} from "./series-merge"
 import { Array as Arr } from "effect"
 
 function makeQueryResult(overrides: Partial<QueryRunResult> = {}): QueryRunResult {
@@ -17,6 +22,32 @@ function makeQueryResult(overrides: Partial<QueryRunResult> = {}): QueryRunResul
 }
 
 describe("mergeQueryRunResults", () => {
+	it("reserves the timestamp and partial marker even when suffixed labels are taken", () => {
+		const bucket = "2026-01-01T00:00:00.000Z"
+		const series = { "bucket (2)": 8, bucket: 1, partial: 2 }
+		const merged = mergeQueryRunResults([makeQueryResult({ data: [{ bucket, series }] })], new Map())
+
+		expect(combineRows([merged])).toEqual([
+			{ bucket, "bucket (2)": 8, "bucket (3)": 1, "partial (2)": 2 },
+		])
+	})
+
+	it("pairs groups by their original names when trimmed labels collide across periods", () => {
+		const usedSeriesNames = new Set<string>()
+		const merge = (series: Record<string, number>, seriesSuffix: string) =>
+			mergeQueryRunResults(
+				[makeQueryResult({ data: [{ bucket: "2026-01-01T00:00:00.000Z", series }] })],
+				new Map(),
+				{ usedSeriesNames, seriesSuffix },
+			)
+		const current = merge({ api: 3, "api ": 2 }, "")
+		const previous = merge({ "api ": 2, api: 1 }, " (prev)")
+		const rows = combineRows([current, previous])
+		appendPercentChangeSeries(rows, current.seriesNameByStableKey, previous.seriesNameByStableKey)
+
+		expect(rows[0]).toMatchObject({ api: 3, "api (2)": 2, "api (%Δ)": 200, "api (2) (%Δ)": 0 })
+	})
+
 	it("recognises the ungrouped key case-insensitively", () => {
 		const merged = mergeQueryRunResults(
 			[
@@ -40,6 +71,23 @@ describe("shiftResultPoints / shiftRunResults", () => {
 })
 
 describe("appendPercentChangeSeries", () => {
+	it("keeps a series named like another series' delta and calculates both changes", () => {
+		const rows = [{ bucket: "T", A: 2, "A (prev)": 1, "A (%Δ)": 7, "A (%Δ) (prev)": 7 }]
+		appendPercentChangeSeries(
+			rows,
+			new Map([
+				["a", "A"],
+				["b", "A (%Δ)"],
+			]),
+			new Map([
+				["a", "A (prev)"],
+				["b", "A (%Δ) (prev)"],
+			]),
+		)
+
+		expect(rows[0]).toMatchObject({ "A (%Δ)": 7, "A (%Δ) (2)": 100, "A (%Δ) (%Δ)": 0 })
+	})
+
 	it("prev=0 & cur=0 is 0% (genuinely unchanged); prev=0 & cur>0 leaves a gap, not a fake 0%", () => {
 		const rows: Array<Record<string, string | number>> = [
 			{

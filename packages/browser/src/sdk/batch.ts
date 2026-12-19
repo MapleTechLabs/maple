@@ -73,7 +73,14 @@ export class BatchQueue<T> {
 	private async flushAll(): Promise<void> {
 		const inflight = [...this.inflight].map((sent) => sent.catch(() => {}))
 		const batches = Math.ceil(this.queue.length / MAX_BATCH)
-		await Promise.all([...inflight, ...Array.from({ length: batches }, () => this.exportBatch())])
+		const pending = [...inflight, ...Array.from({ length: batches }, () => this.exportBatch())]
+		try {
+			await Promise.all(pending)
+		} catch (error) {
+			// A failed flush must still finish draining before shutdown closes the exporter.
+			await Promise.allSettled(pending)
+			throw error
+		}
 	}
 
 	private exportBatch(): Promise<void> {

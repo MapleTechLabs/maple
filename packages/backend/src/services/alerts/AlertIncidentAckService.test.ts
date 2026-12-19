@@ -1,6 +1,6 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { AlertIncidentId, AlertRuleId, OrgId, UserId } from "@maple/domain/http"
-import { Effect, Layer, Schema } from "effect"
+import { Array as Arr, Effect, Layer, Schema } from "effect"
 
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AlertIncidentAckService, type AlertIncidentActor } from "./AlertIncidentAckService"
@@ -58,4 +58,35 @@ describe("AlertIncidentAckService", () => {
 			assert.lengthOf(yield* acks.listEvents(ORG, OPEN), 0)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
+})
+
+it.effect("serializes duplicate acknowledgements and orders changes even on a fixed clock", () => {
+	const testDb = createTestDb(createdDbs)
+	return Effect.gen(function* () {
+		yield* seed(testDb)
+		const acks = yield* AlertIncidentAckService
+		const attempts = yield* Effect.all(
+			[acks.acknowledge(ORG, OPEN, dana), acks.acknowledge(ORG, OPEN, dana)],
+			{ concurrency: 2 },
+		)
+		assert.lengthOf(
+			Arr.filter(attempts, (a) => a.changed),
+			1,
+		)
+		for (const attempt of attempts) assert.isNotNull(attempt.incident.acknowledgedAt)
+		const original = attempts[0].incident.acknowledgedAt
+		const unack = yield* acks.unacknowledge(ORG, OPEN, dana)
+		assert.isNull(unack.incident.acknowledgedAt)
+		const duplicate = yield* acks.unacknowledge(ORG, OPEN, dana)
+		assert.isFalse(duplicate.changed)
+		assert.isNull(duplicate.incident.acknowledgedAt)
+		const again = yield* acks.acknowledge(ORG, OPEN, dana)
+		assert.strictEqual(again.incident.firstAcknowledgedAt, original)
+		const events = yield* acks.listEvents(ORG, OPEN)
+		assert.deepStrictEqual(
+			Arr.map(events, (e) => e.type),
+			["acknowledged", "unacknowledged", "acknowledged"],
+		)
+		assert.isTrue(Arr.every(events, (e, i) => i === 0 || e.createdAt > events[i - 1]!.createdAt))
+	}).pipe(Effect.provide(makeLayer(testDb)))
 })

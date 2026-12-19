@@ -48,7 +48,7 @@ export function resolveWindow(t: string | undefined, end: string | undefined): S
 	// A link carrying only `t` (copied from a trace, say) still narrows the read:
 	// the session started there, so pad around that instant alone.
 	const endHint = end === undefined ? Number.NaN : parseWarehouseDateTime(end)
-	const endMs = Number.isNaN(endHint) ? startHint : endHint
+	const endMs = endHint >= startHint ? endHint : startHint
 
 	return {
 		startTime: formatWarehouseDateTime(Num.subtract(startHint, WINDOW_PADDING_MS)),

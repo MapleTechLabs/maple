@@ -615,12 +615,14 @@ export function resolveRelativeRange(
 	// Day-or-wider windows are counted in whole calendar days, inclusive
 	// of today: "7d" is the last seven days *on the calendar* — midnight six
 	// days ago through now — not a rolling 168-hour window that starts mid-
-	// afternoon. Counting today as one of the N keeps the span at or under the
-	// nominal duration, so the range-width ceilings (`isTimeRangeWithin`, the
-	// exact 365-day limit the service and alert endpoints enforce) still pass.
+	// afternoon. When clocks go back, midnight can be more than N × 24 hours
+	// away. Trim only that excess so the absolute range still fits the limit
+	// the shorthand passed (in particular, seven days for list queries).
 	if (unit === "d" || unit === "w") {
 		const days = unit === "w" ? Num.multiply(amount, 7) : amount
-		return { startMs: startOfDayDaysBack(nowMs, Num.decrement(days), timeZone), endMs: nowMs }
+		const midnight = startOfDayDaysBack(nowMs, Num.decrement(days), timeZone)
+		const earliest = Num.subtract(nowMs, Num.multiply(days, 86_400_000))
+		return { startMs: Num.ReducerMax.combine(midnight, earliest), endMs: nowMs }
 	}
 
 	const unitMs = MS[unit]
@@ -723,10 +725,16 @@ export function snapRangeForCache(
 	const gridMs = Num.multiply(cacheSnapSecondsForRange(Num.subtract(endMs, startMs)), 1000)
 	const snappedEndMs = Num.multiply(Math.floor(Num.divideUnsafe(endMs, gridMs)), gridMs)
 
+	// In the first grid interval after midnight the floor can erase the whole day.
+	if (options?.anchoredStart && snappedEndMs <= startMs) return range
+	const snappedStartMs = options?.anchoredStart
+		? startMs
+		: Num.subtract(snappedEndMs, Num.subtract(endMs, startMs))
 	return {
-		startTime: options?.anchoredStart
-			? formatWarehouseDateTime(startMs)
-			: formatWarehouseDateTime(Num.subtract(snappedEndMs, Num.subtract(endMs, startMs))),
+		startTime:
+			Num.remainder(snappedStartMs, 1000) === 0
+				? formatWarehouseDateTime(snappedStartMs)
+				: formatWarehouseDateTimeMs(snappedStartMs),
 		endTime: formatWarehouseDateTime(snappedEndMs),
 	}
 }
@@ -1034,14 +1042,6 @@ export function computeBucketSecondsForWidth(
 
 	let bucket = roundIntervalSeconds(Num.divideUnsafe(rangeSeconds, maxDataPoints))
 
-	// The rounding can land below the raw width (e.g. 1400px over 7d → 432s → 5m
-	// = 2016 points); walk up the ladder until the window fits the budget.
-	while (Math.ceil(Num.divideUnsafe(rangeSeconds, bucket)) > MAX_AUTO_DATA_POINTS) {
-		const next = Arr.findFirst(WIDTH_INTERVAL_LADDER, ([, seconds]) => seconds > bucket)
-		if (Option.isNone(next)) break
-		bucket = next.value[1]
-	}
-
 	// Never coarser than what keeps at least `minBuckets` buckets over the range.
 	const maxBucketForMin = Math.floor(Num.divideUnsafe(rangeSeconds, minBuckets))
 	if (bucket > maxBucketForMin) {
@@ -1051,6 +1051,19 @@ export function computeBucketSecondsForWidth(
 			: Arr.headNonEmpty(WIDTH_INTERVAL_LADDER)[1]
 	}
 
+	// bucketTimeline includes both aligned endpoints. At exactly 1,000
+	// intervals that can add a point beyond the width model's hard ceiling.
+	const exceedsBudget = (seconds: number) => {
+		const intervals = Num.divideUnsafe(rangeSeconds, seconds)
+		return (
+			intervals > MAX_AUTO_DATA_POINTS ||
+			(intervals === MAX_AUTO_DATA_POINTS && floorToBucketMs(startMs, seconds) === startMs)
+		)
+	}
+	while (exceedsBudget(bucket) && bucket < WIDTH_INTERVAL_MAX_SECONDS) {
+		const next = Arr.findFirst(WIDTH_INTERVAL_LADDER, ([, seconds]) => seconds > bucket)
+		bucket = Option.isNone(next) ? WIDTH_INTERVAL_MAX_SECONDS : next.value[1]
+	}
 	return bucket
 }
 
