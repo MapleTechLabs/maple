@@ -231,6 +231,82 @@ describe("grid gestures", () => {
 			))
 	}
 
+	for (const pointerMove of [false, true]) {
+		it(`writes a ${pointerMove ? "pointer" : "keyboard"} reversal after a rename clears a saved drop`, () =>
+			run(
+				Effect.gen(function* () {
+					const s = yield* editing()
+					const key = gripKey("error-rate", "Error rate")
+					if (pointerMove) drop(s)
+					else s.send(key(" ")).send(key("ArrowRight")).send(key(" "))
+					s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Synced")))
+					assert.strictEqual(s.model.layoutWrite?._tag, "Saved")
+					if (pointerMove)
+						s.send(
+							ViewMessage.PressedGrip({ widgetId: "error-rate", clientX: 1000, clientY: 100 }),
+						).send(pointer(400))
+					else s.send(key(" ")).send(key("ArrowLeft"))
+					board(s, documentWith("Renamed", 3))
+					assert.isNull(s.model.layoutWrite)
+					s.send(pointerMove ? ViewMessage.ReleasedPointer() : key(" ")).expectExact(
+						UpdateBoardLayouts.make({
+							...TARGET,
+							generation: 1,
+							layouts: [{ i: "error-rate", x: 3, y: 0, w: 3, h: 2 }],
+						}),
+					)
+					s.resolve(UpdateBoardLayouts, layoutResult(1, Result.succeed("Synced")))
+				}),
+			))
+	}
+
+	it("keeps space vacated by a saved neighbor without sending the neighbor again", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* editing()
+				drop(s)
+				s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Synced")))
+				const total = gripKey("total-errors", "Total errors")
+				s.send(total(" ")).send(total("ArrowRight"))
+				const latest = documentWith("Renamed", 3)
+				board(s, latest)
+				assert.strictEqual(shownX(s, latest, "error-rate"), 9)
+				s.send(total(" ")).expectExact(
+					UpdateBoardLayouts.make({
+						...TARGET,
+						generation: 1,
+						layouts: [{ i: "total-errors", x: 1, y: 0, w: 3, h: 2 }],
+					}),
+				)
+				assert.strictEqual(shownX(s, latest, "error-rate"), 9)
+				s.resolve(UpdateBoardLayouts, layoutResult(1, Result.succeed("Synced")))
+			}),
+		))
+
+	it("keeps a collaborator's edit to a saved neighbor that the preview displaced", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* editing(documentWith("Board", 4))
+				const rate = gripKey("error-rate", "Error rate")
+				const total = gripKey("total-errors", "Total errors")
+				s.send(rate(" ")).send(rate("ArrowLeft")).send(rate(" "))
+				s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Synced")))
+				s.send(total(" ")).send(total("ArrowRight"))
+				assert.strictEqual(s.model.keyboardMove?.preview[1]?.y, 2)
+				const latest = documentWith("Board", 5)
+				board(s, latest)
+				assert.strictEqual(shownX(s, latest, "error-rate"), 5)
+				s.send(total(" ")).expectExact(
+					UpdateBoardLayouts.make({
+						...TARGET,
+						generation: 1,
+						layouts: [{ i: "total-errors", x: 1, y: 0, w: 3, h: 2 }],
+					}),
+				)
+				s.resolve(UpdateBoardLayouts, layoutResult(1, Result.succeed("Synced")))
+			}),
+		))
+
 	for (const action of ["drop", "cancel", "unchanged"]) {
 		it(`announces the displayed row after a live change and keyboard ${action}`, () =>
 			run(
