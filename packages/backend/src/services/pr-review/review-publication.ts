@@ -95,6 +95,12 @@ const isReviewing = (body: string | undefined, headSha: string): boolean =>
 		([, kind, , sha]) => kind === "reviewing" && sha === headSha,
 	)
 
+/** Whether a comment carries a status notice (`reviewing`, `failed`, `superseded`) rather than a published review. */
+export const isReviewStatusNotice = (body: string | undefined): boolean =>
+	Option.isSome(
+		Option.firstSomeOf(Arr.map(Str.split("\n")(body ?? ""), (line) => decodeStatusMarker(line))),
+	)
+
 /** What a review's comment says before its result replaces it. */
 export const PrReviewStatusNotice = Schema.Union([
 	Schema.Struct({

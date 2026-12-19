@@ -8,17 +8,23 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import {
 	GitCommitSha,
+	PrReviewFinding,
 	PrReviewId,
+	PrReviewMergeStep,
+	PrReviewReport,
+	type PullRequestCheckAnnotation,
 	type PullRequestCiApprovedJob,
 	type PullRequestCommentJob,
 	type PullRequestHead,
 	VcsRepoPersistenceError,
+	VcsRepoUnavailableError,
+	mergeStepKey,
 } from "@maple/domain/http"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend/platform/env-ports"
 import { Deferred, Effect, Fiber, Layer, Option, Schema, Array as Arr, Stream } from "effect"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { PrReviewFindings, PrReviewReplies } from "@maple/db/tables"
+import { PrReviewFindings, PrReviewMergeSteps, PrReviewReplies, PrReviews } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
@@ -34,7 +40,7 @@ import {
 } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import { FindingEmbedder } from "./FindingEmbedder"
-import { PrReviewService } from "./PrReviewService"
+import { prReviewCommentMarker, PrReviewService, withReviewStatus } from "./PrReviewService"
 import { PrReviewTelemetryService } from "./telemetry/PrReviewTelemetryService"
 import { applyEdits, editablePath, PrReviewConversationService } from "./PrReviewConversationService"
 import { at } from "../../testing/indexed"
@@ -59,6 +65,21 @@ interface Recorded {
 	}>
 	readonly reactions: Array<string>
 	readonly headLookups: Array<string>
+	readonly summaryComments: Array<{ marker: string; body: string }>
+	readonly checks: Array<{
+		name: string
+		headSha: string
+		state:
+			| { readonly status: "in_progress" }
+			| {
+					readonly status: "completed"
+					readonly conclusion: "success" | "neutral" | "failure" | "skipped"
+			  }
+		title: string
+		summary: string
+		annotations?: ReadonlyArray<PullRequestCheckAnnotation>
+		skipIfInProgress?: boolean
+	}>
 }
 
 const record = (): Recorded => ({
@@ -68,6 +89,8 @@ const record = (): Recorded => ({
 	commits: [],
 	reactions: [],
 	headLookups: [],
+	summaryComments: [],
+	checks: [],
 })
 
 const head = (overrides: Partial<PullRequestHead> = {}): PullRequestHead => ({
@@ -96,6 +119,12 @@ const layerFor = (
 		readonly livePr?: { current: PullRequestHead }
 		/** Present and true: posting an answer fails. */
 		readonly postFails?: { value: boolean }
+		/** Present and true: refreshing the summary comment fails. */
+		readonly summaryFails?: { value: boolean }
+		/** Present and true: refreshing the check run fails. */
+		readonly checkFails?: { value: boolean }
+		/** Pre-seeded comments by marker, so tests can simulate existing summaries or status notices. */
+		readonly commentsByMarker?: Map<string, string>
 		/** Present: posting signals it started, then never returns. */
 		readonly postHangs?: Deferred.Deferred<void>
 		/** Repository lookups by id that still succeed; each one spends one, then they fail. */
@@ -183,8 +212,47 @@ const layerFor = (
 			}),
 		publishPullRequestReview: unused,
 		withdrawPullRequestApprovals: unused,
-		writePullRequestSummaryComment: unused,
-		writePullRequestCheck: unused,
+		writePullRequestSummaryComment: (_installation, _repo, input) =>
+			options.summaryFails?.value === true
+				? Effect.fail(new VcsRepoUnavailableError({ message: "GitHub comment write failed" }))
+				: Effect.sync(() => {
+						const existing =
+							options.commentsByMarker !== undefined
+								? options.commentsByMarker.get(input.marker)
+								: `${input.marker}\n## Maple review\n\nExisting summary.`
+						const next = input.body(existing)
+						if (typeof next === "string") {
+							options.commentsByMarker?.set(input.marker, next)
+							recorded.summaryComments.push({ marker: input.marker, body: next })
+						}
+						return {
+							url:
+								typeof next === "string"
+									? "https://github.com/octo/repo/pull/612#issuecomment-1"
+									: null,
+						}
+					}),
+		writePullRequestCheck: (_installation, _repo, input) =>
+			options.checkFails?.value === true
+				? Effect.fail(new VcsRepoUnavailableError({ message: "checks: write not granted" }))
+				: Effect.sync(() => {
+						recorded.checks.push({
+							name: input.name,
+							headSha: input.headSha,
+							state: input.state,
+							title: input.title,
+							summary: input.summary,
+							...Option.match(Option.fromUndefinedOr(input.annotations), {
+								onNone: () => undefined,
+								onSome: (annotations) => ({ annotations }),
+							}),
+							...Option.match(Option.fromUndefinedOr(input.skipIfInProgress), {
+								onNone: () => undefined,
+								onSome: (skipIfInProgress) => ({ skipIfInProgress }),
+							}),
+						})
+						return { url: "https://github.com/octo/repo/runs/1" }
+					}),
 		searchCode: unused,
 		resolveRef: unused,
 		fetchCloneCredentials: unused,
@@ -1078,4 +1146,529 @@ describe("PrReviewConversationService", () => {
 			}).pipe(Effect.provide(layerFor(testDb, recorded)))
 		},
 	)
+})
+
+describe("PrReviewConversationService summary refresh on settlement", () => {
+	const REVIEW_ID = Schema.decodeSync(PrReviewId)("11111111-1111-4111-8111-111111111111")
+	const EARLIER_REVIEW_ID = Schema.decodeSync(PrReviewId)("22222222-2222-4222-8222-222222222222")
+	const EARLIER_HEAD = sha("0000000000000000000000000000000000000001")
+
+	const reportFinding = (handle: string, overrides: Partial<PrReviewFinding> = {}) =>
+		new PrReviewFinding({
+			path: "src/a.ts",
+			line: 10,
+			category: "correctness",
+			severity: "warn",
+			title: `Issue ${handle}`,
+			body: `Details for ${handle}.`,
+			handle,
+			...overrides,
+		})
+
+	const seedPublishedReview = (
+		options: {
+			readonly reviewId?: PrReviewId
+			readonly headSha?: GitCommitSha
+			readonly status?: "completed" | "running" | "queued"
+			readonly commentAttempt?: number
+			readonly commentUrl?: string | null
+			readonly findings?: ReadonlyArray<PrReviewFinding>
+			readonly beforeMerge?: ReadonlyArray<PrReviewMergeStep>
+			readonly wholeDiff?: boolean
+		} = {},
+	) =>
+		Effect.gen(function* () {
+			const repo = yield* VcsRepository
+			const repositoryId = Option.getOrThrow(yield* repo.resolveRepository(orgId, "github", "7")).id
+			const database = yield* Database
+			const reviewId = options.reviewId ?? REVIEW_ID
+			const reviewFindings = options.findings ?? [
+				reportFinding("F1"),
+				reportFinding("F2", { line: 20 }),
+			]
+			const report = new PrReviewReport({
+				verdict: reviewFindings.length > 0 ? "issues" : "clean",
+				summary: "Reviewed the orders route.",
+				tests: "covered",
+				risk: "low",
+				confidence: 6,
+				confidenceReason: "Held at 6 because a correctness warning is open.",
+				wholeDiff: options.wholeDiff ?? true,
+				coverage: [],
+				findings: [...reviewFindings],
+				...Option.match(Option.fromUndefinedOr(options.beforeMerge), {
+					onNone: () => undefined,
+					onSome: (beforeMerge) => ({ beforeMerge: [...beforeMerge] }),
+				}),
+			})
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(PrReviews).values({
+						id: reviewId,
+						orgId,
+						repositoryId,
+						number: 612,
+						headSha: options.headSha ?? HEAD,
+						baseSha: BASE,
+						url: "https://github.com/octo/repo/pull/612",
+						title: "Add the orders route",
+						status: options.status ?? "completed",
+						commentAttempt: options.commentAttempt ?? 0,
+						reportJson: report,
+						score: 80,
+						commentUrl:
+							options.commentUrl === undefined
+								? "https://github.com/octo/repo/pull/612#issuecomment-1"
+								: options.commentUrl,
+						checkRunUrl: "https://github.com/octo/repo/runs/1",
+						finishedAt: 1_000,
+						createdAt: 0,
+						updatedAt: 1_000,
+					}),
+				),
+			)
+			if (reviewFindings.length > 0) {
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(PrReviewFindings).values(
+							Arr.map(reviewFindings, (finding) => ({
+								id: `finding-${finding.handle ?? finding.line}`,
+								orgId,
+								repositoryId,
+								number: 612,
+								reviewId,
+								handle: finding.handle ?? "",
+								path: finding.path,
+								line: finding.line,
+								category: finding.category,
+								severity: finding.severity,
+								title: finding.title,
+								status: "open" as const,
+								createdAt: 0,
+								updatedAt: 0,
+							})),
+						),
+					),
+				)
+			}
+			return repositoryId
+		})
+
+	it.effect("refreshes the summary comment and check run as findings are dismissed and resolved", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		return Effect.gen(function* () {
+			yield* seed
+			yield* seedPublishedReview()
+			const conversations = yield* PrReviewConversationService
+
+			// First reply dismisses F1 while F2 remains open.
+			const first = yield* conversations.onPullRequestComment(
+				orgId,
+				comment({ commentId: "910", body: "@maple F1 is a false positive" }),
+			)
+			yield* conversations.submitReply(orgId, first.replyId!, "Agreed on F1.", {
+				dismissed: ["F1"],
+				resolved: [],
+			})
+
+			assert.lengthOf(recorded.summaryComments, 1)
+			assert.lengthOf(recorded.checks, 1)
+			const firstComment = at(recorded.summaryComments, 0)
+			assert.equal(firstComment.marker, prReviewCommentMarker(REVIEW_ID, 0))
+			assert.notInclude(firstComment.body, "Issue F1")
+			assert.include(firstComment.body, "Issue F2")
+			assert.include(firstComment.body, "1 warning −1")
+			assert.include(firstComment.body, "Prompt to fix this finding with an AI agent")
+
+			const firstCheck = at(recorded.checks, 0)
+			assert.equal(firstCheck.headSha, HEAD)
+			assert.deepEqual(firstCheck.state, { status: "completed", conclusion: "neutral" })
+			assert.equal(firstCheck.title, "Confidence 6/10 · 1 issue to address")
+			assert.notInclude(firstCheck.summary, "Issue F1")
+			assert.include(firstCheck.summary, "Issue F2")
+			assert.lengthOf(firstCheck.annotations ?? [], 1)
+			assert.include(at(firstCheck.annotations ?? [], 0).title, "Issue F2")
+
+			// Second reply resolves F2, leaving zero open issues: confidence rises and check passes.
+			const second = yield* conversations.onPullRequestComment(
+				orgId,
+				comment({ commentId: "911", body: "@maple F2 is already fixed" }),
+			)
+			yield* conversations.submitReply(orgId, second.replyId!, "Verified F2 is fixed.", {
+				dismissed: [],
+				resolved: ["F2"],
+			})
+
+			assert.lengthOf(recorded.summaryComments, 2)
+			assert.lengthOf(recorded.checks, 2)
+			const secondComment = at(recorded.summaryComments, 1)
+			assert.equal(secondComment.marker, prReviewCommentMarker(REVIEW_ID, 0))
+			assert.notInclude(secondComment.body, "### Findings")
+			assert.notInclude(secondComment.body, "Issue F1")
+			assert.notInclude(secondComment.body, "Issue F2")
+			assert.notInclude(secondComment.body, "Held at 6")
+			assert.include(secondComment.body, "Confidence 10/10")
+			assert.include(secondComment.body, "no findings")
+
+			const secondCheck = at(recorded.checks, 1)
+			assert.deepEqual(secondCheck.state, { status: "completed", conclusion: "success" })
+			assert.equal(secondCheck.title, "Confidence 10/10 · No issues found")
+			assert.deepEqual(secondCheck.annotations, [])
+		}).pipe(Effect.provide(layerFor(testDb, recorded)))
+	})
+
+	it.effect("clears carried open findings from earlier reviews when settled", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		return Effect.gen(function* () {
+			yield* seed
+			const repositoryId = yield* seedPublishedReview({ findings: [] })
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(PrReviewFindings).values({
+						id: "finding-F0",
+						orgId,
+						repositoryId,
+						number: 612,
+						reviewId: EARLIER_REVIEW_ID,
+						handle: "F0",
+						path: "src/old.ts",
+						line: 5,
+						category: "correctness",
+						severity: "warn",
+						title: "Carried issue F0",
+						status: "open",
+						createdAt: 0,
+						updatedAt: 0,
+					}),
+				),
+			)
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment({ commentId: "912" }))
+			yield* conversations.submitReply(orgId, outcome.replyId!, "Dismissing F0.", {
+				dismissed: ["F0"],
+				resolved: [],
+			})
+
+			assert.lengthOf(recorded.summaryComments, 1)
+			assert.lengthOf(recorded.checks, 1)
+			assert.notInclude(at(recorded.summaryComments, 0).body, "Still open from earlier reviews")
+			assert.notInclude(at(recorded.summaryComments, 0).body, "Carried issue F0")
+			assert.deepEqual(at(recorded.checks, 0).state, { status: "completed", conclusion: "success" })
+			assert.equal(at(recorded.checks, 0).title, "Confidence 10/10 · No issues found")
+		}).pipe(Effect.provide(layerFor(testDb, recorded)))
+	})
+
+	it.effect("preserves ticked before-merge steps when refreshing the summary comment", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		return Effect.gen(function* () {
+			yield* seed
+			const step = new PrReviewMergeStep({
+				kind: "migration",
+				title: "Apply database migration",
+				source: "diff",
+				key: "migration:apply",
+			})
+			const repositoryId = yield* seedPublishedReview({
+				findings: [reportFinding("F1")],
+				beforeMerge: [step],
+			})
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(PrReviewMergeSteps).values({
+						id: "step-1",
+						orgId,
+						repositoryId,
+						number: 612,
+						key: "migration:apply",
+						kind: "migration",
+						title: "Apply database migration",
+						source: "diff",
+						path: null,
+						status: "done",
+						doneBy: "octocat",
+						doneAt: 500,
+						firstReviewId: REVIEW_ID,
+						lastReviewId: REVIEW_ID,
+						createdAt: 0,
+						updatedAt: 500,
+					}),
+				),
+			)
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment({ commentId: "913" }))
+			yield* conversations.submitReply(orgId, outcome.replyId!, "Dismissed F1.", {
+				dismissed: ["F1"],
+				resolved: [],
+			})
+			assert.lengthOf(recorded.summaryComments, 1)
+			assert.include(
+				at(recorded.summaryComments, 0).body,
+				"- [x] **Migration** · Apply database migration",
+			)
+			assert.include(at(recorded.summaryComments, 0).body, "ticked by @octocat")
+		}).pipe(Effect.provide(layerFor(testDb, recorded)))
+	})
+
+	it.effect("does not rewrite the summary or check run when a reply settles zero findings", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		return Effect.gen(function* () {
+			yield* seed
+			yield* seedPublishedReview()
+			const conversations = yield* PrReviewConversationService
+
+			const first = yield* conversations.onPullRequestComment(orgId, comment({ commentId: "920" }))
+			yield* conversations.submitReply(orgId, first.replyId!, "Just explaining.")
+
+			const second = yield* conversations.onPullRequestComment(orgId, comment({ commentId: "921" }))
+			yield* conversations.submitReply(orgId, second.replyId!, "Unknown handle.", {
+				dismissed: ["F99"],
+				resolved: ["F100"],
+			})
+
+			assert.lengthOf(recorded.posted, 2)
+			assert.lengthOf(recorded.summaryComments, 0)
+			assert.lengthOf(recorded.checks, 0)
+		}).pipe(Effect.provide(layerFor(testDb, recorded)))
+	})
+
+	it.effect("does not rewrite the summary or check run when the head moved or reply posting failed", () => {
+		const testDbA = createTestDb(trackedDbs)
+		const recordedA = record()
+		const live = { current: head() }
+		const staleHead = Effect.gen(function* () {
+			yield* seed
+			yield* seedPublishedReview()
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment({ commentId: "930" }))
+			// PR moves to a newer head before the reply settles F1.
+			live.current = head({ headSha: sha("3333333333333333333333333333333333333333") })
+			yield* conversations.submitReply(orgId, outcome.replyId!, "Dismissing F1.", {
+				dismissed: ["F1"],
+				resolved: [],
+			})
+			assert.lengthOf(recordedA.posted, 1)
+			assert.lengthOf(recordedA.summaryComments, 0)
+			assert.lengthOf(recordedA.checks, 0)
+		}).pipe(Effect.provide(layerFor(testDbA, recordedA, { livePr: live })))
+
+		const testDbB = createTestDb(trackedDbs)
+		const recordedB = record()
+		const postFails = { value: false }
+		const failedPost = Effect.gen(function* () {
+			yield* seed
+			yield* seedPublishedReview()
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment({ commentId: "931" }))
+			postFails.value = true
+			yield* conversations.submitReply(orgId, outcome.replyId!, "Dismissing F1.", {
+				dismissed: ["F1"],
+				resolved: [],
+			})
+			assert.lengthOf(recordedB.posted, 0)
+			assert.lengthOf(recordedB.summaryComments, 0)
+			assert.lengthOf(recordedB.checks, 0)
+		}).pipe(Effect.provide(layerFor(testDbB, recordedB, { postFails })))
+
+		const testDbC = createTestDb(trackedDbs)
+		const recordedC = record()
+		const activeReview = Effect.gen(function* () {
+			yield* seed
+			yield* seedPublishedReview()
+			yield* seedPublishedReview({
+				reviewId: EARLIER_REVIEW_ID,
+				headSha: EARLIER_HEAD,
+				status: "running",
+				findings: [],
+			})
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment({ commentId: "932" }))
+			yield* conversations.submitReply(orgId, outcome.replyId!, "Dismissing F1.", {
+				dismissed: ["F1"],
+				resolved: [],
+			})
+			assert.lengthOf(recordedC.posted, 1)
+			assert.lengthOf(recordedC.summaryComments, 0)
+			assert.lengthOf(recordedC.checks, 0)
+		}).pipe(Effect.provide(layerFor(testDbC, recordedC)))
+
+		const testDbD = createTestDb(trackedDbs)
+		const recordedD = record()
+		const statusNotice = Effect.gen(function* () {
+			yield* seed
+			yield* seedPublishedReview()
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment({ commentId: "933" }))
+			yield* conversations.submitReply(orgId, outcome.replyId!, "Dismissing F1.", {
+				dismissed: ["F1"],
+				resolved: [],
+			})
+			assert.lengthOf(recordedD.posted, 1)
+			// Existing comment carries a status notice, so neither the summary comment nor check run is overwritten.
+			assert.lengthOf(recordedD.summaryComments, 0)
+			assert.lengthOf(recordedD.checks, 0)
+		}).pipe(
+			Effect.provide(
+				layerFor(testDbD, recordedD, {
+					commentsByMarker: new Map([
+						[
+							prReviewCommentMarker(REVIEW_ID, 0),
+							withReviewStatus(
+								undefined,
+								prReviewCommentMarker(REVIEW_ID, 0),
+								{ kind: "reviewing", headSha: HEAD },
+								"@maple-review-bot",
+							) ?? "",
+						],
+					]),
+				}),
+			),
+		)
+
+		return staleHead.pipe(
+			Effect.andThen(failedPost),
+			Effect.andThen(activeReview),
+			Effect.andThen(statusNotice),
+		)
+	})
+
+	it.effect("keeps refresh failures non-fatal so a posted reply stays completed", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		const checkFails = { value: true }
+		return Effect.gen(function* () {
+			yield* seed
+			yield* seedPublishedReview({ findings: [reportFinding("F1")] })
+			const database = yield* Database
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment({ commentId: "940" }))
+			const replyId = outcome.replyId!
+			const result = yield* conversations.submitReply(orgId, replyId, "Dismissing F1.", {
+				dismissed: ["F1"],
+				resolved: [],
+			})
+			assert.equal(result, "Reply posted.")
+			// Check run failed, but summary comment still updated and the reply is completed cleanly.
+			assert.lengthOf(recorded.summaryComments, 1)
+			assert.lengthOf(recorded.checks, 0)
+			const rows = yield* database.execute((db) =>
+				db.run(
+					PG.from(PrReviewReplies)
+						.select("status", "error")
+						.where(($) => [$.id.eq(replyId)]),
+				),
+			)
+			assert.deepEqual(rows, [{ status: "completed", error: null }])
+		}).pipe(Effect.provide(layerFor(testDb, recorded, { checkFails })))
+	})
+
+	it.effect("does not refresh a partial review that has no published summary comment", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		return Effect.gen(function* () {
+			yield* seed
+			yield* seedPublishedReview({ commentUrl: null })
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment({ commentId: "950" }))
+			yield* conversations.submitReply(orgId, outcome.replyId!, "Dismissing F1.", {
+				dismissed: ["F1"],
+				resolved: [],
+			})
+			assert.lengthOf(recorded.posted, 1)
+			assert.lengthOf(recorded.summaryComments, 0)
+			assert.lengthOf(recorded.checks, 0)
+		}).pipe(Effect.provide(layerFor(testDb, recorded)))
+	})
+
+	it.effect("skips both summary and check when no published comment exists for the current attempt", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		return Effect.gen(function* () {
+			yield* seed
+			// Simulates a partial same-head repeat that kept an older commentUrl while bumping commentAttempt.
+			yield* seedPublishedReview({ commentAttempt: 1 })
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment({ commentId: "951" }))
+			yield* conversations.submitReply(orgId, outcome.replyId!, "Dismissing F1.", {
+				dismissed: ["F1"],
+				resolved: [],
+			})
+			assert.lengthOf(recorded.posted, 1)
+			assert.lengthOf(recorded.summaryComments, 0)
+			assert.lengthOf(recorded.checks, 0)
+		}).pipe(Effect.provide(layerFor(testDb, recorded, { commentsByMarker: new Map() })))
+	})
+
+	it.effect(
+		"preserves live checkbox ticks from the existing summary comment before edit webhook syncs",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const recorded = record()
+			const step = new PrReviewMergeStep({
+				kind: "migration",
+				title: "Apply migration 0001",
+				subject: "packages/db/drizzle/0001.sql",
+				path: "packages/db/drizzle/0001.sql",
+				source: "diff",
+			})
+			const key = mergeStepKey(step)
+			const existingWithTick = Arr.join(
+				[
+					prReviewCommentMarker(REVIEW_ID, 0),
+					"## Maple review",
+					"### Before merge",
+					`- [x] **Migration** · Apply migration 0001 <!-- ms:${key} -->`,
+				],
+				"\n",
+			)
+			return Effect.gen(function* () {
+				yield* seed
+				yield* seedPublishedReview({ findings: [reportFinding("F1")], beforeMerge: [step] })
+				const conversations = yield* PrReviewConversationService
+				const outcome = yield* conversations.onPullRequestComment(
+					orgId,
+					comment({ commentId: "952" }),
+				)
+				yield* conversations.submitReply(orgId, outcome.replyId!, "Dismissing F1.", {
+					dismissed: ["F1"],
+					resolved: [],
+				})
+				assert.lengthOf(recorded.summaryComments, 1)
+				assert.include(at(recorded.summaryComments, 0).body, "- [x]")
+				assert.lengthOf(recorded.checks, 1)
+				assert.include(at(recorded.checks, 0).summary, "- [x] **Migration** · Apply migration 0001")
+				assert.equal(at(recorded.checks, 0).skipIfInProgress, true)
+			}).pipe(
+				Effect.provide(
+					layerFor(testDb, recorded, {
+						commentsByMarker: new Map([[prReviewCommentMarker(REVIEW_ID, 0), existingWithTick]]),
+					}),
+				),
+			)
+		},
+	)
+
+	it.effect("skips the check write when summary comment lookup fails before eligibility is known", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		const summaryFails = { value: true }
+		return Effect.gen(function* () {
+			yield* seed
+			yield* seedPublishedReview({ findings: [reportFinding("F1")] })
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment({ commentId: "953" }))
+			yield* conversations.submitReply(orgId, outcome.replyId!, "Dismissing F1.", {
+				dismissed: ["F1"],
+				resolved: [],
+			})
+			assert.lengthOf(recorded.posted, 1)
+			assert.lengthOf(recorded.summaryComments, 0)
+			assert.lengthOf(recorded.checks, 0)
+		}).pipe(Effect.provide(layerFor(testDb, recorded, { summaryFails })))
+	})
 })

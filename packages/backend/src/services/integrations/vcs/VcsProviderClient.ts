@@ -4,6 +4,7 @@ import type {
 	BranchUpsertInput,
 	CommitUpsertInput,
 	GitCommitSha,
+	PullRequestCheckAnnotation,
 	PullRequestContext,
 	PullRequestFile,
 	PullRequestHead,
@@ -475,7 +476,8 @@ export interface VcsProviderClient {
 
 	/**
 	 * Show the review as a check run on the head: running while its turn works, completed when it
-	 * ends without a result. `publishPullRequestReview` completes the same run with the result.
+	 * ends without a result or when a reply refreshes a completed review's outcome.
+	 * `publishPullRequestReview` completes the same run with the initial review result.
 	 */
 	readonly writePullRequestCheck: (
 		installation: VcsInstallation,
@@ -485,9 +487,15 @@ export interface VcsProviderClient {
 			readonly headSha: string
 			readonly state:
 				| { readonly status: "in_progress" }
-				| { readonly status: "completed"; readonly conclusion: "neutral" | "skipped" }
+				| {
+						readonly status: "completed"
+						readonly conclusion: "success" | "neutral" | "failure" | "skipped"
+				  }
 			readonly title: string
 			readonly summary: string
+			readonly annotations?: ReadonlyArray<PullRequestCheckAnnotation>
+			/** Leave an active (`in_progress`/`queued`) run untouched rather than overwriting it. */
+			readonly skipIfInProgress?: boolean
 		},
 	) => Effect.Effect<
 		{ readonly url: string | null },

@@ -47,6 +47,8 @@ export interface GithubCheckRunInput {
 		readonly title: string
 		readonly message: string
 	}>
+	/** Leave an active (`in_progress`/`queued`) run untouched rather than overwriting it. */
+	readonly skipIfInProgress?: boolean
 }
 
 export interface GithubReviewInput {
@@ -82,8 +84,9 @@ export const makeReviewApi = ({
 	// Needs `checks: write` on the App. A 403 here is the installation not
 	// having accepted that permission yet; the provider maps it to a
 	// repository-scoped failure the review records as `publish_error`.
-	// The App's own unfinished run of this name on the head is moved on rather than
-	// duplicated, so a review shows as running in CI and then completes in place.
+	// The App's latest run of this name on the head is updated in place rather than
+	// duplicated, so a review shows as running in CI, completes in place, and updates
+	// its conclusion/annotations when a later reply settles findings.
 	const upsertCheckRun = Effect.fn("GithubAppClient.upsertCheckRun")(function* (
 		externalInstallationId: string,
 		owner: string,
@@ -105,12 +108,21 @@ export const makeReviewApi = ({
 				(cause) => new GithubAppError({ message: "Unexpected check run list payload", cause }),
 			),
 		)
-		const running = Option.getOrUndefined(
+		const inProgress = Option.getOrUndefined(
 			Arr.findFirst(ownCheckRunList.check_runs, (run) => run.status !== "completed"),
 		)
+		if (input.skipIfInProgress === true && inProgress !== undefined) {
+			yield* Effect.annotateCurrentSpan({
+				"vcs.check_run.status": input.state.status,
+				"vcs.check_run.updated": false,
+				"vcs.check_run.skipped": "in_progress",
+			})
+			return { id: inProgress.id, html_url: null }
+		}
+		const existing = inProgress ?? ownCheckRunList.check_runs[0]
 		yield* Effect.annotateCurrentSpan({
 			"vcs.check_run.status": input.state.status,
-			"vcs.check_run.updated": running !== undefined,
+			"vcs.check_run.updated": existing !== undefined,
 		})
 		const output = {
 			title: input.title,
@@ -129,7 +141,7 @@ export const makeReviewApi = ({
 				? { status: "completed", conclusion: input.state.conclusion }
 				: { status: "in_progress" }
 		const response =
-			running === undefined
+			existing === undefined
 				? yield* authedSend(
 						"POST",
 						token,
@@ -140,7 +152,7 @@ export const makeReviewApi = ({
 				: yield* authedSend(
 						"PATCH",
 						token,
-						`${base}/check-runs/${running.id}`,
+						`${base}/check-runs/${existing.id}`,
 						{ ...state, output },
 						"Update check run",
 					)
