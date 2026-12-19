@@ -38,9 +38,10 @@ describe("Clerk sorting", () => {
 	)
 })
 
-describe("Clerk scans", () => {
-	it.effect("filters on a field Clerk cannot filter, after the API narrowed by time", () =>
-		Effect.gen(function* () {
+it.effect("Clerk scans", () =>
+	Effect.gen(function* () {
+		{
+			// filters on a field Clerk cannot filter, after the API narrowed by time
 			const fake = makeFakeClerk({ secretKey: SECRET, users: USERS })
 			const { summary, table } = yield* run(fake, {
 				_tag: "resource",
@@ -60,11 +61,9 @@ describe("Clerk scans", () => {
 			})
 			// One total call, then one page of the 300 users in the window.
 			expect(Arr.map(fake.calls, (c) => c.path)).toEqual(["/users/count", "/users"])
-		}),
-	)
-
-	it.effect("groups signups by email domain in Maple", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// groups signups by email domain in Maple
 			const fake = makeFakeClerk({ secretKey: SECRET, users: USERS })
 			const { table } = yield* run(fake, {
 				_tag: "resource",
@@ -77,11 +76,9 @@ describe("Clerk scans", () => {
 				{ email_domain: "example.com", count: 100 },
 				{ email_domain: "gmail.com", count: 100 },
 			])
-		}),
-	)
-
-	it.effect("refuses a scan past the row budget after one total call, with the estimate", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses a scan past the row budget after one total call, with the estimate
 			const fake = makeFakeClerk({ secretKey: SECRET, users: seedClerkUsers(12_000, START_MS, END_MS) })
 			const error = yield* Effect.flip(
 				run(fake, {
@@ -95,32 +92,26 @@ describe("Clerk scans", () => {
 			expect(error.message).toContain("~12000 users")
 			expect(error.message).toContain("narrow the window")
 			expect(Arr.map(fake.calls, (c) => c.path)).toEqual(["/users/count"])
-		}),
-	)
-
-	it.effect(
-		"charts organizations created per day by scanning, since Clerk has no time filter for them",
-		() =>
-			Effect.gen(function* () {
-				const fake = makeFakeClerk({
-					secretKey: SECRET,
-					users: [],
-					organizations: seedClerkOrganizations(60, START_MS - 30 * DAY_MS, END_MS),
-				})
-				const { summary, table } = yield* run(fake, {
-					_tag: "resource",
-					resource: "organizations",
-					measure: { fn: "count" },
-					groupBy: { time: "created_at" },
-				})
-				expect(summary).toMatchObject({ strategy: "scan" })
-				expect(table.rows).toHaveLength(30)
-				expect(Arr.every(table.rows, (r) => r.count === 1)).toBe(true)
-			}),
-	)
-
-	it.effect("finishes a scan when the total is an exact multiple of the page size", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// charts organizations created per day by scanning, since Clerk has no time filter for them
+			const fake = makeFakeClerk({
+				secretKey: SECRET,
+				users: [],
+				organizations: seedClerkOrganizations(60, START_MS - 30 * DAY_MS, END_MS),
+			})
+			const { summary, table } = yield* run(fake, {
+				_tag: "resource",
+				resource: "organizations",
+				measure: { fn: "count" },
+				groupBy: { time: "created_at" },
+			})
+			expect(summary).toMatchObject({ strategy: "scan" })
+			expect(table.rows).toHaveLength(30)
+			expect(Arr.every(table.rows, (r) => r.count === 1)).toBe(true)
+		}
+		{
+			// finishes a scan when the total is an exact multiple of the page size
 			const fake = makeFakeClerk({ secretKey: SECRET, users: seedClerkUsers(500, START_MS, END_MS) })
 			const byDomain = yield* run(fake, {
 				_tag: "resource",
@@ -136,11 +127,9 @@ describe("Clerk scans", () => {
 				groupBy: { time: "created_at" },
 			})
 			expect(Arr.reduce(perDay.table.rows, 0, (sum, r) => sum + Number(r.count))).toBe(500)
-		}),
-	)
-
-	it.effect("marks a list truncated only when more rows than the limit match", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// marks a list truncated only when more rows than the limit match
 			const list = { _tag: "resource", resource: "users", select: ["id"], limit: 100 } as const
 			const more = yield* run(
 				makeFakeClerk({ secretKey: SECRET, users: seedClerkUsers(101, START_MS, END_MS) }),
@@ -154,11 +143,9 @@ describe("Clerk scans", () => {
 			)
 			expect(exact.table).toMatchObject({ truncated: false })
 			expect(exact.table.rows).toHaveLength(100)
-		}),
-	)
-
-	it.effect("lists exactly a full page of users without calling it truncated", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// lists exactly a full page of users without calling it truncated
 			const list = { _tag: "resource", resource: "users", select: ["id"], limit: 500 } as const
 			const exact = makeFakeClerk({ secretKey: SECRET, users: seedClerkUsers(500, START_MS, END_MS) })
 			const result = yield* run(exact, list)
@@ -170,23 +157,22 @@ describe("Clerk scans", () => {
 				list,
 			)
 			expect(more.table).toMatchObject({ truncated: true })
-		}),
-	)
-})
+		}
+	}),
+)
 
-describe("Clerk validation", () => {
-	it.effect("refuses PII fields when the caller may not read them", () =>
-		Effect.gen(function* () {
+it.effect("Clerk validation", () =>
+	Effect.gen(function* () {
+		{
+			// refuses PII fields when the caller may not read them
 			const query = { _tag: "resource", resource: "users", select: ["id", "primary_email"] } as const
 			const error = yield* Effect.flip(prepare(query, request({ redactPii: true })))
 			expect(error).toMatchObject({ _tag: "@maple/data-sources/Validation", field: "primary_email" })
 			const allowed = yield* prepare(query)
 			expect(allowed.summary).toMatchObject({ _tag: "resource", strategy: "scan" })
-		}),
-	)
-
-	it.effect("suggests the field the caller meant", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// suggests the field the caller meant
 			const error = yield* Effect.flip(
 				prepare({
 					_tag: "resource",
@@ -196,18 +182,14 @@ describe("Clerk validation", () => {
 				}),
 			)
 			expect(error.message).toContain("`created_at`")
-		}),
-	)
-
-	it.effect("points SQL at the resource form", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// points SQL at the resource form
 			const error = yield* Effect.flip(prepare({ _tag: "sql", sql: "SELECT count(*) FROM users" }))
 			expect(error.message).toContain('"_tag": "resource"')
-		}),
-	)
-
-	it.effect("derives the instance from the key and keeps the stored key on update", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// derives the instance from the key and keeps the stored key on update
 			const live = yield* clerkDriver.validateConnection(
 				{ _tag: "clerk", secretKey: "sk_live_abc123" },
 				null,
@@ -222,6 +204,6 @@ describe("Clerk validation", () => {
 				clerkDriver.validateConnection({ _tag: "clerk", secretKey: "pk_test_leak" }, null),
 			)
 			expect(bad.message).not.toContain("pk_test_leak")
-		}),
-	)
-})
+		}
+	}),
+)

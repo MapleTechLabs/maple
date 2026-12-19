@@ -1,6 +1,6 @@
 import { IntegrationsValidationError, OrgId } from "@maple/domain/http"
 import { createHmac } from "node:crypto"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PlanetscaleConnections, PlanetscaleDatabases } from "@maple/db/tables"
 import { SourceId } from "@maple/primitives"
@@ -10,12 +10,7 @@ import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBo
 import { planetScaleDatabaseWebhookSecretSlot } from "@maple/backend/platform/secret-slots"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	insertTestSource,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, insertTestSource, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES,
 	PlanetScaleWebhookQueue,
@@ -27,9 +22,7 @@ import { PlanetScaleConnectionService } from "@maple/backend/services/integratio
 import { PlanetScaleWebhookService } from "@maple/backend/services/integrations/PlanetScaleWebhookService"
 import { PlanetScaleWebhookRouter } from "./planetscale.http"
 
-const trackedDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ENCRYPTION_KEY = Buffer.alloc(32, 5)
 const SECRET = "planetscale-webhook-secret"
@@ -136,7 +129,7 @@ const seedConnection = (testDb: TestDb) =>
 
 describe("PlanetScaleWebhookRouter", () => {
 	it.effect("verifies each delivery with its database's webhook secret", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const database = yield* Database
 			const handlerContext = Context.make(Database, database)
@@ -232,7 +225,7 @@ describe("PlanetScaleWebhookRouter", () => {
 	})
 
 	it.effect("durably enqueues issue events before returning 202", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const jobs: PlanetScaleWebhookJob[] = []
 		return Effect.gen(function* () {
 			const database = yield* Database
@@ -337,7 +330,7 @@ describe("PlanetScaleWebhookRouter", () => {
 	})
 
 	it.effect("enqueues every verified factual event before downstream classification", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const jobs: PlanetScaleWebhookJob[] = []
 		return Effect.gen(function* () {
 			const database = yield* Database
@@ -402,7 +395,7 @@ describe("PlanetScaleWebhookRouter", () => {
 	})
 
 	it.effect("acknowledges and drops a verified delivery while events are switched off", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const jobs: PlanetScaleWebhookJob[] = []
 		return Effect.gen(function* () {
 			const database = yield* Database
@@ -444,7 +437,7 @@ describe("PlanetScaleWebhookRouter", () => {
 	})
 
 	it.effect("returns 503 when durable enqueueing fails", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const database = yield* Database
 			yield* seedConnection(testDb)
@@ -479,7 +472,7 @@ describe("PlanetScaleWebhookRouter", () => {
 	})
 
 	it.effect("rejects replayed deliveries outside the timestamp tolerance window with 400", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const jobs: PlanetScaleWebhookJob[] = []
 		return Effect.gen(function* () {
 			const database = yield* Database

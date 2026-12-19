@@ -2,18 +2,15 @@ import { describe, expect, it } from "vitest"
 import { tableCell, untrustedName } from "./format"
 import { String as Str } from "effect"
 
-describe("tableCell", () => {
-	it("escapes a pipe, which would otherwise shift every column after it", () => {
-		expect(tableCell("a | b")).toBe("a \\| b")
-	})
+it("tableCell", () => {
+	// escapes a pipe, which would otherwise shift every column after it
+	expect.soft(tableCell("a | b")).toBe("a \\| b")
 
-	it("escapes a backslash too, so one before a pipe cannot un-escape it", () => {
-		expect(tableCell("a\\|b")).toBe("a\\\\\\|b")
-	})
+	// escapes a backslash too, so one before a pipe cannot un-escape it
+	expect.soft(tableCell("a\\|b")).toBe("a\\\\\\|b")
 
-	it("clips before escaping, so a cut cannot leave a trailing backslash", () => {
-		expect(tableCell(Str.repeat(20)("|"), 10)).toBe("\\|\\|\\|\\|\\|\\|\\|...")
-	})
+	// clips before escaping, so a cut cannot leave a trailing backslash
+	expect.soft(tableCell(Str.repeat(20)("|"), 10)).toBe("\\|\\|\\|\\|\\|\\|\\|...")
 })
 
 describe("untrustedName", () => {

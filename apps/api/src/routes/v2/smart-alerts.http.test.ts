@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import {
 	Array as Arr,
 	ConfigProvider,
@@ -17,7 +17,7 @@ import { AlertDestinations } from "@maple/db/tables"
 import { AlertDestinationId, OrgId, UserId } from "@maple/domain/http"
 import { AlertDestinationPublicId, MapleApiV2, SMART_ALERTS_MAX_DESTINATIONS } from "@maple/domain/http/v2"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
@@ -35,8 +35,7 @@ import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
 
 /** `/v2/smart_alerts/shadow` over an embedded PGlite: what the worker reported is what an org reads. */
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_shadow_e2e")
 const OTHER_ORG = Schema.decodeSync(OrgId)("org_shadow_other")
@@ -69,7 +68,7 @@ const testConfig = () =>
 	)
 
 const makeHarness = () => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const audit = makeMemoryAuditLog()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const servicesLive = Layer.mergeAll(

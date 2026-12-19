@@ -3,7 +3,7 @@
  * schedule and matcher validation as invalid input, the window and silences they write,
  * and delete requiring confirm.
  */
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { afterEach, assert, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Effect, Layer, Schema } from "effect"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
@@ -69,71 +69,79 @@ const weekly = {
 	duration_minutes: "60",
 }
 
-describe("maintenance window tools", () => {
-	it.effect("create_maintenance_window writes a weekly window and its silences; list shows it", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const created = yield* call("create_maintenance_window", { ...weekly, service_names: "checkout" })
-			assert.strictEqual(created._tag, "Success")
-			if (created._tag !== "Success") return
-			const { window } = Schema.decodeUnknownSync(MaintenanceWindowMutationOutput)(
-				created.success.structuredContent,
-			)
-			assert.deepStrictEqual(window.matchers, { services: ["checkout"] })
-			assert.deepStrictEqual(window.schedule, {
-				type: "weekly",
-				timeZone: "Europe/Berlin",
-				days: weekly.days,
-				startTime: "02:00",
-				durationMinutes: 60,
-			})
-			assert.isNotNull(window.nextOccurrence)
-			assert.include(text(created.success), "Nightly vacuum")
+it.effect("maintenance window tools", () =>
+	Effect.gen(function* () {
+		{
+			// create_maintenance_window writes a weekly window and its silences; list shows it
+			const testDb = createTestDb(trackedDbs)
+			yield* Effect.gen(function* () {
+				const created = yield* call("create_maintenance_window", {
+					...weekly,
+					service_names: "checkout",
+				})
+				assert.strictEqual(created._tag, "Success")
+				if (created._tag !== "Success") return
+				const { window } = Schema.decodeUnknownSync(MaintenanceWindowMutationOutput)(
+					created.success.structuredContent,
+				)
+				assert.deepStrictEqual(window.matchers, { services: ["checkout"] })
+				assert.deepStrictEqual(window.schedule, {
+					type: "weekly",
+					timeZone: "Europe/Berlin",
+					days: weekly.days,
+					startTime: "02:00",
+					durationMinutes: 60,
+				})
+				assert.isNotNull(window.nextOccurrence)
+				assert.include(text(created.success), "Nightly vacuum")
 
-			const silences = yield* AlertSilencesService.use((service) => service.list(ORG))
-			assert.isTrue(silences.silences.some((silence) => silence.maintenanceWindowId === window.id))
+				const silences = yield* AlertSilencesService.use((service) => service.list(ORG))
+				assert.isTrue(silences.silences.some((silence) => silence.maintenanceWindowId === window.id))
 
-			const listed = yield* call("list_maintenance_windows", {})
-			assert.strictEqual(listed._tag, "Success")
-			if (listed._tag !== "Success") return
-			const output = Schema.decodeUnknownSync(ListMaintenanceWindowsOutput)(
-				listed.success.structuredContent,
-			)
-			assert.deepStrictEqual(
-				output.windows.map((row) => row.id),
-				[window.id],
-			)
-			// A destructive delete is never handed back as a ready-made follow-up.
-			assert.notInclude(text(created.success), "delete_maintenance_window")
-			assert.notInclude(text(listed.success), "delete_maintenance_window")
-		}).pipe(Effect.provide(layerFor(testDb)))
-	})
+				const listed = yield* call("list_maintenance_windows", {})
+				assert.strictEqual(listed._tag, "Success")
+				if (listed._tag !== "Success") return
+				const output = Schema.decodeUnknownSync(ListMaintenanceWindowsOutput)(
+					listed.success.structuredContent,
+				)
+				assert.deepStrictEqual(
+					output.windows.map((row) => row.id),
+					[window.id],
+				)
+				// A destructive delete is never handed back as a ready-made follow-up.
+				assert.notInclude(text(created.success), "delete_maintenance_window")
+				assert.notInclude(text(listed.success), "delete_maintenance_window")
+			}).pipe(Effect.provide(layerFor(testDb)))
+		}
+		{
+			// delete_maintenance_window needs confirm, takes the mw_ id and reports an unknown one
+			const testDb = createTestDb(trackedDbs)
+			yield* Effect.gen(function* () {
+				const created = yield* call("create_maintenance_window", { ...weekly, tags: ["db"] })
+				if (created._tag !== "Success") return assert.fail("create failed")
+				const { window } = Schema.decodeUnknownSync(MaintenanceWindowMutationOutput)(
+					created.success.structuredContent,
+				)
+				const publicId = encodePublicId(PublicIdPrefixes.alertMaintenanceWindow, window.id)
 
-	it.effect("delete_maintenance_window needs confirm, takes the mw_ id and reports an unknown one", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const created = yield* call("create_maintenance_window", { ...weekly, tags: ["db"] })
-			if (created._tag !== "Success") return assert.fail("create failed")
-			const { window } = Schema.decodeUnknownSync(MaintenanceWindowMutationOutput)(
-				created.success.structuredContent,
-			)
-			const publicId = encodePublicId(PublicIdPrefixes.alertMaintenanceWindow, window.id)
-
-			const unconfirmed = yield* call("delete_maintenance_window", { maintenance_window_id: publicId })
-			assert.strictEqual(unconfirmed._tag, "Failure")
-			const deleted = yield* call("delete_maintenance_window", {
-				maintenance_window_id: publicId,
-				confirm: true,
-			})
-			assert.strictEqual(deleted._tag, "Success")
-			const again = yield* call("delete_maintenance_window", {
-				maintenance_window_id: publicId,
-				confirm: true,
-			})
-			assert.include(
-				again._tag === "Failure" ? again.failure.message : "",
-				"Maintenance window not found",
-			)
-		}).pipe(Effect.provide(layerFor(testDb)))
-	})
-})
+				const unconfirmed = yield* call("delete_maintenance_window", {
+					maintenance_window_id: publicId,
+				})
+				assert.strictEqual(unconfirmed._tag, "Failure")
+				const deleted = yield* call("delete_maintenance_window", {
+					maintenance_window_id: publicId,
+					confirm: true,
+				})
+				assert.strictEqual(deleted._tag, "Success")
+				const again = yield* call("delete_maintenance_window", {
+					maintenance_window_id: publicId,
+					confirm: true,
+				})
+				assert.include(
+					again._tag === "Failure" ? again.failure.message : "",
+					"Maintenance window not found",
+				)
+			}).pipe(Effect.provide(layerFor(testDb)))
+		}
+	}),
+)

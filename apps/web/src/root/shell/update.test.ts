@@ -54,17 +54,18 @@ describe("native shell update: sidebar reads", () => {
 	})
 })
 
-describe("native shell update: in-place org change", () => {
-	test("entering another org on mobile drops the previous org's pinned dashboards", () => {
+test("native shell update: in-place org change", () => {
+	{
+		// entering another org on mobile drops the previous org's pinned dashboards
 		const onA = signedIn({
 			maybeOrgId: Option.some("org_a"),
 			isMobile: true,
 			dashboards: DashboardsData.Success({ data: [] }),
 		})
-		expect(enterOrg("org_b")(onA).model.dashboards._tag).toBe("Idle")
-	})
-
-	test("entering another org drops the previous org's namespaces, integrations, inbox and late answers", () => {
+		expect.soft(enterOrg("org_b")(onA).model.dashboards._tag).toBe("Idle")
+	}
+	{
+		// entering another org drops the previous org's namespaces, integrations, inbox and late answers
 		const onA = signedIn({
 			maybeOrgId: Option.some("org_a"),
 			namespaces: NamespacesData.Success({ data: ["a-only"] }),
@@ -72,21 +73,24 @@ describe("native shell update: in-place org change", () => {
 			alertsInboxCount: 3,
 		})
 		const onB = enterOrg("org_b")(onA).model
-		expect(onB.namespaces._tag).toBe("Idle")
-		expect(onB.alertsInboxCount).toBeNull()
-		expect(Arr.every(Rec.values(onB.integrations), (flag) => flag === null)).toBe(true)
+		expect.soft(onB.namespaces._tag).toBe("Idle")
+		expect.soft(onB.alertsInboxCount).toBeNull()
+		expect.soft(Arr.every(Rec.values(onB.integrations), (flag) => flag === null)).toBe(true)
 		const late = updateShell(
 			onB,
 			ShellMessage.SucceededLoadNamespaces({ orgId: "org_a", namespaces: ["a-only"] }),
 		)
-		expect(late.model.namespaces._tag).toBe("Idle")
-		expect(
-			updateShell(onB, surfacesAnswer("org_a", [], { cloudflare: true })).model.integrations.cloudflare,
-		).toBe(null)
-		expect(
-			updateShell(onB, surfacesAnswer("org_b", [], { railway: true })).model.integrations.railway,
-		).toBe(true)
-	})
+		expect.soft(late.model.namespaces._tag).toBe("Idle")
+		expect
+			.soft(
+				updateShell(onB, surfacesAnswer("org_a", [], { cloudflare: true })).model.integrations
+					.cloudflare,
+			)
+			.toBe(null)
+		expect
+			.soft(updateShell(onB, surfacesAnswer("org_b", [], { railway: true })).model.integrations.railway)
+			.toBe(true)
+	}
 })
 
 describe("native shell update: infra surfaces", () => {
@@ -95,23 +99,22 @@ describe("native shell update: infra surfaces", () => {
 
 	test("the combined read tells the pages once, even when it failed", () => {
 		const settledBy = (model: ShellState, message: ShellMessage) => updateShell(model, message).out?._tag
-		expect(settledBy(signedIn(), surfacesAnswer("org_parity", []))).toBe("SettledInfraSurfaces")
-		expect(settledBy(signedIn(), ShellMessage.FailedLoadInfraSurfaces({ orgId: "org_parity" }))).toBe(
-			"SettledInfraSurfaces",
-		)
+		expect.soft(settledBy(signedIn(), surfacesAnswer("org_parity", []))).toBe("SettledInfraSurfaces")
+		expect
+			.soft(settledBy(signedIn(), ShellMessage.FailedLoadInfraSurfaces({ orgId: "org_parity" })))
+			.toBe("SettledInfraSurfaces")
 		const failed = updateShell(
 			signedIn(),
 			ShellMessage.FailedLoadInfraSurfaces({ orgId: "org_parity" }),
 		).model
-		expect(failed.integrations).toEqual(statuses())
-		expect(settledBy(failed, surfacesAnswer("org_parity", [], { aws: true }))).toBe(undefined)
-		expect(settledBy(signedIn(), surfacesAnswer("org_b", [], { aws: true }))).toBe(undefined)
-	})
+		expect.soft(failed.integrations).toEqual(statuses())
+		expect.soft(settledBy(failed, surfacesAnswer("org_parity", [], { aws: true }))).toBe(undefined)
+		expect.soft(settledBy(signedIn(), surfacesAnswer("org_b", [], { aws: true }))).toBe(undefined)
 
-	test("a late answer for an org the shell has left remembers nothing", () => {
+		// a late answer for an org the shell has left remembers nothing
 		const onB = answered(signedIn(), true).model
 		const late = updateShell(onB, surfacesAnswer("org_a", [], { aws: true }))
-		expect(late.model.rememberedSurfaces).toEqual({ org_parity: ["cloudflare", "hosts"] })
-		expect(late.work).toEqual([])
+		expect.soft(late.model.rememberedSurfaces).toEqual({ org_parity: ["cloudflare", "hosts"] })
+		expect.soft(late.work).toEqual([])
 	})
 })

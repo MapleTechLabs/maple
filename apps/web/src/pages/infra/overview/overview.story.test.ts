@@ -5,7 +5,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { toLoadFailure, type LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
-import { assert, describe, expect, it } from "vitest"
+import { assert, expect, it } from "vitest"
 import { type IntegrationFlags } from "../../../data/infra-surfaces"
 import type { NavSurface } from "../../../root/shell/nav"
 import { ReadInfraSurfaces } from "../../../app-requests"
@@ -48,98 +48,98 @@ const keep = (s: Steps, names: ReadonlyArray<SourceId | "presence">) =>
 
 const failure: LoadFailure = { ...toLoadFailure("boom"), recovery: "retry", retryable: false }
 
-describe("infra overview", () => {
-	it("probes the window's presence and reads no source until the org's sources are known", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					assert.isTrue(isAsked(s, "presence"))
-					assert.deepEqual(asked(s), [])
-					s.expect(
-						Locator.text("Checking which sources report. What needs a look comes first."),
-					).toHaveCount(1)
-					keep(s, ["presence"])
-				}),
-			),
-		).resolves.toBeUndefined())
+it("infra overview", async () => {
+	// probes the window's presence and reads no source until the org's sources are known
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				assert.isTrue(isAsked(s, "presence"))
+				assert.deepEqual(asked(s), [])
+				s.expect(
+					Locator.text("Checking which sources report. What needs a look comes first."),
+				).toHaveCount(1)
+				keep(s, ["presence"])
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("once presence answers only the org's sources are read, a connected provider with no data included", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					s.loaded("presence", ["hosts"])
-					assert.deepEqual(asked(s), ["hosts", "cloudflare"])
-					s.loaded("hosts", READINGS.hosts)
-					s.expect(Locator.text("6 hosts")).toHaveCount(1)
-					keep(s, ["cloudflare"])
-				}),
-			),
-		).resolves.toBeUndefined())
+	// once presence answers only the org's sources are read, a connected provider with no data included
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				s.loaded("presence", ["hosts"])
+				assert.deepEqual(asked(s), ["hosts", "cloudflare"])
+				s.loaded("hosts", READINGS.hosts)
+				s.expect(Locator.text("6 hosts")).toHaveCount(1)
+				keep(s, ["cloudflare"])
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a failed probe with no remembered set shows every source rather than hiding one", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					s.loadFailed("presence", failure)
-					assert.deepEqual(asked(s), SOURCE_IDS)
-					keep(s, SOURCE_IDS)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a failed probe with no remembered set shows every source rather than hiding one
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				s.loadFailed("presence", failure)
+				assert.deepEqual(asked(s), SOURCE_IDS)
+				keep(s, SOURCE_IDS)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("every source failing for one reason shows it once; Try again reads the sources again", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					s.loaded("presence", ["hosts"])
-					s.loadFailed("hosts", failure)
-					s.loadFailed("cloudflare", failure)
-					s.expect(HtmlLocator.role("alert")).toHaveCount(1)
-					s.expect(Locator.text("Couldn't check your sources")).toHaveCount(1)
-					s.click(HtmlLocator.role("button", { name: "Try again" }))
-						.expectExact(RetryInfraOverview)
-						.resolve(RetryInfraOverview, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// every source failing for one reason shows it once; Try again reads the sources again
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				s.loaded("presence", ["hosts"])
+				s.loadFailed("hosts", failure)
+				s.loadFailed("cloudflare", failure)
+				s.expect(HtmlLocator.role("alert")).toHaveCount(1)
+				s.expect(Locator.text("Couldn't check your sources")).toHaveCount(1)
+				s.click(HtmlLocator.role("button", { name: "Try again" }))
+					.expectExact(RetryInfraOverview)
+					.resolve(RetryInfraOverview, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a connected Vercel team is read, and a project serving 5xx is a finding that opens its page", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered({ ...CLOUDFLARE_ONLY, vercel: true })
-					s.loaded("presence", [])
-					assert.deepEqual(asked(s), ["cloudflare", "vercel"])
-					s.loaded("vercel", {
-						summary: summarizeVercel([
-							{
-								projectId: "prj_api",
-								projectName: "api",
-								serviceName: "api",
-								requests: 10_000,
-								requests4xx: 0,
-								requests5xx: 900,
-								cacheHits: 0,
-								cacheLookups: 0,
-								errorLogs: 12,
-								lastSeen: "2026-10-01T11:59:00.000Z",
-								p50DurationMs: null,
-								p95DurationMs: null,
-								invocations: 0,
-								coldStarts: 0,
-							},
-						]),
-					})
-					s.loaded("cloudflare", READINGS.cloudflare)
-					s.expect(HtmlLocator.role("link", { name: /api returning 9.0% 5xx/ })).toHaveAttribute(
-						"href",
-						"/infra/vercel/prj_api",
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a connected Vercel team is read, and a project serving 5xx is a finding that opens its page
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered({ ...CLOUDFLARE_ONLY, vercel: true })
+				s.loaded("presence", [])
+				assert.deepEqual(asked(s), ["cloudflare", "vercel"])
+				s.loaded("vercel", {
+					summary: summarizeVercel([
+						{
+							projectId: "prj_api",
+							projectName: "api",
+							serviceName: "api",
+							requests: 10_000,
+							requests4xx: 0,
+							requests5xx: 900,
+							cacheHits: 0,
+							cacheLookups: 0,
+							errorLogs: 12,
+							lastSeen: "2026-10-01T11:59:00.000Z",
+							p50DurationMs: null,
+							p95DurationMs: null,
+							invocations: 0,
+							coldStarts: 0,
+						},
+					]),
+				})
+				s.loaded("cloudflare", READINGS.cloudflare)
+				s.expect(HtmlLocator.role("link", { name: /api returning 9.0% 5xx/ })).toHaveAttribute(
+					"href",
+					"/infra/vercel/prj_api",
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
 })

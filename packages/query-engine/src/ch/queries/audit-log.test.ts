@@ -1,12 +1,13 @@
-import { assert, describe, expect, it } from "@effect/vitest"
+import { assert, expect, it } from "@effect/vitest"
 import { DateTime, Effect } from "effect"
 import { compile } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
 import { auditLogEntriesQuery } from "./audit-log"
 
-describe("auditLogEntriesQuery", () => {
-	it.effect("bounds OccurredAt with DateTime.Utc and decodes both timestamps", () =>
-		Effect.gen(function* () {
+it.effect("auditLogEntriesQuery", () =>
+	Effect.gen(function* () {
+		{
+			// bounds OccurredAt with DateTime.Utc and decodes both timestamps
 			const compiled = yield* compile(
 				auditLogEntriesQuery({ since: true, until: true, limit: 10, offset: 0 }),
 				{
@@ -47,11 +48,9 @@ describe("auditLogEntriesQuery", () => {
 			assert.isDefined(row)
 			expect(DateTime.formatIso(row.occurredAt)).toBe("2026-10-01T10:00:00.041Z")
 			expect(DateTime.formatIso(row.recordedAt)).toBe("2026-10-01T10:00:01.500Z")
-		}),
-	)
-
-	it.effect("leaves out actions by suffix before the limit", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// leaves out actions by suffix before the limit
 			const compiled = yield* compile(
 				auditLogEntriesQuery({ excludeActionSuffixes: [".read", ".called"], limit: 40, offset: 0 }),
 				{ orgId: OrgId.make("org_1") },
@@ -63,11 +62,9 @@ describe("auditLogEntriesQuery", () => {
 				orgId: OrgId.make("org_1"),
 			})
 			expect(plain.sql).not.toContain("endsWith")
-		}),
-	)
-
-	it.effect("deduplicates ReplacingMergeTree rows in SQL and supports keyset cursors", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// deduplicates ReplacingMergeTree rows in SQL and supports keyset cursors
 			const compiled = yield* compile(auditLogEntriesQuery({ before: true, limit: 21, offset: 0 }), {
 				orgId: OrgId.make("org_1"),
 				beforeOccurredAt: DateTime.makeUnsafe("2026-10-01T10:00:00.041Z"),
@@ -79,6 +76,6 @@ describe("auditLogEntriesQuery", () => {
 			expect(compiled.sql).toContain(
 				"(audit_log.OccurredAt < '2026-10-01 10:00:00.041' OR (audit_log.OccurredAt = '2026-10-01 10:00:00.041' AND audit_log.Id < 'entry_1'))",
 			)
-		}),
-	)
-})
+		}
+	}),
+)

@@ -10,7 +10,7 @@ import {
 } from "@maple/domain/http"
 import { ProductId } from "@maple/domain/product"
 import { ChatAlertPoster } from "./ChatAlertPoster"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Clock, Duration, Effect, Layer, Schema, String as Str, DateTime, Option } from "effect"
 import { TestClock } from "effect/testing"
 import {
@@ -22,13 +22,7 @@ import {
 } from "@maple/domain/http"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { baselineWarehouseCapabilities } from "@maple/query-engine"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	type AlertServices,
 	emptyWarehouseRows,
@@ -55,14 +49,12 @@ import {
 const requestBodyText = (body: RequestInit["body"]): string =>
 	body instanceof Uint8Array ? new TextDecoder().decode(body) : typeof body === "string" ? body : ""
 
-const trackedDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 describe("AlertsService delivery lease freshness", () => {
 	it.effect("claims later rows with a fresh timestamp, not the batch head's", () => {
 		const fixedTime = 1_710_000_400_000
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		// Virtual scheduler clock: the first delivery "takes" most of the drain
 		// budget, so a second claim dated from the batch-head timestamp would
 		// expire mid-delivery and an overlapping tick could re-send the event.
@@ -150,7 +142,7 @@ describe("AlertsService delivery that outlived its claim", () => {
 	// The send outlives the lease: another worker reclaims the row mid-send.
 	const runTakenOverDelivery = (orgSuffix: string, status: number) => {
 		const fixedTime = 1_710_000_420_000
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const orgId = asOrgId(`org_claim_lost_${orgSuffix}`)
 		const userId = asUserId(`user_claim_lost_${orgSuffix}`)
 		let sends = 0
@@ -247,20 +239,20 @@ describe("AlertsService delivery that outlived its claim", () => {
 
 	it.effect("a failed send whose claim was taken over queues no retry", () =>
 		Effect.gen(function* () {
-			const result = yield* runTakenOverDelivery("fail", 503)
-			assert.strictEqual(result.sends, 1)
-			// The new owner decides the row's outcome and any retry.
-			assert.strictEqual(result.attempts, 1)
-			assert.deepStrictEqual(result.original, { status: "processing", claimedBy: "another-worker" })
-		}),
-	)
-
-	it.effect("a successful send whose claim was taken over does not stamp the incident", () =>
-		Effect.gen(function* () {
-			const result = yield* runTakenOverDelivery("ok", 200)
-			assert.strictEqual(result.sends, 1)
-			assert.strictEqual(result.incident?.lastNotifiedAt, null)
-			assert.deepStrictEqual(result.original, { status: "processing", claimedBy: "another-worker" })
+			{
+				const result = yield* runTakenOverDelivery("fail", 503)
+				assert.strictEqual(result.sends, 1)
+				// The new owner decides the row's outcome and any retry.
+				assert.strictEqual(result.attempts, 1)
+				assert.deepStrictEqual(result.original, { status: "processing", claimedBy: "another-worker" })
+			}
+			{
+				// a successful send whose claim was taken over does not stamp the incident
+				const result = yield* runTakenOverDelivery("ok", 200)
+				assert.strictEqual(result.sends, 1)
+				assert.strictEqual(result.incident?.lastNotifiedAt, null)
+				assert.deepStrictEqual(result.original, { status: "processing", claimedBy: "another-worker" })
+			}
 		}),
 	)
 })
@@ -268,7 +260,7 @@ describe("AlertsService delivery that outlived its claim", () => {
 describe("AlertsService delivery drain across destinations", () => {
 	it.effect("a slow destination costs its own rows, not another destination's page", () => {
 		const fixedTime = 1_710_000_450_000
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		// Virtual clock: every delivery to the slow endpoint "takes" 15s.
 		let virtualNow = fixedTime
 		const delivered: Array<string> = []
@@ -382,7 +374,7 @@ describe("AlertsService tick isolation", () => {
 		] as ReadonlyArray<Record<string, unknown>>
 
 	it.effect("a rule that crashes does not stop the other rules in the tick", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const crashingOrg = asOrgId("org_crash_rule")
 		const base = makeWarehouseStub({ tracesAggregateRows: breachedRows() })
 		const crashFor =
@@ -425,7 +417,7 @@ describe("AlertsService tick isolation", () => {
 
 	it.effect("a delivery row that crashes is failed once and does not block the queue", () => {
 		const fixedTime = 1_710_000_500_000
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: string[] = []
 		const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
 			sent.push(requestBodyText(init?.body))
@@ -506,7 +498,7 @@ describe("AlertsService tick isolation", () => {
 describe("AlertsService delivery drain", () => {
 	it.effect("drains a burst larger than one batch in a single tick", () => {
 		const fixedTime = 1_710_000_600_000
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent = { count: 0 }
 		const countingFetch = (async () => {
 			sent.count += 1
@@ -574,7 +566,7 @@ describe("AlertsService chat digests", () => {
 		eventTypeOf: (n: number) => string = () => "trigger",
 		resolvesWhilePosting = false,
 	) => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const posts: Array<string> = []
 		const poster = Layer.succeed(ChatAlertPoster, {
 			post: (request) =>
@@ -713,84 +705,76 @@ describe("AlertsService chat digests", () => {
 
 	it.effect("sends a burst of five for one channel as one digest and delivers every row", () =>
 		Effect.gen(function* () {
-			const { posts, queue } = yield* runBurst(5, "posted")
-			assert.deepStrictEqual(posts, ["\u{1F514} 5 alert notifications"])
-			assert.strictEqual(queue, Arr.join(Array(5).fill("success@1"), ","))
-		}),
-	)
-
-	it.effect("queues one all-clear for a digest that landed after its incident resolved", () =>
-		Effect.gen(function* () {
-			const { queue, allClears } = yield* runBurst(5, "posted", undefined, true)
-			assert.strictEqual(queue, Arr.join(Array(5).fill("success@1"), ","))
-			assert.strictEqual(allClears, 1)
-		}),
-	)
-
-	it.effect("queues no all-clear for a digest the workspace skipped", () =>
-		Effect.gen(function* () {
-			const { queue, allClears } = yield* runBurst(5, "skipped", undefined, true)
-			assert.strictEqual(queue, Arr.join(Array(5).fill("success@1"), ","))
-			assert.strictEqual(allClears, 0)
-		}),
-	)
-
-	it.effect("keeps two deliveries as two ordinary messages", () =>
-		Effect.gen(function* () {
-			const { posts, queue } = yield* runBurst(2, "posted")
-			assert.lengthOf(posts, 2)
-			assert.notInclude(Arr.join(posts, ","), "alert notifications")
-			assert.strictEqual(queue, "success@1,success@1")
-		}),
-	)
-
-	it.effect("counts a refused digest as one destination failure, not one per row", () =>
-		Effect.gen(function* () {
-			const { posts, queue, health } = yield* runBurst(4, "rejected")
-			assert.lengthOf(posts, 1)
-			assert.strictEqual(queue, Arr.join(Array(4).fill("failed@1"), ","))
-			assert.strictEqual(health?.failures, 1)
-			assert.isTrue(health?.enabled)
-		}),
-	)
-
-	it.effect("finishes every row of a failed digest even when one row's recovery fails", () =>
-		Effect.gen(function* () {
-			// The first row's stored event type cannot be read, so its retry insert fails.
-			const { queue } = yield* runBurst(4, "rate_limited", (n) =>
-				n === 1 ? "not-an-event-type" : "trigger",
-			)
-			assert.strictEqual(
-				queue,
-				Arr.join([...Array(4).fill("failed@1"), ...Array(3).fill("queued@2")], ","),
-			)
+			{
+				const { posts, queue } = yield* runBurst(5, "posted")
+				assert.deepStrictEqual(posts, ["\u{1F514} 5 alert notifications"])
+				assert.strictEqual(queue, Arr.join(Array(5).fill("success@1"), ","))
+			}
+			{
+				// queues one all-clear for a digest that landed after its incident resolved
+				const { queue, allClears } = yield* runBurst(5, "posted", undefined, true)
+				assert.strictEqual(queue, Arr.join(Array(5).fill("success@1"), ","))
+				assert.strictEqual(allClears, 1)
+			}
+			{
+				// queues no all-clear for a digest the workspace skipped
+				const { queue, allClears } = yield* runBurst(5, "skipped", undefined, true)
+				assert.strictEqual(queue, Arr.join(Array(5).fill("success@1"), ","))
+				assert.strictEqual(allClears, 0)
+			}
+			{
+				// keeps two deliveries as two ordinary messages
+				const { posts, queue } = yield* runBurst(2, "posted")
+				assert.lengthOf(posts, 2)
+				assert.notInclude(Arr.join(posts, ","), "alert notifications")
+				assert.strictEqual(queue, "success@1,success@1")
+			}
+			{
+				// counts a refused digest as one destination failure, not one per row
+				const { posts, queue, health } = yield* runBurst(4, "rejected")
+				assert.lengthOf(posts, 1)
+				assert.strictEqual(queue, Arr.join(Array(4).fill("failed@1"), ","))
+				assert.strictEqual(health?.failures, 1)
+				assert.isTrue(health?.enabled)
+			}
+			{
+				// finishes every row of a failed digest even when one row's recovery fails
+				// The first row's stored event type cannot be read, so its retry insert fails.
+				const { queue } = yield* runBurst(4, "rate_limited", (n) =>
+					n === 1 ? "not-an-event-type" : "trigger",
+				)
+				assert.strictEqual(
+					queue,
+					Arr.join([...Array(4).fill("failed@1"), ...Array(3).fill("queued@2")], ","),
+				)
+			}
 		}),
 	)
 
 	it.effect("posts a digest where its first row sits in the batch, after earlier deliveries", () =>
 		Effect.gen(function* () {
-			const { posts } = yield* runBurst(5, "posted", (n) => (n === 1 ? "test" : "trigger"))
-			assert.lengthOf(posts, 2)
-			assert.notInclude(posts[0], "alert notifications")
-			assert.strictEqual(posts[1], "\u{1F514} 4 alert notifications")
-		}),
-	)
-
-	it.effect("leaves every row of a failed digest queued for a retry", () =>
-		Effect.gen(function* () {
-			const { posts, queue } = yield* runBurst(5, "rate_limited")
-			assert.lengthOf(posts, 1)
-			assert.strictEqual(
-				queue,
-				Arr.join([...Array(5).fill("failed@1"), ...Array(5).fill("queued@2")], ","),
-			)
+			{
+				const { posts } = yield* runBurst(5, "posted", (n) => (n === 1 ? "test" : "trigger"))
+				assert.lengthOf(posts, 2)
+				assert.notInclude(posts[0], "alert notifications")
+				assert.strictEqual(posts[1], "\u{1F514} 4 alert notifications")
+			}
+			{
+				// leaves every row of a failed digest queued for a retry
+				const { posts, queue } = yield* runBurst(5, "rate_limited")
+				assert.lengthOf(posts, 1)
+				assert.strictEqual(
+					queue,
+					Arr.join([...Array(5).fill("failed@1"), ...Array(5).fill("queued@2")], ","),
+				)
+			}
 		}),
 	)
 })
 
 describe("AlertsService chat destination test", () => {
 	it.effect("says a test was skipped when the workspace has alert notifications off", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const poster = Layer.succeed(ChatAlertPoster, {
 			post: () => Effect.succeed({ connectorName: "Test Chat", messageId: null }),
 			postDirect: () => Effect.die("no person is paged here"),
@@ -837,7 +821,7 @@ describe("AlertsService chat destination test", () => {
 
 describe("alert delivery for a product org", () => {
 	it.effect("a product org's webhook and chat messages link to its app and carry its name", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const bodies: Array<{ readonly url: string; readonly body: string }> = []
 		const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
 			bodies.push({
@@ -912,7 +896,7 @@ describe("alert incident open uniqueness", () => {
 		)
 
 	it.effect("rejects a second open incident for the same (rule, group)", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			yield* Effect.promise(() => insertOpenIncident(testDb, "inc-open-1"))
 			// The partial unique index is the backstop for an expired scheduler
@@ -1110,7 +1094,7 @@ describe("AlertsService held incidents", () => {
 		})
 
 	it.effect("holds an orphaned group whose traffic collapsed, then resolves at the ceiling", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = {
 			rows: [breaching("checkout"), breaching("payments")],
 			// Peak at onset, a thin evening now, no prior day to compare against.
@@ -1186,7 +1170,7 @@ describe("AlertsService held incidents", () => {
 	})
 
 	it.effect("resolves a held incident as soon as telemetry is back", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = {
 			rows: [breaching("checkout"), breaching("payments")],
 			liveness: { observed: 0, onset: 172, priorDay: 0, failProbe: false, nowMs: 0 },
@@ -1218,7 +1202,7 @@ describe("AlertsService held incidents", () => {
 	})
 
 	it.effect("reads a nightly dip against yesterday night and resolves without a hold", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = {
 			rows: [breaching("checkout"), breaching("payments")],
 			// 19 now against 172 at onset would collapse; against 22 this hour
@@ -1245,7 +1229,7 @@ describe("AlertsService held incidents", () => {
 	})
 
 	it.effect("suppresses the resolve of an orphaned group whose trigger was flap-suppressed", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = {
 			rows: [breaching("checkout"), breaching("payments")],
 			liveness: { observed: 19, onset: 172, priorDay: 22, failProbe: false, nowMs: 0 },
@@ -1286,7 +1270,7 @@ describe("AlertsService held incidents", () => {
 	})
 
 	it.effect("a breach ends the hold and a later hold starts a fresh clock", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = {
 			rows: [breaching("checkout"), breaching("payments")],
 			liveness: { observed: 19, onset: 172, priorDay: 0, failProbe: false, nowMs: 0 },
@@ -1333,7 +1317,7 @@ describe("AlertsService held incidents", () => {
 	})
 
 	it.effect("gates a multi-service rule's silent service the same way as an orphaned group", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		// `serviceNames` rules evaluate each service on its own, so a silent
 		// service is a `skipped` evaluation on an open incident rather than an
 		// orphan. Before the gate that froze the incident forever.
@@ -1385,7 +1369,7 @@ describe("AlertsService held incidents", () => {
 	})
 
 	it.effect("never resolves on the clock while the probe itself is failing", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = {
 			rows: [breaching("checkout"), breaching("payments")],
 			liveness: { observed: 172, onset: 172, priorDay: 0, failProbe: true, nowMs: 0 },
@@ -1422,7 +1406,7 @@ describe("AlertsService PagerDuty acknowledgements", () => {
 	const fixedTime = 1_710_000_400_000
 
 	const run = (acknowledged: boolean) => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const bodies: Array<string> = []
 		const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
 			bodies.push(requestBodyText(init?.body))
@@ -1514,28 +1498,28 @@ describe("AlertsService PagerDuty acknowledgements", () => {
 
 	it.effect("sends the queued acknowledge without restarting the reminder clock", () =>
 		Effect.gen(function* () {
-			const { bodies, row } = yield* run(true)
-			assert.deepStrictEqual(
-				Arr.map(bodies, (body) => JSON.parse(body)),
-				[
-					{
-						routing_key: "abcdefghijklmnopqrstuvwxyz012345",
-						event_action: "acknowledge",
-						dedup_key: "dedupe-ack",
-					},
-				],
-			)
-			assert.strictEqual(row?.status, "success")
-			assert.strictEqual(row?.notified?.getTime(), 1_000_000)
-		}),
-	)
-
-	it.effect("skips an acknowledge the incident no longer holds, so a fresh page stays loud", () =>
-		Effect.gen(function* () {
-			const { bodies, row } = yield* run(false)
-			assert.deepStrictEqual(bodies, [])
-			assert.strictEqual(row?.status, "success")
-			assert.strictEqual(row?.message, "Skipped: the incident is no longer acknowledged")
+			{
+				const { bodies, row } = yield* run(true)
+				assert.deepStrictEqual(
+					Arr.map(bodies, (body) => JSON.parse(body)),
+					[
+						{
+							routing_key: "abcdefghijklmnopqrstuvwxyz012345",
+							event_action: "acknowledge",
+							dedup_key: "dedupe-ack",
+						},
+					],
+				)
+				assert.strictEqual(row?.status, "success")
+				assert.strictEqual(row?.notified?.getTime(), 1_000_000)
+			}
+			{
+				// skips an acknowledge the incident no longer holds, so a fresh page stays loud
+				const { bodies, row } = yield* run(false)
+				assert.deepStrictEqual(bodies, [])
+				assert.strictEqual(row?.status, "success")
+				assert.strictEqual(row?.message, "Skipped: the incident is no longer acknowledged")
+			}
 		}),
 	)
 })

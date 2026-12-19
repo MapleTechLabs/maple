@@ -1,10 +1,10 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Clock, Effect, Layer, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDestinations, SmartAlertsShadowDecisions } from "@maple/db/tables"
 import { AlertDestinationId, OrgId, UserId } from "@maple/domain/http"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { queueOrgErasures } from "@maple/backend/services/org/org-erasure"
 import {
@@ -13,8 +13,7 @@ import {
 	type SmartAlertsShadowReport,
 } from "./SmartAlertsShadowService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_shadow")
 const OTHER_ORG = Schema.decodeSync(OrgId)("org_other")
@@ -54,9 +53,7 @@ const NOW_MS = 1797465600000
 const NOW = NOW_MS / 1000
 
 const provide = <A, E>(effect: Effect.Effect<A, E, SmartAlertsShadowService | Database>) =>
-	effect.pipe(
-		Effect.provide(Layer.provideMerge(SmartAlertsShadowService.layer, createTestDb(trackedDbs).layer)),
-	)
+	effect.pipe(Effect.provide(Layer.provideMerge(SmartAlertsShadowService.layer, freshDb().layer)))
 
 const report = (overrides: Partial<SmartAlertsShadowReport> = {}): SmartAlertsShadowReport => ({
 	through: NOW - 120,

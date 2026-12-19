@@ -1,6 +1,6 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
 // BOUNDARY: Test doubles preserve opaque values so the consuming boundary can be exercised.
-import { describe, it } from "@effect/vitest"
+import { it } from "@effect/vitest"
 import { deepStrictEqual, ok, rejects, strictEqual, throws } from "node:assert"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -136,199 +136,180 @@ const seedSupersededGeneration = (
 	)
 }
 
-describe("archive listing", () => {
-	it("lists the active generation with its shard paths and excludes superseded generations", async () => {
-		await withArchive(async (archiveDir) => {
-			const old = randomUUID()
-			const active = randomUUID()
-			seedSupersededGeneration(archiveDir, "traces", "2026-06-01", old, 5)
-			seedActiveGeneration(archiveDir, "traces", "2026-06-01", active, 10)
-			const listing = Effect.runSync(listActiveGenerations(archiveDir))
-			strictEqual(listing.active.length, 1)
-			const summary = listing.active[0]
-			ok(summary !== undefined)
-			strictEqual(summary.generationId, active)
-			strictEqual(summary.archivedRowCount, 10)
-			strictEqual(summary.shardCount, 1)
-			strictEqual(summary.shardPaths.length, 1)
-			ok(Str.endsWith("00-0000.parquet")(Arr.getUnsafe(summary.shardPaths, 0)))
-			strictEqual(summary.shardBytes, 4)
-			deepStrictEqual(listing.signals, ["traces"])
-		})
+it("archive listing", async () => {
+	// lists the active generation with its shard paths and excludes superseded generations
+	await withArchive(async (archiveDir) => {
+		const old = randomUUID()
+		const active = randomUUID()
+		seedSupersededGeneration(archiveDir, "traces", "2026-06-01", old, 5)
+		seedActiveGeneration(archiveDir, "traces", "2026-06-01", active, 10)
+		const listing = Effect.runSync(listActiveGenerations(archiveDir))
+		strictEqual(listing.active.length, 1)
+		const summary = listing.active[0]
+		ok(summary !== undefined)
+		strictEqual(summary.generationId, active)
+		strictEqual(summary.archivedRowCount, 10)
+		strictEqual(summary.shardCount, 1)
+		strictEqual(summary.shardPaths.length, 1)
+		ok(Str.endsWith("00-0000.parquet")(Arr.getUnsafe(summary.shardPaths, 0)))
+		strictEqual(summary.shardBytes, 4)
+		deepStrictEqual(listing.signals, ["traces"])
 	})
 
-	it("returns empty when no archive exists", async () => {
-		await withArchive(async (archiveDir) => {
-			const listing = Effect.runSync(listActiveGenerations(archiveDir))
-			strictEqual(listing.active.length, 0)
-		})
+	// returns empty when no archive exists
+	await withArchive(async (archiveDir) => {
+		const listing = Effect.runSync(listActiveGenerations(archiveDir))
+		strictEqual(listing.active.length, 0)
 	})
 
-	it("lists metadata without hashing shard contents", async () => {
-		await withArchive(async (archiveDir) => {
-			const generationId = randomUUID()
-			seedActiveGeneration(archiveDir, "logs", "2026-06-01", generationId, 3)
-			const shardPath = join(
-				shardsRoot(archiveDir, "logs", "2026-06-01", generationId),
-				"00-0000.parquet",
-			)
-			writeFileSync(shardPath, "XXXX")
-			const listing = Effect.runSync(listActiveGenerations(archiveDir))
-			strictEqual(listing.integrity, "metadata-only")
-			strictEqual(listing.active.length, 1)
-		})
+	// lists metadata without hashing shard contents
+	await withArchive(async (archiveDir) => {
+		const generationId = randomUUID()
+		seedActiveGeneration(archiveDir, "logs", "2026-06-01", generationId, 3)
+		const shardPath = join(shardsRoot(archiveDir, "logs", "2026-06-01", generationId), "00-0000.parquet")
+		writeFileSync(shardPath, "XXXX")
+		const listing = Effect.runSync(listActiveGenerations(archiveDir))
+		strictEqual(listing.integrity, "metadata-only")
+		strictEqual(listing.active.length, 1)
 	})
 
-	it("explicit verification streams multi-buffer shards and rejects same-size tampering", async () => {
-		await withArchive(async (archiveDir) => {
-			const generationId = randomUUID()
-			const content = Buffer.alloc(ARCHIVE_VERIFY_BUFFER_BYTES * 2 + 17, 0x61)
-			const shardsDir = shardsRoot(archiveDir, "logs", "2026-06-01", generationId)
-			mkdirSync(shardsDir, { recursive: true })
-			const shardPath = join(shardsDir, "00-0000.parquet")
-			writeFileSync(shardPath, content)
-			writeFileSync(
-				generationManifestPath(archiveDir, "logs", "2026-06-01", generationId),
-				`${JSON.stringify(
-					manifest(
-						generationId,
-						"logs",
-						"2026-06-01",
-						3,
-						createHash("sha256").update(content).digest("hex"),
-						content.length,
-					),
-				)}\n`,
-			)
-			writeFileSync(
-				activePointerPath(archiveDir, "logs", "2026-06-01"),
-				`${JSON.stringify({
-					formatVersion: 1,
+	// explicit verification streams multi-buffer shards and rejects same-size tampering
+	await withArchive(async (archiveDir) => {
+		const generationId = randomUUID()
+		const content = Buffer.alloc(ARCHIVE_VERIFY_BUFFER_BYTES * 2 + 17, 0x61)
+		const shardsDir = shardsRoot(archiveDir, "logs", "2026-06-01", generationId)
+		mkdirSync(shardsDir, { recursive: true })
+		const shardPath = join(shardsDir, "00-0000.parquet")
+		writeFileSync(shardPath, content)
+		writeFileSync(
+			generationManifestPath(archiveDir, "logs", "2026-06-01", generationId),
+			`${JSON.stringify(
+				manifest(
 					generationId,
-					signal: "logs",
-					rangeStart: "2026-06-01",
-					selectedAt: "2026-06-02T00:00:00.000Z",
-				})}\n`,
-			)
-			const verified = await Effect.runPromise(verifyActiveGenerations(archiveDir, "logs"))
-			strictEqual(verified.shardCount, 1)
-			strictEqual(verified.verifiedBytes, content.length)
-			content[0] = 0x62
-			writeFileSync(shardPath, content)
-			await rejects(Effect.runPromise(verifyActiveGenerations(archiveDir, "logs")), /SHA-256 mismatch/)
-		})
+					"logs",
+					"2026-06-01",
+					3,
+					createHash("sha256").update(content).digest("hex"),
+					content.length,
+				),
+			)}\n`,
+		)
+		writeFileSync(
+			activePointerPath(archiveDir, "logs", "2026-06-01"),
+			`${JSON.stringify({
+				formatVersion: 1,
+				generationId,
+				signal: "logs",
+				rangeStart: "2026-06-01",
+				selectedAt: "2026-06-02T00:00:00.000Z",
+			})}\n`,
+		)
+		const verified = await Effect.runPromise(verifyActiveGenerations(archiveDir, "logs"))
+		strictEqual(verified.shardCount, 1)
+		strictEqual(verified.verifiedBytes, content.length)
+		content[0] = 0x62
+		writeFileSync(shardPath, content)
+		await rejects(Effect.runPromise(verifyActiveGenerations(archiveDir, "logs")), /SHA-256 mismatch/)
 	})
 
-	it("resolves active parquet paths across ranges in ascending order", async () => {
-		await withArchive(async (archiveDir) => {
-			seedActiveGeneration(archiveDir, "logs", "2026-06-02", randomUUID(), 3)
-			seedActiveGeneration(archiveDir, "logs", "2026-06-01", randomUUID(), 7)
-			const paths = Effect.runSync(activeParquetPaths(archiveDir, "logs"))
-			strictEqual(paths.length, 2)
-			// Ascending range order: June 1 before June 2.
-			ok(Str.includes("2026-06-01")(Arr.getUnsafe(paths, 0)))
-			ok(Str.includes("2026-06-02")(Arr.getUnsafe(paths, 1)))
-		})
+	// resolves active parquet paths across ranges in ascending order
+	await withArchive(async (archiveDir) => {
+		seedActiveGeneration(archiveDir, "logs", "2026-06-02", randomUUID(), 3)
+		seedActiveGeneration(archiveDir, "logs", "2026-06-01", randomUUID(), 7)
+		const paths = Effect.runSync(activeParquetPaths(archiveDir, "logs"))
+		strictEqual(paths.length, 2)
+		// Ascending range order: June 1 before June 2.
+		ok(Str.includes("2026-06-01")(Arr.getUnsafe(paths, 0)))
+		ok(Str.includes("2026-06-02")(Arr.getUnsafe(paths, 1)))
 	})
 
-	it("skips a malformed active pointer without hiding other ranges", async () => {
-		await withArchive(async (archiveDir) => {
-			seedActiveGeneration(archiveDir, "traces", "2026-06-01", randomUUID(), 4)
-			// Corrupt the pointer for a second range.
-			mkdirSync(join(archiveDir, "traces", "2026-06-02"), { recursive: true })
-			writeFileSync(activePointerPath(archiveDir, "traces", "2026-06-02"), "{bad json")
-			const listing = Effect.runSync(listActiveGenerations(archiveDir))
-			strictEqual(listing.active.length, 1)
-			strictEqual(Arr.getUnsafe(listing.active, 0).rangeStart, "2026-06-01")
-		})
+	// skips a malformed active pointer without hiding other ranges
+	await withArchive(async (archiveDir) => {
+		seedActiveGeneration(archiveDir, "traces", "2026-06-01", randomUUID(), 4)
+		// Corrupt the pointer for a second range.
+		mkdirSync(join(archiveDir, "traces", "2026-06-02"), { recursive: true })
+		writeFileSync(activePointerPath(archiveDir, "traces", "2026-06-02"), "{bad json")
+		const listing = Effect.runSync(listActiveGenerations(archiveDir))
+		strictEqual(listing.active.length, 1)
+		strictEqual(Arr.getUnsafe(listing.active, 0).rangeStart, "2026-06-01")
 	})
 
-	it("activeParquetPaths throws when any relevant range is malformed (no partial DuckDB output)", async () => {
-		await withArchive(async (archiveDir) => {
-			seedActiveGeneration(archiveDir, "traces", "2026-06-01", randomUUID(), 4)
-			// Corrupt the pointer for a second range of the SAME signal.
-			mkdirSync(join(archiveDir, "traces", "2026-06-02"), { recursive: true })
-			writeFileSync(activePointerPath(archiveDir, "traces", "2026-06-02"), "{bad json")
-			throws(() => Effect.runSync(activeParquetPaths(archiveDir, "traces")), /malformed range/)
-		})
+	// activeParquetPaths throws when any relevant range is malformed (no partial DuckDB output)
+	await withArchive(async (archiveDir) => {
+		seedActiveGeneration(archiveDir, "traces", "2026-06-01", randomUUID(), 4)
+		// Corrupt the pointer for a second range of the SAME signal.
+		mkdirSync(join(archiveDir, "traces", "2026-06-02"), { recursive: true })
+		writeFileSync(activePointerPath(archiveDir, "traces", "2026-06-02"), "{bad json")
+		throws(() => Effect.runSync(activeParquetPaths(archiveDir, "traces")), /malformed range/)
 	})
 
-	it("activeParquetPaths succeeds when a DIFFERENT signal has errors", async () => {
-		await withArchive(async (archiveDir) => {
-			seedActiveGeneration(archiveDir, "traces", "2026-06-01", randomUUID(), 4)
-			// Corrupt a LOGS range; traces must still be queryable.
-			mkdirSync(join(archiveDir, "logs", "2026-06-02"), { recursive: true })
-			writeFileSync(activePointerPath(archiveDir, "logs", "2026-06-02"), "{bad json")
-			const paths = Effect.runSync(activeParquetPaths(archiveDir, "traces"))
-			strictEqual(paths.length, 1)
-		})
+	// activeParquetPaths succeeds when a DIFFERENT signal has errors
+	await withArchive(async (archiveDir) => {
+		seedActiveGeneration(archiveDir, "traces", "2026-06-01", randomUUID(), 4)
+		// Corrupt a LOGS range; traces must still be queryable.
+		mkdirSync(join(archiveDir, "logs", "2026-06-02"), { recursive: true })
+		writeFileSync(activePointerPath(archiveDir, "logs", "2026-06-02"), "{bad json")
+		const paths = Effect.runSync(activeParquetPaths(archiveDir, "traces"))
+		strictEqual(paths.length, 1)
 	})
 })
 
-describe("archive catalog rebuild", () => {
-	it("serializes operator rebuilds with archive create and GC", async () => {
-		await withArchive(async (archiveDir) => {
-			const dataDir = join(archiveDir, "..", "data")
-			mkdirSync(dataDir, { recursive: true })
-			await withMaintenanceLock(dataDir, randomUUID(), async () => {
-				await rejects(
-					Effect.runPromise(
-						rebuildCatalogWithMaintenanceLock(dataDir, archiveDir, "traces", randomUUID()),
-					),
-					/maintenance.*(?:active|busy|held)|live owner/i,
-				)
-			})
-		})
-	})
-
-	it("rebuilds the catalog from manifests after truncation, including superseded generations", async () => {
-		await withArchive(async (archiveDir) => {
-			const old = randomUUID()
-			const active = randomUUID()
-			seedSupersededGeneration(archiveDir, "traces", "2026-06-01", old, 5)
-			seedActiveGeneration(archiveDir, "traces", "2026-06-01", active, 10)
-			// Truncate the catalog if it exists, then rebuild.
-			const entries = await Effect.runPromise(rebuildCatalog(archiveDir, "traces"))
-			// Both the superseded and the active generation appear, because the
-			// catalog indexes all retained generations.
-			strictEqual(entries.length, 2)
-			const ids = Arr.map(entries, (e) => e.generationId).sort()
-			deepStrictEqual(ids, [active, old].sort())
-			ok(existsSync(catalogPath(archiveDir, "traces")))
-		})
-	})
-
-	it("fails closed and preserves the existing catalog when a generation is missing its manifest", async () => {
-		await withArchive(async (archiveDir) => {
-			// Seed a valid active generation first and build its catalog.
-			seedActiveGeneration(archiveDir, "traces", "2026-06-01", randomUUID(), 8)
-			await Effect.runPromise(rebuildCatalog(archiveDir, "traces"))
-			const catalogFile = catalogPath(archiveDir, "traces")
-			const originalCatalog = readFileSync(catalogFile, "utf8")
-			// Add a stray generation dir with no manifest.
-			const stray = randomUUID()
-			mkdirSync(generationsRoot(archiveDir, "traces", "2026-06-01"), { recursive: true })
-			mkdirSync(join(generationsRoot(archiveDir, "traces", "2026-06-01"), stray), { recursive: true })
-			// Rebuild must THROW (preflight fails) and preserve the existing catalog.
-			await rejects(Effect.runPromise(rebuildCatalog(archiveDir, "traces")), /missing its manifest/)
-			strictEqual(
-				readFileSync(catalogFile, "utf8"),
-				originalCatalog,
-				"existing catalog preserved on error",
+it("archive catalog rebuild", async () => {
+	// serializes operator rebuilds with archive create and GC
+	await withArchive(async (archiveDir) => {
+		const dataDir = join(archiveDir, "..", "data")
+		mkdirSync(dataDir, { recursive: true })
+		await withMaintenanceLock(dataDir, randomUUID(), async () => {
+			await rejects(
+				Effect.runPromise(
+					rebuildCatalogWithMaintenanceLock(dataDir, archiveDir, "traces", randomUUID()),
+				),
+				/maintenance.*(?:active|busy|held)|live owner/i,
 			)
 		})
 	})
 
-	it("produces a catalog with one valid JSON line per generation", async () => {
-		await withArchive(async (archiveDir) => {
-			seedActiveGeneration(archiveDir, "logs", "2026-06-01", randomUUID(), 12)
-			await Effect.runPromise(rebuildCatalog(archiveDir, "logs"))
-			const lines = Str.split("\n")(Str.trim(readFileSync(catalogPath(archiveDir, "logs"), "utf8")))
-			strictEqual(lines.length, 1)
-			const entry = JSON.parse(lines[0]) as { signal: string; archivedRowCount: number }
-			strictEqual(entry.signal, "logs")
-			strictEqual(entry.archivedRowCount, 12)
-		})
+	// rebuilds the catalog from manifests after truncation, including superseded generations
+	await withArchive(async (archiveDir) => {
+		const old = randomUUID()
+		const active = randomUUID()
+		seedSupersededGeneration(archiveDir, "traces", "2026-06-01", old, 5)
+		seedActiveGeneration(archiveDir, "traces", "2026-06-01", active, 10)
+		// Truncate the catalog if it exists, then rebuild.
+		const entries = await Effect.runPromise(rebuildCatalog(archiveDir, "traces"))
+		// Both the superseded and the active generation appear, because the
+		// catalog indexes all retained generations.
+		strictEqual(entries.length, 2)
+		const ids = Arr.map(entries, (e) => e.generationId).sort()
+		deepStrictEqual(ids, [active, old].sort())
+		ok(existsSync(catalogPath(archiveDir, "traces")))
+	})
+
+	// fails closed and preserves the existing catalog when a generation is missing its manifest
+	await withArchive(async (archiveDir) => {
+		// Seed a valid active generation first and build its catalog.
+		seedActiveGeneration(archiveDir, "traces", "2026-06-01", randomUUID(), 8)
+		await Effect.runPromise(rebuildCatalog(archiveDir, "traces"))
+		const catalogFile = catalogPath(archiveDir, "traces")
+		const originalCatalog = readFileSync(catalogFile, "utf8")
+		// Add a stray generation dir with no manifest.
+		const stray = randomUUID()
+		mkdirSync(generationsRoot(archiveDir, "traces", "2026-06-01"), { recursive: true })
+		mkdirSync(join(generationsRoot(archiveDir, "traces", "2026-06-01"), stray), { recursive: true })
+		// Rebuild must THROW (preflight fails) and preserve the existing catalog.
+		await rejects(Effect.runPromise(rebuildCatalog(archiveDir, "traces")), /missing its manifest/)
+		strictEqual(readFileSync(catalogFile, "utf8"), originalCatalog, "existing catalog preserved on error")
+	})
+
+	// produces a catalog with one valid JSON line per generation
+	await withArchive(async (archiveDir) => {
+		seedActiveGeneration(archiveDir, "logs", "2026-06-01", randomUUID(), 12)
+		await Effect.runPromise(rebuildCatalog(archiveDir, "logs"))
+		const lines = Str.split("\n")(Str.trim(readFileSync(catalogPath(archiveDir, "logs"), "utf8")))
+		strictEqual(lines.length, 1)
+		const entry = JSON.parse(lines[0]) as { signal: string; archivedRowCount: number }
+		strictEqual(entry.signal, "logs")
+		strictEqual(entry.archivedRowCount, 12)
 	})
 })
 

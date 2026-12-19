@@ -88,8 +88,8 @@ const navigates = (s: Parameters<typeof navigatedTo>[0], url: string) =>
 	assert.strictEqual(navigatedTo(s), url)
 
 describe("code review pull requests", () => {
-	it("a row's title opens its review; the list keeps its rows asked for", () =>
-		expect(
+	it("a row's title opens its review; the list keeps its rows asked for", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loadedScene()
@@ -102,10 +102,10 @@ describe("code review pull requests", () => {
 					assert.deepStrictEqual(argsOf(s, "reviews"), before)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a row's author and repository filter the list without opening the review", () =>
-		expect(
+		// a row's author and repository filter the list without opening the review
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loadedScene({ reviews: ONE_ROW })
@@ -117,10 +117,10 @@ describe("code review pull requests", () => {
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("narrowing from a row keeps the search and closes an open review", () =>
-		expect(
+		// narrowing from a row keeps the search and closes an open review
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story({ q: "auth", review: REVIEW })
@@ -129,10 +129,10 @@ describe("code review pull requests", () => {
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("closing the sheet drops `review` from the URL", () =>
-		expect(
+		// closing the sheet drops `review` from the URL
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loadedScene({ search: { review: REVIEW } })
@@ -146,10 +146,10 @@ describe("code review pull requests", () => {
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a header click sorts by that column descending, a second flips it, newest first leaves the URL", () =>
-		expect(
+		// a header click sorts by that column descending, a second flips it, newest first leaves the URL
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const first = yield* story()
@@ -166,10 +166,10 @@ describe("code review pull requests", () => {
 					reset.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("polls the list while a review is queued or running, and only then", () =>
-		expect(
+		// polls the list while a review is queued or running, and only then
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const settled = yield* loadedScene()
@@ -184,10 +184,11 @@ describe("code review pull requests", () => {
 					active.resolve(RefreshPullRequests, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("a failed list offers Try again, which reads only the list again", () =>
-		expect(
+	it("a failed list offers Try again, which reads only the list again", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loadedScene({ reviews: null })
@@ -199,10 +200,10 @@ describe("code review pull requests", () => {
 					s.resolve(RefreshPullRequests, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("Load more asks for another page and keeps the rows up, busy, until it lands", () =>
-		expect(
+		// Load more asks for another page and keeps the rows up, busy, until it lands
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loadedScene({ reviews: MORE_REVIEWS })
@@ -213,10 +214,10 @@ describe("code review pull requests", () => {
 					s.expect(button("Load more")).toHaveAttribute("aria-busy", "true")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the AI card notice leads the tab while Maple AI waits on a card", () =>
-		expect(
+		// the AI card notice leads the tab while Maple AI waits on a card
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loadedScene({ aiCardGate: "trial" })
@@ -225,10 +226,10 @@ describe("code review pull requests", () => {
 					plain.expect(HtmlLocator.role("status")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the search box puts the trimmed term in the URL once its debounce elapses", () =>
-		expect(
+		// the search box puts the trimmed term in the URL once its debounce elapses
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story()
@@ -246,10 +247,10 @@ describe("code review pull requests", () => {
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("picking or resetting the time range resets the list limit back to one page", () =>
-		expect(
+		// picking or resetting the time range resets the list limit back to one page
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story()
@@ -273,10 +274,10 @@ describe("code review pull requests", () => {
 					s.loaded("reviews", SETTLED)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a new search keeps what was typed; clearing it elsewhere empties the box", () =>
-		expect(
+		// a new search keeps what was typed; clearing it elsewhere empties the box
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loadedScene()
@@ -291,5 +292,6 @@ describe("code review pull requests", () => {
 					assert.strictEqual(boxValue(s), "")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

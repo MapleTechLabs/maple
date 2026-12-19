@@ -63,30 +63,33 @@ describeWithChdb("span-metrics calls hourly rate", () => {
 	}
 
 	test("6h buckets: the first bucket diffs against the previous one, the partial last one is not diluted", () => {
-		const rows = rates(`${DAY} 06:00:00`, `${DAY} 15:30:00`, 21600)
-		expect(Arr.map(rows, (r) => r.bucket)).toEqual([`${DAY} 06:00:00`, `${DAY} 12:00:00`])
-		expect(rows[0]?.value).toBeCloseTo(1, 3)
-		// Hour 11's last sample is at 11:59, so the partial bucket reads one extra minute.
-		expect(rows[1]?.value).toBeCloseTo(1, 1)
-	})
-
-	test("1h buckets: the first hour of the window is not zero", () => {
-		const rows = rates(`${DAY} 06:00:00`, `${DAY} 09:00:00`, 3600)
-		expect(Arr.map(rows, (r) => r.bucket)).toEqual([
-			`${DAY} 06:00:00`,
-			`${DAY} 07:00:00`,
-			`${DAY} 08:00:00`,
-		])
-		for (const row of rows) expect(row.value).toBeCloseTo(1, 3)
-	})
-	test("a past window ending mid-hour reads no samples past its end", () => {
-		// Samples run to 15:30, past this window: hour 14 would read up to 14:59 over 60s.
-		const rows = rates(`${DAY} 11:00:00`, `${DAY} 14:01:00`, 3600)
-		expect(Arr.map(rows, (r) => r.bucket)).toEqual([
-			`${DAY} 11:00:00`,
-			`${DAY} 12:00:00`,
-			`${DAY} 13:00:00`,
-		])
-		for (const row of rows) expect(row.value).toBeCloseTo(1, 3)
+		{
+			const rows = rates(`${DAY} 06:00:00`, `${DAY} 15:30:00`, 21600)
+			expect(Arr.map(rows, (r) => r.bucket)).toEqual([`${DAY} 06:00:00`, `${DAY} 12:00:00`])
+			expect(rows[0]?.value).toBeCloseTo(1, 3)
+			// Hour 11's last sample is at 11:59, so the partial bucket reads one extra minute.
+			expect(rows[1]?.value).toBeCloseTo(1, 1)
+		}
+		{
+			// 1h buckets: the first hour of the window is not zero
+			const rows = rates(`${DAY} 06:00:00`, `${DAY} 09:00:00`, 3600)
+			expect(Arr.map(rows, (r) => r.bucket)).toEqual([
+				`${DAY} 06:00:00`,
+				`${DAY} 07:00:00`,
+				`${DAY} 08:00:00`,
+			])
+			for (const row of rows) expect(row.value).toBeCloseTo(1, 3)
+		}
+		{
+			// a past window ending mid-hour reads no samples past its end
+			// Samples run to 15:30, past this window: hour 14 would read up to 14:59 over 60s.
+			const rows = rates(`${DAY} 11:00:00`, `${DAY} 14:01:00`, 3600)
+			expect(Arr.map(rows, (r) => r.bucket)).toEqual([
+				`${DAY} 11:00:00`,
+				`${DAY} 12:00:00`,
+				`${DAY} 13:00:00`,
+			])
+			for (const row of rows) expect(row.value).toBeCloseTo(1, 3)
+		}
 	})
 })

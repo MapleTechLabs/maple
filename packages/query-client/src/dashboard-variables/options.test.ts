@@ -32,41 +32,46 @@ describe("resolveDashboardVariableValue", () => {
 	})
 })
 
-describe("dashboardVariableOptionsQuery", () => {
-	it("maps an attribute variable onto an attribute-values scan of its scope", () => {
-		expect(
+it("dashboardVariableOptionsQuery", () => {
+	// maps an attribute variable onto an attribute-values scan of its scope
+	expect
+		.soft(
 			dashboardVariableOptionsQuery(
 				query({ kind: "attribute", scope: "resource", attributeKey: "k8s.pod" }),
 			),
-		).toEqual({ kind: "attributeValues", source: "traces", scope: "resource", attributeKey: "k8s.pod" })
-	})
+		)
+		.toEqual({ kind: "attributeValues", source: "traces", scope: "resource", attributeKey: "k8s.pod" })
 
-	it("maps a promql variable onto Prometheus label discovery, with and without a selector", () => {
-		expect(
+	// maps a promql variable onto Prometheus label discovery, with and without a selector
+	expect
+		.soft(
 			dashboardVariableOptionsQuery({
 				name: "handler",
 				type: "query",
 				source: { kind: "promql", label: "handler", match: "http_request_duration_seconds_bucket" },
 			}),
-		).toEqual({
+		)
+		.toEqual({
 			kind: "promqlLabelValues",
 			source: "metrics",
 			label: "handler",
 			match: "http_request_duration_seconds_bucket",
 		})
-		expect(
+	expect
+		.soft(
 			dashboardVariableOptionsQuery({
 				name: "namespace",
 				type: "query",
 				source: { kind: "promql", label: "namespace" },
 			}),
-		).toEqual({ kind: "promqlLabelValues", source: "metrics", label: "namespace" })
-	})
+		)
+		.toEqual({ kind: "promqlLabelValues", source: "metrics", label: "namespace" })
 })
 
-describe("dashboardVariableOptionsFromResult", () => {
-	it("drops the empty severity for logs, as the browser does", () => {
-		expect(
+it("dashboardVariableOptionsFromResult", () => {
+	// drops the empty severity for logs, as the browser does
+	expect
+		.soft(
 			dashboardVariableOptionsFromResult(
 				{ kind: "facets", source: "logs", facet: "severity" },
 				{
@@ -78,12 +83,13 @@ describe("dashboardVariableOptionsFromResult", () => {
 					],
 				},
 			),
-		).toEqual(["ERROR"])
-	})
+		)
+		.toEqual(["ERROR"])
 
-	it("reads attribute values, and nothing from a result of another kind", () => {
-		const query = { kind: "attributeValues", source: "traces", scope: "span", attributeKey: "k" } as const
-		expect(
+	// reads attribute values, and nothing from a result of another kind
+	const query = { kind: "attributeValues", source: "traces", scope: "span", attributeKey: "k" } as const
+	expect
+		.soft(
 			dashboardVariableOptionsFromResult(query, {
 				kind: "attributeValues",
 				source: "traces",
@@ -92,9 +98,9 @@ describe("dashboardVariableOptionsFromResult", () => {
 					{ value: "b", count: 1 },
 				],
 			}),
-		).toEqual(["a", "b"])
-		expect(
-			dashboardVariableOptionsFromResult(query, { kind: "facets", source: "traces", data: [] }),
-		).toEqual([])
-	})
+		)
+		.toEqual(["a", "b"])
+	expect
+		.soft(dashboardVariableOptionsFromResult(query, { kind: "facets", source: "traces", data: [] }))
+		.toEqual([])
 })

@@ -1,9 +1,9 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { OrgId } from "@maple/domain/http"
 import { VcsInstallationId } from "@maple/domain/vcs"
 import { DateTime, Effect, Layer, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
 import { GithubCostSourceService } from "./GithubCostSourceService"
 import {
@@ -13,8 +13,7 @@ import {
 	makeFakeGithub,
 } from "./providers/github/fake-github"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_cost")
 const OTHER_ORG = Schema.decodeSync(OrgId)("org_other")
@@ -80,80 +79,87 @@ const sources = (testDb: TestDb) =>
 describe("GithubCostSourceService", () => {
 	it.effect(
 		"lists the org's installations with what each can be, and where its permissions are accepted",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const world = makeFakeGithub()
-			return run(
-				testDb,
-				world,
-				Effect.gen(function* () {
-					const listed = yield* list()
-					assert.deepStrictEqual(
-						Arr.map(listed, (entry) => [entry.accountLogin, entry.state, entry.settingsUrl]),
-						[
-							[
-								"example-org",
-								"available",
-								"https://github.com/organizations/example-org/settings/installations/4242",
-							],
-							[
-								"example-paused",
-								"inactive",
-								"https://github.com/organizations/example-paused/settings/installations/4244",
-							],
-							[
-								"example-user",
-								"user_account",
-								"https://github.com/settings/installations/4243",
-							],
-						],
-					)
-					// Listing asks GitHub nothing, and another org sees none of them.
-					assert.deepStrictEqual(world.paths, [])
-					assert.deepStrictEqual(yield* list(OTHER_ORG), [])
-				}),
-			)
-		},
-	)
-
-	it.effect("reads the current month once, then makes the source named after the organization", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeFakeGithub()
-		return run(
-			testDb,
-			world,
+		() =>
 			Effect.gen(function* () {
-				assert.deepStrictEqual(yield* add(ORGANIZATION), {
-					accountLogin: "example-org",
-					created: true,
-				})
-				assert.deepStrictEqual(world.paths, [
-					"/app/installations/4242/access_tokens",
-					"/organizations/example-org/settings/billing/usage?year=2026&month=11",
-				])
-				assert.deepStrictEqual(yield* sources(testDb), [
-					{
-						org_id: "org_cost",
-						connection_ref: ORGANIZATION,
-						account_id: "example-org",
-						enabled: true,
-					},
-				])
-				assert.deepStrictEqual(
-					Arr.map(yield* list(), (entry) => entry.state),
-					["added", "inactive", "user_account"],
-				)
+				{
+					const testDb = freshDb()
+					const world = makeFakeGithub()
+					yield* run(
+						testDb,
+						world,
+						Effect.gen(function* () {
+							const listed = yield* list()
+							assert.deepStrictEqual(
+								Arr.map(listed, (entry) => [
+									entry.accountLogin,
+									entry.state,
+									entry.settingsUrl,
+								]),
+								[
+									[
+										"example-org",
+										"available",
+										"https://github.com/organizations/example-org/settings/installations/4242",
+									],
+									[
+										"example-paused",
+										"inactive",
+										"https://github.com/organizations/example-paused/settings/installations/4244",
+									],
+									[
+										"example-user",
+										"user_account",
+										"https://github.com/settings/installations/4243",
+									],
+								],
+							)
+							// Listing asks GitHub nothing, and another org sees none of them.
+							assert.deepStrictEqual(world.paths, [])
+							assert.deepStrictEqual(yield* list(OTHER_ORG), [])
+						}),
+					)
+				}
+				{
+					// reads the current month once, then makes the source named after the organization
+					const testDb = freshDb()
+					const world = makeFakeGithub()
+					yield* run(
+						testDb,
+						world,
+						Effect.gen(function* () {
+							assert.deepStrictEqual(yield* add(ORGANIZATION), {
+								accountLogin: "example-org",
+								created: true,
+							})
+							assert.deepStrictEqual(world.paths, [
+								"/app/installations/4242/access_tokens",
+								"/organizations/example-org/settings/billing/usage?year=2026&month=11",
+							])
+							assert.deepStrictEqual(yield* sources(testDb), [
+								{
+									org_id: "org_cost",
+									connection_ref: ORGANIZATION,
+									account_id: "example-org",
+									enabled: true,
+								},
+							])
+							assert.deepStrictEqual(
+								Arr.map(yield* list(), (entry) => entry.state),
+								["added", "inactive", "user_account"],
+							)
 
-				// Adding it again keeps the one source, and says nothing was made.
-				assert.strictEqual((yield* add(ORGANIZATION)).created, false)
-				// Adding one that exists answers the same while GitHub is down.
-				world.usageStatus = 503
-				assert.strictEqual((yield* add(ORGANIZATION)).created, false)
-				world.usageStatus = 200
-				assert.lengthOf(yield* sources(testDb), 1)
+							// Adding it again keeps the one source, and says nothing was made.
+							assert.strictEqual((yield* add(ORGANIZATION)).created, false)
+							// Adding one that exists answers the same while GitHub is down.
+							world.usageStatus = 503
+							assert.strictEqual((yield* add(ORGANIZATION)).created, false)
+							world.usageStatus = 200
+							assert.lengthOf(yield* sources(testDb), 1)
+						}),
+					)
+				}
 			}),
-		)
-	})
+	)
 
 	it.effect.each([
 		["suspended", "UPDATE vcs_installations SET status = 'suspended' WHERE id = $1", "inactive"],
@@ -163,7 +169,7 @@ describe("GithubCostSourceService", () => {
 			"available",
 		],
 	] as const)("refuses an installation %s during the billing check", ([, sql, state]) => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = makeFakeGithub({
 			beforeUsageResponse: () => executeSql(testDb, sql, [ORGANIZATION]),
 		})
@@ -180,7 +186,7 @@ describe("GithubCostSourceService", () => {
 	})
 
 	it.effect("refuses an organization that has not let Maple read billing, and stores nothing", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = makeFakeGithub({ permissions: { actions: "read" } })
 		return run(
 			testDb,
@@ -211,90 +217,94 @@ describe("GithubCostSourceService", () => {
 		)
 	})
 
-	it.effect("refuses a user account and an installation that is not active, without asking GitHub", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeFakeGithub()
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				const user = yield* Effect.flip(add(USER_ACCOUNT))
-				assert.strictEqual(user._tag, "@maple/http/github-cost/GithubCostNotReadyError")
-				assert.include(user.message, "Only organization accounts have a billing report")
-				const paused = yield* Effect.flip(add(SUSPENDED))
-				assert.strictEqual(paused._tag, "@maple/http/github-cost/GithubCostNotReadyError")
-				assert.include(paused.message, "suspended or was removed")
-				assert.deepStrictEqual([world.paths, yield* sources(testDb)], [[], []])
-			}),
-		)
-	})
-
-	it.effect("does not find an installation of another org, or one that does not exist", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeFakeGithub()
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				const foreign = yield* Effect.flip(add(ORGANIZATION, OTHER_ORG))
-				assert.strictEqual(
-					foreign._tag,
-					"@maple/http/github-cost/GithubCostInstallationNotFoundError",
+	it.effect("refuses a user account and an installation that is not active, without asking GitHub", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				const world = makeFakeGithub()
+				yield* run(
+					testDb,
+					world,
+					Effect.gen(function* () {
+						const user = yield* Effect.flip(add(USER_ACCOUNT))
+						assert.strictEqual(user._tag, "@maple/http/github-cost/GithubCostNotReadyError")
+						assert.include(user.message, "Only organization accounts have a billing report")
+						const paused = yield* Effect.flip(add(SUSPENDED))
+						assert.strictEqual(paused._tag, "@maple/http/github-cost/GithubCostNotReadyError")
+						assert.include(paused.message, "suspended or was removed")
+						assert.deepStrictEqual([world.paths, yield* sources(testDb)], [[], []])
+					}),
 				)
-				const unknown = yield* Effect.flip(add(UNKNOWN))
-				assert.strictEqual(
-					unknown._tag,
-					"@maple/http/github-cost/GithubCostInstallationNotFoundError",
+			}
+			{
+				// does not find an installation of another org, or one that does not exist
+				const testDb = freshDb()
+				const world = makeFakeGithub()
+				yield* run(
+					testDb,
+					world,
+					Effect.gen(function* () {
+						const foreign = yield* Effect.flip(add(ORGANIZATION, OTHER_ORG))
+						assert.strictEqual(
+							foreign._tag,
+							"@maple/http/github-cost/GithubCostInstallationNotFoundError",
+						)
+						const unknown = yield* Effect.flip(add(UNKNOWN))
+						assert.strictEqual(
+							unknown._tag,
+							"@maple/http/github-cost/GithubCostInstallationNotFoundError",
+						)
+						assert.deepStrictEqual([world.paths, yield* sources(testDb)], [[], []])
+					}),
 				)
-				assert.deepStrictEqual([world.paths, yield* sources(testDb)], [[], []])
-			}),
-		)
-	})
+			}
+			{
+				// reports a GitHub outage, a rate limit and an unreadable answer as retryable, not as a refusal
+				const testDb = freshDb()
+				const world = makeFakeGithub({ usageStatus: 503 })
+				yield* run(
+					testDb,
+					world,
+					Effect.gen(function* () {
+						// A 503 is retried with a back-off before it is surfaced.
+						const outage = yield* Effect.flip(VendorFake.elapsing(add(ORGANIZATION)))
+						assert.strictEqual(outage._tag, "@maple/http/github-cost/GithubCostUnavailableError")
 
-	it.effect(
-		"reports a GitHub outage, a rate limit and an unreadable answer as retryable, not as a refusal",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const world = makeFakeGithub({ usageStatus: 503 })
-			return run(
-				testDb,
-				world,
-				Effect.gen(function* () {
-					// A 503 is retried with a back-off before it is surfaced.
-					const outage = yield* Effect.flip(VendorFake.elapsing(add(ORGANIZATION)))
-					assert.strictEqual(outage._tag, "@maple/http/github-cost/GithubCostUnavailableError")
+						world.usageStatus = 429
+						world.retryAfter = 600
+						const limited = yield* Effect.flip(add(ORGANIZATION))
+						assert.strictEqual(limited._tag, "@maple/http/github-cost/GithubCostUnavailableError")
 
-					world.usageStatus = 429
-					world.retryAfter = 600
-					const limited = yield* Effect.flip(add(ORGANIZATION))
-					assert.strictEqual(limited._tag, "@maple/http/github-cost/GithubCostUnavailableError")
-
-					world.usageStatus = 200
-					world.retryAfter = null
-					world.usage = "<html>maintenance</html>"
-					const unreadable = yield* Effect.flip(add(ORGANIZATION))
-					assert.strictEqual(unreadable._tag, "@maple/http/github-cost/GithubCostUnavailableError")
-					assert.deepStrictEqual(yield* sources(testDb), [])
-				}),
-			)
-		},
+						world.usageStatus = 200
+						world.retryAfter = null
+						world.usage = "<html>maintenance</html>"
+						const unreadable = yield* Effect.flip(add(ORGANIZATION))
+						assert.strictEqual(
+							unreadable._tag,
+							"@maple/http/github-cost/GithubCostUnavailableError",
+						)
+						assert.deepStrictEqual(yield* sources(testDb), [])
+					}),
+				)
+			}
+			{
+				// removes only the org's own source, and says whether one was there
+				const testDb = freshDb()
+				const world = makeFakeGithub()
+				yield* run(
+					testDb,
+					world,
+					Effect.gen(function* () {
+						yield* add(ORGANIZATION)
+						// Another org naming this installation removes nothing.
+						assert.deepStrictEqual(yield* remove(ORGANIZATION, OTHER_ORG), { accountLogin: null })
+						assert.lengthOf(yield* sources(testDb), 1)
+						assert.deepStrictEqual(yield* remove(ORGANIZATION), { accountLogin: "example-org" })
+						assert.deepStrictEqual(yield* sources(testDb), [])
+						assert.deepStrictEqual(yield* remove(ORGANIZATION), { accountLogin: null })
+					}),
+				)
+			}
+		}),
 	)
-
-	it.effect("removes only the org's own source, and says whether one was there", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeFakeGithub()
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* add(ORGANIZATION)
-				// Another org naming this installation removes nothing.
-				assert.deepStrictEqual(yield* remove(ORGANIZATION, OTHER_ORG), { accountLogin: null })
-				assert.lengthOf(yield* sources(testDb), 1)
-				assert.deepStrictEqual(yield* remove(ORGANIZATION), { accountLogin: "example-org" })
-				assert.deepStrictEqual(yield* sources(testDb), [])
-				assert.deepStrictEqual(yield* remove(ORGANIZATION), { accountLogin: null })
-			}),
-		)
-	})
 })

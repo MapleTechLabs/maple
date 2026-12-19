@@ -26,9 +26,13 @@ const usPrdDb = (): MapleDbResources => ({
 
 describe("US prd MAPLE_DB", () => {
 	// A lookup binds under its config id unless it is bound by name; the Workers read `MAPLE_DB`.
-	it.each(CONSUMERS)("binds %s's dashboard config as MAPLE_DB", (consumer) => {
-		const binding = mapleDbEnv(usPrdDb(), consumer)?.[MAPLE_DB_BINDING]
-		expect(binding?.Type).toBe("Cloudflare.Hyperdrive")
-		expect(binding?.LogicalId).toBe(resolveHyperdriveRefId(parseMapleStage("prd"), consumer))
+	it("binds the dashboard config as MAPLE_DB for each consumer", () => {
+		for (const consumer of CONSUMERS) {
+			const binding = mapleDbEnv(usPrdDb(), consumer)?.[MAPLE_DB_BINDING]
+			expect.soft(binding?.Type, String(consumer)).toBe("Cloudflare.Hyperdrive")
+			expect
+				.soft(binding?.LogicalId, String(consumer))
+				.toBe(resolveHyperdriveRefId(parseMapleStage("prd"), consumer))
+		}
 	})
 })

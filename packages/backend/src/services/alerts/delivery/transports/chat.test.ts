@@ -102,8 +102,9 @@ const outboundError = (extra: {
 	readonly reason?: Exclude<ChatOutboundError["reason"], undefined>
 }) => new ChatOutboundError({ message: "refused", connectorId: TESTCHAT, operation: "post", ...extra })
 
-describe("chat alert blocks", () => {
-	it("is the alert card: title, summary, severity and group, chart, links, footer", () => {
+it("chat alert blocks", () => {
+	{
+		// is the alert card: title, summary, severity and group, chart, links, footer
 		const card = cardOf(buildChatAlertBlocks(inputFor()))
 		assert.strictEqual(card.title, "\u{1F6A8} Checkout error rate: Triggered")
 		assert.strictEqual(card.color, "#e01e5a")
@@ -117,15 +118,15 @@ describe("chat alert blocks", () => {
 		assert.deepStrictEqual(card.links, [{ label: "Open in Maple", url: LINK, primary: true }])
 		assert.deepStrictEqual(card.footer, ["\u{1F341} Maple Alerts", "`▁▂▅▇`", "Incident `inc_1`"])
 		assert.strictEqual(card.sentAtMs, 1_700_000_000_000)
-	})
-
-	it("a product's org gets a card that opens in and signs as that product", () => {
+	}
+	{
+		// a product's org gets a card that opens in and signs as that product
 		const card = cardOf(buildChatAlertBlocks(inputFor({ productName: "Acme" })))
 		assert.deepStrictEqual(card.links, [{ label: "Open in Acme", url: LINK, primary: true }])
 		assert.strictEqual(card.footer[0], "Acme Alerts")
-	})
-
-	it("offers an open incident's firing card the ack control, with who acknowledged it", () => {
+	}
+	{
+		// offers an open incident's firing card the ack control, with who acknowledged it
 		assert.deepStrictEqual(cardOf(buildChatAlertBlocks(inputFor())).acknowledge, {
 			incidentId: "inc_1",
 			acknowledgedBy: null,
@@ -134,26 +135,25 @@ describe("chat alert blocks", () => {
 			buildChatAlertBlocks(inputFor({ context: { ...context, incidentAcknowledgedBy: "Ada" } })),
 		)
 		assert.deepStrictEqual(acked.acknowledge, { incidentId: "inc_1", acknowledgedBy: "Ada" })
-	})
+	}
 
-	it("gives no ack control to a resolve, a test or a resolved incident", () => {
-		for (const overrides of [
-			{ eventType: "resolve" as const },
-			{ eventType: "test" as const },
-			{ incidentStatus: "resolved" },
-		]) {
-			const card = cardOf(buildChatAlertBlocks(inputFor({ context: { ...context, ...overrides } })))
-			assert.isUndefined(card.acknowledge)
-		}
-	})
-
-	it("colours a resolve green", () => {
+	// gives no ack control to a resolve, a test or a resolved incident
+	for (const overrides of [
+		{ eventType: "resolve" as const },
+		{ eventType: "test" as const },
+		{ incidentStatus: "resolved" },
+	]) {
+		const card = cardOf(buildChatAlertBlocks(inputFor({ context: { ...context, ...overrides } })))
+		assert.isUndefined(card.acknowledge)
+	}
+	{
+		// colours a resolve green
 		const card = cardOf(buildChatAlertBlocks(inputFor({ context: { ...context, eventType: "resolve" } })))
 		assert.strictEqual(card.color, "#2eb67d")
 		assert.include(card.title, "Resolved")
-	})
-
-	it("leaves the group out of an ungrouped rule", () => {
+	}
+	{
+		// leaves the group out of an ungrouped rule
 		const card = cardOf(
 			buildChatAlertBlocks(inputFor({ context: { ...context, groupKey: "__total__" } })),
 		)
@@ -161,9 +161,9 @@ describe("chat alert blocks", () => {
 			Arr.map(card.fields, (field) => field.label),
 			["Severity"],
 		)
-	})
-
-	it("uses the rule's own template in place of the title and summary", () => {
+	}
+	{
+		// uses the rule's own template in place of the title and summary
 		const card = cardOf(
 			buildChatAlertBlocks(
 				inputFor({ templated: { title: "Checkout is on fire", body: "Page **Ada**." } }),
@@ -173,7 +173,7 @@ describe("chat alert blocks", () => {
 		assert.strictEqual(card.summary, "Page **Ada**.")
 		assert.deepStrictEqual(card.fields, [])
 		assert.strictEqual(card.links[0]?.url, LINK)
-	})
+	}
 })
 
 describe("chat transport", () => {
@@ -228,49 +228,46 @@ describe("chat through dispatchDelivery", () => {
 	})
 })
 
-describe("chat delivery failures", () => {
-	it("follows what the platform said was wrong", () => {
-		assert.strictEqual(
-			chatDeliveryFailure(outboundError({ reason: "auth", status: 200 }))._tag,
-			"@maple/http/errors/AlertDeliveryAuthError",
-		)
-		assert.strictEqual(
-			chatDeliveryFailure(outboundError({ reason: "not_found" }))._tag,
-			"@maple/http/errors/AlertDeliveryTargetMissingError",
-		)
-		assert.strictEqual(
-			chatDeliveryFailure(outboundError({ reason: "rejected" }))._tag,
-			"@maple/http/errors/AlertDeliveryRejectedError",
-		)
-	})
+it("chat delivery failures", () => {
+	// follows what the platform said was wrong
+	assert.strictEqual(
+		chatDeliveryFailure(outboundError({ reason: "auth", status: 200 }))._tag,
+		"@maple/http/errors/AlertDeliveryAuthError",
+	)
+	assert.strictEqual(
+		chatDeliveryFailure(outboundError({ reason: "not_found" }))._tag,
+		"@maple/http/errors/AlertDeliveryTargetMissingError",
+	)
+	assert.strictEqual(
+		chatDeliveryFailure(outboundError({ reason: "rejected" }))._tag,
+		"@maple/http/errors/AlertDeliveryRejectedError",
+	)
 
-	it("retries a rate limit whatever the status, and not a 400 the platform refused", () => {
-		// Discord answers 400 to both: code 40003 (DMs opened too fast) and 50007 (blocked).
-		const tooFast = chatDeliveryFailure(outboundError({ reason: "rate_limited", status: 400 }))
-		assert.strictEqual(tooFast._tag, "@maple/http/errors/AlertDeliveryError")
-		assert.isTrue(tooFast.error.retryable)
-		const blocked = chatDeliveryFailure(outboundError({ reason: "rejected", status: 400 }))
-		assert.isFalse(blocked.error.retryable)
-	})
+	// retries a rate limit whatever the status, and not a 400 the platform refused
+	// Discord answers 400 to both: code 40003 (DMs opened too fast) and 50007 (blocked).
+	const tooFast = chatDeliveryFailure(outboundError({ reason: "rate_limited", status: 400 }))
+	assert.strictEqual(tooFast._tag, "@maple/http/errors/AlertDeliveryError")
+	assert.isTrue(tooFast.error.retryable)
+	const blocked = chatDeliveryFailure(outboundError({ reason: "rejected", status: 400 }))
+	assert.isFalse(blocked.error.retryable)
 
-	it("falls back to the status, and retries what nobody explained", () => {
-		assert.strictEqual(
-			chatDeliveryFailure(outboundError({ status: 403 }))._tag,
-			"@maple/http/errors/AlertDeliveryAuthError",
-		)
-		const rateLimited = chatDeliveryFailure(outboundError({ status: 429 }))
-		assert.strictEqual(rateLimited._tag, "@maple/http/errors/AlertDeliveryError")
-		assert.isTrue(rateLimited.error.retryable)
-		const unexplained = chatDeliveryFailure(outboundError({}))
-		assert.strictEqual(unexplained._tag, "@maple/http/errors/AlertDeliveryError")
-		assert.strictEqual(unexplained.destinationType, "chat")
-		// The connector's own failure rides along on every branch.
-		for (const failure of [
-			chatDeliveryFailure(outboundError({ reason: "auth" })),
-			chatDeliveryFailure(outboundError({ status: 403 })),
-			unexplained,
-		]) {
-			assert.instanceOf(failure.cause, ChatOutboundError)
-		}
-	})
+	// falls back to the status, and retries what nobody explained
+	assert.strictEqual(
+		chatDeliveryFailure(outboundError({ status: 403 }))._tag,
+		"@maple/http/errors/AlertDeliveryAuthError",
+	)
+	const rateLimited = chatDeliveryFailure(outboundError({ status: 429 }))
+	assert.strictEqual(rateLimited._tag, "@maple/http/errors/AlertDeliveryError")
+	assert.isTrue(rateLimited.error.retryable)
+	const unexplained = chatDeliveryFailure(outboundError({}))
+	assert.strictEqual(unexplained._tag, "@maple/http/errors/AlertDeliveryError")
+	assert.strictEqual(unexplained.destinationType, "chat")
+	// The connector's own failure rides along on every branch.
+	for (const failure of [
+		chatDeliveryFailure(outboundError({ reason: "auth" })),
+		chatDeliveryFailure(outboundError({ status: 403 })),
+		unexplained,
+	]) {
+		assert.instanceOf(failure.cause, ChatOutboundError)
+	}
 })

@@ -112,155 +112,144 @@ const exited = () =>
 		wallTimeMs: 12,
 	})
 
-describe("admit", () => {
-	it.effect("accepts the request shape the tools build", () =>
-		Effect.gen(function* () {
-			const admitted = yield* admit(request())
-			assert.deepStrictEqual(admitted, { orgId: ORG, repository: "octo/shop", ref: "main", cwd: "src" })
-		}),
-	)
+it.effect("admit", () =>
+	Effect.gen(function* () {
+		// accepts the request shape the tools build
+		const admitted = yield* admit(request())
+		assert.deepStrictEqual(admitted, { orgId: ORG, repository: "octo/shop", ref: "main", cwd: "src" })
 
-	it.effect("refuses every feature it cannot enforce, naming the feature", () =>
-		Effect.gen(function* () {
-			const cases: Array<[string, Parameters<typeof request>[0]]> = [
-				["runtime", { runtime: new SandboxRuntime({ kind: "microvm", identity: "firecracker" }) }],
-				// The container pins one environment, so a narrower allowlist is refused
-				// rather than quietly answered with all three names.
-				["runtime", { environment: new SandboxEnvironment({ allow: ["PATH"] }) }],
-				[
-					"runtime",
-					{
-						environment: new SandboxEnvironment({
-							allow: [...SANDBOX_COMMAND_ENV_NAMES, "TERM"],
+		// refuses every feature it cannot enforce, naming the feature
+		const cases: Array<[string, Parameters<typeof request>[0]]> = [
+			["runtime", { runtime: new SandboxRuntime({ kind: "microvm", identity: "firecracker" }) }],
+			// The container pins one environment, so a narrower allowlist is refused
+			// rather than quietly answered with all three names.
+			["runtime", { environment: new SandboxEnvironment({ allow: ["PATH"] }) }],
+			[
+				"runtime",
+				{
+					environment: new SandboxEnvironment({
+						allow: [...SANDBOX_COMMAND_ENV_NAMES, "TERM"],
+					}),
+				},
+			],
+			// It can switch egress off entirely, but it cannot police destinations.
+			["network", { network: new NetworkAllowlist({ domains: ["github.com"], ports: [443] }) }],
+			[
+				"cpu-limit",
+				{
+					limits: new SandboxLimits({
+						cpuCores: 1,
+						maxOutputBytes: 1024,
+						maxWallTime: Duration.seconds(1),
+					}),
+				},
+			],
+			[
+				"memory-limit",
+				{
+					limits: new SandboxLimits({
+						memoryBytes: 1024,
+						maxOutputBytes: 1024,
+						maxWallTime: Duration.seconds(1),
+					}),
+				},
+			],
+			["secret-handles", { secretHandles: [new SandboxSecretHandle({ id: "gh", purpose: "clone" })] }],
+			["artifacts", { artifactRules: [new SandboxArtifactRule({ path: "out", maxBytes: 10 })] }],
+			["mounts", { mounts: [] }],
+			[
+				"mounts",
+				{
+					mounts: [
+						new SandboxMount({
+							source: "maple-vcs://org/octo/shop",
+							target: "/workspace",
+							access: "read-write",
 						}),
-					},
-				],
-				// It can switch egress off entirely, but it cannot police destinations.
-				["network", { network: new NetworkAllowlist({ domains: ["github.com"], ports: [443] }) }],
-				[
-					"cpu-limit",
-					{
-						limits: new SandboxLimits({
-							cpuCores: 1,
-							maxOutputBytes: 1024,
-							maxWallTime: Duration.seconds(1),
+					],
+				},
+			],
+			[
+				"mounts",
+				{
+					mounts: [
+						new SandboxMount({
+							source: "s3://bucket",
+							target: "/workspace",
+							access: "read-only",
 						}),
-					},
-				],
-				[
-					"memory-limit",
-					{
-						limits: new SandboxLimits({
-							memoryBytes: 1024,
-							maxOutputBytes: 1024,
-							maxWallTime: Duration.seconds(1),
-						}),
-					},
-				],
-				[
-					"secret-handles",
-					{ secretHandles: [new SandboxSecretHandle({ id: "gh", purpose: "clone" })] },
-				],
-				["artifacts", { artifactRules: [new SandboxArtifactRule({ path: "out", maxBytes: 10 })] }],
-				["mounts", { mounts: [] }],
-				[
-					"mounts",
-					{
-						mounts: [
-							new SandboxMount({
-								source: "maple-vcs://org/octo/shop",
-								target: "/workspace",
-								access: "read-write",
-							}),
-						],
-					},
-				],
-				[
-					"mounts",
-					{
-						mounts: [
-							new SandboxMount({
-								source: "s3://bucket",
-								target: "/workspace",
-								access: "read-only",
-							}),
-						],
-					},
-				],
-				["mounts", { cwd: "/tmp" }],
-				["mounts", { cwd: "/workspace/../etc" }],
-			]
-			for (const [feature, overrides] of cases) {
-				const exit = yield* Effect.exit(admit(request(overrides)))
-				assert.isTrue(Exit.isFailure(exit), feature)
-				if (Exit.isFailure(exit) && exit.cause.reasons[0]?._tag === "Fail") {
-					assert.strictEqual(
-						exit.cause.reasons[0].error.feature,
-						feature,
-						JSON.stringify(overrides),
-					)
-				}
+					],
+				},
+			],
+			["mounts", { cwd: "/tmp" }],
+			["mounts", { cwd: "/workspace/../etc" }],
+		]
+		for (const [feature, overrides] of cases) {
+			const exit = yield* Effect.exit(admit(request(overrides)))
+			assert.isTrue(Exit.isFailure(exit), feature)
+			if (Exit.isFailure(exit) && exit.cause.reasons[0]?._tag === "Fail") {
+				assert.strictEqual(exit.cause.reasons[0].error.feature, feature, JSON.stringify(overrides))
 			}
-		}),
-	)
-})
+		}
+	}),
+)
 
 describe("the Cloudflare repository sandbox", () => {
 	it.effect("resolves the checkout, runs the command with no egress, and reports the events", () =>
 		Effect.gen(function* () {
-			const calls: string[] = []
-			const sandbox = makeSandbox(
-				() =>
-					new SandboxRunExited({
-						exitCode: 1,
-						stdout: "src/a.ts:1:boom",
-						stderr: "",
-						stdoutBytes: 15,
-						stderrBytes: 0,
-						stdoutTruncated: false,
-						stderrTruncated: false,
-						wallTimeMs: 40,
-					}),
-				calls,
-			)
-			const events = yield* Stream.runCollect(sandbox.execute(request()))
-			assert.deepStrictEqual(
-				Arr.map(events, (event) => event._tag),
-				["SandboxStarted", "SandboxOutput", "SandboxExited"],
-			)
-			assert.isTrue(Arr.every(events, (event) => event.implementation.isolation === "isolated"))
-			assert.deepStrictEqual(calls, [
-				`checkout:${ORG}:octo/shop:main`,
-				`exec:git grep -e boom|@src|sha=${SHA}`,
-			])
-		}),
-	)
-
-	it.effect("carries the Worker's cut flag on each output event", () =>
-		Effect.gen(function* () {
-			const sandbox = makeSandbox(
-				() =>
-					new SandboxRunExited({
-						exitCode: 0,
-						stdout: Str.repeat(4)("\uFFFD"),
-						stderr: "warn",
-						stdoutBytes: 9,
-						stderrBytes: 4,
-						stdoutTruncated: true,
-						stderrTruncated: false,
-						wallTimeMs: 40,
-					}),
-			)
-			const events = yield* Stream.runCollect(sandbox.execute(request()))
-			assert.deepStrictEqual(
-				Arr.flatMap(events, (event) =>
-					event._tag === "SandboxOutput" ? [[event.stream, event.bytes, event.truncated]] : [],
-				),
-				[
-					["stdout", 9, true],
-					["stderr", 4, false],
-				],
-			)
+			{
+				const calls: string[] = []
+				const sandbox = makeSandbox(
+					() =>
+						new SandboxRunExited({
+							exitCode: 1,
+							stdout: "src/a.ts:1:boom",
+							stderr: "",
+							stdoutBytes: 15,
+							stderrBytes: 0,
+							stdoutTruncated: false,
+							stderrTruncated: false,
+							wallTimeMs: 40,
+						}),
+					calls,
+				)
+				const events = yield* Stream.runCollect(sandbox.execute(request()))
+				assert.deepStrictEqual(
+					Arr.map(events, (event) => event._tag),
+					["SandboxStarted", "SandboxOutput", "SandboxExited"],
+				)
+				assert.isTrue(Arr.every(events, (event) => event.implementation.isolation === "isolated"))
+				assert.deepStrictEqual(calls, [
+					`checkout:${ORG}:octo/shop:main`,
+					`exec:git grep -e boom|@src|sha=${SHA}`,
+				])
+			}
+			{
+				// carries the Worker's cut flag on each output event
+				const sandbox = makeSandbox(
+					() =>
+						new SandboxRunExited({
+							exitCode: 0,
+							stdout: Str.repeat(4)("\uFFFD"),
+							stderr: "warn",
+							stdoutBytes: 9,
+							stderrBytes: 4,
+							stdoutTruncated: true,
+							stderrTruncated: false,
+							wallTimeMs: 40,
+						}),
+				)
+				const events = yield* Stream.runCollect(sandbox.execute(request()))
+				assert.deepStrictEqual(
+					Arr.flatMap(events, (event) =>
+						event._tag === "SandboxOutput" ? [[event.stream, event.bytes, event.truncated]] : [],
+					),
+					[
+						["stdout", 9, true],
+						["stderr", 4, false],
+					],
+				)
+			}
 		}),
 	)
 
@@ -352,27 +341,27 @@ describe("the Cloudflare repository sandbox", () => {
 
 	it.effect("refuses rather than running with egress when the container cannot isolate the network", () =>
 		Effect.gen(function* () {
-			const exit = yield* Effect.exit(
-				Stream.runCollect(
-					makeSandbox(() => new SandboxRunIsolationUnavailable({ message: "no netns" })).execute(
-						request(),
+			{
+				const exit = yield* Effect.exit(
+					Stream.runCollect(
+						makeSandbox(
+							() => new SandboxRunIsolationUnavailable({ message: "no netns" }),
+						).execute(request()),
 					),
-				),
-			)
-			assert.strictEqual(failureTag(exit), "@maple/backend/sandbox/SandboxUnsupportedRequestError")
-		}),
-	)
-
-	it.effect("reports a deployment without a sandbox worker as unsupported rather than crashing", () =>
-		Effect.gen(function* () {
-			const exit = yield* Effect.exit(
-				Stream.runCollect(
-					makeSandbox(() => new SandboxRunTimedOut({ wallTimeMs: 0 }), [], false).execute(
-						request(),
+				)
+				assert.strictEqual(failureTag(exit), "@maple/backend/sandbox/SandboxUnsupportedRequestError")
+			}
+			{
+				// reports a deployment without a sandbox worker as unsupported rather than crashing
+				const exit = yield* Effect.exit(
+					Stream.runCollect(
+						makeSandbox(() => new SandboxRunTimedOut({ wallTimeMs: 0 }), [], false).execute(
+							request(),
+						),
 					),
-				),
-			)
-			assert.strictEqual(failureTag(exit), "@maple/backend/sandbox/SandboxUnsupportedRequestError")
+				)
+				assert.strictEqual(failureTag(exit), "@maple/backend/sandbox/SandboxUnsupportedRequestError")
+			}
 		}),
 	)
 })

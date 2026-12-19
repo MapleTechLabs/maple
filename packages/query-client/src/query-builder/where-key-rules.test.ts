@@ -83,36 +83,38 @@ describe("where key rules", () => {
 		{ dataSource: "product_events", key: "visitor.type" },
 	] as const
 
-	it.each(keys)("$dataSource applies exactly the operators offered for $key", ({ dataSource, key }) => {
-		const applies = appliesClauseFor(dataSource)
-		const offered = whereOperatorsOf(dataSource, key)
-		if (key === "attr.http.route" || key === "resource.host.name")
-			expect(offered).toEqual(WHERE_OPERATORS)
-		for (const operator of WHERE_OPERATORS) {
-			const clause = clauseOf(key, operator)
-			expect(applies(clause), clause).toBe(offered.includes(operator))
+	it("applies exactly the offered operators for each source and key", () => {
+		for (const { dataSource, key } of keys) {
+			const applies = appliesClauseFor(dataSource)
+			const offered = whereOperatorsOf(dataSource, key)
+			if (key === "attr.http.route" || key === "resource.host.name")
+				expect(offered).toEqual(WHERE_OPERATORS)
+			for (const operator of WHERE_OPERATORS) {
+				const clause = clauseOf(key, operator)
+				expect(applies(clause), clause).toBe(offered.includes(operator))
+			}
 		}
 	})
 
 	it("product events offer no operator on resource.*, which they would read as a prop of that name", () => {
-		expect(whereOperatorsOf("product_events", "resource.host.name")).toEqual([])
-	})
+		expect.soft(whereOperatorsOf("product_events", "resource.host.name")).toEqual([])
 
-	it("the operator list is the grammar's: an operator added there is one an attribute key takes", () => {
-		expect(Arr.sort(WHERE_OPERATORS, Order.String)).toEqual(Arr.sort(Operator.literals, Order.String))
+		// the operator list is the grammar's: an operator added there is one an attribute key takes
+		expect
+			.soft(Arr.sort(WHERE_OPERATORS, Order.String))
+			.toEqual(Arr.sort(Operator.literals, Order.String))
 	})
 
 	const anyOfCases = Arr.flatMap(sources, (dataSource) =>
 		Arr.map(["attr.http.route", "resource.host.name", "service.name"], (key) => ({ dataSource, key })),
 	)
 
-	it.each(anyOfCases)(
-		"$dataSource applies an OR group on $key exactly when offered",
-		({ dataSource, key }) => {
+	it("applies OR groups only where offered", () => {
+		for (const { dataSource, key } of anyOfCases) {
 			const applies = appliesClauseFor(dataSource)
 			expect(applies(`(${key} = "a" OR ${key} = "b")`)).toBe(whereKeyMatchesAnyOf(dataSource, key))
-		},
-	)
+		}
+	})
 
 	it("a bare unknown key is an attribute on traces and dropped on logs and metrics", () => {
 		const clause = 'db.system = "x"'

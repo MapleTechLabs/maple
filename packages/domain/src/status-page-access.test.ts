@@ -62,11 +62,8 @@ describe("verifyStatusPagePassword", () => {
 		Effect.gen(function* () {
 			assert.isTrue(yield* verifyStatusPagePassword(PASSWORD, yield* hashAt(1_000)))
 			assert.isFalse(yield* verifyStatusPagePassword(PASSWORD, yield* hashAt(100_001)))
-		}),
-	)
 
-	it.effect("refuses a password over the length limit, even one the hash was made from", () =>
-		Effect.gen(function* () {
+			// refuses a password over the length limit, even one the hash was made from
 			const long = Str.repeat(STATUS_PAGE_PASSWORD_MAX_LENGTH + 1)("a")
 			const stored = yield* hashStatusPagePassword(long)
 			assert.isFalse(yield* verifyStatusPagePassword(long, stored))

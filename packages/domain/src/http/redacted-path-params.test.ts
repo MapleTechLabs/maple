@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { Array as Arr, Context, Predicate, Schema, SchemaAST, String as Str } from "effect"
 import { HttpApi, type HttpApiGroup } from "effect/http-api"
 import { MapleApi } from "./api"
@@ -48,23 +48,24 @@ const routesOf = <Groups extends HttpApiGroup.Constraint>(api: HttpApi.HttpApi<s
 
 const allRoutes = [...routesOf(MapleApi), ...routesOf(MapleInternalApi), ...routesOf(MapleApiV2)]
 
-describe("secret path params", () => {
-	it("are redacted in the server span of every route that has one", () => {
-		const leaks = Arr.flatMap(allRoutes, ({ route, params, redacted }) =>
-			Arr.map(
-				Arr.filter(params, (param) => SECRET_PARAM.test(param) && !redacted.includes(param)),
-				(param) => `${route} (${param})`,
-			),
-		)
-		expect(leaks).toEqual([])
-	})
+it("secret path params", () => {
+	// are redacted in the server span of every route that has one
+	const leaks = Arr.flatMap(allRoutes, ({ route, params, redacted }) =>
+		Arr.map(
+			Arr.filter(params, (param) => SECRET_PARAM.test(param) && !redacted.includes(param)),
+			(param) => `${route} (${param})`,
+		),
+	)
+	expect.soft(leaks).toEqual([])
 
-	it("cover the mobile push token and the CLI login code", () => {
-		const redactedRoutes = Arr.map(
-			Arr.filter(allRoutes, ({ redacted }) => redacted.length > 0),
-			({ route }) => route,
-		)
-		expect(redactedRoutes).toEqual(
+	// cover the mobile push token and the CLI login code
+	const redactedRoutes = Arr.map(
+		Arr.filter(allRoutes, ({ redacted }) => redacted.length > 0),
+		({ route }) => route,
+	)
+	expect
+		.soft(redactedRoutes)
+		.toEqual(
 			expect.arrayContaining([
 				"PUT /v2/mobile_devices/:token",
 				"DELETE /v2/mobile_devices/:token/live_activities/:incident_id",
@@ -72,5 +73,4 @@ describe("secret path params", () => {
 				"POST /api/auth/cli/device/:userCode/approve",
 			]),
 		)
-	})
 })

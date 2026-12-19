@@ -9,9 +9,10 @@ import { makeWarehouseExecutor } from "./executor"
 import { warehouseDriverFailure } from "./driver-error"
 import { tenant, clickhouseConfig, tinybirdGatewayConfig, chdbConfig } from "./executor-test-support"
 
-describe("makeWarehouseExecutor capability-aware compilation", () => {
-	it.effect("falls back to the conservative plan when metadata access is denied", () =>
-		Effect.gen(function* () {
+it.effect("makeWarehouseExecutor capability-aware compilation", () =>
+	Effect.gen(function* () {
+		{
+			// falls back to the conservative plan when metadata access is denied
 			const executed: string[] = []
 			const executor = makeWarehouseExecutor({
 				createClient: () =>
@@ -59,11 +60,9 @@ describe("makeWarehouseExecutor capability-aware compilation", () => {
 			assert.lengthOf(executed, 1)
 			assert.include(executed[0], "'scan' = 'scan'")
 			assert.notInclude(executed[0], "enable_full_text_index")
-		}),
-	)
-
-	it.effect("answers Tinybird gateway capabilities from the deployed schema, not a probe", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// answers Tinybird gateway capabilities from the deployed schema, not a probe
 			const sqls: string[] = []
 			const executor = makeWarehouseExecutor({
 				createClient: () =>
@@ -115,9 +114,9 @@ describe("makeWarehouseExecutor capability-aware compilation", () => {
 			// Managed backends reject inline setting overrides, so no text plan.
 			assert.notInclude(executed, "enable_full_text_index")
 			assert.isEmpty(Arr.filter(sqls, (sql) => Str.includes("system.")(sql)))
-		}),
-	)
-})
+		}
+	}),
+)
 
 describe("capability probes", () => {
 	for (const [mode, config, expected] of [

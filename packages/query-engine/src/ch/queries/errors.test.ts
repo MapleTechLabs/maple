@@ -67,18 +67,19 @@ describe("errorsByTypeQuery exclusions", () => {
 	})
 })
 
-describe("errorsFacetsQuery", () => {
-	it("filters by error label and service version", () => {
+it("errorsFacetsQuery", () => {
+	{
+		// filters by error label and service version
 		// The "Error Type" sidebar section shipped without a filter behind it:
 		// the route passed `errorTypes` into a request schema that had no such
 		// field, so decode dropped it and selecting a type changed nothing.
 		const q = errorsFacetsQuery({ errorLabels: ["TypeError"], serviceVersions: ["1.4.2"] })
 		const { sql } = compileUnionUnsafe(q, baseParams)
-		expect(sql).toContain("ErrorLabel IN ('TypeError')")
-		expect(sql).toContain("ServiceVersion IN ('1.4.2')")
-	})
-
-	it("leaves each section's own dimension unfiltered", () => {
+		expect.soft(sql).toContain("ErrorLabel IN ('TypeError')")
+		expect.soft(sql).toContain("ServiceVersion IN ('1.4.2')")
+	}
+	{
+		// leaves each section's own dimension unfiltered
 		// Ticking `api` must not zero every other service in the Service section,
 		// or there is no way to widen the selection again.
 		const q = errorsFacetsQuery({ services: ["api"], deploymentEnvs: ["prod"] })
@@ -91,13 +92,13 @@ describe("errorsFacetsQuery", () => {
 			Arr.findFirst(branches, (b) => Str.includes("'environment' AS facetType")(b)),
 		)
 
-		expect(serviceBranch).not.toContain("ServiceName IN ('api')")
-		expect(serviceBranch).toContain("DeploymentEnv IN ('prod')")
-		expect(envBranch).toContain("ServiceName IN ('api')")
-		expect(envBranch).not.toContain("DeploymentEnv IN ('prod')")
-	})
-
-	it("leaves a section's own EXCLUSIONS unfiltered too", () => {
+		expect.soft(serviceBranch).not.toContain("ServiceName IN ('api')")
+		expect.soft(serviceBranch).toContain("DeploymentEnv IN ('prod')")
+		expect.soft(envBranch).toContain("ServiceName IN ('api')")
+		expect.soft(envBranch).not.toContain("DeploymentEnv IN ('prod')")
+	}
+	{
+		// leaves a section's own EXCLUSIONS unfiltered too
 		// The half that is easy to miss. If the Service section applied
 		// `excludedServices`, the service you just excluded would count zero in the
 		// very section you excluded it from — and there would be no row to untick.
@@ -111,13 +112,13 @@ describe("errorsFacetsQuery", () => {
 			Arr.findFirst(branches, (b) => Str.includes("'environment' AS facetType")(b)),
 		)
 
-		expect(serviceBranch).not.toContain("ServiceName NOT IN ('noisy')")
-		expect(serviceBranch).toContain("DeploymentEnv NOT IN ('staging')")
-		expect(envBranch).toContain("ServiceName NOT IN ('noisy')")
-		expect(envBranch).not.toContain("DeploymentEnv NOT IN ('staging')")
-	})
-
-	it("emits NOT IN for every excluded dimension", () => {
+		expect.soft(serviceBranch).not.toContain("ServiceName NOT IN ('noisy')")
+		expect.soft(serviceBranch).toContain("DeploymentEnv NOT IN ('staging')")
+		expect.soft(envBranch).toContain("ServiceName NOT IN ('noisy')")
+		expect.soft(envBranch).not.toContain("DeploymentEnv NOT IN ('staging')")
+	}
+	{
+		// emits NOT IN for every excluded dimension
 		const q = errorsFacetsQuery({
 			excludedServices: ["noisy"],
 			excludedDeploymentEnvs: ["staging"],
@@ -125,11 +126,11 @@ describe("errorsFacetsQuery", () => {
 			excludedServiceVersions: ["1.4.2"],
 		})
 		const { sql } = compileUnionUnsafe(q, baseParams)
-		expect(sql).toContain("ServiceName NOT IN ('noisy')")
-		expect(sql).toContain("DeploymentEnv NOT IN ('staging')")
-		expect(sql).toContain("ErrorLabel NOT IN ('TimeoutError')")
-		expect(sql).toContain("ServiceVersion NOT IN ('1.4.2')")
-	})
+		expect.soft(sql).toContain("ServiceName NOT IN ('noisy')")
+		expect.soft(sql).toContain("DeploymentEnv NOT IN ('staging')")
+		expect.soft(sql).toContain("ErrorLabel NOT IN ('TimeoutError')")
+		expect.soft(sql).toContain("ServiceVersion NOT IN ('1.4.2')")
+	}
 })
 
 describe("errorIssuesQuery", () => {
@@ -152,8 +153,9 @@ describe("errorTickFirstErrorMinuteQuery", () => {
 	})
 })
 
-describe("tracesFacetsQuery", () => {
-	it("keeps the outer service filter out of the attribute trace-ID subquery so downstream spans match", () => {
+it("tracesFacetsQuery", () => {
+	{
+		// keeps the outer service filter out of the attribute trace-ID subquery so downstream spans match
 		const q = tracesFacetsQuery({
 			serviceName: "checkout",
 			attributeFilterKey: "payment.provider",
@@ -162,83 +164,80 @@ describe("tracesFacetsQuery", () => {
 		})
 		const { sql } = compileUnionUnsafe(q, baseParams)
 		const subqueryMatch = Str.match(/trace_list_mv\.TraceId IN \(([\s\S]*?)\)\s*GROUP BY/)(sql)
-		expect(Option.isSome(subqueryMatch)).toBe(true)
+		expect.soft(Option.isSome(subqueryMatch)).toBe(true)
 		if (Option.isSome(subqueryMatch)) {
-			expect(subqueryMatch.value[1]).not.toContain("ServiceName")
+			expect.soft(subqueryMatch.value[1]).not.toContain("ServiceName")
 		}
-		expect(sql).toContain("trace_list_mv.ServiceName = 'checkout'")
-	})
-
-	it("keeps the non-service branch empty-value guard when facet-scoped", () => {
+		expect.soft(sql).toContain("trace_list_mv.ServiceName = 'checkout'")
+	}
+	{
+		// keeps the non-service branch empty-value guard when facet-scoped
 		const q = tracesFacetsQuery({ facet: "deploymentEnv" })
 		const { sql } = compileUnionUnsafe(q, baseParams)
-		expect(Arr.fromIterable(Str.matchAll(/UNION ALL/g)(sql))).toHaveLength(1)
+		expect.soft(Arr.fromIterable(Str.matchAll(/UNION ALL/g)(sql))).toHaveLength(1)
 		// oxlint-disable-next-line test-slop/no-sql-text-pin -- the facet label proves which branch compiled
-		expect(sql).toContain("'deploymentEnv' AS facetType")
+		expect.soft(sql).toContain("'deploymentEnv' AS facetType")
 		// On both tiers.
-		expect(Arr.fromIterable(Str.matchAll(/DeploymentEnv != ''/g)(sql))).toHaveLength(2)
-		expect(sql).toContain("LIMIT 20")
-	})
+		expect.soft(Arr.fromIterable(Str.matchAll(/DeploymentEnv != ''/g)(sql))).toHaveLength(2)
+		expect.soft(sql).toContain("LIMIT 20")
+	}
 })
 
-describe("trace facets rollup routing", () => {
-	it("reads whole hours from trace_facets_hourly and the partial ends from trace_list_mv", () => {
-		const filters = { serviceNames: ["api", "web"], hasError: true, deploymentEnvs: ["production"] }
-		for (const sql of [
-			compileUnionUnsafe(tracesFacetsQuery({ ...filters, facet: "spanName" }), baseParams).sql,
-			compileUnsafe(tracesDurationStatsQuery(filters), baseParams).sql,
-		]) {
-			expect(sql).toContain("FROM trace_facets_hourly")
-			expect(sql).toContain("FROM trace_list_mv")
-			// Every filter reaches both tiers.
-			expect(Arr.fromIterable(Str.matchAll(/ServiceName IN \('api', 'web'\)/g)(sql))).toHaveLength(2)
-			expect(Arr.fromIterable(Str.matchAll(/HasError = 1/g)(sql))).toHaveLength(2)
-			expect(Arr.fromIterable(Str.matchAll(/DeploymentEnv = 'production'/g)(sql))).toHaveLength(2)
-		}
-	})
+it("trace facets rollup routing", () => {
+	// reads whole hours from trace_facets_hourly and the partial ends from trace_list_mv
+	const filters = { serviceNames: ["api", "web"], hasError: true, deploymentEnvs: ["production"] }
+	for (const sql of [
+		compileUnionUnsafe(tracesFacetsQuery({ ...filters, facet: "spanName" }), baseParams).sql,
+		compileUnsafe(tracesDurationStatsQuery(filters), baseParams).sql,
+	]) {
+		expect.soft(sql).toContain("FROM trace_facets_hourly")
+		expect.soft(sql).toContain("FROM trace_list_mv")
+		// Every filter reaches both tiers.
+		expect.soft(Arr.fromIterable(Str.matchAll(/ServiceName IN \('api', 'web'\)/g)(sql))).toHaveLength(2)
+		expect.soft(Arr.fromIterable(Str.matchAll(/HasError = 1/g)(sql))).toHaveLength(2)
+		expect.soft(Arr.fromIterable(Str.matchAll(/DeploymentEnv = 'production'/g)(sql))).toHaveLength(2)
+	}
 
-	it("reads only trace_list_mv, for the whole window, when the rollup cannot answer", () => {
-		for (const opts of [
-			{ rawOnly: true },
-			{ minDurationMs: 100 },
-			{ maxDurationMs: 100 },
-			{ attributeFilterKey: "http.route", attributeFilterValue: "/users" },
-			{ resourceFilterKey: "host.name", resourceFilterValue: "web-1" },
-		]) {
-			const facets = compileUnionUnsafe(tracesFacetsQuery(opts), baseParams).sql
-			expect(facets, JSON.stringify(opts)).not.toContain("trace_facets_hourly")
-			expect(facets, JSON.stringify(opts)).not.toContain("INTERVAL 1 HOUR")
-			const filtered = "attributeFilterKey" in opts || "resourceFilterKey" in opts
-			expect(
-				Arr.fromIterable(Str.matchAll(/FROM trace_list_mv/g)(facets)),
-				JSON.stringify(opts),
-			).toHaveLength(filtered ? 1 : 7)
-		}
-		const stats = compileUnsafe(tracesDurationStatsQuery({ rawOnly: true }), baseParams).sql
-		expect(stats).not.toContain("trace_facets_hourly")
-		expect(stats).not.toContain("INTERVAL 1 HOUR")
-	})
+	// reads only trace_list_mv, for the whole window, when the rollup cannot answer
+	for (const opts of [
+		{ rawOnly: true },
+		{ minDurationMs: 100 },
+		{ maxDurationMs: 100 },
+		{ attributeFilterKey: "http.route", attributeFilterValue: "/users" },
+		{ resourceFilterKey: "host.name", resourceFilterValue: "web-1" },
+	]) {
+		const facets = compileUnionUnsafe(tracesFacetsQuery(opts), baseParams).sql
+		expect.soft(facets, JSON.stringify(opts)).not.toContain("trace_facets_hourly")
+		expect.soft(facets, JSON.stringify(opts)).not.toContain("INTERVAL 1 HOUR")
+		const filtered = "attributeFilterKey" in opts || "resourceFilterKey" in opts
+		expect
+			.soft(Arr.fromIterable(Str.matchAll(/FROM trace_list_mv/g)(facets)), JSON.stringify(opts))
+			.toHaveLength(filtered ? 1 : 7)
+	}
+	const stats = compileUnsafe(tracesDurationStatsQuery({ rawOnly: true }), baseParams).sql
+	expect.soft(stats).not.toContain("trace_facets_hourly")
+	expect.soft(stats).not.toContain("INTERVAL 1 HOUR")
 })
 
-describe("errorTickEnvironmentsQuery", () => {
-	it("groups DeploymentEnv and ServiceVersion per fingerprint over the half-open window", () => {
-		const compiled = compileUnsafe(
-			errorTickEnvironmentsQuery({ fingerprintHashes: ["123", "alert:synthetic"] }),
-			baseParams,
-		)
-		expect(compiled.sql).toContain("FROM error_events")
-		expect(compiled.sql).toContain("FingerprintHash IN (toUInt64('123'))")
-		expect(compiled.sql).not.toContain("alert:synthetic")
-		expect(compiled.sql).toContain("GROUP BY fingerprintHash, deploymentEnv")
-		expect(
+it("errorTickEnvironmentsQuery", () => {
+	// groups DeploymentEnv and ServiceVersion per fingerprint over the half-open window
+	const compiled = compileUnsafe(
+		errorTickEnvironmentsQuery({ fingerprintHashes: ["123", "alert:synthetic"] }),
+		baseParams,
+	)
+	expect.soft(compiled.sql).toContain("FROM error_events")
+	expect.soft(compiled.sql).toContain("FingerprintHash IN (toUInt64('123'))")
+	expect.soft(compiled.sql).not.toContain("alert:synthetic")
+	expect.soft(compiled.sql).toContain("GROUP BY fingerprintHash, deploymentEnv")
+	expect
+		.soft(
 			compiled.decodeRows([
 				{ fingerprintHash: "123", deploymentEnv: "qa", serviceVersions: ["v2"], count: 3 },
 			]),
-		).toBeDefined()
-	})
+		)
+		.toBeDefined()
 
-	it("returns a false predicate when no warehouse fingerprints remain", () => {
-		const { sql } = compileUnsafe(errorTickEnvironmentsQuery({ fingerprintHashes: [] }), baseParams)
-		expect(sql).toContain("1 = 0")
-	})
+	// returns a false predicate when no warehouse fingerprints remain
+	const { sql } = compileUnsafe(errorTickEnvironmentsQuery({ fingerprintHashes: [] }), baseParams)
+	expect.soft(sql).toContain("1 = 0")
 })

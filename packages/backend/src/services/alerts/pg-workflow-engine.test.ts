@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertFlowActivities,
@@ -9,7 +9,7 @@ import {
 } from "@maple/db/tables"
 import { AlertFlowId, AlertFlowRunId, AlertRuleId, OrgId } from "@maple/domain/http"
 import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { Array as Arr, Cause, Duration, Effect, Exit, Schema } from "effect"
 
 import { Activity, DurableClock, DurableDeferred, Workflow } from "effect/workflow"
@@ -24,8 +24,7 @@ import {
 	WorkflowActivityProjection,
 } from "./pg-workflow-engine"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgId = Schema.decodeSync(OrgId)("org_pg_wf")
 const flowId = Schema.decodeSync(AlertFlowId)("0199d000-0000-7000-8000-000000000001")
@@ -109,7 +108,7 @@ const claimNext = (nowMs: number) =>
 
 describe("PgWorkflowEngine", () => {
 	it.effect("memoizes activities across durable clock sleeps and never shifts the wake deadline", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		let gateCalls = 0
 		let worldGatePass = true
 		let nowMs = 1_000
@@ -225,7 +224,7 @@ describe("PgWorkflowEngine", () => {
 	it.effect(
 		"rolls back transactional domain writes when an activity suspends and commits once on replay",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const gateDeferred = DurableDeferred.make("tx_gate:ready", { success: Schema.String })
 			let bodyExecutions = 0
 
@@ -334,7 +333,7 @@ describe("PgWorkflowEngine", () => {
 	it.effect(
 		"races a DurableDeferred against a DurableClock and wakes immediately on external completion",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const diagDeferred = DurableDeferred.make("investigate:inv:done", {
 				success: Schema.String,
 			})
@@ -412,7 +411,7 @@ describe("PgWorkflowEngine", () => {
 	)
 
 	it.effect("runs durable Workflow.addFinalizer cleanup on interruptFlowRun and cancels the run", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const cleanedReasons: Array<string> = []
 		let nowMs = 1_000
 
@@ -498,7 +497,7 @@ describe("PgWorkflowEngine", () => {
 	it.effect(
 		"does not memoize transient defects inside an activity so the next tick retries cleanly",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			let attempts = 0
 
 			const execute = () =>
@@ -569,7 +568,7 @@ describe("PgWorkflowEngine", () => {
 	)
 
 	it.effect("keeps an interrupted run retryable when its cleanup finalizer fails with a defect", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		let cleanupAttempts = 0
 
 		const execute = () =>
@@ -662,7 +661,7 @@ describe("PgWorkflowEngine", () => {
 	it.effect(
 		"ignores unconfirmed commitSuccessInTx when the caller transaction rolls back before returning a fallback value",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 
 			const execute = () =>
 				Effect.gen(function* () {

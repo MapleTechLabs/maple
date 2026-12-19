@@ -53,71 +53,83 @@ describe("CHNumber row-schema coercion (BYO-CH string-encoded aggregates)", () =
 	}
 
 	it("cloudflareZoneFirewallTimeseriesSQL coerces string events", () => {
-		const compiled = compileUnsafe(cloudflareZoneFirewallTimeseriesSQL(), zoneTimeseriesParams)
-		expect(
-			decodeFirst(compiled, {
-				bucket: "2026-07-02T00:00:00.000Z",
-				action: "block",
-				events: "1234",
-			}),
-		).toEqual({ bucket: "2026-07-02T00:00:00.000Z", action: "block", events: 1234 })
-	})
-
-	it("cloudflareZoneFirewallTopSQL coerces string events", () => {
-		const compiled = compileUnsafe(cloudflareZoneFirewallTopSQL(), zoneParams)
-		expect(
-			decodeFirst(compiled, {
-				source: "waf",
-				action: "managed_challenge",
-				ruleId: "rule-1",
-				host: "app.example.com",
-				events: "777",
-			}),
-		).toEqual({
-			source: "waf",
-			action: "managed_challenge",
-			ruleId: "rule-1",
-			host: "app.example.com",
-			events: 777,
-		})
-	})
-
-	it("cloudflareZoneDnsTimeseriesSQL coerces string queries", () => {
-		const compiled = compileUnsafe(cloudflareZoneDnsTimeseriesSQL(), zoneTimeseriesParams)
-		expect(
-			decodeFirst(compiled, {
-				bucket: "2026-07-02T00:00:00.000Z",
-				responseCode: "NOERROR",
-				queries: "654321",
-			}),
-		).toEqual({ bucket: "2026-07-02T00:00:00.000Z", responseCode: "NOERROR", queries: 654321 })
-	})
-
-	it("cloudflareZoneDnsBreakdownSQL coerces string queries and nxdomain", () => {
-		const compiled = compileUnsafe(cloudflareZoneDnsBreakdownSQL(), zoneParams)
-		expect(
-			decodeFirst(compiled, {
-				queryName: "example.com",
-				queries: "1000",
-				nxdomain: "3",
-			}),
-		).toEqual({ queryName: "example.com", queries: 1000, nxdomain: 3 })
-	})
-
-	it("still accepts managed-Tinybird numeric aggregates (the union's other branch)", () => {
-		const compiled = compileUnsafe(cloudflareDurableObjectCountersSQL(), baseParams)
-		expect(
-			decodeFirst(compiled, {
-				serviceName: "cloudflare-worker/do-worker",
-				accountId: "acct-1",
-				requests: 50000,
-				errors: 12,
-			}),
-		).toEqual({
-			serviceName: "cloudflare-worker/do-worker",
-			accountId: "acct-1",
-			requests: 50000,
-			errors: 12,
-		})
+		{
+			const compiled = compileUnsafe(cloudflareZoneFirewallTimeseriesSQL(), zoneTimeseriesParams)
+			expect
+				.soft(
+					decodeFirst(compiled, {
+						bucket: "2026-07-02T00:00:00.000Z",
+						action: "block",
+						events: "1234",
+					}),
+				)
+				.toEqual({ bucket: "2026-07-02T00:00:00.000Z", action: "block", events: 1234 })
+		}
+		{
+			// cloudflareZoneFirewallTopSQL coerces string events
+			const compiled = compileUnsafe(cloudflareZoneFirewallTopSQL(), zoneParams)
+			expect
+				.soft(
+					decodeFirst(compiled, {
+						source: "waf",
+						action: "managed_challenge",
+						ruleId: "rule-1",
+						host: "app.example.com",
+						events: "777",
+					}),
+				)
+				.toEqual({
+					source: "waf",
+					action: "managed_challenge",
+					ruleId: "rule-1",
+					host: "app.example.com",
+					events: 777,
+				})
+		}
+		{
+			// cloudflareZoneDnsTimeseriesSQL coerces string queries
+			const compiled = compileUnsafe(cloudflareZoneDnsTimeseriesSQL(), zoneTimeseriesParams)
+			expect
+				.soft(
+					decodeFirst(compiled, {
+						bucket: "2026-07-02T00:00:00.000Z",
+						responseCode: "NOERROR",
+						queries: "654321",
+					}),
+				)
+				.toEqual({ bucket: "2026-07-02T00:00:00.000Z", responseCode: "NOERROR", queries: 654321 })
+		}
+		{
+			// cloudflareZoneDnsBreakdownSQL coerces string queries and nxdomain
+			const compiled = compileUnsafe(cloudflareZoneDnsBreakdownSQL(), zoneParams)
+			expect
+				.soft(
+					decodeFirst(compiled, {
+						queryName: "example.com",
+						queries: "1000",
+						nxdomain: "3",
+					}),
+				)
+				.toEqual({ queryName: "example.com", queries: 1000, nxdomain: 3 })
+		}
+		{
+			// still accepts managed-Tinybird numeric aggregates (the union's other branch)
+			const compiled = compileUnsafe(cloudflareDurableObjectCountersSQL(), baseParams)
+			expect
+				.soft(
+					decodeFirst(compiled, {
+						serviceName: "cloudflare-worker/do-worker",
+						accountId: "acct-1",
+						requests: 50000,
+						errors: 12,
+					}),
+				)
+				.toEqual({
+					serviceName: "cloudflare-worker/do-worker",
+					accountId: "acct-1",
+					requests: 50000,
+					errors: 12,
+				})
+		}
 	})
 })

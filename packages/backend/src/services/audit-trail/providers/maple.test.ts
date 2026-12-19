@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { OrgId, UserId } from "@maple/primitives"
 import { Schema, Array as Arr } from "effect"
@@ -29,12 +29,13 @@ const ALERT_RULE = { resourceType: "alert_rule", resourceId: "alrt_1" }
 const trailEventOf = (overrides: Parameters<typeof entry>[0] = {}) =>
 	mapleAuditTrailEvents([entry(overrides)])[0]
 
-describe("mapleAuditTrailEvents", () => {
-	it("carries a change with its actor, target and diff", () => {
+it("mapleAuditTrailEvents", () => {
+	{
+		// carries a change with its actor, target and diff
 		const changes = { fields: ["name"], before: { name: "a" }, after: { name: "b" } }
 		const event = trailEventOf({ ...ALERT_RULE, changes, originIp: "203.0.113.7", originCountry: "DE" })
 
-		expect(event).toMatchObject({
+		expect.soft(event).toMatchObject({
 			provider: "maple",
 			// The id the Settings audit log shows for the same entry.
 			providerEventId: encodePublicId(PublicIdPrefixes.auditLogEntry, ENTRY_ID),
@@ -47,22 +48,25 @@ describe("mapleAuditTrailEvents", () => {
 			originCountry: "DE",
 			raw: { source: "dashboard", changes },
 		})
-	})
-
-	it("leaves an allowed read out and keeps a refused one", () => {
+	}
+	{
+		// leaves an allowed read out and keeps a refused one
 		const read = { action: "telemetry.read", resourceType: "telemetry" }
 
-		expect(trailEventOf({ ...read, outcome: "allowed" })).toBeUndefined()
-		expect(trailEventOf({ ...read, outcome: "denied", denialReason: "missing scope" })).toMatchObject({
-			category: "data_access",
-			outcome: "denied",
-			outcomeReason: "missing scope",
-		})
-	})
+		expect.soft(trailEventOf({ ...read, outcome: "allowed" })).toBeUndefined()
+		expect
+			.soft(trailEventOf({ ...read, outcome: "denied", denialReason: "missing scope" }))
+			.toMatchObject({
+				category: "data_access",
+				outcome: "denied",
+				outcomeReason: "missing scope",
+			})
+	}
 
 	// A key that authenticated and was refused for a missing scope: a rule on refused
 	// permissions has to find it, and the row has to say what was asked for.
-	it("files a refused API request under permission, aimed at its method and path", () => {
+	{
+		// files a refused API request under permission, aimed at its method and path
 		const event = trailEventOf({
 			actorType: "api_key",
 			action: "api.request",
@@ -72,29 +76,29 @@ describe("mapleAuditTrailEvents", () => {
 			metadata: { method: "POST", path: "/v2/dashboards" },
 		})
 
-		expect(event).toMatchObject({
+		expect.soft(event).toMatchObject({
 			category: "permission",
 			outcome: "denied",
 			outcomeReason: "The key lacks the dashboards:write scope.",
 			target: { type: "api", name: "POST /v2/dashboards" },
 		})
-	})
-
-	it("names an API key by its public id and the name it had, not by the person who minted it", () => {
+	}
+	{
+		// names an API key by its public id and the name it had, not by the person who minted it
 		const event = trailEventOf({
 			actorType: "api_key",
 			apiKeyId: Schema.decodeSync(AuditLogEvent.fields.apiKeyId)(KEY_ID),
 			actorLabel: "CI deploy key",
 		})
 
-		expect(event?.actor).toEqual({
+		expect.soft(event?.actor).toEqual({
 			type: "service",
 			id: encodePublicId(PublicIdPrefixes.apiKey, KEY_ID),
 			name: "CI deploy key",
 		})
-	})
-
-	it("points a membership change at the member it happened to", () => {
+	}
+	{
+		// points a membership change at the member it happened to
 		const event = trailEventOf({
 			actorType: "system",
 			source: "system",
@@ -103,54 +107,62 @@ describe("mapleAuditTrailEvents", () => {
 			affectedUserId: USER,
 		})
 
-		expect(event).toMatchObject({
+		expect.soft(event).toMatchObject({
 			category: "membership",
 			actor: { type: "system" },
 			target: { type: "member", id: USER },
 		})
-	})
-
-	it("files a secret set or removed on a non-credential resource under credential", () => {
+	}
+	{
+		// files a secret set or removed on a non-credential resource under credential
 		const categoryOf = (action: string) => trailEventOf({ action, resourceType: "status_page" })?.category
 
-		expect(
-			Arr.map(
-				[
-					"status_page.break_glass_rotated",
-					"status_page.break_glass_revoked",
-					"status_page.password_set",
-					"status_page.password_removed",
-				],
-				categoryOf,
-			),
-		).toEqual(["credential", "credential", "credential", "credential"])
-		expect(categoryOf("status_page.updated")).toBe("resource")
-	})
-
-	it("files linking and unlinking a chat identity under permission", () => {
+		expect
+			.soft(
+				Arr.map(
+					[
+						"status_page.break_glass_rotated",
+						"status_page.break_glass_revoked",
+						"status_page.password_set",
+						"status_page.password_removed",
+					],
+					categoryOf,
+				),
+			)
+			.toEqual(["credential", "credential", "credential", "credential"])
+		expect.soft(categoryOf("status_page.updated")).toBe("resource")
+	}
+	{
+		// files linking and unlinking a chat identity under permission
 		const categoryOf = (action: string) =>
 			trailEventOf({ action, resourceType: "chat_integration" })?.category
 
-		expect(
-			Arr.map(
-				["chat_integration.identity_link_started", "chat_integration.identity_unlinked"],
-				categoryOf,
-			),
-		).toEqual(["permission", "permission"])
-		expect(categoryOf("chat_integration.settings_updated")).toBe("configuration")
-	})
+		expect
+			.soft(
+				Arr.map(
+					["chat_integration.identity_link_started", "chat_integration.identity_unlinked"],
+					categoryOf,
+				),
+			)
+			.toEqual(["permission", "permission"])
+		expect.soft(categoryOf("chat_integration.settings_updated")).toBe("configuration")
+	}
 
-	it("files a resource this build does not know under other", () => {
-		expect(trailEventOf({ action: "hologram.created", resourceType: "hologram" })?.category).toBe("other")
-	})
+	// files a resource this build does not know under other
+	expect
+		.soft(trailEventOf({ action: "hologram.created", resourceType: "hologram" })?.category)
+		.toBe("other")
 
-	it("keeps the kept entries in order and drops the rest", () => {
+	{
+		// keeps the kept entries in order and drops the rest
 		const events = mapleAuditTrailEvents([
 			entry(ALERT_RULE),
 			entry({ action: "telemetry.read", resourceType: "telemetry" }),
 			entry({ action: "dashboard.created", resourceType: "dashboard" }),
 		])
 
-		expect(Arr.map(events, (event) => event.action)).toEqual(["alert_rule.updated", "dashboard.created"])
-	})
+		expect
+			.soft(Arr.map(events, (event) => event.action))
+			.toEqual(["alert_rule.updated", "dashboard.created"])
+	}
 })

@@ -49,18 +49,17 @@ describe("suggested ingest rules", () => {
 			new Map(),
 			{ logBytes: 1_050_000 * KB, spanBytes: 400_000 * 500 },
 		)
-		expect(Arr.map(suggestions, (entry) => [entry.reason, entry.serviceName, entry.keepPercent])).toEqual(
-			[
+		expect
+			.soft(Arr.map(suggestions, (entry) => [entry.reason, entry.serviceName, entry.keepPercent]))
+			.toEqual([
 				["info_logs", "api", 10],
 				["debug_logs", "api", 0],
-			],
-		)
-		expect(suggestions[0]).toMatchObject({ records: 1_000_000, bytes: 1_000_000 * KB })
-		expect(suggestions[0]?.savedBytes).toBeCloseTo(1_000_000 * KB * 0.9)
-	})
+			])
+		expect.soft(suggestions[0]).toMatchObject({ records: 1_000_000, bytes: 1_000_000 * KB })
+		expect.soft(suggestions[0]?.savedBytes).toBeCloseTo(1_000_000 * KB * 0.9)
 
-	it("suggests nothing for an org with no data", () => {
-		expect(suggestRules([], [], new Map(), new Map(), { logBytes: 0, spanBytes: 0 })).toEqual([])
+		// suggests nothing for an org with no data
+		expect.soft(suggestRules([], [], new Map(), new Map(), { logBytes: 0, spanBytes: 0 })).toEqual([])
 	})
 })
 

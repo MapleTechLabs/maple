@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { DateTime, Effect, Exit } from "effect"
 import { mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -20,49 +20,44 @@ const withPidPath = async (run: (pidPath: string, root: string) => Promise<void>
 /** A PID that certainly belonged to a process which has since exited. */
 const deadPid = (): number => Bun.spawnSync(["true"]).pid
 
-describe("start PID claim is exclusive", () => {
-	it("writes exactly the bare PID, readable by older builds", async () => {
-		await withPidPath(async (pidPath) => {
-			await Effect.runPromise(claimPidFileExclusive(pidPath, { busy }))
-			expect(readFileSync(pidPath, "utf8")).toBe(String(process.pid))
-		})
+it("start PID claim is exclusive", async () => {
+	// writes exactly the bare PID, readable by older builds
+	await withPidPath(async (pidPath) => {
+		await Effect.runPromise(claimPidFileExclusive(pidPath, { busy }))
+		expect(readFileSync(pidPath, "utf8")).toBe(String(process.pid))
 	})
 
-	it("refuses while a live process that wrote the file still holds it", async () => {
-		await withPidPath(async (pidPath) => {
-			// The runner's parent started before this write, so it provably owns it.
-			writeFileSync(pidPath, String(process.ppid))
-			const second = await Effect.runPromiseExit(claimPidFileExclusive(pidPath, { busy }))
-			expect(second).toEqual(Exit.fail({ busyPid: process.ppid }))
-			expect(readFileSync(pidPath, "utf8")).toBe(String(process.ppid))
-		})
+	// refuses while a live process that wrote the file still holds it
+	await withPidPath(async (pidPath) => {
+		// The runner's parent started before this write, so it provably owns it.
+		writeFileSync(pidPath, String(process.ppid))
+		const second = await Effect.runPromiseExit(claimPidFileExclusive(pidPath, { busy }))
+		expect(second).toEqual(Exit.fail({ busyPid: process.ppid }))
+		expect(readFileSync(pidPath, "utf8")).toBe(String(process.ppid))
 	})
 
-	it("takes over a PID file whose process is gone, leaving no debris", async () => {
-		await withPidPath(async (pidPath, root) => {
-			writeFileSync(pidPath, String(deadPid()))
-			await Effect.runPromise(claimPidFileExclusive(pidPath, { busy }))
-			expect(readFileSync(pidPath, "utf8")).toBe(String(process.pid))
-			expect(readdirSync(root)).toEqual(["maple.pid"])
-		})
+	// takes over a PID file whose process is gone, leaving no debris
+	await withPidPath(async (pidPath, root) => {
+		writeFileSync(pidPath, String(deadPid()))
+		await Effect.runPromise(claimPidFileExclusive(pidPath, { busy }))
+		expect(readFileSync(pidPath, "utf8")).toBe(String(process.pid))
+		expect(readdirSync(root)).toEqual(["maple.pid"])
 	})
 
-	it("treats a PID reused by a process started after the write as stale", async () => {
-		await withPidPath(async (pidPath) => {
-			// After a reboot the old number can name a live, unrelated process.
-			writeFileSync(pidPath, String(process.ppid))
-			const longAgo = DateTime.toDateUtc(DateTime.makeUnsafe("2001-01-01T00:00:00Z"))
-			utimesSync(pidPath, longAgo, longAgo)
-			await Effect.runPromise(claimPidFileExclusive(pidPath, { busy }))
-			expect(readFileSync(pidPath, "utf8")).toBe(String(process.pid))
-		})
+	// treats a PID reused by a process started after the write as stale
+	await withPidPath(async (pidPath) => {
+		// After a reboot the old number can name a live, unrelated process.
+		writeFileSync(pidPath, String(process.ppid))
+		const longAgo = DateTime.toDateUtc(DateTime.makeUnsafe("2001-01-01T00:00:00Z"))
+		utimesSync(pidPath, longAgo, longAgo)
+		await Effect.runPromise(claimPidFileExclusive(pidPath, { busy }))
+		expect(readFileSync(pidPath, "utf8")).toBe(String(process.pid))
 	})
 
-	it("hands a `start -d` parent's claim to its child", async () => {
-		await withPidPath(async (pidPath) => {
-			writeFileSync(pidPath, String(process.ppid))
-			await Effect.runPromise(claimPidFileExclusive(pidPath, { busy, handoverFrom: process.ppid }))
-			expect(readFileSync(pidPath, "utf8")).toBe(String(process.pid))
-		})
+	// hands a `start -d` parent's claim to its child
+	await withPidPath(async (pidPath) => {
+		writeFileSync(pidPath, String(process.ppid))
+		await Effect.runPromise(claimPidFileExclusive(pidPath, { busy, handoverFrom: process.ppid }))
+		expect(readFileSync(pidPath, "utf8")).toBe(String(process.pid))
 	})
 })

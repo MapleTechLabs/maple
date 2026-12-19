@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { MapleInternalApi } from "@maple/domain/http"
 import { Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -35,19 +35,19 @@ const withApi = <A, E>(effect: Effect.Effect<A, E, MapleInternalHttp | Warehouse
 
 const window = { startTime: "2026-11-16 10:00:00", endTime: "2026-11-16 11:00:00" }
 
-describe("getRawSqlChart", () => {
-	it.effect("runs a widget saved without a display type and returns its rows as the API sent them", () =>
-		withApi(
+it.effect("getRawSqlChart", () =>
+	Effect.gen(function* () {
+		// runs a widget saved without a display type and returns its rows as the API sent them
+		yield* withApi(
 			Effect.gen(function* () {
 				const result = yield* getRawSqlChart({ data: { sql: "SELECT 1", ...window } })
 				expect(result.data).toEqual(rows)
 				expect(result.meta.displayType).toBeUndefined()
 			}),
-		),
-	)
+		)
 
-	it.effect("treats a display type this build does not know like a missing one", () =>
-		withApi(
+		// treats a display type this build does not know like a missing one
+		yield* withApi(
 			Effect.gen(function* () {
 				const result = yield* getRawSqlChart({
 					data: { sql: "SELECT 1", displayType: "sankey", ...window },
@@ -55,11 +55,10 @@ describe("getRawSqlChart", () => {
 				expect(result.data).toEqual(rows)
 				expect(result.meta.displayType).toBeUndefined()
 			}),
-		),
-	)
+		)
 
-	it.effect("still reshapes a line chart's rows into series", () =>
-		withApi(
+		// still reshapes a line chart's rows into series
+		yield* withApi(
 			Effect.gen(function* () {
 				const result = yield* getRawSqlChart({
 					data: { sql: "SELECT 1", displayType: "line", ...window },
@@ -68,6 +67,6 @@ describe("getRawSqlChart", () => {
 				expect(result.data).toHaveLength(2)
 				expect(result.data[0]).toMatchObject({ bucket: expect.any(String), requests: 3 })
 			}),
-		),
-	)
-})
+		)
+	}),
+)

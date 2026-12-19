@@ -54,68 +54,66 @@ import {
 const UUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 const INCIDENT_CHAIN_UUID = "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b"
 
-describe("V2PlanetScaleIntegration wire format", () => {
-	it("decodes snake_case fields, ISO timestamps, and a scrp_ public ID", () => {
-		const status = Schema.decodeSync(V2PlanetScaleIntegration)({
-			object: "planetscale_integration",
-			connected: true,
-			pending_org_selection: false,
-			organization: "acme",
-			connected_by_user_id: "user_123",
-			detected_permissions: { readMetricsEndpoints: true },
-			metrics_auth: "service_token",
-			scrape_target: {
-				id: encodePublicId("scrp", UUID),
-				object: "planetscale_integration.scrape_target",
-				enabled: true,
-				scrape_interval_seconds: 60,
-				include_branches: ["main"],
-				exclude_branches: ["pr-*"],
-				last_scrape_at: "2026-08-05T12:00:00.000Z",
-				last_scrape_error: null,
-			},
-			last_inventory_at: "2026-08-05T12:00:00.000Z",
-			last_inventory_error: null,
-			revoked_at: null,
-			expires_at: null,
-		})
-		expect(status.scrape_target?.id).toBe(UUID) // decoded to the internal ID
-		expect(status.metrics_auth).toBe("service_token")
+it("V2PlanetScaleIntegration wire format", () => {
+	// decodes snake_case fields, ISO timestamps, and a scrp_ public ID
+	const status = Schema.decodeSync(V2PlanetScaleIntegration)({
+		object: "planetscale_integration",
+		connected: true,
+		pending_org_selection: false,
+		organization: "acme",
+		connected_by_user_id: "user_123",
+		detected_permissions: { readMetricsEndpoints: true },
+		metrics_auth: "service_token",
+		scrape_target: {
+			id: encodePublicId("scrp", UUID),
+			object: "planetscale_integration.scrape_target",
+			enabled: true,
+			scrape_interval_seconds: 60,
+			include_branches: ["main"],
+			exclude_branches: ["pr-*"],
+			last_scrape_at: "2026-08-05T12:00:00.000Z",
+			last_scrape_error: null,
+		},
+		last_inventory_at: "2026-08-05T12:00:00.000Z",
+		last_inventory_error: null,
+		revoked_at: null,
+		expires_at: null,
 	})
+	expect.soft(status.scrape_target?.id).toBe(UUID) // decoded to the internal ID
+	expect.soft(status.metrics_auth).toBe("service_token")
 
-	it("rejects a scrape target ID carrying the wrong prefix", () => {
-		expect(() =>
-			Schema.decodeSync(V2PlanetScaleScrapeTarget)({
-				id: encodePublicId("key", UUID),
-				object: "planetscale_integration.scrape_target",
-				enabled: true,
-				scrape_interval_seconds: 60,
-				include_branches: [],
-				exclude_branches: [],
-				last_scrape_at: null,
-				last_scrape_error: null,
-			}),
-		).toThrow()
-	})
+	// rejects a scrape target ID carrying the wrong prefix
+	expect(() =>
+		Schema.decodeSync(V2PlanetScaleScrapeTarget)({
+			id: encodePublicId("key", UUID),
+			object: "planetscale_integration.scrape_target",
+			enabled: true,
+			scrape_interval_seconds: 60,
+			include_branches: [],
+			exclude_branches: [],
+			last_scrape_at: null,
+			last_scrape_error: null,
+		}),
+	).toThrow()
 
-	it("requires a non-empty token id and secret", () => {
-		expect(() =>
-			Schema.decodeSync(V2PlanetScaleMetricsTokenRequest)({
-				token_id: "",
-				token_secret: "pscale_tkn_x",
-			}),
-		).toThrow()
-		expect(
-			Schema.decodeSync(V2PlanetScaleMetricsTokenRequest)({
-				token_id: "tok_1",
-				token_secret: "pscale_tkn_x",
-			}).token_id,
-		).toBe("tok_1")
-	})
+	// requires a non-empty token id and secret
+	expect(() =>
+		Schema.decodeSync(V2PlanetScaleMetricsTokenRequest)({
+			token_id: "",
+			token_secret: "pscale_tkn_x",
+		}),
+	).toThrow()
+	expect(
+		Schema.decodeSync(V2PlanetScaleMetricsTokenRequest)({
+			token_id: "tok_1",
+			token_secret: "pscale_tkn_x",
+		}).token_id,
+	).toBe("tok_1")
 })
 
-describe("V2ApiKey wire format", () => {
-	it("encodes snake_case fields, an object type, and a key_ public ID", () => {
+it("V2ApiKey wire format", () => {
+	{
+		// encodes snake_case fields, an object type, and a key_ public ID
 		const key = Schema.decodeSync(V2ApiKey)({
 			id: encodePublicId("key", UUID),
 			object: "api_key",
@@ -132,17 +130,17 @@ describe("V2ApiKey wire format", () => {
 			created_by: "user_123",
 			created_by_email: null,
 		})
-		expect(key.id).toBe(UUID) // decoded to the internal ID
+		expect.soft(key.id).toBe(UUID) // decoded to the internal ID
 
 		const wire = Schema.encodeSync(V2ApiKey)(key)
-		expect(wire.id).toBe(encodePublicId("key", UUID))
-		expect(wire.object).toBe("api_key")
-		expect(wire.key_prefix).toBe("maple_ak_abc...")
-		expect(wire.created_at).toBe("2026-07-15T00:00:00.000Z")
-		expect("keyPrefix" in wire).toBe(false)
-	})
-
-	it("encodes MCP OAuth tokens, whose stored scope is outside the request grammar", () => {
+		expect.soft(wire.id).toBe(encodePublicId("key", UUID))
+		expect.soft(wire.object).toBe("api_key")
+		expect.soft(wire.key_prefix).toBe("maple_ak_abc...")
+		expect.soft(wire.created_at).toBe("2026-07-15T00:00:00.000Z")
+		expect.soft("keyPrefix" in wire).toBe(false)
+	}
+	{
+		// encodes MCP OAuth tokens, whose stored scope is outside the request grammar
 		const key = Schema.decodeSync(V2ApiKey)({
 			id: encodePublicId("key", UUID),
 			object: "api_key",
@@ -159,10 +157,10 @@ describe("V2ApiKey wire format", () => {
 			created_by: "user_123",
 			created_by_email: null,
 		})
-		expect(Schema.encodeSync(V2ApiKey)(key).scopes).toEqual(["mcp:tools"])
-	})
-
-	it("keeps txid on mutation responses but out of the base resource", () => {
+		expect.soft(Schema.encodeSync(V2ApiKey)(key).scopes).toEqual(["mcp:tools"])
+	}
+	{
+		// keeps txid on mutation responses but out of the base resource
 		const base = {
 			id: encodePublicId("key", UUID),
 			object: "api_key" as const,
@@ -186,32 +184,31 @@ describe("V2ApiKey wire format", () => {
 		})
 		const revoked = Schema.decodeSync(V2ApiKeyMutationResponse)({ ...base, txid: "81235" })
 
-		expect(Schema.encodeSync(V2ApiKeyWithSecret)(withSecret).txid).toBe("81234")
-		expect(Schema.encodeSync(V2ApiKeyMutationResponse)(revoked).txid).toBe("81235")
-		expect("txid" in Schema.encodeSync(V2ApiKey)(Schema.decodeSync(V2ApiKey)(base))).toBe(false)
-	})
+		expect.soft(Schema.encodeSync(V2ApiKeyWithSecret)(withSecret).txid).toBe("81234")
+		expect.soft(Schema.encodeSync(V2ApiKeyMutationResponse)(revoked).txid).toBe("81235")
+		expect.soft("txid" in Schema.encodeSync(V2ApiKey)(Schema.decodeSync(V2ApiKey)(base))).toBe(false)
+	}
 
-	it("rejects non-Postgres transaction IDs", () => {
-		expect(() =>
-			Schema.decodeSync(V2ApiKeyMutationResponse)({
-				id: encodePublicId("key", UUID),
-				object: "api_key",
-				name: "ci",
-				description: null,
-				key_prefix: "maple_ak_abc...",
-				kind: "standard",
-				scopes: null,
-				revoked: true,
-				revoked_at: "2026-07-15T00:00:00.000Z",
-				last_used_at: null,
-				expires_at: null,
-				created_at: "2026-07-15T00:00:00.000Z",
-				created_by: "user_123",
-				created_by_email: null,
-				txid: "not-a-txid",
-			}),
-		).toThrow()
-	})
+	// rejects non-Postgres transaction IDs
+	expect(() =>
+		Schema.decodeSync(V2ApiKeyMutationResponse)({
+			id: encodePublicId("key", UUID),
+			object: "api_key",
+			name: "ci",
+			description: null,
+			key_prefix: "maple_ak_abc...",
+			kind: "standard",
+			scopes: null,
+			revoked: true,
+			revoked_at: "2026-07-15T00:00:00.000Z",
+			last_used_at: null,
+			expires_at: null,
+			created_at: "2026-07-15T00:00:00.000Z",
+			created_by: "user_123",
+			created_by_email: null,
+			txid: "not-a-txid",
+		}),
+	).toThrow()
 })
 
 describe("V2ErrorIssue wire format", () => {
@@ -419,210 +416,228 @@ describe("V2 alerts wire format", () => {
 	}
 
 	it("encodes snake_case fields with alrt_/dest_ public IDs and passes the draft through verbatim", () => {
-		const rule = Schema.decodeUnknownSync(V2AlertRule)(ruleWire)
-		expect(rule.id).toBe(UUID)
-		expect(rule.destination_ids).toEqual([DEST_UUID])
+		{
+			const rule = Schema.decodeUnknownSync(V2AlertRule)(ruleWire)
+			expect.soft(rule.id).toBe(UUID)
+			expect.soft(rule.destination_ids).toEqual([DEST_UUID])
 
-		const wire = Schema.encodeSync(V2AlertRule)(rule)
-		expect(wire.id).toBe(encodePublicId("alrt", UUID))
-		expect(wire.destination_ids[0]).toMatch(/^dest_/)
-		expect(wire.thresholds[0]?.destination_ids[0]).toMatch(/^dest_/)
-		expect("signalType" in wire).toBe(false)
-		// The query-builder draft is opaque: its camelCase keys survive untouched.
-		expect(wire.query_builder_draft).toEqual({
-			queries: [{ signalType: "traces", attributeKey: "service.name" }],
-		})
-	})
-
-	it("keeps txid on rule mutation responses but out of the base resource", () => {
-		const mutation = Schema.decodeUnknownSync(V2AlertRuleMutationResponse)({ ...ruleWire, txid: "81234" })
-		expect(Schema.encodeSync(V2AlertRuleMutationResponse)(mutation).txid).toBe("81234")
-		const base = Schema.decodeUnknownSync(V2AlertRule)(ruleWire)
-		expect("txid" in Schema.encodeSync(V2AlertRule)(base)).toBe(false)
-	})
-
-	it("keeps an omitted tier escalation chain absent, reads it as no chain, and round-trips an esc_ id", () => {
-		const CHAIN_UUID = "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b"
-		const without = Schema.decodeUnknownSync(V2AlertRule)(ruleWire)
-		// Absent, not null: an update that leaves it out keeps the stored chain.
-		const [omitted] = without.thresholds
-		expect(omitted).not.toHaveProperty("escalation_chain_id")
-		expect(fromV2Threshold(omitted).escalationChainId).toBeNull()
-
-		const [tier] = ruleWire.thresholds
-		const withChain = Schema.decodeUnknownSync(V2AlertRule)({
-			...ruleWire,
-			thresholds: [{ ...tier, escalation_chain_id: encodePublicId("esc", CHAIN_UUID) }],
-		})
-		expect(withChain.thresholds[0]?.escalation_chain_id).toBe(CHAIN_UUID)
-		expect(Schema.encodeSync(V2AlertRule)(withChain).thresholds[0]?.escalation_chain_id).toBe(
-			encodePublicId("esc", CHAIN_UUID),
-		)
-		expect(() =>
-			Schema.decodeUnknownSync(V2AlertRule)({
-				...ruleWire,
-				thresholds: [{ ...tier, escalation_chain_id: encodePublicId("dest", CHAIN_UUID) }],
-			}),
-		).toThrow()
-	})
-
-	it("encodes an escalation chain with esc_/dest_/onc_/alrt_ ids, user targets and snake_case steps", () => {
-		const CHAIN_UUID = "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b"
-		const SCHEDULE_UUID = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d"
-		const chainWire = {
-			id: encodePublicId("esc", CHAIN_UUID),
-			object: "escalation_chain",
-			name: "On-call",
-			description: null,
-			steps: [
-				{
-					targets: [{ type: "destination", destination_id: encodePublicId("dest", DEST_UUID) }],
-					wait_minutes: 10,
-				},
-				{
-					targets: [
-						{ type: "schedule", schedule_id: encodePublicId("onc", SCHEDULE_UUID) },
-						{ type: "user", user_id: "user_ana" },
-					],
-					wait_minutes: 15,
-				},
-			],
-			repeat_count: 1,
-			rule_ids: [encodePublicId("alrt", UUID)],
-			created_at: "2026-07-15T00:00:00.000Z",
-			updated_at: "2026-07-15T00:00:00.000Z",
+			const wire = Schema.encodeSync(V2AlertRule)(rule)
+			expect.soft(wire.id).toBe(encodePublicId("alrt", UUID))
+			expect.soft(wire.destination_ids[0]).toMatch(/^dest_/)
+			expect.soft(wire.thresholds[0]?.destination_ids[0]).toMatch(/^dest_/)
+			expect.soft("signalType" in wire).toBe(false)
+			// The query-builder draft is opaque: its camelCase keys survive untouched.
+			expect.soft(wire.query_builder_draft).toEqual({
+				queries: [{ signalType: "traces", attributeKey: "service.name" }],
+			})
 		}
-		const chain = Schema.decodeUnknownSync(V2EscalationChain)(chainWire)
-		expect(chain.id).toBe(CHAIN_UUID)
-		expect(chain.steps[0]?.targets[0]).toEqual({ type: "destination", destination_id: DEST_UUID })
-		expect(chain.steps[1]?.targets).toEqual([
-			{ type: "schedule", schedule_id: SCHEDULE_UUID },
-			{ type: "user", user_id: "user_ana" },
-		])
-		expect(chain.rule_ids).toEqual([UUID])
-		expect(Schema.encodeSync(V2EscalationChain)(chain)).toEqual(chainWire)
-		expect(() => Schema.decodeUnknownSync(V2EscalationChain)({ ...chainWire, steps: [] })).toThrow()
-		expect(() =>
-			Schema.decodeUnknownSync(V2EscalationChain)({
-				...chainWire,
-				steps: [{ ...chainWire.steps[0], wait_minutes: 0 }],
-			}),
-		).toThrow()
-		expect(() =>
-			Schema.decodeUnknownSync(V2EscalationChain)({
-				...chainWire,
+		{
+			// keeps txid on rule mutation responses but out of the base resource
+			const mutation = Schema.decodeUnknownSync(V2AlertRuleMutationResponse)({
+				...ruleWire,
+				txid: "81234",
+			})
+			expect.soft(Schema.encodeSync(V2AlertRuleMutationResponse)(mutation).txid).toBe("81234")
+			const base = Schema.decodeUnknownSync(V2AlertRule)(ruleWire)
+			expect.soft("txid" in Schema.encodeSync(V2AlertRule)(base)).toBe(false)
+		}
+		{
+			// keeps an omitted tier escalation chain absent, reads it as no chain, and round-trips an esc_ id
+			const CHAIN_UUID = "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b"
+			const without = Schema.decodeUnknownSync(V2AlertRule)(ruleWire)
+			// Absent, not null: an update that leaves it out keeps the stored chain.
+			const [omitted] = without.thresholds
+			expect(omitted).not.toHaveProperty("escalation_chain_id")
+			expect(fromV2Threshold(omitted).escalationChainId).toBeNull()
+
+			const [tier] = ruleWire.thresholds
+			const withChain = Schema.decodeUnknownSync(V2AlertRule)({
+				...ruleWire,
+				thresholds: [{ ...tier, escalation_chain_id: encodePublicId("esc", CHAIN_UUID) }],
+			})
+			expect(withChain.thresholds[0]?.escalation_chain_id).toBe(CHAIN_UUID)
+			expect(Schema.encodeSync(V2AlertRule)(withChain).thresholds[0]?.escalation_chain_id).toBe(
+				encodePublicId("esc", CHAIN_UUID),
+			)
+			expect(() =>
+				Schema.decodeUnknownSync(V2AlertRule)({
+					...ruleWire,
+					thresholds: [{ ...tier, escalation_chain_id: encodePublicId("dest", CHAIN_UUID) }],
+				}),
+			).toThrow()
+		}
+		{
+			// encodes an escalation chain with esc_/dest_/onc_/alrt_ ids, user targets and snake_case steps
+			const CHAIN_UUID = "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b"
+			const SCHEDULE_UUID = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d"
+			const chainWire = {
+				id: encodePublicId("esc", CHAIN_UUID),
+				object: "escalation_chain",
+				name: "On-call",
+				description: null,
 				steps: [
 					{
-						targets: [{ type: "schedule", schedule_id: encodePublicId("dest", SCHEDULE_UUID) }],
-						wait_minutes: 5,
+						targets: [{ type: "destination", destination_id: encodePublicId("dest", DEST_UUID) }],
+						wait_minutes: 10,
+					},
+					{
+						targets: [
+							{ type: "schedule", schedule_id: encodePublicId("onc", SCHEDULE_UUID) },
+							{ type: "user", user_id: "user_ana" },
+						],
+						wait_minutes: 15,
 					},
 				],
-			}),
-		).toThrow()
+				repeat_count: 1,
+				rule_ids: [encodePublicId("alrt", UUID)],
+				created_at: "2026-07-15T00:00:00.000Z",
+				updated_at: "2026-07-15T00:00:00.000Z",
+			}
+			const chain = Schema.decodeUnknownSync(V2EscalationChain)(chainWire)
+			expect(chain.id).toBe(CHAIN_UUID)
+			expect(chain.steps[0]?.targets[0]).toEqual({ type: "destination", destination_id: DEST_UUID })
+			expect(chain.steps[1]?.targets).toEqual([
+				{ type: "schedule", schedule_id: SCHEDULE_UUID },
+				{ type: "user", user_id: "user_ana" },
+			])
+			expect(chain.rule_ids).toEqual([UUID])
+			expect(Schema.encodeSync(V2EscalationChain)(chain)).toEqual(chainWire)
+			expect(() => Schema.decodeUnknownSync(V2EscalationChain)({ ...chainWire, steps: [] })).toThrow()
+			expect(() =>
+				Schema.decodeUnknownSync(V2EscalationChain)({
+					...chainWire,
+					steps: [{ ...chainWire.steps[0], wait_minutes: 0 }],
+				}),
+			).toThrow()
+			expect(() =>
+				Schema.decodeUnknownSync(V2EscalationChain)({
+					...chainWire,
+					steps: [
+						{
+							targets: [
+								{ type: "schedule", schedule_id: encodePublicId("dest", SCHEDULE_UUID) },
+							],
+							wait_minutes: 5,
+						},
+					],
+				}),
+			).toThrow()
+		}
 	})
 
 	it("encodes an on-call schedule with onc_ ids, snake_case layers and Maple user ids", () => {
-		const SCHEDULE_UUID = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d"
-		const scheduleWire = {
-			id: encodePublicId("onc", SCHEDULE_UUID),
-			object: "oncall_schedule",
-			name: "Checkout primary",
-			description: null,
-			time_zone: "Europe/Berlin",
-			layers: [
-				{
-					name: "Primary",
-					participants: ["user_ana", "user_ben"],
-					rotation: { kind: "weekly", handoff_weekday: "mon", handoff_time: "09:00" },
+		{
+			const SCHEDULE_UUID = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d"
+			const scheduleWire = {
+				id: encodePublicId("onc", SCHEDULE_UUID),
+				object: "oncall_schedule",
+				name: "Checkout primary",
+				description: null,
+				time_zone: "Europe/Berlin",
+				layers: [
+					{
+						name: "Primary",
+						participants: ["user_ana", "user_ben"],
+						rotation: { kind: "weekly", handoff_weekday: "mon", handoff_time: "09:00" },
+						starts_at: "2026-11-09T08:00:00.000Z",
+						restrictions: [{ weekdays: ["mon", "tue"], start_time: "18:00", end_time: "08:00" }],
+					},
+				],
+				on_call_now: {
+					user_id: "user_ana",
 					starts_at: "2026-11-09T08:00:00.000Z",
-					restrictions: [{ weekdays: ["mon", "tue"], start_time: "18:00", end_time: "08:00" }],
+					ends_at: "2026-11-16T08:00:00.000Z",
 				},
-			],
-			on_call_now: {
-				user_id: "user_ana",
-				starts_at: "2026-11-09T08:00:00.000Z",
-				ends_at: "2026-11-16T08:00:00.000Z",
-			},
-			coverage_gaps: [{ starts_at: "2026-11-14T16:00:00.000Z", ends_at: "2026-11-16T08:00:00.000Z" }],
-			departed_user_ids: ["user_ben"],
-			calendar_feed_created_at: null,
-			chain_ids: [],
-			created_at: "2026-11-06T00:00:00.000Z",
-			updated_at: "2026-11-06T00:00:00.000Z",
+				coverage_gaps: [
+					{ starts_at: "2026-11-14T16:00:00.000Z", ends_at: "2026-11-16T08:00:00.000Z" },
+				],
+				departed_user_ids: ["user_ben"],
+				calendar_feed_created_at: null,
+				chain_ids: [],
+				created_at: "2026-11-06T00:00:00.000Z",
+				updated_at: "2026-11-06T00:00:00.000Z",
+			}
+			const schedule = Schema.decodeUnknownSync(V2OnCallSchedule)(scheduleWire)
+			expect(schedule.id).toBe(SCHEDULE_UUID)
+			expect(Schema.encodeSync(V2OnCallSchedule)(schedule)).toEqual(scheduleWire)
+			const [layer] = scheduleWire.layers
+			const invalid = [
+				{ ...scheduleWire, id: encodePublicId("esc", SCHEDULE_UUID) },
+				{ ...scheduleWire, layers: [] },
+				{ ...scheduleWire, layers: [{ ...layer, participants: [] }] },
+				{
+					...scheduleWire,
+					layers: [{ ...layer, rotation: { kind: "daily", handoff_time: "25:00" } }],
+				},
+			]
+			for (const wire of invalid)
+				expect(() => Schema.decodeUnknownSync(V2OnCallSchedule)(wire)).toThrow()
 		}
-		const schedule = Schema.decodeUnknownSync(V2OnCallSchedule)(scheduleWire)
-		expect(schedule.id).toBe(SCHEDULE_UUID)
-		expect(Schema.encodeSync(V2OnCallSchedule)(schedule)).toEqual(scheduleWire)
-		const [layer] = scheduleWire.layers
-		const invalid = [
-			{ ...scheduleWire, id: encodePublicId("esc", SCHEDULE_UUID) },
-			{ ...scheduleWire, layers: [] },
-			{ ...scheduleWire, layers: [{ ...layer, participants: [] }] },
-			{ ...scheduleWire, layers: [{ ...layer, rotation: { kind: "daily", handoff_time: "25:00" } }] },
-		]
-		for (const wire of invalid) expect(() => Schema.decodeUnknownSync(V2OnCallSchedule)(wire)).toThrow()
-	})
+		{
+			// round-trips ovr_ override ids in overrides and override-sourced shifts
+			const SCHEDULE_UUID = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d"
+			const OVERRIDE_UUID = "6b5c4d3e-2f10-4b8c-9d8e-7f6a5b4c3d2e"
+			const overrideWire = {
+				id: encodePublicId("ovr", OVERRIDE_UUID),
+				object: "oncall_override",
+				schedule_id: encodePublicId("onc", SCHEDULE_UUID),
+				user_id: "user_ben",
+				starts_at: "2026-11-12T17:00:00.000Z",
+				ends_at: "2026-11-13T08:00:00.000Z",
+				created_by: "user_ana",
+				created_at: "2026-11-10T00:00:00.000Z",
+			}
+			const override = Schema.decodeUnknownSync(V2OnCallOverride)(overrideWire)
+			expect([override.id, override.schedule_id]).toEqual([OVERRIDE_UUID, SCHEDULE_UUID])
+			expect(Schema.encodeSync(V2OnCallOverride)(override)).toEqual(overrideWire)
 
-	it("round-trips ovr_ override ids in overrides and override-sourced shifts", () => {
-		const SCHEDULE_UUID = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d"
-		const OVERRIDE_UUID = "6b5c4d3e-2f10-4b8c-9d8e-7f6a5b4c3d2e"
-		const overrideWire = {
-			id: encodePublicId("ovr", OVERRIDE_UUID),
-			object: "oncall_override",
-			schedule_id: encodePublicId("onc", SCHEDULE_UUID),
-			user_id: "user_ben",
-			starts_at: "2026-11-12T17:00:00.000Z",
-			ends_at: "2026-11-13T08:00:00.000Z",
-			created_by: "user_ana",
-			created_at: "2026-11-10T00:00:00.000Z",
+			const shiftWire = {
+				user_id: "user_ben",
+				starts_at: overrideWire.starts_at,
+				ends_at: overrideWire.ends_at,
+				source: { kind: "override", override_id: overrideWire.id },
+			}
+			const shift = Schema.decodeUnknownSync(V2OnCallShift)(shiftWire)
+			expect(shift.source).toEqual({ kind: "override", override_id: OVERRIDE_UUID })
+			expect(Schema.encodeSync(V2OnCallShift)(shift)).toEqual(shiftWire)
+			expect(() =>
+				Schema.decodeUnknownSync(V2OnCallOverride)({
+					...overrideWire,
+					starts_at: "2026-11-12 17:00",
+				}),
+			).toThrow()
 		}
-		const override = Schema.decodeUnknownSync(V2OnCallOverride)(overrideWire)
-		expect([override.id, override.schedule_id]).toEqual([OVERRIDE_UUID, SCHEDULE_UUID])
-		expect(Schema.encodeSync(V2OnCallOverride)(override)).toEqual(overrideWire)
 
-		const shiftWire = {
-			user_id: "user_ben",
-			starts_at: overrideWire.starts_at,
-			ends_at: overrideWire.ends_at,
-			source: { kind: "override", override_id: overrideWire.id },
-		}
-		const shift = Schema.decodeUnknownSync(V2OnCallShift)(shiftWire)
-		expect(shift.source).toEqual({ kind: "override", override_id: OVERRIDE_UUID })
-		expect(Schema.encodeSync(V2OnCallShift)(shift)).toEqual(shiftWire)
-		expect(() =>
-			Schema.decodeUnknownSync(V2OnCallOverride)({ ...overrideWire, starts_at: "2026-11-12 17:00" }),
-		).toThrow()
-	})
-
-	it("rejects wrong-prefix rule IDs", () => {
+		// rejects wrong-prefix rule IDs
 		expect(() =>
 			Schema.decodeUnknownSync(V2AlertRule)({ ...ruleWire, id: encodePublicId("dash", UUID) }),
 		).toThrow()
-	})
 
-	it("decodes destination create params per union arm and rejects mismatched configs", () => {
-		const pagerduty = Schema.decodeSync(V2AlertDestinationCreateParams)({
-			type: "pagerduty",
-			name: "On-call",
-			integration_key: "routing-key",
-		})
-		expect(pagerduty.type).toBe("pagerduty")
-
-		const email = Schema.decodeSync(V2AlertDestinationCreateParams)({
-			type: "email",
-			name: "Leads",
-			member_user_ids: ["user_1", "user_2"],
-		})
-		expect(email.type).toBe("email")
-
-		// A pagerduty destination has no webhook_url — the discriminant must match its arm.
-		expect(() =>
-			Schema.decodeUnknownSync(V2AlertDestinationCreateParams)({
+		{
+			// decodes destination create params per union arm and rejects mismatched configs
+			const pagerduty = Schema.decodeSync(V2AlertDestinationCreateParams)({
 				type: "pagerduty",
-				name: "PD",
-				webhook_url: "https://discord.com/api/webhooks/1/x",
-			}),
-		).toThrow()
+				name: "On-call",
+				integration_key: "routing-key",
+			})
+			expect(pagerduty.type).toBe("pagerduty")
+
+			const email = Schema.decodeSync(V2AlertDestinationCreateParams)({
+				type: "email",
+				name: "Leads",
+				member_user_ids: ["user_1", "user_2"],
+			})
+			expect(email.type).toBe("email")
+
+			// A pagerduty destination has no webhook_url — the discriminant must match its arm.
+			expect(() =>
+				Schema.decodeUnknownSync(V2AlertDestinationCreateParams)({
+					type: "pagerduty",
+					name: "PD",
+					webhook_url: "https://discord.com/api/webhooks/1/x",
+				}),
+			).toThrow()
+		}
 	})
 
 	it("encodes incidents with inc_/alrt_ public IDs", () => {
@@ -673,18 +688,17 @@ describe("V2 alerts wire format", () => {
 			silence_id: null,
 			silenced_at: null,
 		})
-		expect(incident.id).toBe(INCIDENT_UUID)
-		expect(incident.rule_id).toBe(UUID)
-		expect(incident.escalation?.chain_id).toBe(INCIDENT_CHAIN_UUID)
+		expect.soft(incident.id).toBe(INCIDENT_UUID)
+		expect.soft(incident.rule_id).toBe(UUID)
+		expect.soft(incident.escalation?.chain_id).toBe(INCIDENT_CHAIN_UUID)
 
 		const wire = Schema.encodeSync(V2AlertIncident)(incident)
-		expect(wire.id).toMatch(/^inc_/)
-		expect(wire.rule_id).toMatch(/^alrt_/)
-		expect(wire.escalation?.chain_id).toMatch(/^esc_/)
-		expect("ruleId" in wire).toBe(false)
-	})
+		expect.soft(wire.id).toMatch(/^inc_/)
+		expect.soft(wire.rule_id).toMatch(/^alrt_/)
+		expect.soft(wire.escalation?.chain_id).toMatch(/^esc_/)
+		expect.soft("ruleId" in wire).toBe(false)
 
-	it("refuses an incident escalation with an unknown run status or a negative step", () => {
+		// refuses an incident escalation with an unknown run status or a negative step
 		const decode = Schema.decodeUnknownResult(V2AlertIncident.fields.escalation)
 		const escalation = {
 			chain_id: encodePublicId("esc", INCIDENT_CHAIN_UUID),
@@ -698,10 +712,10 @@ describe("V2 alerts wire format", () => {
 			next_step_at: null,
 			next_step_people: [],
 		}
-		expect(Result.isSuccess(decode(escalation))).toBe(true)
-		expect(Result.isSuccess(decode(null))).toBe(true)
-		expect(Result.isFailure(decode({ ...escalation, status: "paused" }))).toBe(true)
-		expect(Result.isFailure(decode({ ...escalation, step: -1 }))).toBe(true)
+		expect.soft(Result.isSuccess(decode(escalation))).toBe(true)
+		expect.soft(Result.isSuccess(decode(null))).toBe(true)
+		expect.soft(Result.isFailure(decode({ ...escalation, status: "paused" }))).toBe(true)
+		expect.soft(Result.isFailure(decode({ ...escalation, step: -1 }))).toBe(true)
 	})
 })
 
@@ -718,33 +732,34 @@ describe("v2 error envelope", () => {
 	})
 
 	it("exposes the public message to Effect and telemetry without changing the wire shape", () => {
-		const error = TestNotFound.make("No such api_key", { param: "id" })
-		expect(error._tag).toBe("@maple/http/v2/TestNotFoundError")
-		expect(error.message).toBe("No such api_key")
-		expect(String(error)).toContain("No such api_key")
-	})
+		{
+			const error = TestNotFound.make("No such api_key", { param: "id" })
+			expect.soft(error._tag).toBe("@maple/http/v2/TestNotFoundError")
+			expect.soft(error.message).toBe("No such api_key")
+			expect.soft(String(error)).toContain("No such api_key")
+		}
+		{
+			// encodes the semantic tag and recovery contract inside the public envelope
+			const error = TestNotFound.make("No such api_key", { param: "id" })
+			const wire = Schema.encodeSync(TestNotFound.schema)(error) as Record<string, unknown>
+			expect.soft(wire).toEqual({
+				error: {
+					_tag: "@maple/http/v2/TestNotFoundError",
+					type: "not_found_error",
+					code: "resource_missing",
+					title: "Not found",
+					message: "No such api_key",
+					retryable: false,
+					recovery: "none",
+					param: "id",
+				},
+			})
+			// `_tag` is part of the nested public contract, not an Effect class tag
+			// injected at the outer envelope level.
+			expect.soft("_tag" in wire).toBe(false)
+		}
 
-	it("encodes the semantic tag and recovery contract inside the public envelope", () => {
-		const error = TestNotFound.make("No such api_key", { param: "id" })
-		const wire = Schema.encodeSync(TestNotFound.schema)(error) as Record<string, unknown>
-		expect(wire).toEqual({
-			error: {
-				_tag: "@maple/http/v2/TestNotFoundError",
-				type: "not_found_error",
-				code: "resource_missing",
-				title: "Not found",
-				message: "No such api_key",
-				retryable: false,
-				recovery: "none",
-				param: "id",
-			},
-		})
-		// `_tag` is part of the nested public contract, not an Effect class tag
-		// injected at the outer envelope level.
-		expect("_tag" in wire).toBe(false)
-	})
-
-	it("requires a semantic tag on every public error", () => {
+		// requires a semantic tag on every public error
 		expect(() =>
 			Schema.decodeUnknownSync(TestNotFound.schema)({
 				error: {
@@ -754,11 +769,12 @@ describe("v2 error envelope", () => {
 				},
 			}),
 		).toThrow()
-	})
 
-	it("omits param when not provided", () => {
-		const wire = Schema.encodeSync(TestNotFound.schema)(TestNotFound.make("gone"))
-		expect("param" in wire.error).toBe(false)
+		{
+			// omits param when not provided
+			const wire = Schema.encodeSync(TestNotFound.schema)(TestNotFound.make("gone"))
+			expect.soft("param" in wire.error).toBe(false)
+		}
 	})
 })
 
@@ -772,52 +788,51 @@ describe("scopes", () => {
 		expect(() => check("dashboards")).toThrow()
 		expect(() => check("dashboards:admin")).toThrow()
 		expect(() => check("Dashboards:read")).toThrow()
-	})
 
-	it("derives the required scope from method + path", () => {
-		expect(requiredScopeForRoute("GET", "/v2/api_keys")).toEqual({
+		// derives the required scope from method + path
+		expect.soft(requiredScopeForRoute("GET", "/v2/api_keys")).toEqual({
 			family: "api_keys",
 			access: "read",
 		})
-		expect(requiredScopeForRoute("GET", "/v2/api_keys/key_abc")).toEqual({
+		expect.soft(requiredScopeForRoute("GET", "/v2/api_keys/key_abc")).toEqual({
 			family: "api_keys",
 			access: "read",
 		})
-		expect(requiredScopeForRoute("POST", "/v2/api_keys/key_abc/roll")).toEqual({
+		expect.soft(requiredScopeForRoute("POST", "/v2/api_keys/key_abc/roll")).toEqual({
 			family: "api_keys",
 			access: "write",
 		})
-		expect(requiredScopeForRoute("DELETE", "/v2/api_keys/key_abc")).toEqual({
+		expect.soft(requiredScopeForRoute("DELETE", "/v2/api_keys/key_abc")).toEqual({
 			family: "api_keys",
 			access: "write",
 		})
 		// Validating an alert flow saves nothing: a read key may; saving one needs write.
-		expect(requiredScopeForRoute("POST", "/v2/alerts/flows/validate")).toEqual({
+		expect.soft(requiredScopeForRoute("POST", "/v2/alerts/flows/validate")).toEqual({
 			family: "alerts",
 			access: "read",
 		})
-		expect(requiredScopeForRoute("POST", "/v2/alerts/flows/backtest")).toEqual({
+		expect.soft(requiredScopeForRoute("POST", "/v2/alerts/flows/backtest")).toEqual({
 			family: "alerts",
 			access: "read",
 		})
-		expect(requiredScopeForRoute("POST", "/v2/alerts/flows")).toEqual({
+		expect.soft(requiredScopeForRoute("POST", "/v2/alerts/flows")).toEqual({
 			family: "alerts",
 			access: "write",
 		})
 		// Namespaced groups share one family: the first path segment under /v2.
-		expect(requiredScopeForRoute("GET", "/v2/alerts/rules")).toEqual({
+		expect.soft(requiredScopeForRoute("GET", "/v2/alerts/rules")).toEqual({
 			family: "alerts",
 			access: "read",
 		})
-		expect(requiredScopeForRoute("POST", "/v2/alerts/destinations/dest_abc/test")).toEqual({
+		expect.soft(requiredScopeForRoute("POST", "/v2/alerts/destinations/dest_abc/test")).toEqual({
 			family: "alerts",
 			access: "write",
 		})
-		expect(requiredScopeForRoute("POST", "/v2/session_replays/search")).toEqual({
+		expect.soft(requiredScopeForRoute("POST", "/v2/session_replays/search")).toEqual({
 			family: "session_replays",
 			access: "read",
 		})
-		expect(requiredScopeForRoute("POST", "/v2/session_replays/for_trace")).toEqual({
+		expect.soft(requiredScopeForRoute("POST", "/v2/session_replays/for_trace")).toEqual({
 			family: "session_replays",
 			access: "read",
 		})
@@ -831,19 +846,19 @@ describe("scopes", () => {
 			["/v2/metrics/timeseries", "metrics"],
 			["/v2/metrics/breakdown", "metrics"],
 		] as const) {
-			expect(requiredScopeForRoute("POST", path)).toEqual({ family, access: "read" })
+			expect.soft(requiredScopeForRoute("POST", path)).toEqual({ family, access: "read" })
 		}
 		// Every /v2/integrations/<provider> group shares one family, and the two
 		// PlanetScale proxies are POSTs only because their filters need a body.
-		expect(requiredScopeForRoute("GET", "/v2/integrations/planetscale")).toEqual({
+		expect.soft(requiredScopeForRoute("GET", "/v2/integrations/planetscale")).toEqual({
 			family: "integrations",
 			access: "read",
 		})
-		expect(requiredScopeForRoute("POST", "/v2/integrations/planetscale/metrics_token")).toEqual({
+		expect.soft(requiredScopeForRoute("POST", "/v2/integrations/planetscale/metrics_token")).toEqual({
 			family: "integrations",
 			access: "write",
 		})
-		expect(requiredScopeForRoute("DELETE", "/v2/integrations/planetscale")).toEqual({
+		expect.soft(requiredScopeForRoute("DELETE", "/v2/integrations/planetscale")).toEqual({
 			family: "integrations",
 			access: "write",
 		})
@@ -851,26 +866,25 @@ describe("scopes", () => {
 			"/v2/integrations/planetscale/query_insights",
 			"/v2/integrations/planetscale/events",
 		]) {
-			expect(requiredScopeForRoute("POST", path)).toEqual({
+			expect.soft(requiredScopeForRoute("POST", path)).toEqual({
 				family: "integrations",
 				access: "read",
 			})
 		}
-		expect(requiredScopeForRoute("GET", "/api/api-keys")).toBeNull()
-	})
+		expect.soft(requiredScopeForRoute("GET", "/api/api-keys")).toBeNull()
 
-	// The derivation only ever sees the router's matched route template, and it
-	// classifies path parameters exactly like a concrete id.
-	it("derives the scope from a route template with path parameters", () => {
-		expect(requiredScopeForRoute("GET", "/v2/api_keys/:keyId")).toEqual({
+		// The derivation only ever sees the router's matched route template, and it
+		// classifies path parameters exactly like a concrete id.
+		// derives the scope from a route template with path parameters
+		expect.soft(requiredScopeForRoute("GET", "/v2/api_keys/:keyId")).toEqual({
 			family: "api_keys",
 			access: "read",
 		})
-		expect(requiredScopeForRoute("POST", "/v2/api_keys/:keyId/roll")).toEqual({
+		expect.soft(requiredScopeForRoute("POST", "/v2/api_keys/:keyId/roll")).toEqual({
 			family: "api_keys",
 			access: "write",
 		})
-		expect(requiredScopeForRoute("POST", "/v2/dashboards/templates/:templateId/preview")).toEqual({
+		expect.soft(requiredScopeForRoute("POST", "/v2/dashboards/templates/:templateId/preview")).toEqual({
 			family: "dashboards",
 			access: "read",
 		})
@@ -892,19 +906,20 @@ describe("scopes", () => {
 				)
 				if (!scoped) continue
 				checked += 1
-				expect(
-					requiredScopeForRoute(endpoint.method, endpoint.path),
-					`${endpoint.method} ${endpoint.path}`,
-				).not.toBeNull()
+				expect
+					.soft(
+						requiredScopeForRoute(endpoint.method, endpoint.path),
+						`${endpoint.method} ${endpoint.path}`,
+					)
+					.not.toBeNull()
 			}
 		}
-		expect(checked).toBeGreaterThan(50)
-	})
+		expect.soft(checked).toBeGreaterThan(50)
 
-	// These are the shapes the router normalizes away before matching. They must
-	// stay unclassifiable so the caller fails closed instead of skipping the
-	// check — see the enforcement test in apps/api/src/routes/v2.
-	it("refuses to classify non-canonical paths", () => {
+		// These are the shapes the router normalizes away before matching. They must
+		// stay unclassifiable so the caller fails closed instead of skipping the
+		// check — see the enforcement test in apps/api/src/routes/v2.
+		// refuses to classify non-canonical paths
 		for (const path of [
 			"/V2/api_keys",
 			"/v2/API_KEYS",
@@ -914,137 +929,131 @@ describe("scopes", () => {
 			"/v2/",
 			"/v2",
 		]) {
-			expect(requiredScopeForRoute("POST", path)).toBeNull()
+			expect.soft(requiredScopeForRoute("POST", path)).toBeNull()
 		}
-	})
 
-	it("enforces the scope matrix", () => {
+		// enforces the scope matrix
 		const required = { family: "api_keys", access: "read" } as const
 		const write = { family: "api_keys", access: "write" } as const
 
-		expect(scopeAllows(null, write)).toBe(true) // legacy full-access key
-		expect(scopeAllows(undefined, write)).toBe(true) // session token
-		expect(scopeAllows(["*"], write)).toBe(true)
-		expect(scopeAllows(["api_keys:read"], required)).toBe(true)
-		expect(scopeAllows(["api_keys:read"], write)).toBe(false)
-		expect(scopeAllows(["api_keys:write"], write)).toBe(true)
-		expect(scopeAllows(["api_keys:write"], required)).toBe(true) // write implies read
-		expect(scopeAllows(["dashboards:write"], required)).toBe(false)
-		expect(scopeAllows([], required)).toBe(false)
-	})
+		expect.soft(scopeAllows(null, write)).toBe(true) // legacy full-access key
+		expect.soft(scopeAllows(undefined, write)).toBe(true) // session token
+		expect.soft(scopeAllows(["*"], write)).toBe(true)
+		expect.soft(scopeAllows(["api_keys:read"], required)).toBe(true)
+		expect.soft(scopeAllows(["api_keys:read"], write)).toBe(false)
+		expect.soft(scopeAllows(["api_keys:write"], write)).toBe(true)
+		expect.soft(scopeAllows(["api_keys:write"], required)).toBe(true) // write implies read
+		expect.soft(scopeAllows(["dashboards:write"], required)).toBe(false)
+		expect.soft(scopeAllows([], required)).toBe(false)
 
-	// A GET that hands out a stored secret is held to write, by its route template.
-	it("asks for write on the GETs that return a stored secret, and read on their neighbours", () => {
+		// A GET that hands out a stored secret is held to write, by its route template.
+		// asks for write on the GETs that return a stored secret, and read on their neighbours
 		// Read off the declared endpoints, so a renamed route cannot quietly fall back to read.
 		const planetscale = MapleApiV2.groups.planetscaleIntegration.endpoints
 		const aws = MapleApiV2.groups.awsIntegration.endpoints
 		for (const endpoint of [planetscale.webhookConfig, aws.setup]) {
-			expect(
-				[endpoint.method, requiredScopeForRoute(endpoint.method, endpoint.path)],
-				endpoint.path,
-			).toEqual(["GET", { family: "integrations", access: "write" }])
+			expect
+				.soft([endpoint.method, requiredScopeForRoute(endpoint.method, endpoint.path)], endpoint.path)
+				.toEqual(["GET", { family: "integrations", access: "write" }])
 		}
 		for (const endpoint of [planetscale.databases, aws.ingest]) {
-			expect(requiredScopeForRoute(endpoint.method, endpoint.path), endpoint.path).toEqual({
+			expect.soft(requiredScopeForRoute(endpoint.method, endpoint.path), endpoint.path).toEqual({
 				family: "integrations",
 				access: "read",
 			})
 		}
-	})
 
-	it("treats alert preview as a read-only POST", () => {
-		expect(requiredScopeForRoute("POST", "/v2/alerts/rules/preview")).toEqual({
+		// treats alert preview as a read-only POST
+		expect.soft(requiredScopeForRoute("POST", "/v2/alerts/rules/preview")).toEqual({
 			family: "alerts",
 			access: "read",
 		})
-		expect(requiredScopeForRoute("POST", "/v2/alerts/rules/test")).toEqual({
+		expect.soft(requiredScopeForRoute("POST", "/v2/alerts/rules/test")).toEqual({
 			family: "alerts",
 			access: "write",
 		})
-	})
 
-	it("marks alert preview and test as audited telemetry reads", () => {
-		expect(Context.get(MapleApiV2.groups.alertRules.endpoints.preview.annotations, AuditedRead)).toBe(
-			"telemetry.read",
-		)
-		expect(Context.get(MapleApiV2.groups.alertRules.endpoints.test.annotations, AuditedRead)).toBe(
-			"telemetry.read",
-		)
-	})
+		// marks alert preview and test as audited telemetry reads
+		expect
+			.soft(Context.get(MapleApiV2.groups.alertRules.endpoints.preview.annotations, AuditedRead))
+			.toBe("telemetry.read")
+		expect
+			.soft(Context.get(MapleApiV2.groups.alertRules.endpoints.test.annotations, AuditedRead))
+			.toBe("telemetry.read")
 
-	// Template preview builds the dashboard without saving it, so a read key
-	// must reach it; instantiate right next to it must not.
-	it("treats template preview as a read-only POST but instantiate as a write", () => {
-		expect(requiredScopeForRoute("POST", "/v2/dashboards/templates/dtpl_abc/preview")).toEqual({
+		// Template preview builds the dashboard without saving it, so a read key
+		// must reach it; instantiate right next to it must not.
+		// treats template preview as a read-only POST but instantiate as a write
+		expect.soft(requiredScopeForRoute("POST", "/v2/dashboards/templates/dtpl_abc/preview")).toEqual({
 			family: "dashboards",
 			access: "read",
 		})
-		expect(requiredScopeForRoute("POST", "/v2/dashboards/templates/dtpl_abc/instantiate")).toEqual({
+		expect.soft(requiredScopeForRoute("POST", "/v2/dashboards/templates/dtpl_abc/instantiate")).toEqual({
 			family: "dashboards",
 			access: "write",
 		})
 		// The pattern must not open up nested or lookalike paths.
-		expect(requiredScopeForRoute("POST", "/v2/dashboards/templates/dtpl_abc/preview/apply")).toEqual({
-			family: "dashboards",
-			access: "write",
-		})
+		expect
+			.soft(requiredScopeForRoute("POST", "/v2/dashboards/templates/dtpl_abc/preview/apply"))
+			.toEqual({
+				family: "dashboards",
+				access: "write",
+			})
 	})
 })
 
-describe("telemetry contracts", () => {
-	it("round-trips the synthetic composite log ID", () => {
-		const internal = JSON.stringify(["2026-07-15 12:00:00.123", "00112233445566778899AABBCCDDEEFF"])
-		const wire = Schema.encodeSync(LogPublicId)(internal)
-		expect(Str.startsWith("log_")(wire)).toBe(true)
-		expect(Schema.decodeSync(LogPublicId)(wire)).toBe(internal)
-	})
+it("telemetry contracts", () => {
+	// round-trips the synthetic composite log ID
+	const internal = JSON.stringify(["2026-07-15 12:00:00.123", "00112233445566778899AABBCCDDEEFF"])
+	const wire = Schema.encodeSync(LogPublicId)(internal)
+	expect.soft(Str.startsWith("log_")(wire)).toBe(true)
+	expect.soft(Schema.decodeSync(LogPublicId)(wire)).toBe(internal)
 
-	it("rejects invalid filters, grouping, metric compatibility, and budgets", () => {
-		const base = {
-			start_time: "2026-07-15T00:00:00.000Z",
-			end_time: "2026-07-15T01:00:00.000Z",
-		}
-		expect(() =>
-			Schema.decodeSync(V2TraceTimeseriesParams)({
-				...base,
-				aggregation: "count",
-				group_by: "attribute",
-			}),
-		).toThrow()
-		expect(() =>
-			Schema.decodeSync(V2TraceTimeseriesParams)({
-				...base,
-				aggregation: "count",
-				bucket_seconds: 0,
-			}),
-		).toThrow()
-		expect(() =>
-			Schema.decodeSync(V2MetricsTimeseriesParams)({
-				...base,
-				aggregation: "rate",
-				filters: { metric_name: "requests", metric_type: "gauge" },
-			}),
-		).toThrow()
-		expect(() =>
-			Schema.decodeUnknownSync(V2TraceTimeseriesParams)({
-				...base,
-				aggregation: "count",
-				filters: {
-					attributes: Array.from({ length: 21 }, (_, index) => ({
-						key: `key.${index}`,
-						operator: "exists",
-					})),
-				},
-			}),
-		).toThrow()
-		expect(() =>
-			Schema.decodeUnknownSync(V2AttributeFilter)({
-				key: "http.status_code",
-				operator: "exists",
-				value: "500",
-			}),
-		).toThrow()
-	})
+	// rejects invalid filters, grouping, metric compatibility, and budgets
+	const base = {
+		start_time: "2026-07-15T00:00:00.000Z",
+		end_time: "2026-07-15T01:00:00.000Z",
+	}
+	expect(() =>
+		Schema.decodeSync(V2TraceTimeseriesParams)({
+			...base,
+			aggregation: "count",
+			group_by: "attribute",
+		}),
+	).toThrow()
+	expect(() =>
+		Schema.decodeSync(V2TraceTimeseriesParams)({
+			...base,
+			aggregation: "count",
+			bucket_seconds: 0,
+		}),
+	).toThrow()
+	expect(() =>
+		Schema.decodeSync(V2MetricsTimeseriesParams)({
+			...base,
+			aggregation: "rate",
+			filters: { metric_name: "requests", metric_type: "gauge" },
+		}),
+	).toThrow()
+	expect(() =>
+		Schema.decodeUnknownSync(V2TraceTimeseriesParams)({
+			...base,
+			aggregation: "count",
+			filters: {
+				attributes: Array.from({ length: 21 }, (_, index) => ({
+					key: `key.${index}`,
+					operator: "exists",
+				})),
+			},
+		}),
+	).toThrow()
+	expect(() =>
+		Schema.decodeUnknownSync(V2AttributeFilter)({
+			key: "http.status_code",
+			operator: "exists",
+			value: "500",
+		}),
+	).toThrow()
 })
 
 describe("list pagination", () => {
@@ -1081,11 +1090,8 @@ describe("list pagination", () => {
 				expect(result.failure.error.code).toBe("parameter_invalid")
 				expect(result.failure.error.param).toBe("cursor")
 			}
-		}),
-	)
 
-	it.effect("uses storage lookahead and returns each row exactly once", () =>
-		Effect.gen(function* () {
+			// uses storage lookahead and returns each row exactly once
 			const calls: Array<{ limit: number; offset: number }> = []
 			const fetch = ({ limit, offset }: { limit: number; offset: number }) => {
 				calls.push({ limit, offset })
@@ -1120,19 +1126,17 @@ describe("timestamps", () => {
 	})
 })
 
-describe("isScopeExemptRoute", () => {
-	it("exempts only sending and listing agent feedback", () => {
-		expect(isScopeExemptRoute("POST", "/v2/agent_feedback", "standard")).toBe(true)
-		expect(isScopeExemptRoute("POST", "/v2/agent_feedback/", "standard")).toBe(true)
-		expect(isScopeExemptRoute("GET", "/v2/agent_feedback", "standard")).toBe(true)
-		expect(isScopeExemptRoute("DELETE", "/v2/agent_feedback", "standard")).toBe(false)
-		expect(isScopeExemptRoute("POST", "/v2/api_keys", "standard")).toBe(false)
-	})
+it("isScopeExemptRoute", () => {
+	// exempts only sending and listing agent feedback
+	expect.soft(isScopeExemptRoute("POST", "/v2/agent_feedback", "standard")).toBe(true)
+	expect.soft(isScopeExemptRoute("POST", "/v2/agent_feedback/", "standard")).toBe(true)
+	expect.soft(isScopeExemptRoute("GET", "/v2/agent_feedback", "standard")).toBe(true)
+	expect.soft(isScopeExemptRoute("DELETE", "/v2/agent_feedback", "standard")).toBe(false)
+	expect.soft(isScopeExemptRoute("POST", "/v2/api_keys", "standard")).toBe(false)
 
-	it("exempts nothing for a device credential", () => {
-		expect(isScopeExemptRoute("POST", "/v2/agent_feedback", "device")).toBe(false)
-		expect(isScopeExemptRoute("GET", "/v2/agent_feedback", "device")).toBe(false)
-	})
+	// exempts nothing for a device credential
+	expect.soft(isScopeExemptRoute("POST", "/v2/agent_feedback", "device")).toBe(false)
+	expect.soft(isScopeExemptRoute("GET", "/v2/agent_feedback", "device")).toBe(false)
 })
 
 describe("decideEndpointAccessV2", () => {

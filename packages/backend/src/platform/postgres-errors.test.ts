@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import * as Orm from "@maple-dev/effect-orm/database"
 import { DeadlockError, SqlError } from "effect/sql/SqlError"
 import { DatabaseError, toDatabaseError } from "./DatabaseLive"
@@ -13,30 +13,28 @@ const queryFailure = (query: string, reason: SqlError["reason"]): Orm.DatabaseEr
 	return new Orm.DatabaseError({ message: cause.message, sql: query, reason: reason._tag, cause })
 }
 
-describe("postgresErrorType", () => {
-	it("treats the driver's deadlock classification as retryable contention", () => {
-		const deadlock = toDatabaseError(
-			queryFailure(
-				'update "alert_rule_claims" …',
-				new DeadlockError({ cause: pgError("40P01", "deadlock detected") }),
-			),
-		)
-		assert.isTrue(isRetryablePostgresContention(deadlock))
-		// Contention is a statement failure, not a connection one — a retry there
-		// must not be counted against the dial budget.
-		assert.isFalse(isPostgresConnectionError(deadlock))
-	})
+it("postgresErrorType", () => {
+	// treats the driver's deadlock classification as retryable contention
+	const deadlock = toDatabaseError(
+		queryFailure(
+			'update "alert_rule_claims" …',
+			new DeadlockError({ cause: pgError("40P01", "deadlock detected") }),
+		),
+	)
+	assert.isTrue(isRetryablePostgresContention(deadlock))
+	// Contention is a statement failure, not a connection one — a retry there
+	// must not be counted against the dial budget.
+	assert.isFalse(isPostgresConnectionError(deadlock))
 
-	it("matches contention SQLSTATEs in either the error or the cause message", () => {
-		assert.isTrue(
-			isRetryablePostgresContention(
-				new DatabaseError({ message: "SQLSTATE 40001: could not serialize access", cause: null }),
-			),
-		)
-		assert.isTrue(
-			isRetryablePostgresContention(
-				new DatabaseError({ message: "wrapper", cause: "SQLSTATE 40P01: deadlock" }),
-			),
-		)
-	})
+	// matches contention SQLSTATEs in either the error or the cause message
+	assert.isTrue(
+		isRetryablePostgresContention(
+			new DatabaseError({ message: "SQLSTATE 40001: could not serialize access", cause: null }),
+		),
+	)
+	assert.isTrue(
+		isRetryablePostgresContention(
+			new DatabaseError({ message: "wrapper", cause: "SQLSTATE 40P01: deadlock" }),
+		),
+	)
 })

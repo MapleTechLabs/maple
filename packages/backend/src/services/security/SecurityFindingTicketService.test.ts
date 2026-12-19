@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import {
 	IntegrationsNotConnectedError,
@@ -20,13 +20,12 @@ import {
 	type LinearIssueRead,
 	LinearIssueService,
 } from "@maple/backend/services/integrations/linear/LinearIssues"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { SecurityFindingsService } from "./SecurityFindingsService"
 import { SecurityFindingTicketService, TICKET_REFRESH_BUDGET } from "./SecurityFindingTicketService"
 import { SecurityFindingTrackingStore } from "./SecurityFindingTrackingStore"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const DAY = 24 * 60 * 60 * 1000
 const orgId = Schema.decodeSync(OrgId)("org_tickets")
@@ -99,7 +98,7 @@ const makeHarness = (
 						}
 					: store,
 			),
-		).pipe(Layer.provide(createTestDb(trackedDbs).layer))
+		).pipe(Layer.provide(freshDb().layer))
 		const deps = Layer.mergeAll(
 			tracking,
 			Layer.mock(SecurityFindingsService)({

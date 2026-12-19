@@ -24,15 +24,21 @@ const baseParams = () => ({
 
 describe("compilePipeQuery", () => {
 	describe("attribute discovery honors service_name", () => {
-		for (const pipe of ["span_attribute_keys", "resource_attribute_keys"]) {
-			it(`${pipe} reads that service's spans, not the org-wide rollup`, () => {
+		it("scopes attribute keys to the service", () => {
+			for (const pipe of ["span_attribute_keys", "resource_attribute_keys"]) {
 				const scoped = compilePipeQuery(pipe, { ...baseParams(), service_name: "maple-ios" })!.sql
-				expect(scoped).toContain("ServiceName = 'maple-ios'")
-				expect(scoped).not.toContain("attribute_keys_hourly")
+				expect
+					.soft(scoped, `${pipe} reads that service's spans, not the org-wide rollup`)
+					.toContain("ServiceName = 'maple-ios'")
+				expect
+					.soft(scoped, `${pipe} reads that service's spans, not the org-wide rollup`)
+					.not.toContain("attribute_keys_hourly")
 				const orgWide = compilePipeQuery(pipe, baseParams())!.sql
-				expect(orgWide).toContain("attribute_keys_hourly")
-			})
-		}
+				expect
+					.soft(orgWide, `${pipe} reads that service's spans, not the org-wide rollup`)
+					.toContain("attribute_keys_hourly")
+			}
+		})
 	})
 
 	describe("list_traces filter arrays", () => {
@@ -42,97 +48,105 @@ describe("compilePipeQuery", () => {
 		}
 
 		it("applies every entry-span filter, beside the single-filter params", () => {
-			const sql = compilePipeQuery("list_traces", {
-				...baseParams(),
-				attribute_filter_key: "tenant",
-				attribute_filter_value: "acme",
-				attribute_filters: [
-					{ key: "span.kind", value: "client", mode: "equals" },
-					{ key: "tags", value: "blue", mode: "has" },
-				],
-				resource_attribute_filters: [{ key: "k8s.pod.name", value: "api-1", mode: "equals" }],
-			})!.sql
-			expect(sql).toContain("SpanAttributes['tenant'] = 'acme'")
-			expect(sql).toContain("SpanKind = 'Client'")
-			expect(sql).toContain("JSONExtractArrayRaw(SpanAttributes['tags'])")
-			expect(sql).toContain("ResourceAttributes['k8s.pod.name'] = 'api-1'")
-			// No any-span filter: still the two-stage read.
-			expect(sql).toContain("minOrNull(ts)")
-			expect(sql).not.toContain("TraceId IN (SELECT")
-		})
-
-		it("turns any-span filters into trace-id semi-joins behind one page read", () => {
-			const sql = compilePipeQuery(
-				"list_traces",
-				{
+			{
+				const sql = compilePipeQuery("list_traces", {
 					...baseParams(),
-					service: "api",
-					limit: 20,
-					offset: 40,
-					any_span_attribute_filters: [{ key: "user.id", value: "u1", mode: "equals" }],
-					any_span_resource_filters: [
-						{ key: "k8s.pod.name", value: "pay-1", mode: "equals", negated: true },
+					attribute_filter_key: "tenant",
+					attribute_filter_value: "acme",
+					attribute_filters: [
+						{ key: "span.kind", value: "client", mode: "equals" },
+						{ key: "tags", value: "blue", mode: "has" },
 					],
-				},
-				bloom,
-			)!.sql
-			// The negated set is matched among the exact condition's traces, hence the second IN.
-			expect(occurrences(sql, "TraceId IN (SELECT")).toBe(2)
-			expect(occurrences(sql, "TraceId NOT IN (SELECT")).toBe(1)
-			expect(sql).not.toContain("minOrNull(ts)")
-			expect(sql).toContain(
-				"(traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId, traces.SpanId) IN (SELECT service, bucket, traceId, spanId FROM (",
-			)
-			// The predicate keeps its index candidates, and a negated one is the positive set, excluded.
-			expect(sql).toContain("has(mapKeys(SpanAttributes), 'user.id')")
-			expect(sql).toContain("has(mapValues(ResourceAttributes), 'pay-1')")
-			expect(sql).not.toContain("NOT (")
-			// The entry span keeps the service filter; a matching span may be any service's.
-			expect(occurrences(sql, "ServiceName = 'api'")).toBe(1)
-			// The offset pages the keys; the seek returns exactly that page.
-			expect(occurrences(sql, "OFFSET 40")).toBe(1)
-			expect(occurrences(sql, "subtractHours(")).toBe(3)
-		})
-
-		it("matches kind, status and negated conditions among an exact condition's traces", () => {
-			const anySpan = (filters: ReadonlyArray<Record<string, unknown>>) =>
-				compilePipeQuery(
+					resource_attribute_filters: [{ key: "k8s.pod.name", value: "api-1", mode: "equals" }],
+				})!.sql
+				expect.soft(sql).toContain("SpanAttributes['tenant'] = 'acme'")
+				expect.soft(sql).toContain("SpanKind = 'Client'")
+				expect.soft(sql).toContain("JSONExtractArrayRaw(SpanAttributes['tags'])")
+				expect.soft(sql).toContain("ResourceAttributes['k8s.pod.name'] = 'api-1'")
+				// No any-span filter: still the two-stage read.
+				expect.soft(sql).toContain("minOrNull(ts)")
+				expect.soft(sql).not.toContain("TraceId IN (SELECT")
+			}
+			{
+				// turns any-span filters into trace-id semi-joins behind one page read
+				const sql = compilePipeQuery(
 					"list_traces",
-					{ ...baseParams(), any_span_attribute_filters: filters },
+					{
+						...baseParams(),
+						service: "api",
+						limit: 20,
+						offset: 40,
+						any_span_attribute_filters: [{ key: "user.id", value: "u1", mode: "equals" }],
+						any_span_resource_filters: [
+							{ key: "k8s.pod.name", value: "pay-1", mode: "equals", negated: true },
+						],
+					},
 					bloom,
 				)!.sql
-			const kind = { key: "span.kind", value: "client", mode: "equals" }
-			const noRetry = { key: "retry.count", mode: "exists", negated: true }
-			const route = { key: "http.route", value: "/checkout", mode: "contains" }
-			const user = { key: "tenant", value: "u1", mode: "equals" }
-			const sets = (sql: string) => occurrences(sql, "TraceId IN (SELECT")
+				// The negated set is matched among the exact condition's traces, hence the second IN.
+				expect.soft(occurrences(sql, "TraceId IN (SELECT")).toBe(2)
+				expect.soft(occurrences(sql, "TraceId NOT IN (SELECT")).toBe(1)
+				expect.soft(sql).not.toContain("minOrNull(ts)")
+				expect
+					.soft(sql)
+					.toContain(
+						"(traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId, traces.SpanId) IN (SELECT service, bucket, traceId, spanId FROM (",
+					)
+				// The predicate keeps its index candidates, and a negated one is the positive set, excluded.
+				expect.soft(sql).toContain("has(mapKeys(SpanAttributes), 'user.id')")
+				expect.soft(sql).toContain("has(mapValues(ResourceAttributes), 'pay-1')")
+				expect.soft(sql).not.toContain("NOT (")
+				// The entry span keeps the service filter; a matching span may be any service's.
+				expect.soft(occurrences(sql, "ServiceName = 'api'")).toBe(1)
+				// The offset pages the keys; the seek returns exactly that page.
+				expect.soft(occurrences(sql, "OFFSET 40")).toBe(1)
+				expect.soft(occurrences(sql, "subtractHours(")).toBe(3)
+			}
+			{
+				// matches kind, status and negated conditions among an exact condition's traces
+				const anySpan = (filters: ReadonlyArray<Record<string, unknown>>) =>
+					compilePipeQuery(
+						"list_traces",
+						{ ...baseParams(), any_span_attribute_filters: filters },
+						bloom,
+					)!.sql
+				const kind = { key: "span.kind", value: "client", mode: "equals" }
+				const noRetry = { key: "retry.count", mode: "exists", negated: true }
+				const route = { key: "http.route", value: "/checkout", mode: "contains" }
+				const user = { key: "tenant", value: "u1", mode: "equals" }
+				const sets = (sql: string) => occurrences(sql, "TraceId IN (SELECT")
 
-			// Nothing to narrow by: each set is read over the whole padded window.
-			const alone = anySpan([kind, noRetry])
-			expect(sets(alone)).toBe(1)
-			expect(occurrences(alone, "subtractHours(")).toBe(2)
+				// Nothing to narrow by: each set is read over the whole padded window.
+				const alone = anySpan([kind, noRetry])
+				expect.soft(sets(alone)).toBe(1)
+				expect.soft(occurrences(alone, "subtractHours(")).toBe(2)
 
-			// The exact condition narrows both, though a substring condition comes first:
-			// three sets of their own, and the exact one again inside kind and inside the negation.
-			const withExact = anySpan([kind, noRetry, route, user])
-			expect(sets(withExact)).toBe(5)
-			expect(occurrences(withExact, "has(mapValues(SpanAttributes), 'u1')")).toBe(3)
-			expect(occurrences(withExact, "positionCaseInsensitive(SpanAttributes['http.route']")).toBe(1)
+				// The exact condition narrows both, though a substring condition comes first:
+				// three sets of their own, and the exact one again inside kind and inside the negation.
+				const withExact = anySpan([kind, noRetry, route, user])
+				expect.soft(sets(withExact)).toBe(5)
+				expect.soft(occurrences(withExact, "has(mapValues(SpanAttributes), 'u1')")).toBe(3)
+				expect
+					.soft(occurrences(withExact, "positionCaseInsensitive(SpanAttributes['http.route']"))
+					.toBe(1)
 
-			// With no exact condition, the first positive attribute condition does.
-			const withSubstring = anySpan([kind, route])
-			expect(sets(withSubstring)).toBe(3)
-			expect(occurrences(withSubstring, "positionCaseInsensitive(SpanAttributes['http.route']")).toBe(2)
-		})
-
-		it("refuses a malformed any-span filter list", () => {
-			const lowered = lowerPipeQuery("list_traces", {
-				...baseParams(),
-				any_span_attribute_filters: [{ key: "user.id", mode: "nope" }],
-			})
-			expect(lowered).toBeDefined()
-			const error = Effect.runSync(Effect.flip(lowered ?? Effect.void))
-			expect(String(error)).toContain("any_span_attribute_filters")
+				// With no exact condition, the first positive attribute condition does.
+				const withSubstring = anySpan([kind, route])
+				expect.soft(sets(withSubstring)).toBe(3)
+				expect
+					.soft(occurrences(withSubstring, "positionCaseInsensitive(SpanAttributes['http.route']"))
+					.toBe(2)
+			}
+			{
+				// refuses a malformed any-span filter list
+				const lowered = lowerPipeQuery("list_traces", {
+					...baseParams(),
+					any_span_attribute_filters: [{ key: "user.id", mode: "nope" }],
+				})
+				expect(lowered).toBeDefined()
+				const error = Effect.runSync(Effect.flip(lowered ?? Effect.void))
+				expect(String(error)).toContain("any_span_attribute_filters")
+			}
 		})
 	})
 
@@ -182,54 +196,56 @@ describe("compilePipeQuery", () => {
 
 			it("applies no status filter when has_error is absent", () => {
 				const sql = sqlFor()
-				expect(sql).toContain("OrgId = 'test-org'")
-				expect(sql).not.toContain("StatusCode != 'Error'")
-			})
+				expect.soft(sql).toContain("OrgId = 'test-org'")
+				expect.soft(sql).not.toContain("StatusCode != 'Error'")
 
-			it("treats an empty has_error value as absent", () => {
-				expect(sqlFor("")).toBe(sqlFor())
-			})
+				// treats an empty has_error value as absent
+				expect.soft(sqlFor("")).toBe(sqlFor())
 
-			it("keeps only non-errored spans when has_error is false", () => {
+				// keeps only non-errored spans when has_error is false
 				for (const raw of [false, "0", "false"]) {
-					expect(sqlFor(raw)).toContain("StatusCode != 'Error'")
+					expect.soft(sqlFor(raw)).toContain("StatusCode != 'Error'")
 				}
 			})
 		})
 	}
 
 	it("metric_attribute_values reads metric-scoped values for the given key", () => {
-		const result = compilePipeQuery("metric_attribute_values", {
-			...baseParams(),
-			attribute_key: "group",
-			limit: 50,
-		})
-		expect(result).toBeDefined()
-		expect(result!.sql).toContain("attribute_values_hourly")
-		expect(result!.sql).toContain("'metric'")
-		expect(result!.sql).toContain("group")
-	})
-
-	it("metric_attribute_keys ignores an invalid metric_type and stays on the rollup", () => {
-		const result = compilePipeQuery("metric_attribute_keys", {
-			...baseParams(),
-			metric_name: "http.server.duration",
-			metric_type: "not-a-type",
-		})
-		expect(result).toBeDefined()
-		expect(result!.sql).toContain("attribute_keys_hourly")
+		{
+			const result = compilePipeQuery("metric_attribute_values", {
+				...baseParams(),
+				attribute_key: "group",
+				limit: 50,
+			})
+			expect(result).toBeDefined()
+			expect(result!.sql).toContain("attribute_values_hourly")
+			expect(result!.sql).toContain("'metric'")
+			expect(result!.sql).toContain("group")
+		}
+		{
+			// metric_attribute_keys ignores an invalid metric_type and stays on the rollup
+			const result = compilePipeQuery("metric_attribute_keys", {
+				...baseParams(),
+				metric_name: "http.server.duration",
+				metric_type: "not-a-type",
+			})
+			expect(result).toBeDefined()
+			expect(result!.sql).toContain("attribute_keys_hourly")
+		}
 	})
 
 	describe("logs free-text search param", () => {
 		// The dispatch reads `str("search")` for both list_logs and logs_count;
 		// callers must emit `search` (not `body_search`) or the filter is dropped.
-		for (const pipe of ["list_logs", "logs_count"] as const) {
-			it(`${pipe} ignores the stale body_search key`, () => {
+		it("ignores stale body_search keys on log reads", () => {
+			for (const pipe of ["list_logs", "logs_count"] as const) {
 				const result = compilePipeQuery(pipe, { ...baseParams(), body_search: "boom" })
-				expect(result).toBeDefined()
-				expect(result!.sql).not.toContain("Body ILIKE")
-			})
-		}
+				expect.soft(result, `${pipe} ignores the stale body_search key`).toBeDefined()
+				expect
+					.soft(result!.sql, `${pipe} ignores the stale body_search key`)
+					.not.toContain("Body ILIKE")
+			}
+		})
 	})
 
 	// The page and its count must read the same rows: a filter one pipe drops makes the total a lie.
@@ -297,11 +313,8 @@ describe("pipe parameter validation and bounds", () => {
 				expect(error._tag).toBe("@maple-dev/effect-orm/QueryBuilderError")
 				expect(error.code).toBe("InvalidLiteral")
 			}
-		}),
-	)
 
-	it.effect("rejects unparseable start_time or end_time across both-defined and end-only windows", () =>
-		Effect.gen(function* () {
+			// rejects unparseable start_time or end_time across both-defined and end-only windows
 			const badBoth = yield* Effect.flip(
 				lowerPipeQuery("list_logs", {
 					org_id: asOrgId("test-org"),
@@ -339,7 +352,7 @@ describe("pipe parameter validation and bounds", () => {
 			service_name: "checkout",
 		})!.sql
 		// Both raw edge (service_overview_spans) and hourly interior (service_overview_hourly).
-		expect(Arr.fromIterable(Str.matchAll(/ServiceName = 'checkout'/g)(overview))).toHaveLength(2)
+		expect.soft(Arr.fromIterable(Str.matchAll(/ServiceName = 'checkout'/g)(overview))).toHaveLength(2)
 
 		const compare = compilePipeQuery("service_overview_compare", {
 			...baseParams(),
@@ -350,17 +363,16 @@ describe("pipe parameter validation and bounds", () => {
 			previous_end_time: "2024-01-02 00:00:00",
 		})!.sql
 		// Two periods × two tiers = 4 occurrences of ServiceName = 'checkout'.
-		expect(Arr.fromIterable(Str.matchAll(/ServiceName = 'checkout'/g)(compare))).toHaveLength(4)
-	})
+		expect.soft(Arr.fromIterable(Str.matchAll(/ServiceName = 'checkout'/g)(compare))).toHaveLength(4)
 
-	it("gates custom_traces_timeseries minutely rollup on service_overview_minutely capability", () => {
+		// gates custom_traces_timeseries minutely rollup on service_overview_minutely capability
 		const withMinutely = compilePipeQuery("custom_traces_timeseries", {
 			...baseParams(),
 			root_only: "1",
 			bucket_seconds: 3600,
 		})!.sql
-		expect(withMinutely).toContain("service_overview_minutely")
-		expect(withMinutely).toContain("service_overview_hourly")
+		expect.soft(withMinutely).toContain("service_overview_minutely")
+		expect.soft(withMinutely).toContain("service_overview_hourly")
 
 		const withoutMinutelyCaps = {
 			...baselineWarehouseCapabilities(),
@@ -373,8 +385,8 @@ describe("pipe parameter validation and bounds", () => {
 				withoutMinutelyCaps,
 			)!,
 		).sql
-		expect(hourlyFallback).not.toContain("service_overview_minutely")
-		expect(hourlyFallback).toContain("service_overview_hourly")
+		expect.soft(hourlyFallback).not.toContain("service_overview_minutely")
+		expect.soft(hourlyFallback).toContain("service_overview_hourly")
 
 		const subHourFallback = Effect.runSync(
 			lowerPipeQuery(
@@ -383,8 +395,8 @@ describe("pipe parameter validation and bounds", () => {
 				withoutMinutelyCaps,
 			)!,
 		).sql
-		expect(subHourFallback).not.toContain("service_overview_minutely")
-		expect(subHourFallback).not.toContain("service_overview_hourly")
-		expect(subHourFallback).toContain("FROM service_overview_spans")
+		expect.soft(subHourFallback).not.toContain("service_overview_minutely")
+		expect.soft(subHourFallback).not.toContain("service_overview_hourly")
+		expect.soft(subHourFallback).toContain("FROM service_overview_spans")
 	})
 })

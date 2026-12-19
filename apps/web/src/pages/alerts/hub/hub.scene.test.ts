@@ -50,9 +50,8 @@ describe("alerts hub", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("each section's own path opens it, titled by it", async () => {
+		// each section's own path opens it, titled by it
 		const sections = [
 			["rules", "Rules"],
 			["uptime", "Uptime"],
@@ -74,9 +73,8 @@ describe("alerts hub", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an org without rules gets the create actions from the empty state alone, on the Inbox and on Rules", async () => {
+		// an org without rules gets the create actions from the empty state alone, on the Inbox and on Rules
 		const firstRun = { ...ROWS, rules: [], states: [], incidents: [], destinations: [] }
 		await expect(
 			run(
@@ -196,9 +194,8 @@ describe("alerts hub", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an org with no rules gets the two-step empty state", async () => {
+		// an org with no rules gets the two-step empty state
 		await expect(
 			run(
 				Effect.gen(function* () {

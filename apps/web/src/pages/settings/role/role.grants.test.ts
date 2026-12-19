@@ -27,9 +27,8 @@ describe("role editor grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a member reads a custom role: marks, a disabled name and who may change it", async () => {
+		// a member reads a custom role: marks, a disabled name and who may change it
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -40,9 +39,8 @@ describe("role editor grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an analyst, who holds no permission, reads it like a member", async () => {
+		// an analyst, who holds no permission, reads it like a member
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -52,10 +50,9 @@ describe("role editor grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	// Unknown is read-only until the session answers, as the Foldkit editor's empty grants were.
-	it("before the session answers the role is read-only", async () => {
+		// Unknown is read-only until the session answers, as the Foldkit editor's empty grants were.
+		// before the session answers the role is read-only
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -67,9 +64,8 @@ describe("role editor grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a member's edits are ignored and nothing is saved", async () => {
+		// a member's edits are ignored and nothing is saved
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -85,9 +81,8 @@ describe("role editor grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a member reads a limited role's limit as a sentence, with no switch", async () => {
+		// a member reads a limited role's limit as a sentence, with no switch
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -97,9 +92,8 @@ describe("role editor grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an admin saves a custom role", async () => {
+		// an admin saves a custom role
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -124,9 +118,8 @@ describe("role editor grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a member sees Duplicate locked with who may use it, and cannot open or submit the dialog", async () => {
+		// a member sees Duplicate locked with who may use it, and cannot open or submit the dialog
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -140,9 +133,8 @@ describe("role editor grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an admin duplicates a built-in role and its copy opens in the editor", async () => {
+		// an admin duplicates a built-in role and its copy opens in the editor
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -168,9 +160,8 @@ describe("role editor grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a failed duplicate is said in the dialog, which stays open; it cannot close while creating", async () => {
+		// a failed duplicate is said in the dialog, which stays open; it cannot close while creating
 		await expect(
 			run(
 				Effect.gen(function* () {

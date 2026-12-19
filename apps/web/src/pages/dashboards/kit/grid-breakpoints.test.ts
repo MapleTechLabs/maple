@@ -45,97 +45,97 @@ describe("projectLayout", () => {
 			const projected = projectLayout(AUTHORED, tier)
 
 			it("keeps every widget exactly once", () => {
-				expect(
-					Arr.sort(
-						Arr.map(projected, (l) => l.i),
-						Order.String,
-					),
-				).toEqual(
-					Arr.sort(
-						Arr.map(AUTHORED, (w) => w.id),
-						Order.String,
-					),
-				)
-			})
-
-			it("keeps every widget inside the grid", () => {
-				for (const item of projected) {
-					expect(item.x).toBeGreaterThanOrEqual(0)
-					expect(item.w).toBeGreaterThanOrEqual(1)
-					expect(item.x + item.w).toBeLessThanOrEqual(tier.cols)
-				}
-			})
-
-			it("fills each row edge to edge, with no gaps or overlaps", () => {
-				const rows = new Map<number, typeof projected>()
-				for (const item of projected) {
-					rows.set(item.y, [...(rows.get(item.y) ?? []), item])
-				}
-				for (const row of rows.values()) {
-					const ordered = Arr.sort(
-						row,
-						Order.mapInput(Order.Number, (l: { readonly x: number }) => l.x),
+				expect
+					.soft(
+						Arr.sort(
+							Arr.map(projected, (l) => l.i),
+							Order.String,
+						),
 					)
-					let cursor = 0
-					for (const item of ordered) {
-						// Abutting exactly proves no overlap and no gap in one check.
-						expect(item.x).toBe(cursor)
-						cursor += item.w
+					.toEqual(
+						Arr.sort(
+							Arr.map(AUTHORED, (w) => w.id),
+							Order.String,
+						),
+					)
+
+				// keeps every widget inside the grid
+				for (const item of projected) {
+					expect.soft(item.x).toBeGreaterThanOrEqual(0)
+					expect.soft(item.w).toBeGreaterThanOrEqual(1)
+					expect.soft(item.x + item.w).toBeLessThanOrEqual(tier.cols)
+				}
+				{
+					// fills each row edge to edge, with no gaps or overlaps
+					const rows = new Map<number, typeof projected>()
+					for (const item of projected) {
+						rows.set(item.y, [...(rows.get(item.y) ?? []), item])
 					}
-					expect(cursor).toBe(tier.cols)
+					for (const row of rows.values()) {
+						const ordered = Arr.sort(
+							row,
+							Order.mapInput(Order.Number, (l: { readonly x: number }) => l.x),
+						)
+						let cursor = 0
+						for (const item of ordered) {
+							// Abutting exactly proves no overlap and no gap in one check.
+							expect.soft(item.x).toBe(cursor)
+							cursor += item.w
+						}
+						expect.soft(cursor).toBe(tier.cols)
+					}
 				}
-			})
-
-			it("preserves reading order", () => {
-				const authoredOrder = Arr.map(AUTHORED, (w) => w.id)
-				const projectedOrder = Arr.map(
-					Arr.sort(
-						projected,
-						Order.combine(
-							Order.mapInput(
-								Order.Number,
-								(l: { readonly x: number; readonly y: number }) => l.y,
-							),
-							Order.mapInput(
-								Order.Number,
-								(l: { readonly x: number; readonly y: number }) => l.x,
+				{
+					// preserves reading order
+					const authoredOrder = Arr.map(AUTHORED, (w) => w.id)
+					const projectedOrder = Arr.map(
+						Arr.sort(
+							projected,
+							Order.combine(
+								Order.mapInput(
+									Order.Number,
+									(l: { readonly x: number; readonly y: number }) => l.y,
+								),
+								Order.mapInput(
+									Order.Number,
+									(l: { readonly x: number; readonly y: number }) => l.x,
+								),
 							),
 						),
-					),
-					(l) => l.i,
-				)
-				expect(projectedOrder).toEqual(authoredOrder)
-			})
-
-			it("starts each row below the tallest widget of the row above", () => {
-				const rowTops = Arr.sort([...new Set(Arr.map(projected, (l) => l.y))], Order.Number)
-				for (const [index, top] of rowTops.entries()) {
-					const next = rowTops[index + 1]
-					if (next === undefined) continue
-					const tallest = Num.ReducerMax.combineAll(
-						Arr.map(
-							Arr.filter(projected, (l) => l.y === top),
-							(l) => l.h,
-						),
+						(l) => l.i,
 					)
-					expect(next).toBeGreaterThanOrEqual(top + tallest)
+					expect.soft(projectedOrder).toEqual(authoredOrder)
 				}
-			})
+				{
+					// starts each row below the tallest widget of the row above
+					const rowTops = Arr.sort([...new Set(Arr.map(projected, (l) => l.y))], Order.Number)
+					for (const [index, top] of rowTops.entries()) {
+						const next = rowTops[index + 1]
+						if (next === undefined) continue
+						const tallest = Num.ReducerMax.combineAll(
+							Arr.map(
+								Arr.filter(projected, (l) => l.y === top),
+								(l) => l.h,
+							),
+						)
+						expect.soft(next).toBeGreaterThanOrEqual(top + tallest)
+					}
+				}
+				{
+					// gives every widget in a row the same height, so rows have no holes
+					const rows = new Map<number, number[]>()
+					for (const item of projected) {
+						rows.set(item.y, [...(rows.get(item.y) ?? []), item.h])
+					}
+					for (const heights of rows.values()) {
+						expect.soft(new Set(heights).size).toBe(1)
+					}
+				}
 
-			it("gives every widget in a row the same height, so rows have no holes", () => {
-				const rows = new Map<number, number[]>()
-				for (const item of projected) {
-					rows.set(item.y, [...(rows.get(item.y) ?? []), item.h])
-				}
-				for (const heights of rows.values()) {
-					expect(new Set(heights).size).toBe(1)
-				}
-			})
-
-			it("never shrinks a widget below its authored height", () => {
+				// never shrinks a widget below its authored height
 				for (const item of projected) {
 					const source = Option.getOrUndefined(Arr.findFirst(AUTHORED, (w) => w.id === item.i))
-					expect(item.h).toBeGreaterThanOrEqual(source?.layout.h ?? 0)
+					expect.soft(item.h).toBeGreaterThanOrEqual(source?.layout.h ?? 0)
 				}
 			})
 		})

@@ -151,16 +151,14 @@ describeWithChdb("traces numeric-attribute aggregation on chDB", () => {
 
 	test("sum charts the sample-weighted attribute total per service, not the span count", async () => {
 		expect(await timeseries("gen_ai.usage.cost", "sum")).toEqual([{ "llm-api": 6, batch: 10 }])
-	})
 
-	test("avg, min and max read only spans carrying a numeric value", async () => {
+		// avg, min and max read only spans carrying a numeric value
 		const [avg] = await timeseries("gen_ai.usage.cost", "avg")
 		expect(avg?.["llm-api"]).toBeCloseTo(4 / 3, 9)
 		expect(await timeseries("gen_ai.usage.cost", "min")).toEqual([{ "llm-api": 0.5, batch: 10 }])
 		expect(await timeseries("gen_ai.usage.cost", "max")).toEqual([{ "llm-api": 2, batch: 10 }])
-	})
 
-	test("percentiles interpolate over numeric values only, and a group without any reads zero", async () => {
+		// percentiles interpolate over numeric values only, and a group without any reads zero
 		const [p50] = await timeseries("gen_ai.usage.cost", "p50")
 		expect(p50?.["llm-api"]).toBeCloseTo(1.5, 9)
 		const [p95] = await timeseries("gen_ai.usage.cost", "p95")
@@ -169,13 +167,11 @@ describeWithChdb("traces numeric-attribute aggregation on chDB", () => {
 		const [p99] = await timeseries("gen_ai.usage.output_tokens", "p99")
 		expect(p99?.["llm-api"]).toBeCloseTo(298, 9)
 		expect(p99?.batch).toBe(0)
-	})
 
-	test("a key no span carries reads zero", async () => {
+		// a key no span carries reads zero
 		expect(await timeseries("gen_ai.usage.missing", "sum")).toEqual([{ "llm-api": 0, batch: 0 }])
-	})
 
-	test("breakdown ranks services by the attribute aggregate", async () => {
+		// breakdown ranks services by the attribute aggregate
 		expect(await breakdown("gen_ai.usage.cost", "sum")).toEqual([
 			{ name: "batch", value: 10 },
 			{ name: "llm-api", value: 6 },
@@ -184,9 +180,8 @@ describeWithChdb("traces numeric-attribute aggregation on chDB", () => {
 			{ name: "llm-api", value: 300 },
 			{ name: "batch", value: 0 },
 		])
-	})
 
-	test("a series cap keeps the groups with the largest values, not the busiest", async () => {
+		// a series cap keeps the groups with the largest values, not the busiest
 		expect(await timeseries("gen_ai.usage.cost", "sum", { seriesLimit: 1 })).toEqual([{ batch: 10 }])
 	})
 
@@ -194,9 +189,8 @@ describeWithChdb("traces numeric-attribute aggregation on chDB", () => {
 		expect(await timeseries("gen_ai.usage.cost", "max", { allMetrics: true })).toEqual([
 			{ "llm-api": 2, batch: 10 },
 		])
-	})
 
-	test("an alert samples only spans carrying a value, and none is no data", async () => {
+		// an alert samples only spans carrying a value, and none is no data
 		const observe = (key: string) =>
 			Effect.runPromise(
 				evaluate(tenant, {
@@ -220,9 +214,8 @@ describeWithChdb("traces numeric-attribute aggregation on chDB", () => {
 			{ groupKey: "llm-api", value: 0.5, sampleCount: 3, hasData: true },
 		])
 		expect(Arr.every(await observe("gen_ai.usage.missing"), (entry) => !entry.hasData)).toBe(true)
-	})
 
-	test("a blank attribute key or unknown function is rejected at decode", () => {
+		// a blank attribute key or unknown function is rejected at decode
 		const exit = (key: string, fn: string) =>
 			Effect.runSyncExit(
 				Schema.decodeEffect(Schema.fromJsonString(QueryEngineExecuteRequest))(

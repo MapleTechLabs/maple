@@ -60,63 +60,61 @@ const tab = (grants = ADMIN) =>
 		return s
 	})
 
-describe("Grouping rules", () => {
-	it("a new rule takes an id no earlier save can hold, and the save sends only filled fields the kind reads", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* rules()
-				s.send(Rules.ClickedAddRule())
-				s.send(
-					Rules.ChangedRuleField({
-						id: "rule-0-1",
-						field: "exceptionType",
-						value: "  ECONNRESET ",
-					}),
-				)
-				s.send(
-					Rules.ChangedRuleField({
-						id: "rule-3",
-						field: "message",
-						value: "  scoped to timeouts ",
-					}),
-				)
-				// A title on a frame rule is not a field it reads, so the save leaves it out.
-				s.send(Rules.ChangedRuleField({ id: "rule-3", field: "title", value: "Pool timeouts" }))
-				s.send(Rules.ClickedSaveRules()).expectExact(SaveGroupingRules)
-				const args = argsOf(s)
-				expect(args).toMatchObject({ expectedUpdatedAt: null })
-				const sent = Schema.is(Schema.Struct({ config: GroupingConfig }))(args)
-					? args.config.rules
-					: []
-				expect(Arr.map(sent, (rule) => rule.id)).toEqual(["rule-1", "rule-3", "rule-0-1"])
-				expect(sent[2]).toEqual(
-					new OrgGroupingRule({ id: "rule-0-1", kind: "merge", exceptionType: "ECONNRESET" }),
-				)
-				expect(sent[1]?.message).toBe("scoped to timeouts")
-				expect(sent[1]?.title).toBeUndefined()
-				expect(s.model.isSaving).toBe(true)
-				s.resolve(
-					SaveGroupingRules,
-					Rules.RefusedSave({ refusal: { message: "Try again", problems: [] } }),
-				)
-			}),
-		))
+it("Grouping rules", async () => {
+	// a new rule takes an id no earlier save can hold, and the save sends only filled fields the kind reads
+	await run(
+		Effect.gen(function* () {
+			const s = yield* rules()
+			s.send(Rules.ClickedAddRule())
+			s.send(
+				Rules.ChangedRuleField({
+					id: "rule-0-1",
+					field: "exceptionType",
+					value: "  ECONNRESET ",
+				}),
+			)
+			s.send(
+				Rules.ChangedRuleField({
+					id: "rule-3",
+					field: "message",
+					value: "  scoped to timeouts ",
+				}),
+			)
+			// A title on a frame rule is not a field it reads, so the save leaves it out.
+			s.send(Rules.ChangedRuleField({ id: "rule-3", field: "title", value: "Pool timeouts" }))
+			s.send(Rules.ClickedSaveRules()).expectExact(SaveGroupingRules)
+			const args = argsOf(s)
+			expect(args).toMatchObject({ expectedUpdatedAt: null })
+			const sent = Schema.is(Schema.Struct({ config: GroupingConfig }))(args) ? args.config.rules : []
+			expect(Arr.map(sent, (rule) => rule.id)).toEqual(["rule-1", "rule-3", "rule-0-1"])
+			expect(sent[2]).toEqual(
+				new OrgGroupingRule({ id: "rule-0-1", kind: "merge", exceptionType: "ECONNRESET" }),
+			)
+			expect(sent[1]?.message).toBe("scoped to timeouts")
+			expect(sent[1]?.title).toBeUndefined()
+			expect(s.model.isSaving).toBe(true)
+			s.resolve(
+				SaveGroupingRules,
+				Rules.RefusedSave({ refusal: { message: "Try again", problems: [] } }),
+			)
+		}),
+	)
 
-	it("a member reads the rules but cannot edit, add or save them", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* rules(MEMBER)
-				s.send(Rules.ClickedAddRule()).expectNone()
-				s.send(Rules.ChangedRuleField({ id: "rule-1", field: "message", value: "x" })).expectNone()
-				s.send(Rules.ClickedSaveRules()).expectNone()
-				expect(s.model.edits).toBeNull()
-			}),
-		))
+	// a member reads the rules but cannot edit, add or save them
+	await run(
+		Effect.gen(function* () {
+			const s = yield* rules(MEMBER)
+			s.send(Rules.ClickedAddRule()).expectNone()
+			s.send(Rules.ChangedRuleField({ id: "rule-1", field: "message", value: "x" })).expectNone()
+			s.send(Rules.ClickedSaveRules()).expectNone()
+			expect(s.model.edits).toBeNull()
+		}),
+	)
 })
 
 describe("Escalation policy", () => {
-	it("an edit is saved, and the simulator waits for the save", () =>
-		run(
+	it("an edit is saved, and the simulator waits for the save", async () => {
+		await run(
 			Effect.gen(function* () {
 				const s = yield* tab()
 				s.send(Msg.ToggledEnabled())
@@ -139,10 +137,10 @@ describe("Escalation policy", () => {
 				)
 				expect(s.model.evaluated?.decision.outcome).toBe("route")
 			}),
-		))
+		)
 
-	it("a manual decision is evaluated without a confidence", () =>
-		run(
+		// a manual decision is evaluated without a confidence
+		await run(
 			Effect.gen(function* () {
 				const s = yield* tab()
 				s.send(Msg.ChangedSource({ value: "manual" }))
@@ -154,30 +152,35 @@ describe("Escalation policy", () => {
 				expect(argsOf(s)).toMatchObject({ type: "error", title: "Policy evaluation failed" })
 				s.resolve(ShowToast, Component.noop)
 			}),
-		))
+		)
+	})
 
-	it.each([
-		["an admin", ADMIN],
-		["a member", MEMBER],
-		[
-			"a custom role with error_policy:manage",
-			[...Policy.grantsOf(["org:analyst"]), "error_policy:manage"] as const,
-		],
-	] as const)("%s changes the policy and the rules only with `error_policy:manage`", (_name, grants) =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* tab(grants)
-				s.send(Msg.ToggledEnabled())
-				expect(s.model.edits !== null).toBe(Policy.can(grants, "error_policy:manage"))
-				s.send(Msg.ClickedSavePolicy())
-				expect(s.model.isSaving).toBe(Policy.can(grants, "error_policy:manage"))
-				if (s.model.isSaving) {
-					s.resolve(SaveEscalationPolicy, Msg.FailedSavePolicy({ error: "down" }))
-					s.resolve(ShowToast, Component.noop)
-				}
-			}),
-		),
-	)
+	it("changes the policy and the rules only with `error_policy:manage`", async () => {
+		for (const [_name, grants] of [
+			["an admin", ADMIN],
+			["a member", MEMBER],
+			[
+				"a custom role with error_policy:manage",
+				[...Policy.grantsOf(["org:analyst"]), "error_policy:manage"] as const,
+			],
+		] as const) {
+			await run(
+				Effect.gen(function* () {
+					const s = yield* tab(grants)
+					s.send(Msg.ToggledEnabled())
+					expect(s.model.edits !== null, String(_name)).toBe(
+						Policy.can(grants, "error_policy:manage"),
+					)
+					s.send(Msg.ClickedSavePolicy())
+					expect(s.model.isSaving, String(_name)).toBe(Policy.can(grants, "error_policy:manage"))
+					if (s.model.isSaving) {
+						s.resolve(SaveEscalationPolicy, Msg.FailedSavePolicy({ error: "down" }))
+						s.resolve(ShowToast, Component.noop)
+					}
+				}),
+			)
+		}
+	})
 })
 
 describe("Error tracking notifications", () => {
@@ -193,8 +196,8 @@ describe("Error tracking notifications", () => {
 			return s
 		})
 
-	it("edits environment routing rules and saves normalized environmentRoutes", () =>
-		run(
+	it("edits environment routing rules and saves normalized environmentRoutes", async () => {
+		await run(
 			Effect.gen(function* () {
 				const s = yield* notifications()
 				const destinations = fx.escalationDestinations()
@@ -217,10 +220,10 @@ describe("Error tracking notifications", () => {
 				s.resolve(ShowToast, Component.noop)
 				expect(s.model.edits).toBeNull()
 			}),
-		))
+		)
 
-	it("rejects saving an environment route with no environment names and flags the offending route", () =>
-		run(
+		// rejects saving an environment route with no environment names and flags the offending route
+		await run(
 			Effect.gen(function* () {
 				const s = yield* notifications()
 				s.send(Notif.ClickedAddRoute())
@@ -228,9 +231,9 @@ describe("Error tracking notifications", () => {
 				expect(s.model.validationError).toContain("needs at least one environment name")
 				expect(s.model.validationRouteId).toBe("route-3")
 			}),
-		))
+		)
 
-	it("keeps saved routes and defaults visible and removable when no alert destinations exist", async () => {
+		// keeps saved routes and defaults visible and removable when no alert destinations exist
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -249,10 +252,9 @@ describe("Error tracking notifications", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("forbids a member without error_policy:manage from editing or saving", () =>
-		run(
+		// forbids a member without error_policy:manage from editing or saving
+		await run(
 			Effect.gen(function* () {
 				const s = yield* notifications(MEMBER)
 				s.send(Notif.ToggledRegression()).expectNone()
@@ -260,5 +262,6 @@ describe("Error tracking notifications", () => {
 				s.send(Notif.ClickedSave()).expectNone()
 				expect(s.model.edits).toBeNull()
 			}),
-		))
+		)
+	})
 })

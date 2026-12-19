@@ -59,18 +59,17 @@ describe("service map 3D: customize", () => {
 			batch: 1,
 			result: Result.fail(toLoadFailure("x")),
 		})
-		expect(run(saving, [otherOrg])).toEqual(saving)
+		expect.soft(run(saving, [otherOrg])).toEqual(saving)
 		const older = Msg.CompletedSaveWorld({
 			orgId: ORG,
 			batch: 0,
 			result: Result.fail(toLoadFailure("x")),
 		})
-		expect(run(saving, [older]).scene3d.isSaving).toBe(true)
+		expect.soft(run(saving, [older]).scene3d.isSaving).toBe(true)
 		const otherLoad = Msg.CompletedLoadWorld({ orgId: "org_other", result: Result.succeed(world([])) })
-		expect(run(saving, [otherLoad])).toEqual(saving)
-	})
+		expect.soft(run(saving, [otherLoad])).toEqual(saving)
 
-	test("a late load answer never replaces a world already being edited", () => {
+		// a late load answer never replaces a world already being edited
 		const editing = run(customizing([]), [moveCheckout(12)])
 		const late = run(editing, [
 			Msg.CompletedLoadWorld({
@@ -78,10 +77,9 @@ describe("service map 3D: customize", () => {
 				result: Result.succeed(world([paymentsRecord("tank", 9)])),
 			}),
 		])
-		expect(late.scene3d.world).toBe(editing.scene3d.world)
-	})
+		expect.soft(late.scene3d.world).toBe(editing.scene3d.world)
 
-	test("losing a conflict says a teammate's change is on screen, until the next edit", () => {
+		// losing a conflict says a teammate's change is on screen, until the next edit
 		const theirs = checkoutAt(30, 2, "shed")
 		const lost = run(customizing([]), [
 			moveCheckout(12),
@@ -99,13 +97,13 @@ describe("service map 3D: customize", () => {
 				),
 			}),
 		])
-		expect(lost.scene3d.isConflicted).toBe(true)
-		expect(lost.scene3d.world.value.local.get(theirs.id)).toEqual(theirs.entity)
-		expect(run(lost, [moveCheckout(3)]).scene3d.isConflicted).toBe(false)
+		expect.soft(lost.scene3d.isConflicted).toBe(true)
+		expect.soft(lost.scene3d.world.value.local.get(theirs.id)).toEqual(theirs.entity)
+		expect.soft(run(lost, [moveCheckout(3)]).scene3d.isConflicted).toBe(false)
 	})
 
-	for (const next of ["undo", "move"] as const) {
-		test(`a lost save reply preserves the next ${next} and sends it against the committed revision`, () => {
+	test("a lost save reply preserves the next and sends it against the committed revision", () => {
+		for (const next of ["undo", "move"] as const) {
 			const stored = checkoutAt(12, 2)
 			const failed = run(customizing([checkoutAt(0, 1)]), [
 				moveCheckout(12),
@@ -119,7 +117,12 @@ describe("service map 3D: customize", () => {
 			const editing = run(failed, [
 				next === "undo" ? scene3d(Scene3d.Message.ClickedUndo()) : moveCheckout(18),
 			])
-			expect(editing.scene3d.isSaving).toBe(true)
+			expect
+				.soft(
+					editing.scene3d.isSaving,
+					`a lost save reply preserves the next ${next} and sends it against the committed revision`,
+				)
+				.toBe(true)
 			const retry = Scene3d.update(
 				editing.scene3d,
 				Scene3d.Message.SettledWorldOps({
@@ -136,16 +139,41 @@ describe("service map 3D: customize", () => {
 				}),
 			)
 			const wanted = checkoutAt(next === "undo" ? 0 : 18, 3)
-			expect(retry.model.isConflicted).toBe(false)
-			expect(retry.model.world.value.local.get(stored.id)).toEqual(wanted.entity)
-			expect(retry.outMessage).toMatchObject({
-				_tag: "SavedWorldOps",
-				batch: 3,
-				ops: [{ _tag: "Put", id: stored.id, expectedRevision: 2, entity: wanted.entity }],
-			})
+			expect
+				.soft(
+					retry.model.isConflicted,
+					`a lost save reply preserves the next ${next} and sends it against the committed revision`,
+				)
+				.toBe(false)
+			expect
+				.soft(
+					retry.model.world.value.local.get(stored.id),
+					`a lost save reply preserves the next ${next} and sends it against the committed revision`,
+				)
+				.toEqual(wanted.entity)
+			expect
+				.soft(
+					retry.outMessage,
+					`a lost save reply preserves the next ${next} and sends it against the committed revision`,
+				)
+				.toMatchObject({
+					_tag: "SavedWorldOps",
+					batch: 3,
+					ops: [{ _tag: "Put", id: stored.id, expectedRevision: 2, entity: wanted.entity }],
+				})
 			const saved = run({ ...editing, scene3d: retry.model }, [applied(3, [wanted])])
-			expect(saved.scene3d.isSaving).toBe(false)
-			expect(saved.scene3d.world.value.known.get(stored.id)).toEqual(wanted)
-		})
-	}
+			expect
+				.soft(
+					saved.scene3d.isSaving,
+					`a lost save reply preserves the next ${next} and sends it against the committed revision`,
+				)
+				.toBe(false)
+			expect
+				.soft(
+					saved.scene3d.world.value.known.get(stored.id),
+					`a lost save reply preserves the next ${next} and sends it against the committed revision`,
+				)
+				.toEqual(wanted)
+		}
+	})
 })

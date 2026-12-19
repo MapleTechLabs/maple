@@ -207,15 +207,16 @@ const sampleLogsReq = () => ({
 
 const keysOf = (batch: { ndjson: string }) => new Set(Rec.keys(JSON.parse(Str.split("\n")(batch.ndjson)[0])))
 
-describe("encoder output matches the chDB inputSchema", () => {
-	it("traces row keys == traces inputSchema", () => {
+it("encoder output matches the chDB inputSchema", () => {
+	{
+		// traces row keys == traces inputSchema
 		const [batch] = encodeTraces(sampleTraceReq())
 		ok(batch !== undefined)
 		expect(batch.datasource).toBe("traces")
 		expect(keysOf(batch)).toEqual(schemaFields("traces"))
-	})
-
-	it("keeps a log record's eventName as event.name, unless the record set that attribute", () => {
+	}
+	{
+		// keeps a log record's eventName as event.name, unless the record set that attribute
 		const request = sampleLogsReq()
 		const record = request.resourceLogs[0]?.scopeLogs[0]?.logRecords[0]
 		ok(record !== undefined)
@@ -234,15 +235,15 @@ describe("encoder output matches the chDB inputSchema", () => {
 			rowOf({ ...record, eventName: "from.field", attributes: [attr("event.name", "from.attribute")] })
 				.log_attributes,
 		).toEqual({ "event.name": "from.attribute" })
-	})
-
-	it("logs row keys == logs inputSchema", () => {
+	}
+	{
+		// logs row keys == logs inputSchema
 		const [batch] = encodeLogs(sampleLogsReq())
 		ok(batch !== undefined)
 		expect(keysOf(batch)).toEqual(schemaFields("logs"))
-	})
-
-	it("each metric type's row keys == its inputSchema", () => {
+	}
+	{
+		// each metric type's row keys == its inputSchema
 		const batches = encodeMetrics(sampleMetricsReq())
 		const byDs = new Map(Arr.map(batches, (b) => [b.datasource, b]))
 		for (const ds of [
@@ -254,106 +255,107 @@ describe("encoder output matches the chDB inputSchema", () => {
 			expect(byDs.has(ds), `missing datasource ${ds}`).toBe(true)
 			expect(keysOf(byDs.get(ds)!), `keys for ${ds}`).toEqual(schemaFields(ds))
 		}
-	})
+	}
 })
 
 describe("value-level spot checks", () => {
 	it("stores a log at its own time, then its observed time, then the receive time", () => {
-		const request = sampleLogsReq()
-		const record = request.resourceLogs[0]?.scopeLogs[0]?.logRecords[0]
-		ok(record !== undefined)
-		const [event, observed, received] = [
-			"1700000000000000000",
-			"1700000100000000000",
-			"1700000200000000000",
-		]
-		const times: ReadonlyArray<readonly [string, string]> = [
-			[event, observed],
-			["0", observed],
-			["0", "0"],
-			[event, "0"],
-			// Past what DateTime64(9) holds: as good as missing.
-			[event, "18446744073709551615"],
-		]
-		const [batch] = encodeLogs(
-			{
-				resourceLogs: [
-					{
-						...request.resourceLogs[0],
-						scopeLogs: [
-							{
-								logRecords: Arr.map(times, ([timeUnixNano, observedTimeUnixNano]) => ({
-									...record,
-									timeUnixNano,
-									observedTimeUnixNano,
-									droppedAttributesCount: 7,
-								})),
-							},
-						],
-					},
-				],
-			},
-			received,
-		)
-		ok(batch !== undefined)
-		const rows = Arr.map(Str.split("\n")(batch.ndjson), (line) => JSON.parse(line))
-		const [atEvent, atObserved, atReceive] = [
-			"2023-11-14 22:13:20.000000000",
-			"2023-11-14 22:15:00.000000000",
-			"2023-11-14 22:16:40.000000000",
-		]
-		expect(Arr.map(rows, (row) => [row.timestamp, row.observed_timestamp])).toEqual([
-			[atEvent, atObserved],
-			[atObserved, atObserved],
-			[atReceive, atReceive],
-			[atEvent, atReceive],
-			[atEvent, atReceive],
-		])
-		expect(Arr.map(rows, (row) => row.dropped_attributes_count)).toEqual([7, 7, 7, 7, 7])
-	})
-
-	it("stores a span's flags and what the SDK dropped, and 0 for a span that dropped nothing", () => {
-		const request = sampleTraceReq()
-		const span = request.resourceSpans[0]?.scopeSpans[0]?.spans[0]
-		ok(span !== undefined)
-		const truncated = {
-			...span,
-			flags: 0x301,
-			droppedAttributesCount: 3,
-			droppedEventsCount: 2,
-			droppedLinksCount: 1,
+		{
+			const request = sampleLogsReq()
+			const record = request.resourceLogs[0]?.scopeLogs[0]?.logRecords[0]
+			ok(record !== undefined)
+			const [event, observed, received] = [
+				"1700000000000000000",
+				"1700000100000000000",
+				"1700000200000000000",
+			]
+			const times: ReadonlyArray<readonly [string, string]> = [
+				[event, observed],
+				["0", observed],
+				["0", "0"],
+				[event, "0"],
+				// Past what DateTime64(9) holds: as good as missing.
+				[event, "18446744073709551615"],
+			]
+			const [batch] = encodeLogs(
+				{
+					resourceLogs: [
+						{
+							...request.resourceLogs[0],
+							scopeLogs: [
+								{
+									logRecords: Arr.map(times, ([timeUnixNano, observedTimeUnixNano]) => ({
+										...record,
+										timeUnixNano,
+										observedTimeUnixNano,
+										droppedAttributesCount: 7,
+									})),
+								},
+							],
+						},
+					],
+				},
+				received,
+			)
+			ok(batch !== undefined)
+			const rows = Arr.map(Str.split("\n")(batch.ndjson), (line) => JSON.parse(line))
+			const [atEvent, atObserved, atReceive] = [
+				"2023-11-14 22:13:20.000000000",
+				"2023-11-14 22:15:00.000000000",
+				"2023-11-14 22:16:40.000000000",
+			]
+			expect(Arr.map(rows, (row) => [row.timestamp, row.observed_timestamp])).toEqual([
+				[atEvent, atObserved],
+				[atObserved, atObserved],
+				[atReceive, atReceive],
+				[atEvent, atReceive],
+				[atEvent, atReceive],
+			])
+			expect(Arr.map(rows, (row) => row.dropped_attributes_count)).toEqual([7, 7, 7, 7, 7])
 		}
-		const [batch] = encodeTraces({
-			resourceSpans: [{ ...request.resourceSpans[0], scopeSpans: [{ spans: [truncated, span] }] }],
-		})
-		ok(batch !== undefined)
-		const rows = Arr.map(Str.split("\n")(batch.ndjson), (line) => JSON.parse(line))
-		expect(
-			Arr.map(rows, (row) => [
-				row.flags,
-				row.dropped_attributes_count,
-				row.dropped_events_count,
-				row.dropped_links_count,
-			]),
-		).toEqual([
-			[0x301, 3, 2, 1],
-			[0, 0, 0, 0],
-		])
-	})
+		{
+			// stores a span's flags and what the SDK dropped, and 0 for a span that dropped nothing
+			const request = sampleTraceReq()
+			const span = request.resourceSpans[0]?.scopeSpans[0]?.spans[0]
+			ok(span !== undefined)
+			const truncated = {
+				...span,
+				flags: 0x301,
+				droppedAttributesCount: 3,
+				droppedEventsCount: 2,
+				droppedLinksCount: 1,
+			}
+			const [batch] = encodeTraces({
+				resourceSpans: [{ ...request.resourceSpans[0], scopeSpans: [{ spans: [truncated, span] }] }],
+			})
+			ok(batch !== undefined)
+			const rows = Arr.map(Str.split("\n")(batch.ndjson), (line) => JSON.parse(line))
+			expect(
+				Arr.map(rows, (row) => [
+					row.flags,
+					row.dropped_attributes_count,
+					row.dropped_events_count,
+					row.dropped_links_count,
+				]),
+			).toEqual([
+				[0x301, 3, 2, 1],
+				[0, 0, 0, 0],
+			])
+		}
+		{
+			// trace_id is lowercase hex; duration + status are correct
+			const row = JSON.parse(Arr.getUnsafe(encodeTraces(sampleTraceReq()), 0).ndjson)
+			expect(row.trace_id).toBe(hex)
+			expect(row.parent_span_id).toBe("") // all-zero → empty
+			expect(row.span_kind).toBe("Server")
+			expect(row.status_code).toBe("Ok")
+			expect(row.duration).toBe(1_500_000_000) // 1.5s in ns
+			expect(row.start_time).toBe("2023-11-14 22:13:20.000000000")
+			expect(row.span_attributes).toEqual({ "http.method": "GET" })
+			expect(row.events_timestamp).toEqual(["2023-11-14 22:13:20.500000000"])
+		}
 
-	it("trace_id is lowercase hex; duration + status are correct", () => {
-		const row = JSON.parse(Arr.getUnsafe(encodeTraces(sampleTraceReq()), 0).ndjson)
-		expect(row.trace_id).toBe(hex)
-		expect(row.parent_span_id).toBe("") // all-zero → empty
-		expect(row.span_kind).toBe("Server")
-		expect(row.status_code).toBe("Ok")
-		expect(row.duration).toBe(1_500_000_000) // 1.5s in ns
-		expect(row.start_time).toBe("2023-11-14 22:13:20.000000000")
-		expect(row.span_attributes).toEqual({ "http.method": "GET" })
-		expect(row.events_timestamp).toEqual(["2023-11-14 22:13:20.500000000"])
-	})
-
-	it("helpers behave like the Rust originals", () => {
+		// helpers behave like the Rust originals
 		expect(bytesHex(b64(hex))).toBe(hex)
 		expect(bytesHex(b64("0000000000000000"))).toBe("")
 		expect(formatTimestampNano("0")).toBe("1970-01-01 00:00:00.000000000")
@@ -409,9 +411,8 @@ describe("value-level spot checks", () => {
 			"2023-11-14 22:13:21.000000000",
 			"2023-11-14 22:13:21.000000000",
 		])
-	})
 
-	it("decodes bytes attributes as text when they are valid UTF-8", () => {
+		// decodes bytes attributes as text when they are valid UTF-8
 		expect(anyValueString({ bytesValue: btoa('{"messages":[]}') })).toBe('{"messages":[]}')
 		expect(anyValueString({ bytesValue: btoa("\xff\xfe\x01") })).toBe("fffe01")
 		// Valid UTF-8 that is really binary stays hex (all zero stays "").
@@ -420,9 +421,8 @@ describe("value-level spot checks", () => {
 		expect(anyValueString({ bytesValue: btoa("a\tb\r\nc") })).toBe("a\tb\r\nc")
 		// A leading BOM is kept, as the Rust encoder keeps it.
 		expect(anyValueString({ bytesValue: btoa("\xef\xbb\xbfa") })).toBe("﻿a")
-	})
 
-	it("keeps nested arrays and maps as JSON", () => {
+		// keeps nested arrays and maps as JSON
 		expect(anyValueString({ kvlistValue: { values: [{ key: "n", value: { boolValue: true } }] } })).toBe(
 			'{"n":"true"}',
 		)
@@ -451,98 +451,103 @@ describe("OTLP/JSON hex ids", () => {
 		expect(traceIdHex(b64(hex), "t")).toBe(hex)
 		expect(spanIdHex(spanHex, "s")).toBe(spanHex)
 		expect(spanIdHex(b64(spanHex), "s")).toBe(spanHex)
-	})
 
-	it("normalizes uppercase hex and treats all-zero / absent ids as unset", () => {
+		// normalizes uppercase hex and treats all-zero / absent ids as unset
 		expect(traceIdHex(Str.toUpperCase(hex), "t")).toBe(hex)
 		expect(spanIdHex("0000000000000000", "s")).toBe("")
 		expect(spanIdHex(b64("0000000000000000"), "s")).toBe("")
 		expect(spanIdHex("", "s")).toBe("")
 		expect(spanIdHex(undefined, "s")).toBe("")
-	})
 
-	// The regression this guards: before hex was recognized, a 32-char hex trace
-	// id was base64-decoded into 24 bytes and stored as 48 hex chars. Traces
-	// still self-joined, so it looked fine until compared against the emitter.
-	it("stores a hex trace id end-to-end at 32 chars, not 48", () => {
-		const req = sampleTraceReq()
-		const span = Arr.getUnsafe(Arr.getUnsafe(Arr.getUnsafe(req.resourceSpans, 0).scopeSpans, 0).spans, 0)
-		span.traceId = hex
-		span.spanId = spanHex
-		span.parentSpanId = "0000000000000000"
-		Arr.getUnsafe(span.links, 0).traceId = hex
-		Arr.getUnsafe(span.links, 0).spanId = spanHex
+		// The regression this guards: before hex was recognized, a 32-char hex trace
+		// id was base64-decoded into 24 bytes and stored as 48 hex chars. Traces
+		// still self-joined, so it looked fine until compared against the emitter.
+		{
+			// stores a hex trace id end-to-end at 32 chars, not 48
+			const req = sampleTraceReq()
+			const span = Arr.getUnsafe(
+				Arr.getUnsafe(Arr.getUnsafe(req.resourceSpans, 0).scopeSpans, 0).spans,
+				0,
+			)
+			span.traceId = hex
+			span.spanId = spanHex
+			span.parentSpanId = "0000000000000000"
+			Arr.getUnsafe(span.links, 0).traceId = hex
+			Arr.getUnsafe(span.links, 0).spanId = spanHex
 
-		const row = JSON.parse(Arr.getUnsafe(encodeTraces(req), 0).ndjson)
-		expect(row.trace_id).toBe(hex)
-		expect(row.span_id).toBe(spanHex)
-		expect(row.parent_span_id).toBe("")
-		expect(row.links_trace_id).toEqual([hex])
-		expect(row.links_span_id).toEqual([spanHex])
-	})
-
-	// ai_trace_index_mv reads only `maple_ai.*` keys and drops spans without a vendor id.
-	it("stamps a GenAI span's maple_ai keys into the encoded row, typed values as the Map holds them", () => {
-		const span = {
-			traceId: b64(hex),
-			spanId: b64("b7ad6b7169203331"),
-			name: "chat gpt-5",
-			kind: 3,
-			startTimeUnixNano: "1700000000000000000",
-			endTimeUnixNano: "1700000001500000000",
-			attributes: [
-				attr("gen_ai.operation.name", "chat"),
-				attr("gen_ai.conversation.id", "conv-7"),
-				attr("gen_ai.request.model", "gpt-5"),
-				{ key: "gen_ai.usage.input_tokens", value: { intValue: "120" } },
-				{ key: "gen_ai.usage.output_tokens", value: { doubleValue: 30 } },
-			],
+			const row = JSON.parse(Arr.getUnsafe(encodeTraces(req), 0).ndjson)
+			expect(row.trace_id).toBe(hex)
+			expect(row.span_id).toBe(spanHex)
+			expect(row.parent_span_id).toBe("")
+			expect(row.links_trace_id).toEqual([hex])
+			expect(row.links_span_id).toEqual([spanHex])
 		}
-		const req = { resourceSpans: [{ scopeSpans: [{ scope: { name: "my-agent" }, spans: [span] }] }] }
 
-		const row = JSON.parse(Arr.getUnsafe(encodeTraces(req), 0).ndjson)
-		expect(row.span_attributes).toMatchObject({
-			"maple_ai.vendor.id": "unknown:genai",
-			"maple_ai.vendor.version": "0",
-			"maple_ai.session.id": "conv-7",
-			"maple_ai.llm_call": "1",
-			"maple_ai.model": "gpt-5",
-			"maple_ai.usage.input_tokens": "120",
-			"maple_ai.usage.output_tokens": "30",
-		})
-	})
+		// ai_trace_index_mv reads only `maple_ai.*` keys and drops spans without a vendor id.
+		{
+			// stamps a GenAI span's maple_ai keys into the encoded row, typed values as the Map holds them
+			const span = {
+				traceId: b64(hex),
+				spanId: b64("b7ad6b7169203331"),
+				name: "chat gpt-5",
+				kind: 3,
+				startTimeUnixNano: "1700000000000000000",
+				endTimeUnixNano: "1700000001500000000",
+				attributes: [
+					attr("gen_ai.operation.name", "chat"),
+					attr("gen_ai.conversation.id", "conv-7"),
+					attr("gen_ai.request.model", "gpt-5"),
+					{ key: "gen_ai.usage.input_tokens", value: { intValue: "120" } },
+					{ key: "gen_ai.usage.output_tokens", value: { doubleValue: 30 } },
+				],
+			}
+			const req = { resourceSpans: [{ scopeSpans: [{ scope: { name: "my-agent" }, spans: [span] }] }] }
 
-	it("rejects ids that decode to the wrong length, naming the field", () => {
-		// 24 bytes of base64 — what a hex trace id used to silently become.
-		const tooLong = Buffer.alloc(24, 1).toString("base64")
-		expect(() => traceIdHex(tooLong, "span.traceId")).toThrow(OtlpFieldError)
-		expect(() => traceIdHex(tooLong, "span.traceId")).toThrow(
-			/span\.traceId must be 16 bytes: expected 32 hex chars .* or 24 base64 chars/,
-		)
-		expect(() => spanIdHex(hex, "span.spanId")).toThrow(/span\.spanId must be 8 bytes/)
-		expect(() => traceIdHex("not-hex-and-not-base64!", "span.traceId")).toThrow(OtlpFieldError)
-	})
-
-	it("propagates the rejection out of encodeTraces / encodeLogs", () => {
-		const req = sampleTraceReq()
-		Arr.getUnsafe(Arr.getUnsafe(Arr.getUnsafe(req.resourceSpans, 0).scopeSpans, 0).spans, 0).traceId =
-			"0af7651916cd43dd" // 8 bytes
-		expect(() => encodeTraces(req)).toThrow(OtlpFieldError)
-
-		const logs = {
-			resourceLogs: [
-				{
-					resource: { attributes: [attr("service.name", "api")] },
-					scopeLogs: [{ logRecords: [{ traceId: hex, spanId: "deadbeef" }] }],
-				},
-			],
+			const row = JSON.parse(Arr.getUnsafe(encodeTraces(req), 0).ndjson)
+			expect(row.span_attributes).toMatchObject({
+				"maple_ai.vendor.id": "unknown:genai",
+				"maple_ai.vendor.version": "0",
+				"maple_ai.session.id": "conv-7",
+				"maple_ai.llm_call": "1",
+				"maple_ai.model": "gpt-5",
+				"maple_ai.usage.input_tokens": "120",
+				"maple_ai.usage.output_tokens": "30",
+			})
 		}
-		expect(() => encodeLogs(logs)).toThrow(/logRecord\.spanId must be 8 bytes/)
+		{
+			// rejects ids that decode to the wrong length, naming the field
+			// 24 bytes of base64 — what a hex trace id used to silently become.
+			const tooLong = Buffer.alloc(24, 1).toString("base64")
+			expect(() => traceIdHex(tooLong, "span.traceId")).toThrow(OtlpFieldError)
+			expect(() => traceIdHex(tooLong, "span.traceId")).toThrow(
+				/span\.traceId must be 16 bytes: expected 32 hex chars .* or 24 base64 chars/,
+			)
+			expect(() => spanIdHex(hex, "span.spanId")).toThrow(/span\.spanId must be 8 bytes/)
+			expect(() => traceIdHex("not-hex-and-not-base64!", "span.traceId")).toThrow(OtlpFieldError)
+		}
+		{
+			// propagates the rejection out of encodeTraces / encodeLogs
+			const req = sampleTraceReq()
+			Arr.getUnsafe(Arr.getUnsafe(Arr.getUnsafe(req.resourceSpans, 0).scopeSpans, 0).spans, 0).traceId =
+				"0af7651916cd43dd" // 8 bytes
+			expect(() => encodeTraces(req)).toThrow(OtlpFieldError)
+
+			const logs = {
+				resourceLogs: [
+					{
+						resource: { attributes: [attr("service.name", "api")] },
+						scopeLogs: [{ logRecords: [{ traceId: hex, spanId: "deadbeef" }] }],
+					},
+				],
+			}
+			expect(() => encodeLogs(logs)).toThrow(/logRecord\.spanId must be 8 bytes/)
+		}
 	})
 })
 
-describe("protobuf round-trip (proves vendored .proto field numbers)", () => {
-	it("traces: object → protobuf → decode → encode keeps the key-set invariant", () => {
+it("protobuf round-trip (proves vendored .proto field numbers)", () => {
+	{
+		// traces: object → protobuf → decode → encode keeps the key-set invariant
 		const bytes = encodeTraceRequest(sampleTraceReq())
 		const decoded = Result.getOrThrow(decodeTraceRequest(bytes))
 		const [batch] = encodeTraces(decoded)
@@ -552,20 +557,21 @@ describe("protobuf round-trip (proves vendored .proto field numbers)", () => {
 		expect(row.trace_id).toBe(hex)
 		expect(row.service_name).toBe("api")
 		expect(row.span_kind).toBe("Server")
-	})
-
-	it("metrics: object → protobuf → decode → encode preserves all four datasources", () => {
+	}
+	{
+		// metrics: object → protobuf → decode → encode preserves all four datasources
 		const bytes = encodeMetricsRequest(sampleMetricsReq())
 		const decoded = Result.getOrThrow(decodeMetricsRequest(bytes))
 		const datasources = new Set(Arr.map(encodeMetrics(decoded), (b) => b.datasource))
 		expect(datasources).toEqual(
 			new Set(["metrics_gauge", "metrics_sum", "metrics_histogram", "metrics_exponential_histogram"]),
 		)
-	})
+	}
 })
 
-describe("external OTLP protobuf compatibility", () => {
-	it("decodes a non-zero fixed32 span flags field emitted by the Python SDK", () => {
+it("external OTLP protobuf compatibility", () => {
+	{
+		// decodes a non-zero fixed32 span flags field emitted by the Python SDK
 		const decoded = Result.getOrThrow(
 			decodeTraceRequest(Buffer.from(pythonSpanFlagsPayloadHex, "hex")),
 		) as {
@@ -576,9 +582,9 @@ describe("external OTLP protobuf compatibility", () => {
 
 		const [batch] = encodeTraces(decoded)
 		expect(batch).toMatchObject({ datasource: "traces", rowCount: 1 })
-	})
-
-	it("decodes a Java agent OTLP/HTTP traces payload captured from the wire", () => {
+	}
+	{
+		// decodes a Java agent OTLP/HTTP traces payload captured from the wire
 		const decoded = Result.getOrThrow(decodeTraceRequest(Buffer.from(javaAgentTracePayloadB64, "base64")))
 		const [batch] = encodeTraces(decoded)
 		ok(batch !== undefined)
@@ -590,7 +596,7 @@ describe("external OTLP protobuf compatibility", () => {
 		expect(row.span_kind).toBe("Client")
 		expect(row.resource_attributes["deployment.environment.name"]).toBe("test")
 		expect(row.span_attributes["url.full"]).toBe("http://127.0.0.1:18081/ping?i=2")
-	})
+	}
 })
 
 describe("non-finite metric values", () => {
@@ -606,17 +612,15 @@ describe("non-finite metric values", () => {
 		expect(valueOf(gauge(Number.POSITIVE_INFINITY))).toBe("inf")
 		expect(valueOf(gauge(Number.NEGATIVE_INFINITY))).toBe("-inf")
 		expect(valueOf(gauge(1.5))).toBe(1.5)
-	})
 
-	it("reads the proto3-JSON string forms of doubles", () => {
+		// reads the proto3-JSON string forms of doubles
 		expect(valueOf(gauge("NaN"))).toBe("nan")
 		expect(valueOf(gauge("Infinity"))).toBe("inf")
 		expect(valueOf(gauge("-Infinity"))).toBe("-inf")
 		expect(valueOf(gauge("2.5"))).toBe(2.5)
 		expect(() => encodeMetrics(gauge("not-a-number"))).toThrow(OtlpFieldError)
-	})
 
-	it("preserves non-finite histogram sums, bounds and extrema", () => {
+		// preserves non-finite histogram sums, bounds and extrema
 		const [batch] = encodeMetrics({
 			resourceMetrics: [
 				{

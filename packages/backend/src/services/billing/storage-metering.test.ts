@@ -1,14 +1,13 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, ConfigProvider, Effect, Layer, Order, Schema, String as Str } from "effect"
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http"
 import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/domain/http"
 import { DATA_RATES } from "@maple/domain/storage-pricing"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { BACKFILL_DAYS, DAY_MS, meterStorage, runStorageMetering, SETTLE_MS } from "./storage-metering"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_storage")
 const GB = 1_000_000_000
@@ -75,7 +74,7 @@ const keysOf = (calls: ReadonlyArray<Tracked>) =>
 describe("storage metering", () => {
 	it.effect("bills each org yesterday's share of its GB stored, to its billing org, once", () =>
 		Effect.gen(function* () {
-			const db = createTestDb(trackedDbs)
+			const db = freshDb()
 			yield* ledger(db, ORG, "logs", 2, 30, 200)
 			yield* ledger(db, ORG, "metrics", 40, 90, 100)
 			yield* ledger(db, ORG, "logs", 31, 30, 999)
@@ -140,7 +139,7 @@ describe("storage metering", () => {
 
 	it.effect("bills a day Autumn refused again on the next tick, under the same key", () =>
 		Effect.gen(function* () {
-			const db = createTestDb(trackedDbs)
+			const db = freshDb()
 			yield* ledger(db, ORG, "logs", 3, 30, 30)
 			const tracked: Array<Tracked> = []
 			let autumnUp = false
@@ -166,7 +165,7 @@ describe("storage metering", () => {
 
 	it.effect("bills a ledger row for exactly its retention days, from the day it was received", () =>
 		Effect.gen(function* () {
-			const db = createTestDb(trackedDbs)
+			const db = freshDb()
 			yield* ledger(db, ORG, "logs", 0, 3, 30)
 			const tracked: Array<Tracked> = []
 			yield* Effect.forEach(Arr.range(1, 10), (daysLater) =>
@@ -184,7 +183,7 @@ describe("storage metering", () => {
 
 	it.effect("records only the orgs Autumn accepted in a mixed tick, taking a 409 as accepted", () =>
 		Effect.gen(function* () {
-			const db = createTestDb(trackedDbs)
+			const db = freshDb()
 			yield* ledger(db, ORG, "logs", 1, 30, 30)
 			yield* ledger(db, "org_refused", "logs", 1, 30, 30)
 			yield* ledger(db, "org_counted", "logs", 1, 30, 30)
@@ -214,7 +213,7 @@ describe("storage metering", () => {
 
 	it.effect("bills a day again until every signal it stored is accepted", () =>
 		Effect.gen(function* () {
-			const db = createTestDb(trackedDbs)
+			const db = freshDb()
 			yield* ledger(db, ORG, "logs", 1, 30, 30)
 			yield* ledger(db, ORG, "traces", 1, 30, 30)
 			const tracked: Array<Tracked> = []
@@ -243,7 +242,7 @@ describe("storage metering", () => {
 
 	it.effect("records nothing as billed when Autumn has no key, and bills it once a key is set", () =>
 		Effect.gen(function* () {
-			const db = createTestDb(trackedDbs)
+			const db = freshDb()
 			yield* ledger(db, ORG, "logs", 1, 30, 30)
 			const tracked: Array<Tracked> = []
 
@@ -264,7 +263,7 @@ describe("storage metering", () => {
 
 	it.effect("prunes days past the longest period and bills only early in the UTC day", () =>
 		Effect.gen(function* () {
-			const db = createTestDb(trackedDbs)
+			const db = freshDb()
 			yield* ledger(db, ORG, "events", 740, 730, 5)
 			yield* ledger(db, ORG, "logs", 729, 730, 5)
 			const tracked: Array<Tracked> = []

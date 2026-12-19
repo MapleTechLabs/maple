@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import type { AiSessionSpan } from "@maple/domain/http"
 import { buildSessionTurns } from "@maple/agent-sessions"
 import { langGraphThreadSpans } from "@maple/agent-sessions/testing"
@@ -28,8 +28,9 @@ const assistantMessage = (text: string) => ({
 
 const long = Str.repeat(3_000)("x")
 
-describe("clipSpanContent", () => {
-	it("keeps the first and newest user messages and the last one of an input history", () => {
+it("clipSpanContent", () => {
+	{
+		// keeps the first and newest user messages and the last one of an input history
 		const clipped = clipSpanContent(
 			span({
 				inputMessages: [
@@ -45,20 +46,23 @@ describe("clipSpanContent", () => {
 		const messages = clipped.genAi.inputMessages as ReadonlyArray<{
 			readonly parts: ReadonlyArray<{ readonly content: string }>
 		}>
-		expect(Arr.map(messages, (message) => message.parts[0]?.content)).toEqual(["first", "third", "fifth"])
-	})
+		expect
+			.soft(Arr.map(messages, (message) => message.parts[0]?.content))
+			.toEqual(["first", "third", "fifth"])
+	}
 
 	// The whole-session read runs the page's derivations on clipped spans, so a
 	// LangGraph thread must read the same turn labels there as on the page.
-	it("keeps what the turn labels read", () => {
+	{
+		// keeps what the turn labels read
 		const prompts = ["opening question", "second question", "third question"]
 		const spans = langGraphThreadSpans(prompts)
-		expect(Arr.map(buildSessionTurns(Arr.map(spans, clipSpanContent)), (turn) => turn.label)).toEqual(
-			prompts,
-		)
-	})
-
-	it("keeps every entry of an array-shaped payload, cutting only its strings", () => {
+		expect
+			.soft(Arr.map(buildSessionTurns(Arr.map(spans, clipSpanContent)), (turn) => turn.label))
+			.toEqual(prompts)
+	}
+	{
+		// keeps every entry of an array-shaped payload, cutting only its strings
 		const clipped = clipSpanContent(
 			span({
 				toolCallResult: [{ row: 1, text: long }, { row: 2 }, { row: 3 }],
@@ -67,9 +71,9 @@ describe("clipSpanContent", () => {
 		)
 		const rows = clipped.genAi.toolCallResult as ReadonlyArray<{ readonly text?: string }>
 		const parts = clipped.genAi.systemInstructions as ReadonlyArray<{ readonly content?: string }>
-		expect(rows).toHaveLength(3)
-		expect(rows[0]?.text).toBe(`${Str.repeat(1_000)("x")}…`)
-		expect(parts).toHaveLength(2)
-		expect(parts[0]?.content).toBe(`${Str.repeat(1_000)("x")}…`)
-	})
+		expect.soft(rows).toHaveLength(3)
+		expect.soft(rows[0]?.text).toBe(`${Str.repeat(1_000)("x")}…`)
+		expect.soft(parts).toHaveLength(2)
+		expect.soft(parts[0]?.content).toBe(`${Str.repeat(1_000)("x")}…`)
+	}
 })

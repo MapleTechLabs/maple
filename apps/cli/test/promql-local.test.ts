@@ -91,44 +91,46 @@ describeWithChdb("maple promql, local mode", () => {
 	})
 
 	test("evaluates over the local store's series, scoped to the local tenant", async () => {
-		sqls.length = 0
-		const exit = await runLocal("sum by (job) (queue_depth)")
-		expect(Exit.isSuccess(exit)).toBe(true)
-		const output = Exit.isSuccess(exit) ? exit.value : undefined
-		expect(output?.resultType).toBe("matrix")
-		const series = output?.series ?? []
-		expect(Arr.map(series, (s) => [s.labels.job, s.points[s.points.length - 1]?.v])).toEqual([
-			["api", 11],
-			["worker", 10],
-		])
-		expect(series[0]?.stats).toEqual({ min: 1, avg: 6, max: 11 })
-		expect(sqls.length).toBeGreaterThan(1)
-		expect(Arr.every(sqls, (sql) => Str.includes("'local'")(sql))).toBe(true)
-	})
-
-	test("an instant query reads one value per series", async () => {
-		const exit = await runLocal("queue_depth", true)
-		const output = Exit.isSuccess(exit) ? exit.value : undefined
-		expect(output?.resultType).toBe("vector")
-		expect(output?.totalSeries).toBe(2)
-	})
-
-	test("refuses a selector that matches more than 100 metrics", async () => {
-		const exit = await runLocal('{__name__=~"many_.+"}')
-		const error = Exit.isFailure(exit) ? Option.getOrUndefined(Exit.findErrorOption(exit)) : undefined
-		expect(error?.message).toBe("a selector matches 101 metrics, at most 100")
-	})
-
-	test("lists the local tenant's Prometheus names only", async () => {
-		const names = await Effect.runPromise(
-			Effect.provideService(
-				localPromqlMetricNames({ startMs: BASE_MS, endMs: BASE_MS + 10 * MINUTE_MS }),
-				WarehouseExecutor,
-				chdbExecutor(),
-			),
-		)
-		expect(names).toContain("queue_depth")
-		expect(names).toContain("many_100")
-		expect(names).not.toContain("secret_gauge")
+		{
+			sqls.length = 0
+			const exit = await runLocal("sum by (job) (queue_depth)")
+			expect(Exit.isSuccess(exit)).toBe(true)
+			const output = Exit.isSuccess(exit) ? exit.value : undefined
+			expect(output?.resultType).toBe("matrix")
+			const series = output?.series ?? []
+			expect(Arr.map(series, (s) => [s.labels.job, s.points[s.points.length - 1]?.v])).toEqual([
+				["api", 11],
+				["worker", 10],
+			])
+			expect(series[0]?.stats).toEqual({ min: 1, avg: 6, max: 11 })
+			expect(sqls.length).toBeGreaterThan(1)
+			expect(Arr.every(sqls, (sql) => Str.includes("'local'")(sql))).toBe(true)
+		}
+		{
+			// an instant query reads one value per series
+			const exit = await runLocal("queue_depth", true)
+			const output = Exit.isSuccess(exit) ? exit.value : undefined
+			expect(output?.resultType).toBe("vector")
+			expect(output?.totalSeries).toBe(2)
+		}
+		{
+			// refuses a selector that matches more than 100 metrics
+			const exit = await runLocal('{__name__=~"many_.+"}')
+			const error = Exit.isFailure(exit) ? Option.getOrUndefined(Exit.findErrorOption(exit)) : undefined
+			expect(error?.message).toBe("a selector matches 101 metrics, at most 100")
+		}
+		{
+			// lists the local tenant's Prometheus names only
+			const names = await Effect.runPromise(
+				Effect.provideService(
+					localPromqlMetricNames({ startMs: BASE_MS, endMs: BASE_MS + 10 * MINUTE_MS }),
+					WarehouseExecutor,
+					chdbExecutor(),
+				),
+			)
+			expect(names).toContain("queue_depth")
+			expect(names).toContain("many_100")
+			expect(names).not.toContain("secret_gauge")
+		}
 	})
 })

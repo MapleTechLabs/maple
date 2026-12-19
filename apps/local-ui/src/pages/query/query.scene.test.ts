@@ -4,7 +4,7 @@ import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
-import { assert, describe, it } from "vitest"
+import { assert, it } from "vitest"
 
 import { DownloadRows } from "./def"
 import { FIXTURE_TABLES, queryProps, runFailed } from "./fixtures"
@@ -32,29 +32,29 @@ const argsOf = (
 		Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === name))?.args,
 	)
 
-describe("local query console", () => {
-	it("a failed run shows the server's refusal", () =>
-		scene(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				s.click(RUN)
-				assert.deepInclude(argsOf(s, "run"), { sql: "SELECT 1" })
-				s.loadFailed("run", runFailed("Query not allowed", "only SELECT"))
-				s.expect(Locator.text("Query not allowed")).toExist()
-				s.expect(Locator.text("only SELECT")).toExist()
-			}),
-		))
+it("local query console", async () => {
+	// a failed run shows the server's refusal
+	await scene(
+		Effect.gen(function* () {
+			const s = yield* opened()
+			s.click(RUN)
+			assert.deepInclude(argsOf(s, "run"), { sql: "SELECT 1" })
+			s.loadFailed("run", runFailed("Query not allowed", "only SELECT"))
+			s.expect(Locator.text("Query not allowed")).toExist()
+			s.expect(Locator.text("only SELECT")).toExist()
+		}),
+	)
 
-	it("Download saves the shown rows, and only once there are rows", () =>
-		scene(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				s.expect(HtmlLocator.role("button", { name: "CSV" })).toBeDisabled()
-				s.click(RUN)
-				s.loaded("run", { rows: [{ answer: 1 }], elapsedMs: 4 })
-				s.click(HtmlLocator.role("button", { name: "CSV" })).expectExact(DownloadRows)
-				assert.deepStrictEqual(s.pending[0]?.command.args, { format: "Csv", rows: [{ answer: 1 }] })
-				s.resolve(DownloadRows, Component.noop)
-			}),
-		))
+	// Download saves the shown rows, and only once there are rows
+	await scene(
+		Effect.gen(function* () {
+			const s = yield* opened()
+			s.expect(HtmlLocator.role("button", { name: "CSV" })).toBeDisabled()
+			s.click(RUN)
+			s.loaded("run", { rows: [{ answer: 1 }], elapsedMs: 4 })
+			s.click(HtmlLocator.role("button", { name: "CSV" })).expectExact(DownloadRows)
+			assert.deepStrictEqual(s.pending[0]?.command.args, { format: "Csv", rows: [{ answer: 1 }] })
+			s.resolve(DownloadRows, Component.noop)
+		}),
+	)
 })

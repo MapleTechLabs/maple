@@ -133,51 +133,53 @@ describe("mapHttpDimensionGroups", () => {
 	const base = { orgId: "org_test", zoneId: "zone-1", zoneName: "example.com" }
 
 	it("maps country groups to ISO-code attributes on requests and bytes", () => {
-		const { sumRows } = mapHttpDimensionGroups({
-			...base,
-			countries: [
-				{
-					count: 4,
-					avg: { sampleInterval: 10 },
-					sum: { edgeResponseBytes: 900 },
-					dimensions: { datetimeFiveMinutes: BUCKET, clientCountryName: "DE" },
-				},
-			],
-			clients: [],
-		})
-		const requests = Option.getOrThrow(
-			Arr.findFirst(sumRows, (row) => row.metric_name === CF_METRIC.requestsByCountry),
-		)
-		const bytes = Option.getOrThrow(
-			Arr.findFirst(sumRows, (row) => row.metric_name === CF_METRIC.bytesByCountry),
-		)
-		assert.strictEqual(requests.value, 40)
-		assert.strictEqual(requests.metric_attributes["geo.country_iso_code"], "DE")
-		assert.strictEqual(bytes.value, 900)
-	})
-
-	it("labels missing dimensions rather than dropping the group", () => {
-		const { sumRows } = mapHttpDimensionGroups({
-			...base,
-			countries: [],
-			clients: [
-				{
-					count: 1,
-					avg: { sampleInterval: 1 },
-					dimensions: {
-						datetimeFiveMinutes: BUCKET,
-						clientRequestHTTPMethodName: null,
-						clientRequestHTTPProtocol: null,
-						clientDeviceType: null,
+		{
+			const { sumRows } = mapHttpDimensionGroups({
+				...base,
+				countries: [
+					{
+						count: 4,
+						avg: { sampleInterval: 10 },
+						sum: { edgeResponseBytes: 900 },
+						dimensions: { datetimeFiveMinutes: BUCKET, clientCountryName: "DE" },
 					},
-				},
-			],
-		})
-		assert.deepStrictEqual(sumRows[0]?.metric_attributes, {
-			"http.request.method": "unknown",
-			"network.protocol.version": "unknown",
-			"cloudflare.device.type": "unknown",
-		})
+				],
+				clients: [],
+			})
+			const requests = Option.getOrThrow(
+				Arr.findFirst(sumRows, (row) => row.metric_name === CF_METRIC.requestsByCountry),
+			)
+			const bytes = Option.getOrThrow(
+				Arr.findFirst(sumRows, (row) => row.metric_name === CF_METRIC.bytesByCountry),
+			)
+			assert.strictEqual(requests.value, 40)
+			assert.strictEqual(requests.metric_attributes["geo.country_iso_code"], "DE")
+			assert.strictEqual(bytes.value, 900)
+		}
+		{
+			// labels missing dimensions rather than dropping the group
+			const { sumRows } = mapHttpDimensionGroups({
+				...base,
+				countries: [],
+				clients: [
+					{
+						count: 1,
+						avg: { sampleInterval: 1 },
+						dimensions: {
+							datetimeFiveMinutes: BUCKET,
+							clientRequestHTTPMethodName: null,
+							clientRequestHTTPProtocol: null,
+							clientDeviceType: null,
+						},
+					},
+				],
+			})
+			assert.deepStrictEqual(sumRows[0]?.metric_attributes, {
+				"http.request.method": "unknown",
+				"network.protocol.version": "unknown",
+				"cloudflare.device.type": "unknown",
+			})
+		}
 	})
 })
 
@@ -195,42 +197,44 @@ describe("mapWorkersGroups", () => {
 	}
 
 	it("maps counters under cloudflare-worker/{script} with worker.status", () => {
-		const { sumRows } = mapWorkersGroups(input)
-		const requests = Option.getOrThrow(
-			Arr.findFirst(sumRows, (row) => row.metric_name === CF_METRIC.workerRequests),
-		)
-		assert.strictEqual(requests.value, 42)
-		assert.strictEqual(requests.service_name, "cloudflare-worker/my-worker")
-		assert.deepStrictEqual(requests.metric_attributes, { "worker.status": "success" })
-		assert.strictEqual(requests.resource_attributes["cloudflare.account.id"], "acct-1")
-		const errors = Option.getOrThrow(
-			Arr.findFirst(sumRows, (row) => row.metric_name === CF_METRIC.workerErrors),
-		)
-		assert.strictEqual(errors.value, 2)
-	})
-
-	it("drops groups for scripts missing from the live-script set", () => {
-		const stale = {
-			sum: { requests: 7, errors: 0, subrequests: 0 },
-			quantiles: null,
-			dimensions: {
-				datetimeFiveMinutes: BUCKET,
-				scriptName: "maple-alerting-pr-42",
-				status: "success",
-			},
+		{
+			const { sumRows } = mapWorkersGroups(input)
+			const requests = Option.getOrThrow(
+				Arr.findFirst(sumRows, (row) => row.metric_name === CF_METRIC.workerRequests),
+			)
+			assert.strictEqual(requests.value, 42)
+			assert.strictEqual(requests.service_name, "cloudflare-worker/my-worker")
+			assert.deepStrictEqual(requests.metric_attributes, { "worker.status": "success" })
+			assert.strictEqual(requests.resource_attributes["cloudflare.account.id"], "acct-1")
+			const errors = Option.getOrThrow(
+				Arr.findFirst(sumRows, (row) => row.metric_name === CF_METRIC.workerErrors),
+			)
+			assert.strictEqual(errors.value, 2)
 		}
-		const { sumRows } = mapWorkersGroups({
-			...input,
-			groups: [...input.groups, stale],
-			liveScripts: new Set(["my-worker"]),
-		})
-		assert.isTrue(sumRows.length > 0)
-		assert.isTrue(Arr.every(sumRows, (row) => row.service_name === "cloudflare-worker/my-worker"))
-	})
-
-	it("emits everything when the live-script set is unavailable", () => {
-		const { sumRows } = mapWorkersGroups({ ...input, liveScripts: null })
-		assert.isTrue(Arr.some(sumRows, (row) => row.service_name === "cloudflare-worker/my-worker"))
+		{
+			// drops groups for scripts missing from the live-script set
+			const stale = {
+				sum: { requests: 7, errors: 0, subrequests: 0 },
+				quantiles: null,
+				dimensions: {
+					datetimeFiveMinutes: BUCKET,
+					scriptName: "maple-alerting-pr-42",
+					status: "success",
+				},
+			}
+			const { sumRows } = mapWorkersGroups({
+				...input,
+				groups: [...input.groups, stale],
+				liveScripts: new Set(["my-worker"]),
+			})
+			assert.isTrue(sumRows.length > 0)
+			assert.isTrue(Arr.every(sumRows, (row) => row.service_name === "cloudflare-worker/my-worker"))
+		}
+		{
+			// emits everything when the live-script set is unavailable
+			const { sumRows } = mapWorkersGroups({ ...input, liveScripts: null })
+			assert.isTrue(Arr.some(sumRows, (row) => row.service_name === "cloudflare-worker/my-worker"))
+		}
 	})
 })
 
@@ -294,85 +298,82 @@ describe("mapDnsGroups", () => {
 	})
 })
 
-describe("queue + durable object mappers", () => {
-	it("maps backlog and concurrency to gauges under cloudflare-queue/{id}, keeping zeros", () => {
-		const backlog = mapQueueBacklogGroups({
-			orgId: "org_test",
-			accountId: "acct-1",
-			groups: [
-				{
-					avg: { messages: 0, bytes: 1024, sampleInterval: 1 },
-					dimensions: { datetimeFiveMinutes: BUCKET, queueId: "queue-abc" },
-				},
-			],
-		})
-		assert.strictEqual(backlog.sumRows.length, 0)
-		const messages = Option.getOrThrow(
-			Arr.findFirst(backlog.gaugeRows, (row) => row.metric_name === CF_METRIC.queueBacklogMessages),
-		)
-		// A drained queue (backlog 0) is a meaningful reading — gauges must not skip zeros.
-		assert.strictEqual(messages.value, 0)
-		assert.strictEqual(messages.service_name, "cloudflare-queue/queue-abc")
-		assert.strictEqual(messages.resource_attributes["cloudflare.queue.id"], "queue-abc")
-		const bytes = Option.getOrThrow(
-			Arr.findFirst(backlog.gaugeRows, (row) => row.metric_name === CF_METRIC.queueBacklogBytes),
-		)
-		assert.strictEqual(bytes.value, 1024)
-
-		const consumers = mapQueueConsumersGroups({
-			orgId: "org_test",
-			accountId: "acct-1",
-			groups: [
-				{
-					avg: { concurrency: 3, sampleInterval: 1 },
-					dimensions: { datetimeFiveMinutes: BUCKET, queueId: "queue-abc" },
-				},
-			],
-		})
-		assert.strictEqual(nth(consumers.gaugeRows, 0).metric_name, CF_METRIC.queueConsumerConcurrency)
-		assert.strictEqual(nth(consumers.gaugeRows, 0).value, 3)
+it("queue + durable object mappers", () => {
+	// maps backlog and concurrency to gauges under cloudflare-queue/{id}, keeping zeros
+	const backlog = mapQueueBacklogGroups({
+		orgId: "org_test",
+		accountId: "acct-1",
+		groups: [
+			{
+				avg: { messages: 0, bytes: 1024, sampleInterval: 1 },
+				dimensions: { datetimeFiveMinutes: BUCKET, queueId: "queue-abc" },
+			},
+		],
 	})
+	assert.strictEqual(backlog.sumRows.length, 0)
+	const messages = Option.getOrThrow(
+		Arr.findFirst(backlog.gaugeRows, (row) => row.metric_name === CF_METRIC.queueBacklogMessages),
+	)
+	// A drained queue (backlog 0) is a meaningful reading — gauges must not skip zeros.
+	assert.strictEqual(messages.value, 0)
+	assert.strictEqual(messages.service_name, "cloudflare-queue/queue-abc")
+	assert.strictEqual(messages.resource_attributes["cloudflare.queue.id"], "queue-abc")
+	const bytes = Option.getOrThrow(
+		Arr.findFirst(backlog.gaugeRows, (row) => row.metric_name === CF_METRIC.queueBacklogBytes),
+	)
+	assert.strictEqual(bytes.value, 1024)
 
-	it("maps durable objects onto the implementing worker's service and normalizes wallTime µs→ms", () => {
-		const { sumRows, gaugeRows } = mapDurableObjectsGroups({
-			orgId: "org_test",
-			accountId: "acct-1",
-			groups: [
-				{
-					sum: { requests: 10, errors: 1 },
-					quantiles: { wallTimeP50: 2000, wallTimeP99: 50_000 },
-					dimensions: { datetimeFiveMinutes: BUCKET, scriptName: "my-worker" },
-				},
-				{
-					sum: { requests: 7, errors: 0 },
-					quantiles: null,
-					dimensions: { datetimeFiveMinutes: BUCKET, scriptName: "deleted-worker" },
-				},
-			],
-			liveScripts: new Set(["my-worker"]),
-		})
-		assert.isTrue(Arr.every(sumRows, (row) => row.service_name === "cloudflare-worker/my-worker"))
-		assert.strictEqual(
-			Option.getOrThrow(
-				Arr.findFirst(sumRows, (row) => row.metric_name === CF_METRIC.durableObjectRequests),
-			).value,
-			10,
-		)
-		assert.strictEqual(
-			Option.getOrThrow(
-				Arr.findFirst(sumRows, (row) => row.metric_name === CF_METRIC.durableObjectErrors),
-			).value,
-			1,
-		)
-		const wallTimes = Arr.filter(gaugeRows, (row) => row.metric_name === CF_METRIC.durableObjectWallTime)
-		assert.deepStrictEqual(
-			Arr.map(wallTimes, (row) => [row.metric_attributes.quantile, row.value]),
-			[
-				["0.5", 2],
-				["0.99", 50],
-			],
-		)
+	const consumers = mapQueueConsumersGroups({
+		orgId: "org_test",
+		accountId: "acct-1",
+		groups: [
+			{
+				avg: { concurrency: 3, sampleInterval: 1 },
+				dimensions: { datetimeFiveMinutes: BUCKET, queueId: "queue-abc" },
+			},
+		],
 	})
+	assert.strictEqual(nth(consumers.gaugeRows, 0).metric_name, CF_METRIC.queueConsumerConcurrency)
+	assert.strictEqual(nth(consumers.gaugeRows, 0).value, 3)
+
+	// maps durable objects onto the implementing worker's service and normalizes wallTime µs→ms
+	const { sumRows, gaugeRows } = mapDurableObjectsGroups({
+		orgId: "org_test",
+		accountId: "acct-1",
+		groups: [
+			{
+				sum: { requests: 10, errors: 1 },
+				quantiles: { wallTimeP50: 2000, wallTimeP99: 50_000 },
+				dimensions: { datetimeFiveMinutes: BUCKET, scriptName: "my-worker" },
+			},
+			{
+				sum: { requests: 7, errors: 0 },
+				quantiles: null,
+				dimensions: { datetimeFiveMinutes: BUCKET, scriptName: "deleted-worker" },
+			},
+		],
+		liveScripts: new Set(["my-worker"]),
+	})
+	assert.isTrue(Arr.every(sumRows, (row) => row.service_name === "cloudflare-worker/my-worker"))
+	assert.strictEqual(
+		Option.getOrThrow(
+			Arr.findFirst(sumRows, (row) => row.metric_name === CF_METRIC.durableObjectRequests),
+		).value,
+		10,
+	)
+	assert.strictEqual(
+		Option.getOrThrow(Arr.findFirst(sumRows, (row) => row.metric_name === CF_METRIC.durableObjectErrors))
+			.value,
+		1,
+	)
+	const wallTimes = Arr.filter(gaugeRows, (row) => row.metric_name === CF_METRIC.durableObjectWallTime)
+	assert.deepStrictEqual(
+		Arr.map(wallTimes, (row) => [row.metric_attributes.quantile, row.value]),
+		[
+			["0.5", 2],
+			["0.99", 50],
+		],
+	)
 })
 
 describe("query documents", () => {

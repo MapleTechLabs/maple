@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { Number as Num, Array as Arr, Effect, String as Str, Tracer } from "effect"
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http"
 import { PRODUCT_EVENT_NAME_KEY } from "@maple/domain/tinybird/product-event-attributes"
@@ -30,9 +30,10 @@ const stubClient = (statuses: ReadonlyArray<number>) => {
 
 const NOW = Date.UTC(2026, 7, 17, 12, 0, 0)
 
-describe("ProductEventsService", () => {
-	it.effect("POSTs one NDJSON line with the bearer ingest key", () =>
-		Effect.gen(function* () {
+it.effect("ProductEventsService", () =>
+	Effect.gen(function* () {
+		{
+			// POSTs one NDJSON line with the bearer ingest key
 			const { client, captured } = stubClient([200])
 			const events = makeProductEvents({
 				httpClient: client,
@@ -63,11 +64,9 @@ describe("ProductEventsService", () => {
 				user_id: "user_abc",
 				attributes: { email_domain: "example.com" },
 			})
-		}),
-	)
-
-	it.effect("does not mark its own span as a trace-derived product event", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// does not mark its own span as a trace-derived product event
 			const spans: Array<Tracer.NativeSpan> = []
 			const tracer = Tracer.make({
 				span(options) {
@@ -86,11 +85,9 @@ describe("ProductEventsService", () => {
 			const trackSpan = Arr.findFirst(spans, (span) => span.name === "ProductEvents.track")
 			assert.isTrue(trackSpan._tag === "Some")
 			assert.isFalse(Arr.some(spans, (span) => span.attributes.has(PRODUCT_EVENT_NAME_KEY)))
-		}),
-	)
-
-	it.effect("does not retry a 4xx", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// does not retry a 4xx
 			const { client, captured } = stubClient([400])
 			const events = makeProductEvents({
 				httpClient: client,
@@ -99,6 +96,6 @@ describe("ProductEventsService", () => {
 			})
 			yield* events.track({ name: "plan_started", groupId: "org_1" })
 			assert.strictEqual(captured.length, 1)
-		}),
-	)
-})
+		}
+	}),
+)

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { Array as Arr, Schema } from "effect"
 import { awsOidcSubject, awsSetupPlan } from "@maple/domain/aws"
 import { AWS_MODULES, AwsAccountId, AwsConnectionId } from "@maple/primitives"
@@ -22,14 +22,14 @@ const granted = [
 // `cloudtrail:LookupEvents` is CloudTrail's read of its own event history.
 const READ_VERB = /^([a-z0-9-]+:(Get|List|Describe|Search|BatchGet)[A-Za-z0-9]*|cloudtrail:LookupEvents)$/
 
-describe("the role Maple assumes in a customer account", () => {
-	it("grants only read actions, none of them wildcards, with every module on", () => {
-		expect(Arr.filter(granted, (action) => !READ_VERB.test(action))).toEqual([])
-	})
+it("the role Maple assumes in a customer account", () => {
+	// grants only read actions, none of them wildcards, with every module on
+	expect.soft(Arr.filter(granted, (action) => !READ_VERB.test(action))).toEqual([])
 
-	it("attaches only AWS managed policies that are read-only by design", () => {
-		const managed = Arr.flatMap(plan.modules, (module) => module.managedPolicies)
-		expect(
+	// attaches only AWS managed policies that are read-only by design
+	const managed = Arr.flatMap(plan.modules, (module) => module.managedPolicies)
+	expect
+		.soft(
 			Arr.filter(
 				managed,
 				(arn) =>
@@ -37,18 +37,17 @@ describe("the role Maple assumes in a customer account", () => {
 						arn,
 					),
 			),
-		).toEqual([])
-	})
+		)
+		.toEqual([])
 
-	it("trusts only web identity tokens for this one connection", () => {
-		expect(plan.trustPolicy.Statement).toHaveLength(1)
-		for (const statement of plan.trustPolicy.Statement) {
-			expect(statement.Action).toBe("sts:AssumeRoleWithWebIdentity")
-			expect(statement.Principal?.Federated).toBe(plan.oidcProvider.arn)
-			expect(statement.Condition?.StringEquals).toEqual({
-				"api.maple.test/oidc/aws:aud": "sts.amazonaws.com",
-				"api.maple.test/oidc/aws:sub": awsOidcSubject(connectionId),
-			})
-		}
-	})
+	// trusts only web identity tokens for this one connection
+	expect.soft(plan.trustPolicy.Statement).toHaveLength(1)
+	for (const statement of plan.trustPolicy.Statement) {
+		expect.soft(statement.Action).toBe("sts:AssumeRoleWithWebIdentity")
+		expect.soft(statement.Principal?.Federated).toBe(plan.oidcProvider.arn)
+		expect.soft(statement.Condition?.StringEquals).toEqual({
+			"api.maple.test/oidc/aws:aud": "sts.amazonaws.com",
+			"api.maple.test/oidc/aws:sub": awsOidcSubject(connectionId),
+		})
+	}
 })

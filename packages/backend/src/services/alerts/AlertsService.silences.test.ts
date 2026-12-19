@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Clock, Duration, Effect, Exit, Layer, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import {
@@ -12,7 +12,7 @@ import {
 	type AlertSilenceMatchers,
 } from "@maple/domain/http"
 import { Schema } from "effect"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { AlertSilencesService } from "./AlertSilencesService"
 import { AlertIncidentAckService } from "./AlertIncidentAckService"
 import {
@@ -31,8 +31,7 @@ import {
 	alertServices,
 } from "./alerts-service-test-support"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const iso = Schema.decodeUnknownSync(IsoDateTimeString)
 const asRuleId = Schema.decodeUnknownSync(AlertRuleId)
@@ -57,7 +56,7 @@ const userId = asUserId("user_silences")
 
 /** A breaching error-rate rule on `checkout` with one webhook, and a counter of the webhooks sent. */
 const setup = () => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const state = { tracesAggregateRows: errorRateRows(10) as ReadonlyArray<Record<string, unknown>> }
 	const sent: Array<string> = []
 	const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -249,7 +248,7 @@ describe("alert silences, pages in flight and reminders", () => {
 
 describe("alert silences and acknowledgement", () => {
 	it.effect("does not page an incident acknowledged during the silence once it ends", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) as ReadonlyArray<Record<string, unknown>> }
 		const sent: Array<string> = []
 		const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -286,7 +285,7 @@ describe("alert silences and acknowledgement", () => {
 
 describe("alert silences, acknowledgement and escalation", () => {
 	it.effect("an escalation of an acknowledged incident pages once and settles the held-back page", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) as ReadonlyArray<Record<string, unknown>> }
 		const sent: Array<string> = []
 		const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {

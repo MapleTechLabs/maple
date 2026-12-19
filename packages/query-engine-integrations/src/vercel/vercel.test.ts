@@ -46,30 +46,28 @@ describe("vercelRequestTimeseriesSQL", () => {
 	})
 })
 
-describe("vercelFunctionRouteTimeseriesSQL", () => {
-	it("narrows to a route and to invocations that called a host only when asked", () => {
-		const every = compileUnsafe(vercelFunctionRouteTimeseriesSQL(), {
-			...bucketed,
-			projectId: "prj_1",
-		}).sql
-		expect(every).toContain("traces.OrgId = 'org_1'")
-		expect(every).not.toContain("hostCalls > 0")
-		const narrowed = compileUnsafe(
-			vercelFunctionRouteTimeseriesSQL({ route: "/api/checkout", host: "api.stripe.com" }),
-			{ ...bucketed, projectId: "prj_1" },
-		).sql
-		expect(narrowed).toContain("t.route = '/api/checkout'")
-		expect(narrowed).toContain("t.hostCalls > 0")
-		expect(narrowed).toContain("'api.stripe.com'")
-	})
+it("vercelFunctionRouteTimeseriesSQL", () => {
+	// narrows to a route and to invocations that called a host only when asked
+	const every = compileUnsafe(vercelFunctionRouteTimeseriesSQL(), {
+		...bucketed,
+		projectId: "prj_1",
+	}).sql
+	expect.soft(every).toContain("traces.OrgId = 'org_1'")
+	expect.soft(every).not.toContain("hostCalls > 0")
+	const narrowed = compileUnsafe(
+		vercelFunctionRouteTimeseriesSQL({ route: "/api/checkout", host: "api.stripe.com" }),
+		{ ...bucketed, projectId: "prj_1" },
+	).sql
+	expect.soft(narrowed).toContain("t.route = '/api/checkout'")
+	expect.soft(narrowed).toContain("t.hostCalls > 0")
+	expect.soft(narrowed).toContain("'api.stripe.com'")
 
-	it("escapes a filter value", () => {
-		const { sql } = compileUnsafe(vercelFunctionRouteTimeseriesSQL({ route: "/x'; DROP" }), {
-			...bucketed,
-			projectId: "prj_1",
-		})
-		expect(sql).not.toContain("'/x'; DROP'")
+	// escapes a filter value
+	const { sql } = compileUnsafe(vercelFunctionRouteTimeseriesSQL({ route: "/x'; DROP" }), {
+		...bucketed,
+		projectId: "prj_1",
 	})
+	expect.soft(sql).not.toContain("'/x'; DROP'")
 })
 
 describe("real users filters", () => {
@@ -128,27 +126,27 @@ describe("Web Analytics", () => {
 	})
 })
 
-describe("AI Gateway", () => {
-	it("counts gateway server spans, parented or not, and sums the USD cost", () => {
-		const { sql } = compileUnsafe(vercelAiGatewaySummarySQL(), window)
-		expect(sql).toContain("traces.ServiceName = 'ai-gateway'")
-		expect(sql).toContain("traces.SpanKind = 'Server'")
-		expect(sql).not.toContain("ParentSpanId")
-		expect(sql).toContain("ResourceAttributes['service.namespace'] = 'vercel'")
-		expect(sql).toContain(
+it("AI Gateway", () => {
+	// counts gateway server spans, parented or not, and sums the USD cost
+	const { sql } = compileUnsafe(vercelAiGatewaySummarySQL(), window)
+	expect.soft(sql).toContain("traces.ServiceName = 'ai-gateway'")
+	expect.soft(sql).toContain("traces.SpanKind = 'Server'")
+	expect.soft(sql).not.toContain("ParentSpanId")
+	expect.soft(sql).toContain("ResourceAttributes['service.namespace'] = 'vercel'")
+	expect
+		.soft(sql)
+		.toContain(
 			"sumIf(toFloat64OrZero(traces.SpanAttributes['vercel.ai_gateway.cost.total']), traces.SpanAttributes['vercel.ai_gateway.cost.currency'] IN ('', 'USD')) AS costUsd",
 		)
-		expect(sql).toContain("gen_ai.usage.input_tokens")
-		expect(sql).toContain("gen_ai.usage.output_tokens")
-	})
+	expect.soft(sql).toContain("gen_ai.usage.input_tokens")
+	expect.soft(sql).toContain("gen_ai.usage.output_tokens")
 
-	it("scopes to the calling project when given", () => {
-		const scope = { projectId: "prj_1" }
-		const compiled = [
-			compileUnsafe(vercelAiGatewaySummarySQL(scope), window).sql,
-			compileUnsafe(vercelAiGatewayByModelSQL(scope), window).sql,
-			compileUnsafe(vercelAiGatewayTimeseriesSQL(scope), bucketed).sql,
-		]
-		for (const sql of compiled) expect(sql).toContain("SpanAttributes['vercel.project.id'] = 'prj_1'")
-	})
+	// scopes to the calling project when given
+	const scope = { projectId: "prj_1" }
+	const compiled = [
+		compileUnsafe(vercelAiGatewaySummarySQL(scope), window).sql,
+		compileUnsafe(vercelAiGatewayByModelSQL(scope), window).sql,
+		compileUnsafe(vercelAiGatewayTimeseriesSQL(scope), bucketed).sql,
+	]
+	for (const sql of compiled) expect.soft(sql).toContain("SpanAttributes['vercel.project.id'] = 'prj_1'")
 })

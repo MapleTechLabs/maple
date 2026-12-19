@@ -129,91 +129,93 @@ describe("login approval endpoints", () => {
 	})
 
 	it("treat any other bearer as a session and reject an invalid one as unauthorized", async () => {
-		const harness = makeHarness()
-		try {
-			const response = await harness.call("POST", "cli/device/ABCD-EFGH/approve", "not-a-session")
-			expect(response.status).toBe(401)
-		} finally {
-			await harness.dispose()
+		{
+			const harness = makeHarness()
+			try {
+				const response = await harness.call("POST", "cli/device/ABCD-EFGH/approve", "not-a-session")
+				expect(response.status).toBe(401)
+			} finally {
+				await harness.dispose()
+			}
 		}
-	})
-
-	it("records an approved CLI login with the device it was for", async () => {
-		const audit = makeMemoryAuditLog()
-		const approvedCodes: Array<string> = []
-		const harness = makeHarness({
-			audit,
-			auth: { getUserEmail: () => Effect.succeed("root@maple.test") },
-			cli: {
-				inspect: () =>
-					Effect.succeed(
-						new CliDeviceInfoResponse({
-							userCode: "ABCD-EFGH",
-							deviceName: "work laptop",
-							expiresAt: "2026-11-18T00:00:00.000Z",
-							status: "pending",
-						}),
-					),
-				approve: (userCode) => {
-					approvedCodes.push(userCode)
-					return Effect.succeed(new CliDeviceActionResponse({ status: "approved" }))
+		{
+			// records an approved CLI login with the device it was for
+			const audit = makeMemoryAuditLog()
+			const approvedCodes: Array<string> = []
+			const harness = makeHarness({
+				audit,
+				auth: { getUserEmail: () => Effect.succeed("root@maple.test") },
+				cli: {
+					inspect: () =>
+						Effect.succeed(
+							new CliDeviceInfoResponse({
+								userCode: "ABCD-EFGH",
+								deviceName: "work laptop",
+								expiresAt: "2026-11-18T00:00:00.000Z",
+								status: "pending",
+							}),
+						),
+					approve: (userCode) => {
+						approvedCodes.push(userCode)
+						return Effect.succeed(new CliDeviceActionResponse({ status: "approved" }))
+					},
 				},
-			},
-		})
-		try {
-			const token = await harness.sessionToken()
-			const response = await harness.call("POST", "cli/device/ABCD-EFGH/approve", token)
-			expect(response.status).toBe(200)
-			// The path param is `Redacted` on the wire schema; the service still gets the code itself.
-			expect(approvedCodes).toEqual(["ABCD-EFGH"])
-			const entries = await Effect.runPromise(
-				audit.list(DEFAULT_ORG, { action: "cli_session.approved", limit: 10, offset: 0 }),
-			)
-			expect(Arr.map(entries, (entry) => entry.metadata?.deviceName)).toEqual(["work laptop"])
-		} finally {
-			await harness.dispose()
+			})
+			try {
+				const token = await harness.sessionToken()
+				const response = await harness.call("POST", "cli/device/ABCD-EFGH/approve", token)
+				expect(response.status).toBe(200)
+				// The path param is `Redacted` on the wire schema; the service still gets the code itself.
+				expect(approvedCodes).toEqual(["ABCD-EFGH"])
+				const entries = await Effect.runPromise(
+					audit.list(DEFAULT_ORG, { action: "cli_session.approved", limit: 10, offset: 0 }),
+				)
+				expect(Arr.map(entries, (entry) => entry.metadata?.deviceName)).toEqual(["work laptop"])
+			} finally {
+				await harness.dispose()
+			}
 		}
-	})
-
-	it("records a granted MCP connection with its client and redirect host, not the redirect", async () => {
-		const audit = makeMemoryAuditLog()
-		const harness = makeHarness({
-			audit,
-			auth: { getUserEmail: () => Effect.succeed("root@maple.test") },
-			mcp: {
-				inspect: () =>
-					Effect.succeed(
-						new McpOAuthAuthorizationInfoResponse({
-							clientName: "Editor",
-							redirectUri: "https://client.example/cb",
-							resource: "https://mcp.maple.test/mcp",
-							scopes: ["mcp"],
-							expiresAt: "2026-11-18T00:00:00.000Z",
-							status: "pending",
-						}),
-					),
-				approve: () =>
-					Effect.succeed(
-						new McpOAuthAuthorizationActionResponse({
-							status: "approved",
-							redirectUri: "https://client.example/cb?code=secret",
-						}),
-					),
-			},
-		})
-		try {
-			const token = await harness.sessionToken()
-			const response = await harness.call("POST", "mcp/oauth/authorization/req_1/approve", token)
-			expect(response.status).toBe(200)
-			const entries = await Effect.runPromise(
-				audit.list(DEFAULT_ORG, { action: "mcp_connection.granted", limit: 10, offset: 0 }),
-			)
-			expect(Arr.map(entries, (entry) => entry.metadata)).toEqual([
-				expect.objectContaining({ clientName: "Editor", redirectHost: "client.example" }),
-			])
-			expect(JSON.stringify(entries)).not.toContain("code=secret")
-		} finally {
-			await harness.dispose()
+		{
+			// records a granted MCP connection with its client and redirect host, not the redirect
+			const audit = makeMemoryAuditLog()
+			const harness = makeHarness({
+				audit,
+				auth: { getUserEmail: () => Effect.succeed("root@maple.test") },
+				mcp: {
+					inspect: () =>
+						Effect.succeed(
+							new McpOAuthAuthorizationInfoResponse({
+								clientName: "Editor",
+								redirectUri: "https://client.example/cb",
+								resource: "https://mcp.maple.test/mcp",
+								scopes: ["mcp"],
+								expiresAt: "2026-11-18T00:00:00.000Z",
+								status: "pending",
+							}),
+						),
+					approve: () =>
+						Effect.succeed(
+							new McpOAuthAuthorizationActionResponse({
+								status: "approved",
+								redirectUri: "https://client.example/cb?code=secret",
+							}),
+						),
+				},
+			})
+			try {
+				const token = await harness.sessionToken()
+				const response = await harness.call("POST", "mcp/oauth/authorization/req_1/approve", token)
+				expect(response.status).toBe(200)
+				const entries = await Effect.runPromise(
+					audit.list(DEFAULT_ORG, { action: "mcp_connection.granted", limit: 10, offset: 0 }),
+				)
+				expect(Arr.map(entries, (entry) => entry.metadata)).toEqual([
+					expect.objectContaining({ clientName: "Editor", redirectHost: "client.example" }),
+				])
+				expect(JSON.stringify(entries)).not.toContain("code=secret")
+			} finally {
+				await harness.dispose()
+			}
 		}
 	})
 })

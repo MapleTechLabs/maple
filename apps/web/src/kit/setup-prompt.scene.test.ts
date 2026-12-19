@@ -5,7 +5,7 @@ import { HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 
 import { Effect, type Scope } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { labAgentRun } from "../lab/onboarding-agent-fixture"
 import {
 	AgentMessage,
@@ -44,27 +44,27 @@ const compactPrompt = (run: V2OnboardingAgentRun | null) =>
 		return s
 	})
 
-describe("setup prompt scene", () => {
-	it("a role that may not read the key gets nothing: the setup link stands alone", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(SetupPrompt, { orgId: "org_acme" })
-					s.loaded("key", null).expect(Locator.text(SETUP_PROMPT_HINT)).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
+it("setup prompt scene", async () => {
+	// a role that may not read the key gets nothing: the setup link stands alone
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(SetupPrompt, { orgId: "org_acme" })
+				s.loaded("key", null).expect(Locator.text(SETUP_PROMPT_HINT)).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a run left open from another page shows its progress", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* compactPrompt(labAgentRun("progress"))
-					s.expect(Locator.text("Your agent is setting up Maple."))
-						.toExist()
-						.expect(Locator.text("Instrument app"))
-						.toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a run left open from another page shows its progress
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* compactPrompt(labAgentRun("progress"))
+				s.expect(Locator.text("Your agent is setting up Maple."))
+					.toExist()
+					.expect(Locator.text("Instrument app"))
+					.toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 })

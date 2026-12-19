@@ -1,22 +1,14 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Number as Num, ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { OrgId, UserId } from "@maple/domain/http"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { listSites } from "@maple/backend/services/integrations/google-search-console/client"
 import { GoogleOAuthService } from "./GoogleOAuthService"
 
-const trackedDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const jsonResponse = (body: unknown, status = 200) =>
 	new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
@@ -151,67 +143,74 @@ const listWithToken = Effect.gen(function* () {
 })
 
 describe("GoogleOAuthService", () => {
-	it.effect("fails with a configuration error when the OAuth client is not set", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* GoogleOAuthService
-			const error = yield* service
-				.startConnect(orgA, userA, { callbackUrl: CALLBACK_URL })
-				.pipe(Effect.flip)
-			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsConfigurationError")
-			assert.include(error.message, "GOOGLE_SEARCH_CONSOLE_CLIENT_SECRET")
-		}).pipe(
-			Effect.provide(
-				makeLayer(testDb, mockGoogle(), { GOOGLE_SEARCH_CONSOLE_CLIENT_ID: "g-client-id" }),
-			),
-		)
-	})
-
-	it.effect("asks Google for offline Search Console access with a forced consent", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* GoogleOAuthService
-			const { redirectUrl, state } = yield* service.startConnect(orgA, userA, {
-				callbackUrl: CALLBACK_URL,
-			})
-			const url = new URL(redirectUrl)
-			assert.strictEqual(url.origin + url.pathname, "https://accounts.google.com/o/oauth2/v2/auth")
-			assert.strictEqual(url.searchParams.get("access_type"), "offline")
-			assert.strictEqual(url.searchParams.get("prompt"), "consent")
-			assert.deepStrictEqual(Str.split(" ")(url.searchParams.get("scope") ?? ""), [
-				"openid",
-				"email",
-				"https://www.googleapis.com/auth/webmasters.readonly",
-			])
-			assert.strictEqual(url.searchParams.get("redirect_uri"), CALLBACK_URL)
-			assert.strictEqual(url.searchParams.get("state"), state)
-		}).pipe(Effect.provide(makeLayer(testDb, mockGoogle())))
-	})
-
-	it.effect("exchanges the code and stores the account with encrypted tokens", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const result = yield* connect
-			assert.strictEqual(result.accountEmail, "owner@acme.dev")
-			const connection = yield* (yield* GoogleOAuthService).getConnection(orgA)
-			assert.strictEqual(connection?.accountEmail, "owner@acme.dev")
-			assert.strictEqual(connection?.revoked, false)
-			const row = yield* Effect.promise(() =>
-				queryFirstRow<{
-					external_user_id: string
-					access_token_ciphertext: string
-					refresh_token_ciphertext: string
-				}>(
-					testDb,
-					"SELECT external_user_id, access_token_ciphertext, refresh_token_ciphertext FROM oauth_connections WHERE org_id = $1 AND provider = 'google'",
-					["org_a"],
-				),
-			)
-			assert.strictEqual(row?.external_user_id, "google-user-1")
-			assert.notStrictEqual(row?.access_token_ciphertext, "g-access")
-			assert.notStrictEqual(row?.refresh_token_ciphertext, "g-refresh")
-		}).pipe(Effect.provide(makeLayer(testDb, mockGoogle())))
-	})
+	it.effect("fails with a configuration error when the OAuth client is not set", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* GoogleOAuthService
+					const error = yield* service
+						.startConnect(orgA, userA, { callbackUrl: CALLBACK_URL })
+						.pipe(Effect.flip)
+					assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsConfigurationError")
+					assert.include(error.message, "GOOGLE_SEARCH_CONSOLE_CLIENT_SECRET")
+				}).pipe(
+					Effect.provide(
+						makeLayer(testDb, mockGoogle(), { GOOGLE_SEARCH_CONSOLE_CLIENT_ID: "g-client-id" }),
+					),
+				)
+			}
+			{
+				// asks Google for offline Search Console access with a forced consent
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* GoogleOAuthService
+					const { redirectUrl, state } = yield* service.startConnect(orgA, userA, {
+						callbackUrl: CALLBACK_URL,
+					})
+					const url = new URL(redirectUrl)
+					assert.strictEqual(
+						url.origin + url.pathname,
+						"https://accounts.google.com/o/oauth2/v2/auth",
+					)
+					assert.strictEqual(url.searchParams.get("access_type"), "offline")
+					assert.strictEqual(url.searchParams.get("prompt"), "consent")
+					assert.deepStrictEqual(Str.split(" ")(url.searchParams.get("scope") ?? ""), [
+						"openid",
+						"email",
+						"https://www.googleapis.com/auth/webmasters.readonly",
+					])
+					assert.strictEqual(url.searchParams.get("redirect_uri"), CALLBACK_URL)
+					assert.strictEqual(url.searchParams.get("state"), state)
+				}).pipe(Effect.provide(makeLayer(testDb, mockGoogle())))
+			}
+			{
+				// exchanges the code and stores the account with encrypted tokens
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const result = yield* connect
+					assert.strictEqual(result.accountEmail, "owner@acme.dev")
+					const connection = yield* (yield* GoogleOAuthService).getConnection(orgA)
+					assert.strictEqual(connection?.accountEmail, "owner@acme.dev")
+					assert.strictEqual(connection?.revoked, false)
+					const row = yield* Effect.promise(() =>
+						queryFirstRow<{
+							external_user_id: string
+							access_token_ciphertext: string
+							refresh_token_ciphertext: string
+						}>(
+							testDb,
+							"SELECT external_user_id, access_token_ciphertext, refresh_token_ciphertext FROM oauth_connections WHERE org_id = $1 AND provider = 'google'",
+							["org_a"],
+						),
+					)
+					assert.strictEqual(row?.external_user_id, "google-user-1")
+					assert.notStrictEqual(row?.access_token_ciphertext, "g-access")
+					assert.notStrictEqual(row?.refresh_token_ciphertext, "g-refresh")
+				}).pipe(Effect.provide(makeLayer(testDb, mockGoogle())))
+			}
+		}),
+	)
 
 	describe("reconnecting", () => {
 		const pickedSites = (testDb: TestDb) =>
@@ -238,56 +237,63 @@ describe("GoogleOAuthService", () => {
 				assert.strictEqual(yield* pickedSites(testDb), 1)
 			})
 
-		it.effect("drops the picked properties when a different Google account connects", () => {
-			const testDb = createTestDb(trackedDbs)
-			return Effect.gen(function* () {
-				yield* connectAndPick(testDb)
-				yield* connect
-				assert.strictEqual(yield* pickedSites(testDb), 0)
-			}).pipe(
-				Effect.provide(
-					makeLayer(testDb, mockGoogle({ accountSubs: ["google-user-1", "google-user-2"] })),
-				),
-			)
-		})
-
-		it.effect("keeps the picked properties when the same account reconnects", () => {
-			const testDb = createTestDb(trackedDbs)
-			return Effect.gen(function* () {
-				yield* connectAndPick(testDb)
-				yield* connect
-				assert.strictEqual(yield* pickedSites(testDb), 1)
-			}).pipe(Effect.provide(makeLayer(testDb, mockGoogle())))
-		})
-
-		it.effect("clears the old grant's import error and backoff when the same account reconnects", () => {
-			const testDb = createTestDb(trackedDbs)
-			return Effect.gen(function* () {
-				yield* connectAndPick(testDb)
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`UPDATE search_console_sites
+		it.effect("drops the picked properties when a different Google account connects", () =>
+			Effect.gen(function* () {
+				{
+					const testDb = freshDb()
+					yield* Effect.gen(function* () {
+						yield* connectAndPick(testDb)
+						yield* connect
+						assert.strictEqual(yield* pickedSites(testDb), 0)
+					}).pipe(
+						Effect.provide(
+							makeLayer(
+								testDb,
+								mockGoogle({ accountSubs: ["google-user-1", "google-user-2"] }),
+							),
+						),
+					)
+				}
+				{
+					// keeps the picked properties when the same account reconnects
+					const testDb = freshDb()
+					yield* Effect.gen(function* () {
+						yield* connectAndPick(testDb)
+						yield* connect
+						assert.strictEqual(yield* pickedSites(testDb), 1)
+					}).pipe(Effect.provide(makeLayer(testDb, mockGoogle())))
+				}
+				{
+					// clears the old grant's import error and backoff when the same account reconnects
+					const testDb = freshDb()
+					yield* Effect.gen(function* () {
+						yield* connectAndPick(testDb)
+						yield* Effect.promise(() =>
+							executeSql(
+								testDb,
+								`UPDATE search_console_sites
 						 SET last_error = 'Google connection is no longer authorized; reconnect required',
 						     next_attempt_at = now() + interval '1 hour', consecutive_failures = 3
 						 WHERE id = 'scs_1'`,
-					),
-				)
-				yield* connect
-				const row = yield* Effect.promise(() =>
-					queryFirstRow<{ error: string | null; next: string | null; failures: number }>(
-						testDb,
-						`SELECT last_error AS error, next_attempt_at::text AS next, consecutive_failures AS failures
+							),
+						)
+						yield* connect
+						const row = yield* Effect.promise(() =>
+							queryFirstRow<{ error: string | null; next: string | null; failures: number }>(
+								testDb,
+								`SELECT last_error AS error, next_attempt_at::text AS next, consecutive_failures AS failures
 						 FROM search_console_sites WHERE id = 'scs_1'`,
-					),
-				)
-				assert.deepStrictEqual(row, { error: null, next: null, failures: 0 })
-			}).pipe(Effect.provide(makeLayer(testDb, mockGoogle())))
-		})
+							),
+						)
+						assert.deepStrictEqual(row, { error: null, next: null, failures: 0 })
+					}).pipe(Effect.provide(makeLayer(testDb, mockGoogle())))
+				}
+			}),
+		)
 	})
 
 	it.effect("refuses a grant where the user unticked Search Console", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const error = yield* connect.pipe(Effect.flip)
 			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsValidationError")
@@ -296,7 +302,7 @@ describe("GoogleOAuthService", () => {
 	})
 
 	it.effect("refreshes an expired access token before calling Google", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const google = mockGoogle()
 		return Effect.gen(function* () {
 			yield* connect
@@ -309,7 +315,7 @@ describe("GoogleOAuthService", () => {
 	})
 
 	it.effect("refreshes once and retries when Google rejects a token", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const google = mockGoogle({ rejectedTokens: ["g-access"] })
 		return Effect.gen(function* () {
 			yield* connect
@@ -319,7 +325,7 @@ describe("GoogleOAuthService", () => {
 	})
 
 	it.effect("marks the connection revoked when the refresh answers invalid_grant", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			yield* connect
 			yield* TestClock.adjust("2 hours")
@@ -331,7 +337,7 @@ describe("GoogleOAuthService", () => {
 	})
 
 	it.effect("revokes the refresh token at Google and drops the connection on disconnect", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const google = mockGoogle()
 		return Effect.gen(function* () {
 			yield* connect

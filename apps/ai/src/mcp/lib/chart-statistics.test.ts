@@ -40,25 +40,26 @@ describe("computeBreakdownStats", () => {
 	})
 })
 
-describe("computeFlags", () => {
-	it("flags SINGLE_SERIES_DOMINATES when one series is >99% of total", () => {
+it("computeFlags", () => {
+	{
+		// flags SINGLE_SERIES_DOMINATES when one series is >99% of total
 		const flags = computeFlags(
 			computeTimeseriesStats([
 				point("b1", { dominant: 1000, other: 1 }),
 				point("b2", { dominant: 1000, other: 1 }),
 			]),
 		)
-		expect(flags).toContain("SINGLE_SERIES_DOMINATES")
-	})
-
-	it("flags UNIT_MISMATCH when display unit conflicts with metric class", () => {
+		expect.soft(flags).toContain("SINGLE_SERIES_DOMINATES")
+	}
+	{
+		// flags UNIT_MISMATCH when display unit conflicts with metric class
 		const flags = computeFlags(computeTimeseriesStats([point("b1", { s: 5 }), point("b2", { s: 6 })]), {
 			metric: "count",
 			displayUnit: "ms",
 		})
-		expect(flags).toContain("UNIT_MISMATCH")
-		expect(verdictFromFlags(flags)).toBe("broken")
-	})
+		expect.soft(flags).toContain("UNIT_MISMATCH")
+		expect.soft(verdictFromFlags(flags)).toBe("broken")
+	}
 })
 
 // Maple's two percent tokens are inverted relative to Grafana's, so an agent
@@ -106,11 +107,11 @@ describe("the percent flag and its advice never disagree", () => {
 		{ label: "no unit", stats: seriesPeaking(87.4), ctx: {} },
 	]
 
-	for (const { label, stats, ctx } of contexts) {
-		it(`${label}: flag presence matches advice presence`, () => {
+	it("flag presence matches advice presence", () => {
+		for (const { label, stats, ctx } of contexts) {
 			const flagged = computeFlags(stats, ctx).includes("PERCENT_SCALE_MISMATCH")
 			const advised = percentScaleAdvice(stats, ctx) !== null
-			expect(flagged).toBe(advised)
-		})
-	}
+			expect.soft(flagged, `${label}: flag presence matches advice presence`).toBe(advised)
+		}
+	})
 })

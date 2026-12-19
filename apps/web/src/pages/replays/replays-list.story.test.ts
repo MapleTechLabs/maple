@@ -48,36 +48,36 @@ const navigated = (s: Story.Steps<typeof ReplaysListPageNoDeps>): string => {
 	return typeof args === "object" && args !== null && "url" in args ? String(args.url) : ""
 }
 
-describe("replays list reads", () => {
-	it("the resolved window asks for the first page and the facets under the search", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered({ groupId: "org_acme_1" })
-					assert.deepInclude(argsOf(s, "list"), { orgId: "org_parity", window: LIST_WINDOW })
-					assert.deepStrictEqual(argsOf(s, "list")?.["search"], { groupId: "org_acme_1" })
-					assert.deepStrictEqual(argsOf(s, "facets")?.["search"], { groupId: "org_acme_1" })
-					s.loaded("list", [page(["a"])])
-				}),
-			),
-		).resolves.toBeUndefined())
+it("replays list reads", async () => {
+	// the resolved window asks for the first page and the facets under the search
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered({ groupId: "org_acme_1" })
+				assert.deepInclude(argsOf(s, "list"), { orgId: "org_parity", window: LIST_WINDOW })
+				assert.deepStrictEqual(argsOf(s, "list")?.["search"], { groupId: "org_acme_1" })
+				assert.deepStrictEqual(argsOf(s, "facets")?.["search"], { groupId: "org_acme_1" })
+				s.loaded("list", [page(["a"])])
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a failed next page waits for Load more; the sentinel does not ask again", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered({})
-					s.loaded("list", [page(["a"], "cursor-1")])
-					s.send(Msg.ReachedListEnd())
-					s.loadMoreFailed("list", FIXTURE_FAILURE)
-					s.send(Msg.ReachedListEnd())
-					assert.deepStrictEqual(s.loadingMore, [])
-					s.send(Msg.ClickedLoadMore())
-					assert.deepStrictEqual(s.loadingMore, ["list"])
-					s.loadedMore("list", page(["b"]))
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a failed next page waits for Load more; the sentinel does not ask again
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered({})
+				s.loaded("list", [page(["a"], "cursor-1")])
+				s.send(Msg.ReachedListEnd())
+				s.loadMoreFailed("list", FIXTURE_FAILURE)
+				s.send(Msg.ReachedListEnd())
+				assert.deepStrictEqual(s.loadingMore, [])
+				s.send(Msg.ClickedLoadMore())
+				assert.deepStrictEqual(s.loadingMore, ["list"])
+				s.loadedMore("list", page(["b"]))
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("replays list navigation", () => {

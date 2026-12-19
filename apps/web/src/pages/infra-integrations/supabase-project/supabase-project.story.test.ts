@@ -5,7 +5,7 @@ import { chartBucketSeconds } from "@maple/views/charts/infra-metric-series"
 import { MountLinkedZoom } from "@maple/views/kit/charts/LinkedCursor"
 
 import { Number as Num, Array as Arr, Effect, Option, type Scope } from "effect"
-import { assert, describe, expect, it } from "vitest"
+import { assert, expect, it } from "vitest"
 
 import { project, row, status } from "../supabase-list/fixture-data"
 import { insights, NOW, REF, SERIES, TOP_PATHS, traffic } from "./fixture-data"
@@ -67,44 +67,44 @@ const quietScene = (logsEnabled: boolean) =>
 		return s
 	})
 
-describe("supabase project", () => {
-	it("asks for the status and advisors at entry, the windowed reads once the window resolves", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* Story.make(SupabaseProjectPageNoDeps, props)
-					assert.deepStrictEqual(argsOf(s, "status"), { orgId: "org_acme" })
-					assert.deepStrictEqual(argsOf(s, "insights"), { orgId: "org_acme", projectRef: REF })
-					assert.isUndefined(argsOf(s, "timeseries"))
-					s.loaded("window", windowed)
-					const ranged = { orgId: "org_acme", ...WINDOW, projectRef: REF }
-					const bucketSeconds = Num.ReducerMax.combine(
-						60,
-						chartBucketSeconds(WINDOW.startTime, WINDOW.endTime),
-					)
-					const bucketed = { ...ranged, bucketSeconds }
-					assert.deepStrictEqual(argsOf(s, "projects"), { orgId: "org_acme", ...WINDOW })
-					assert.deepStrictEqual(argsOf(s, "timeseries"), bucketed)
-					assert.deepStrictEqual(argsOf(s, "traffic"), bucketed)
-					assert.deepStrictEqual(argsOf(s, "callers"), bucketed)
-					assert.deepStrictEqual(argsOf(s, "topPaths"), ranged)
-					assert.deepStrictEqual(argsOf(s, "issues"), ranged)
-					Arr.forEach(READS, (name) => s.keepPending(name))
-				}),
-			),
-		).resolves.toBeUndefined())
+it("supabase project", async () => {
+	// asks for the status and advisors at entry, the windowed reads once the window resolves
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(SupabaseProjectPageNoDeps, props)
+				assert.deepStrictEqual(argsOf(s, "status"), { orgId: "org_acme" })
+				assert.deepStrictEqual(argsOf(s, "insights"), { orgId: "org_acme", projectRef: REF })
+				assert.isUndefined(argsOf(s, "timeseries"))
+				s.loaded("window", windowed)
+				const ranged = { orgId: "org_acme", ...WINDOW, projectRef: REF }
+				const bucketSeconds = Num.ReducerMax.combine(
+					60,
+					chartBucketSeconds(WINDOW.startTime, WINDOW.endTime),
+				)
+				const bucketed = { ...ranged, bucketSeconds }
+				assert.deepStrictEqual(argsOf(s, "projects"), { orgId: "org_acme", ...WINDOW })
+				assert.deepStrictEqual(argsOf(s, "timeseries"), bucketed)
+				assert.deepStrictEqual(argsOf(s, "traffic"), bucketed)
+				assert.deepStrictEqual(argsOf(s, "callers"), bucketed)
+				assert.deepStrictEqual(argsOf(s, "topPaths"), ranged)
+				assert.deepStrictEqual(argsOf(s, "issues"), ranged)
+				Arr.forEach(READS, (name) => s.keepPending(name))
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("opens the busiest paths under the bars", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* quietScene(true)
-					s.loaded("traffic", traffic(6_400))
-					s.click(HtmlLocator.role("button", { name: "Top paths →" }))
-					s.loaded("topPaths", TOP_PATHS)
-					s.expect(Locator.text("/rest/v1/orders")).toHaveCount(1)
-					s.expect(HtmlLocator.role("button", { name: "Hide top paths" })).toHaveCount(1)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// opens the busiest paths under the bars
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* quietScene(true)
+				s.loaded("traffic", traffic(6_400))
+				s.click(HtmlLocator.role("button", { name: "Top paths →" }))
+				s.loaded("topPaths", TOP_PATHS)
+				s.expect(Locator.text("/rest/v1/orders")).toHaveCount(1)
+				s.expect(HtmlLocator.role("button", { name: "Hide top paths" })).toHaveCount(1)
+			}),
+		),
+	).resolves.toBeUndefined()
 })

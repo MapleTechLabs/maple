@@ -41,17 +41,15 @@ describe("durableWrite parent handling", () => {
 			await Effect.runPromise(durableWrite(join(parent, "maple-store-version.json"), "{}\n"))
 			expect(modeOf(parent)).toBe(0o755)
 		})
-	})
 
-	it("still creates a missing parent as private 0700", async () => {
+		// still creates a missing parent as private 0700
 		await withRoot(async (root) => {
 			const parent = join(root, "created", "nested")
 			await Effect.runPromise(durableWrite(join(parent, "state.json"), "{}\n"))
 			expect(modeOf(parent)).toBe(0o700)
 		})
-	})
 
-	it("ensurePrivateDirectory keeps hardening explicit Maple-owned roots", async () => {
+		// ensurePrivateDirectory keeps hardening explicit Maple-owned roots
 		await withRoot(async (root) => {
 			const owned = join(root, "backups")
 			mkdirSync(owned, { mode: 0o755 })
@@ -71,9 +69,8 @@ describe("durableWrite parent handling", () => {
 			await Effect.runPromise(ensurePrivateDirectory(foreign, chmodDenied))
 			expect(modeOf(foreign)).toBe(0o700)
 		})
-	})
 
-	it("ensurePrivateDirectory fails when chmod is denied on a group/other accessible directory", async () => {
+		// ensurePrivateDirectory fails when chmod is denied on a group/other accessible directory
 		await withRoot(async (root) => {
 			const foreign = join(root, "backups")
 			mkdirSync(foreign)
@@ -82,9 +79,8 @@ describe("durableWrite parent handling", () => {
 				/group\/other/,
 			)
 		})
-	})
 
-	it("ensurePrivateDirectory still fails when the denied directory is not writable", async () => {
+		// ensurePrivateDirectory still fails when the denied directory is not writable
 		await withRoot(async (root) => {
 			const readOnly = join(root, "backups")
 			mkdirSync(readOnly, { mode: 0o500 })
@@ -95,26 +91,24 @@ describe("durableWrite parent handling", () => {
 	})
 })
 
-describe("synchronous durable helpers", () => {
-	it("durableWriteFileSync creates a private file and truncates on rewrite", async () => {
-		await withRoot(async (root) => {
-			const path = join(root, "maple-store-open")
-			durableWriteFileSync(path, "12345\n")
-			expect(readFileSync(path, "utf8")).toBe("12345\n")
-			expect(modeOf(path)).toBe(0o600)
-			durableWriteFileSync(path, "7\n")
-			expect(readFileSync(path, "utf8")).toBe("7\n")
-		})
+it("synchronous durable helpers", async () => {
+	// durableWriteFileSync creates a private file and truncates on rewrite
+	await withRoot(async (root) => {
+		const path = join(root, "maple-store-open")
+		durableWriteFileSync(path, "12345\n")
+		expect(readFileSync(path, "utf8")).toBe("12345\n")
+		expect(modeOf(path)).toBe(0o600)
+		durableWriteFileSync(path, "7\n")
+		expect(readFileSync(path, "utf8")).toBe("7\n")
 	})
 
-	it("durableRenameSync moves a file and reports failures as DurableFileError", async () => {
-		await withRoot(async (root) => {
-			const from = join(root, "a")
-			writeFileSync(from, "x")
-			durableRenameSync(from, join(root, "b"))
-			expect(existsSync(from)).toBe(false)
-			expect(readFileSync(join(root, "b"), "utf8")).toBe("x")
-			expect(() => durableRenameSync(join(root, "missing"), join(root, "c"))).toThrow(DurableFileError)
-		})
+	// durableRenameSync moves a file and reports failures as DurableFileError
+	await withRoot(async (root) => {
+		const from = join(root, "a")
+		writeFileSync(from, "x")
+		durableRenameSync(from, join(root, "b"))
+		expect(existsSync(from)).toBe(false)
+		expect(readFileSync(join(root, "b"), "utf8")).toBe("x")
+		expect(() => durableRenameSync(join(root, "missing"), join(root, "c"))).toThrow(DurableFileError)
 	})
 })

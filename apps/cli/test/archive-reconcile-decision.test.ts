@@ -116,80 +116,81 @@ const valid = (snapshot: ReconciliationSnapshot): ReconciliationInspection => ({
 })
 const failClosed = (reason: string): ReconciliationInspection => ({ kind: "FailClosed", reason })
 
-describe("decideReconciliation — null and fail-closed inputs", () => {
-	it("returns NoOp for null (no active operation)", () => {
-		strictEqual(decideReconciliation(null).kind, "NoOp")
-	})
-	it("returns FailClosed for a FailClosed inspection (validation failure enters the same function)", () => {
-		const d = decideReconciliation(failClosed("unsafe state: debris"))
-		strictEqual(d.kind, "FailClosed")
-		if (d.kind === "FailClosed") strictEqual(d.reason, "unsafe state: debris")
-	})
+it("decideReconciliation — null and fail-closed inputs", () => {
+	// returns NoOp for null (no active operation)
+	strictEqual(decideReconciliation(null).kind, "NoOp")
+
+	// returns FailClosed for a FailClosed inspection (validation failure enters the same function)
+	const d = decideReconciliation(failClosed("unsafe state: debris"))
+	strictEqual(d.kind, "FailClosed")
+	if (d.kind === "FailClosed") strictEqual(d.reason, "unsafe state: debris")
 })
 
-describe("decideReconciliation — CREATE transition table", () => {
-	it("phase >= complete → CreateVerifyComplete (verify-only, no repair)", () => {
+it("decideReconciliation — CREATE transition table", () => {
+	{
+		// phase >= complete → CreateVerifyComplete (verify-only, no repair)
 		const intent = createIntent("complete")
 		const d = decideReconciliation(
 			valid(createSnapshot(intent, { promoted: true, manifestAtFinal: true })),
 		)
 		strictEqual(d.kind, "CreateVerifyComplete")
-	})
-
-	it("phase = scratch-removed (< complete) → CreateFinishPublication (NOT verify-only)", () => {
+	}
+	{
+		// phase = scratch-removed (< complete) → CreateFinishPublication (NOT verify-only)
 		const intent = createIntent("scratch-removed")
 		// scratch-removed is BEFORE complete in PHASE_ORDER, so it is repair not verify-only.
 		const d = decideReconciliation(
 			valid(createSnapshot(intent, { promoted: true, manifestAtFinal: true })),
 		)
 		strictEqual(d.kind, "CreateFinishPublication")
-	})
-
-	it("!promoted → CreateAbortPrepublication (repair: quarantine + abort)", () => {
+	}
+	{
+		// !promoted → CreateAbortPrepublication (repair: quarantine + abort)
 		const intent = createIntent("intent")
 		const d = decideReconciliation(
 			valid(createSnapshot(intent, { promoted: false, buildingPresent: true })),
 		)
 		strictEqual(d.kind, "CreateAbortPrepublication")
 		if (d.kind === "CreateAbortPrepublication") strictEqual(d.buildingPresent, true)
-	})
-
-	it("!promoted with no building → CreateAbortPrepublication (buildingPresent=false)", () => {
+	}
+	{
+		// !promoted with no building → CreateAbortPrepublication (buildingPresent=false)
 		const intent = createIntent("restored")
 		const d = decideReconciliation(
 			valid(createSnapshot(intent, { promoted: false, buildingPresent: false })),
 		)
 		strictEqual(d.kind, "CreateAbortPrepublication")
 		if (d.kind === "CreateAbortPrepublication") strictEqual(d.buildingPresent, false)
-	})
-
-	it("promoted (post-promotion) → CreateFinishPublication (repair: unconditional select + rebuild)", () => {
+	}
+	{
+		// promoted (post-promotion) → CreateFinishPublication (repair: unconditional select + rebuild)
 		const intent = createIntent("promoted")
 		const d = decideReconciliation(
 			valid(createSnapshot(intent, { promoted: true, manifestAtFinal: true })),
 		)
 		strictEqual(d.kind, "CreateFinishPublication")
-	})
-
-	it("promoted at pointer-complete → CreateFinishPublication (repair, NOT verify-only)", () => {
+	}
+	{
+		// promoted at pointer-complete → CreateFinishPublication (repair, NOT verify-only)
 		const intent = createIntent("pointer-complete")
 		const d = decideReconciliation(
 			valid(createSnapshot(intent, { promoted: true, manifestAtFinal: true })),
 		)
 		strictEqual(d.kind, "CreateFinishPublication")
-	})
-
-	it("promoted at catalog-complete → CreateFinishPublication (repair, NOT verify-only)", () => {
+	}
+	{
+		// promoted at catalog-complete → CreateFinishPublication (repair, NOT verify-only)
 		const intent = createIntent("catalog-complete")
 		const d = decideReconciliation(
 			valid(createSnapshot(intent, { promoted: true, manifestAtFinal: true })),
 		)
 		strictEqual(d.kind, "CreateFinishPublication")
-	})
+	}
 })
 
-describe("decideReconciliation — CREATE impossible-topology FailClosed gates", () => {
-	it("building && final both present → FailClosed", () => {
+it("decideReconciliation — CREATE impossible-topology FailClosed gates", () => {
+	{
+		// building && final both present → FailClosed
 		const intent = createIntent("intent")
 		const d = decideReconciliation(
 			valid(
@@ -202,56 +203,57 @@ describe("decideReconciliation — CREATE impossible-topology FailClosed gates",
 			),
 		)
 		strictEqual(d.kind, "FailClosed")
-	})
-
-	it("promoted && !manifestAtFinal → FailClosed", () => {
+	}
+	{
+		// promoted && !manifestAtFinal → FailClosed
 		const intent = createIntent("promoted")
 		const d = decideReconciliation(
 			valid(createSnapshot(intent, { promoted: true, manifestAtFinal: false })),
 		)
 		strictEqual(d.kind, "FailClosed")
-	})
-
-	it("promoted && phase < manifest-written → FailClosed", () => {
+	}
+	{
+		// promoted && phase < manifest-written → FailClosed
 		const intent = createIntent("shards-written")
 		const d = decideReconciliation(
 			valid(createSnapshot(intent, { promoted: true, manifestAtFinal: true })),
 		)
 		strictEqual(d.kind, "FailClosed")
-	})
-
-	it("phase >= promoted && !promoted → FailClosed (phase ahead of reality)", () => {
+	}
+	{
+		// phase >= promoted && !promoted → FailClosed (phase ahead of reality)
 		const intent = createIntent("promoted")
 		const d = decideReconciliation(valid(createSnapshot(intent, { promoted: false })))
 		strictEqual(d.kind, "FailClosed")
-	})
-
-	it("aborted in active/ (not promoted) → resume the idempotent abort finish", () => {
+	}
+	{
+		// aborted in active/ (not promoted) → resume the idempotent abort finish
 		// A durably aborted journal in active/ is the LEGITIMATE crash state
 		// between the abort path's phase write and its archival — it must resume,
 		// not strand every later archive operation behind FailClosed.
 		const intent = createIntent("aborted")
 		const d = decideReconciliation(valid(createSnapshot(intent, { promoted: false })))
 		strictEqual(d.kind, "CreateAbortPrepublication")
-	})
-
-	it("aborted in active/ with a published generation → FailClosed", () => {
+	}
+	{
+		// aborted in active/ with a published generation → FailClosed
 		const intent = createIntent("aborted")
 		const d = decideReconciliation(
 			valid(createSnapshot(intent, { promoted: true, manifestAtFinal: true })),
 		)
 		strictEqual(d.kind, "FailClosed")
-	})
+	}
 })
 
-describe("decideReconciliation — GC transition table", () => {
-	it("phase = complete → GcVerifyComplete (verify-only, no repair)", () => {
+it("decideReconciliation — GC transition table", () => {
+	{
+		// phase = complete → GcVerifyComplete (verify-only, no repair)
 		const intent = gcIntent("complete", 2, 2)
 		const d = decideReconciliation(valid(gcSnapshot(intent)))
 		strictEqual(d.kind, "GcVerifyComplete")
-	})
-
-	it("phase = gc-collecting → GcResume (repair)", () => {
+	}
+	{
+		// phase = gc-collecting → GcResume (repair)
 		const intent = gcIntent("gc-collecting", 1, 2)
 		const d = decideReconciliation(valid(gcSnapshot(intent)))
 		strictEqual(d.kind, "GcResume")
@@ -259,34 +261,35 @@ describe("decideReconciliation — GC transition table", () => {
 			strictEqual(d.remainingTargets, 1)
 			strictEqual(d.affectedSignals.length, 1)
 		}
-	})
-
-	it("phase = intent (cursor 0) → GcResume", () => {
+	}
+	{
+		// phase = intent (cursor 0) → GcResume
 		const intent = gcIntent("intent", 0, 3)
 		const d = decideReconciliation(valid(gcSnapshot(intent)))
 		strictEqual(d.kind, "GcResume")
 		if (d.kind === "GcResume") strictEqual(d.remainingTargets, 3)
-	})
-
-	it("multi-signal GC carries all affected signals", () => {
+	}
+	{
+		// multi-signal GC carries all affected signals
 		const intent = gcIntent("gc-collecting", 0, 2)
 		const d = decideReconciliation(valid(gcSnapshot(intent, ["traces", "logs"])))
 		strictEqual(d.kind, "GcResume")
 		if (d.kind === "GcResume") strictEqual(d.affectedSignals.length, 2)
-	})
+	}
 })
 
-describe("decideReconciliation — V2 migration flag preserved", () => {
-	it("a v2 snapshot (migrationRequired=true) preserves the flag in the decision", () => {
+it("decideReconciliation — V2 migration flag preserved", () => {
+	{
+		// a v2 snapshot (migrationRequired=true) preserves the flag in the decision
 		const intent = createIntent("intent")
 		const d = decideReconciliation(
 			valid(createSnapshot(intent, { promoted: false, migrationRequired: true })),
 		)
 		strictEqual(d.kind, "CreateAbortPrepublication")
 		if (d.kind === "CreateAbortPrepublication") strictEqual(d.migrationRequired, true)
-	})
-
-	it("a v2 snapshot at a non-intent phase preserves the phase exactly", () => {
+	}
+	{
+		// a v2 snapshot at a non-intent phase preserves the phase exactly
 		// A v2 record can hold any create-eligible phase; the lifted record's phase
 		// selects the branch, not a hardcoded "intent".
 		const intent = createIntent("promoted")
@@ -295,7 +298,7 @@ describe("decideReconciliation — V2 migration flag preserved", () => {
 		)
 		strictEqual(d.kind, "CreateFinishPublication")
 		if (d.kind === "CreateFinishPublication") strictEqual(d.migrationRequired, true)
-	})
+	}
 })
 
 describe("decideReconciliation — decision identities", () => {

@@ -51,8 +51,9 @@ const recording = (answer: Effect.Effect<ExecutorRunExited, AuditExecutionError>
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(Effect.result(effect))
 
-describe("run_in_sandbox", () => {
-	it("runs as the calling agent with defaults, and renders output and promoted evidence", async () => {
+it("run_in_sandbox", async () => {
+	{
+		// runs as the calling agent with defaults, and renders output and promoted evidence
 		const { execution, asked } = recording(
 			Effect.succeed(
 				exited({
@@ -110,9 +111,9 @@ describe("run_in_sandbox", () => {
 		expect(text).toContain(
 			`poc/out.txt: 13 bytes, sha256 ${Str.repeat(32)("ab")}; cite it in a local check as agents/hunter-2/artifacts/poc/out.txt`,
 		)
-	})
-
-	it("says a stream was cut when the sandbox cut it, whatever its text re-encodes to", async () => {
+	}
+	{
+		// says a stream was cut when the sandbox cut it, whatever its text re-encodes to
 		// Binary output decodes to U+FFFD, which re-encodes larger than the bytes it replaced.
 		const shown = EXECUTOR_LIMITS.outputBytes
 		const { execution } = recording(
@@ -131,9 +132,9 @@ describe("run_in_sandbox", () => {
 		const text = result._tag === "Success" ? result.success : ""
 		expect(text).toContain(`--- stdout (${shown * 2} bytes, first 32 KiB shown) ---`)
 		expect(text).toContain("--- stderr ---")
-	})
-
-	it("clamps the wall clock and promotion limits to the sandbox's own", async () => {
+	}
+	{
+		// clamps the wall clock and promotion limits to the sandbox's own
 		const { execution, asked } = recording(Effect.succeed(exited()))
 		const { handlers } = executionToolHandlers(source, execution, "verifier-1", "record")
 		await run(
@@ -147,9 +148,9 @@ describe("run_in_sandbox", () => {
 		expect(asked[0]?.command.timeoutMs).toBe(EXECUTOR_LIMITS.maxTimeoutMs)
 		expect(asked[0]?.command.cwd).toBe("scratch")
 		expect(asked[0]?.command.promote[0]?.maxBytes).toBe(EXECUTOR_LIMITS.promotedFileBytes)
-	})
-
-	it("refuses promote paths outside scratch before anything runs", async () => {
+	}
+	{
+		// refuses promote paths outside scratch before anything runs
 		const { execution, asked } = recording(Effect.succeed(exited()))
 		const { handlers } = executionToolHandlers(source, execution, "hunter-1", "record")
 		for (const path of ["../../etc/passwd", "/etc/passwd", "a//b", "./x"]) {
@@ -157,9 +158,9 @@ describe("run_in_sandbox", () => {
 			expect(result._tag === "Failure" ? result.failure.message : "ran").toContain("scratch-relative")
 		}
 		expect(asked).toEqual([])
-	})
-
-	it("answers the sandbox's failure as the tool's, so the model can act on it", async () => {
+	}
+	{
+		// answers the sandbox's failure as the tool's, so the model can act on it
 		const { execution } = recording(
 			Effect.fail(new AuditExecutionError({ message: "the execution sandbox did not answer in time" })),
 		)
@@ -168,9 +169,9 @@ describe("run_in_sandbox", () => {
 		expect(result._tag === "Failure" ? result.failure.message : "").toBe(
 			"the execution sandbox did not answer in time",
 		)
-	})
-
-	it("refuses identical repeated run_in_sandbox calls after the doom-loop limit", async () => {
+	}
+	{
+		// refuses identical repeated run_in_sandbox calls after the doom-loop limit
 		const { execution, asked } = recording(Effect.succeed(exited({ stdout: "ok" })))
 		const { handlers } = executionToolHandlers(source, execution, "hunter-1", "record")
 		const first = await run(handlers.run_in_sandbox({ command: "echo hi" }))
@@ -186,7 +187,7 @@ describe("run_in_sandbox", () => {
 		)
 		expect(different._tag).toBe("Success")
 		expect(asked).toHaveLength(4)
-	})
+	}
 })
 
 describe("invocationExecution", () => {
@@ -197,40 +198,48 @@ describe("invocationExecution", () => {
 		promote: [],
 	}
 
-	it("runs every command under the invocation's own id, and releases that id once it ends", async () => {
-		const { execution, asked, released } = recording(Effect.succeed(exited()))
-		const scoped = await Effect.runPromise(invocationExecution(execution, "hunter-2-ab12cd34"))
-		await Effect.runPromise(
-			scoped.releasingAfter(
-				Effect.andThen(scoped.run("hunter-2", command), scoped.run("hunter-2", command)),
-			),
-		)
-		expect(Arr.map(asked, ({ agentId }) => agentId)).toEqual(["hunter-2-ab12cd34", "hunter-2-ab12cd34"])
-		expect(released).toEqual(["hunter-2-ab12cd34"])
-	})
-
-	it("releases nothing for an invocation that ran no command", async () => {
-		const { execution, released } = recording(Effect.succeed(exited()))
-		const scoped = await Effect.runPromise(invocationExecution(execution, "hunter-2-ab12cd34"))
-		await Effect.runPromise(scoped.releasingAfter(Effect.void))
-		expect(released).toEqual([])
-	})
-
-	it("releases when the invocation fails after a command, even one that failed itself", async () => {
-		const { execution, released } = recording(Effect.fail(new AuditExecutionError({ message: "lost" })))
-		const scoped = await Effect.runPromise(invocationExecution(execution, "verifier-1-0f0f0f0f"))
-		const result = await run(scoped.releasingAfter(scoped.run("verifier-1", command)))
-		expect(result._tag).toBe("Failure")
-		expect(released).toEqual(["verifier-1-0f0f0f0f"])
-	})
-
-	it("releases when the invocation is interrupted mid-command", async () => {
-		const { execution, released } = recording(Effect.never)
-		const scoped = await Effect.runPromise(invocationExecution(execution, "hunter-4-12345678"))
-		const outcome = await Effect.runPromiseExit(
-			Effect.timeout(scoped.releasingAfter(scoped.run("hunter-4", command)), "10 millis"),
-		)
-		expect(outcome._tag).toBe("Failure")
-		expect(released).toEqual(["hunter-4-12345678"])
+	it("recording", async () => {
+		{
+			// runs every command under the invocation's own id, and releases that id once it ends
+			const { execution, asked, released } = recording(Effect.succeed(exited()))
+			const scoped = await Effect.runPromise(invocationExecution(execution, "hunter-2-ab12cd34"))
+			await Effect.runPromise(
+				scoped.releasingAfter(
+					Effect.andThen(scoped.run("hunter-2", command), scoped.run("hunter-2", command)),
+				),
+			)
+			expect(Arr.map(asked, ({ agentId }) => agentId)).toEqual([
+				"hunter-2-ab12cd34",
+				"hunter-2-ab12cd34",
+			])
+			expect(released).toEqual(["hunter-2-ab12cd34"])
+		}
+		{
+			// releases nothing for an invocation that ran no command
+			const { execution, released } = recording(Effect.succeed(exited()))
+			const scoped = await Effect.runPromise(invocationExecution(execution, "hunter-2-ab12cd34"))
+			await Effect.runPromise(scoped.releasingAfter(Effect.void))
+			expect(released).toEqual([])
+		}
+		{
+			// releases when the invocation fails after a command, even one that failed itself
+			const { execution, released } = recording(
+				Effect.fail(new AuditExecutionError({ message: "lost" })),
+			)
+			const scoped = await Effect.runPromise(invocationExecution(execution, "verifier-1-0f0f0f0f"))
+			const result = await run(scoped.releasingAfter(scoped.run("verifier-1", command)))
+			expect(result._tag).toBe("Failure")
+			expect(released).toEqual(["verifier-1-0f0f0f0f"])
+		}
+		{
+			// releases when the invocation is interrupted mid-command
+			const { execution, released } = recording(Effect.never)
+			const scoped = await Effect.runPromise(invocationExecution(execution, "hunter-4-12345678"))
+			const outcome = await Effect.runPromiseExit(
+				Effect.timeout(scoped.releasingAfter(scoped.run("hunter-4", command)), "10 millis"),
+			)
+			expect(outcome._tag).toBe("Failure")
+			expect(released).toEqual(["hunter-4-12345678"])
+		}
 	})
 })

@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { OrgId, UserId, WarehouseQueryError, WarehouseQuotaExceededError } from "@maple/domain/http"
 import { AuthorizationV2, MapleApiV2 } from "@maple/domain/http/v2"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, String as Str } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import {
 	WarehouseQueryService,
 	type WarehouseQueryServiceApi,
@@ -21,8 +21,7 @@ import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer, makeWarehouseServiceStub } from "./v2-test-support"
 import { HttpV2PrometheusLive } from "./prometheus.http"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const BASE = "/v2/metrics/prometheus/api/v1"
 
@@ -144,7 +143,7 @@ const basic = (user: string, password: string) =>
 	`Basic ${Buffer.from(`${user}:${password}`).toString("base64")}`
 
 const makeHarness = (warehouse: WarehouseQueryServiceApi = catalogWarehouse) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const servicesLive = Layer.mergeAll(ApiKeysService.layer, AuthService.layer).pipe(
 		Layer.provideMerge(Layer.mergeAll(envLive, testDb.layer)),

@@ -69,54 +69,59 @@ describe("serviceOverviewQuery exclusions", () => {
 	})
 })
 
-describe("serviceOverviewQuery", () => {
-	it("splices raw and hourly tiers and collapses per-commit rows to one row per service", () => {
+it("serviceOverviewQuery", () => {
+	{
+		// splices raw and hourly tiers and collapses per-commit rows to one row per service
 		const q = serviceOverviewQuery({})
 		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("FROM service_overview_spans")
-		expect(sql).toContain("FROM service_overview_hourly")
+		expect.soft(sql).toContain("FROM service_overview_spans")
+		expect.soft(sql).toContain("FROM service_overview_hourly")
 
 		// Inner level keeps the commit dimension so the breakdown survives...
-		expect(sql).toContain("GROUP BY cServiceName, cServiceNamespace, cEnvironment, cCommitSha")
+		expect.soft(sql).toContain("GROUP BY cServiceName, cServiceNamespace, cEnvironment, cCommitSha")
 		// ...carrying the quantiles as an unfinalized state. A finalized quantile
 		// here could only be averaged by the outer level, which is the bug this
 		// query exists to fix.
-		expect(sql).toContain("quantilesTDigestMergeState(0.5, 0.95, 0.99)(bDurationQuantiles)")
+		expect.soft(sql).toContain("quantilesTDigestMergeState(0.5, 0.95, 0.99)(bDurationQuantiles)")
 
 		// Outer level collapses to the grain the UI renders.
-		expect(sql).toContain("GROUP BY serviceName, environment")
-		expect(sql).toContain("quantilesTDigestMerge(0.5, 0.95, 0.99)(cDurationQuantiles)")
-		expect(sql).toContain("argMax(cServiceNamespace, cEstimatedSpanCount)")
-		expect(sql).toContain("sum(service_commit_rows.cSpanCount) AS throughput")
-		expect(sql).toContain("sum(service_commit_rows.cErrorCount) AS errorCount")
-		expect(sql).toContain("sum(service_commit_rows.cEstimatedErrorCount) AS estimatedErrorCount")
-		expect(sql).toContain("min(service_commit_rows.cFirstSeen) AS firstSeen")
+		expect.soft(sql).toContain("GROUP BY serviceName, environment")
+		expect.soft(sql).toContain("quantilesTDigestMerge(0.5, 0.95, 0.99)(cDurationQuantiles)")
+		expect.soft(sql).toContain("argMax(cServiceNamespace, cEstimatedSpanCount)")
+		expect.soft(sql).toContain("sum(service_commit_rows.cSpanCount) AS throughput")
+		expect.soft(sql).toContain("sum(service_commit_rows.cErrorCount) AS errorCount")
+		expect.soft(sql).toContain("sum(service_commit_rows.cEstimatedErrorCount) AS estimatedErrorCount")
+		expect.soft(sql).toContain("min(service_commit_rows.cFirstSeen) AS firstSeen")
 
 		// Commits ride along as a capped, count-descending tuple array rather than
 		// one row per commit. `arrayReverseSort`, not `arraySort(x -> -x.2)`: the
 		// counts are UInt64 and negating an unsigned integer wraps.
-		expect(sql).toMatch(/arrayReverseSort\(x -> x\.2, groupArray\(tuple\([\s\S]*\), 1, 20\) AS commits/)
-		expect(sql).not.toContain("AS commitSha")
+		expect
+			.soft(sql)
+			.toMatch(/arrayReverseSort\(x -> x\.2, groupArray\(tuple\([\s\S]*\), 1, 20\) AS commits/)
+		expect.soft(sql).not.toContain("AS commitSha")
 
-		expect(sql).toContain("ORDER BY throughput DESC")
+		expect.soft(sql).toContain("ORDER BY throughput DESC")
 		// On the collapsed grain, so a few frequently-deployed services can no
 		// longer consume the budget and silently drop other services off the list.
-		expect(sql).toContain("LIMIT 500")
-	})
-
-	it("merges sampling-corrected counts from raw edges and hourly interiors", () => {
+		expect.soft(sql).toContain("LIMIT 500")
+	}
+	{
+		// merges sampling-corrected counts from raw edges and hourly interiors
 		const q = serviceOverviewQuery({})
 		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("sum(service_overview_spans.SampleRate)")
-		expect(sql).toContain(
-			"sumIf(service_overview_spans.SampleRate, service_overview_spans.StatusCode = 'Error')",
-		)
-		expect(sql).toContain("sum(service_overview_hourly.EstimatedSpanCount)")
-		expect(sql).toContain("sum(service_windows.bEstimatedSpanCount)")
+		expect.soft(sql).toContain("sum(service_overview_spans.SampleRate)")
+		expect
+			.soft(sql)
+			.toContain(
+				"sumIf(service_overview_spans.SampleRate, service_overview_spans.StatusCode = 'Error')",
+			)
+		expect.soft(sql).toContain("sum(service_overview_hourly.EstimatedSpanCount)")
+		expect.soft(sql).toContain("sum(service_windows.bEstimatedSpanCount)")
 		// The old `anyIf(threshold)` approach must be gone — it was the bug.
-		expect(sql).not.toContain("dominantThreshold")
-		expect(sql).not.toContain("anyIf")
-	})
+		expect.soft(sql).not.toContain("dominantThreshold")
+		expect.soft(sql).not.toContain("anyIf")
+	}
 })
 
 describe("serviceHealthBaselineQuery", () => {

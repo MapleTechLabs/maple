@@ -13,26 +13,23 @@ const failureOf = (input: unknown) => {
 	return result._tag === "Failure" ? String(result.cause) : "decoded"
 }
 
-describe("SecurityAuditCreateTargetRequest", () => {
-	it("says what a scope path may contain instead of a bare filter failure", () => {
-		const message = failureOf({ repository: "acme/api", branch: "main", scopePaths: ["../etc"] })
-		expect(message).toContain("Expected a repository-relative path like src/api")
-		expect(message).not.toContain("<filter>")
-	})
+it("SecurityAuditCreateTargetRequest", () => {
+	// says what a scope path may contain instead of a bare filter failure
+	const message = failureOf({ repository: "acme/api", branch: "main", scopePaths: ["../etc"] })
+	expect.soft(message).toContain("Expected a repository-relative path like src/api")
+	expect.soft(message).not.toContain("<filter>")
 
-	it("names the expected shape of a repository and a branch instead of a regex", () => {
-		const repository = failureOf({ repository: "not a repo", branch: "main" })
-		const branch = failureOf({ repository: "acme/api", branch: "--upload-pack=x" })
-		expect(repository).toContain("Expected a GitHub repository as owner/name")
-		expect(branch).toContain("Expected a branch name of letters")
-		expect(Arr.some([repository, branch], (message) => Str.includes("RegExp")(message))).toBe(false)
-	})
+	// names the expected shape of a repository and a branch instead of a regex
+	const repository = failureOf({ repository: "not a repo", branch: "main" })
+	const branch = failureOf({ repository: "acme/api", branch: "--upload-pack=x" })
+	expect.soft(repository).toContain("Expected a GitHub repository as owner/name")
+	expect.soft(branch).toContain("Expected a branch name of letters")
+	expect.soft(Arr.some([repository, branch], (message) => Str.includes("RegExp")(message))).toBe(false)
 
-	it("says why a branch ending in .lock is refused", () => {
-		expect(failureOf({ repository: "acme/api", branch: "main.lock" })).toContain(
-			"Expected a branch name that does not end in '/' or '.lock'",
-		)
-	})
+	// says why a branch ending in .lock is refused
+	expect
+		.soft(failureOf({ repository: "acme/api", branch: "main.lock" }))
+		.toContain("Expected a branch name that does not end in '/' or '.lock'")
 })
 
 describe("security audit credit refusals", () => {

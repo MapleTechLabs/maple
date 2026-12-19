@@ -101,25 +101,22 @@ const evalStub = (rows: ReadonlyArray<Record<string, unknown>>) =>
 			Effect.runSync(compile(baselineWarehouseCapabilities())).decodeRows(rows).pipe(Effect.orDie),
 	}) satisfies Parameters<typeof makeQueryEngineEvaluate>[0]
 
-describe("makeQueryEngineEvaluate (shared alert-lowering core)", () => {
-	it.effect("reduces per-bucket values with sum and sums sample counts", () =>
-		Effect.gen(function* () {
+it.effect("makeQueryEngineEvaluate (shared alert-lowering core)", () =>
+	Effect.gen(function* () {
+		{
+			// reduces per-bucket values with sum and sums sample counts
 			const result = yield* makeQueryEngineEvaluate(evalStub(COUNT_ROWS))(tenant, countRequest("sum"))
 			assert.deepStrictEqual(result, [{ groupKey: "all", value: 10, sampleCount: 10, hasData: true }])
-		}),
-	)
-
-	it.effect("reduces with avg over the populated buckets", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// reduces with avg over the populated buckets
 			const result = yield* makeQueryEngineEvaluate(evalStub(COUNT_ROWS))(tenant, countRequest("avg"))
 			assert.deepStrictEqual(result, [
 				{ groupKey: "all", value: (2 + 3 + 5) / 3, sampleCount: 10, hasData: true },
 			])
-		}),
-	)
-
-	it.effect("keeps groups separate", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// keeps groups separate
 			const rows = [
 				traceRow({ bucket: "2026-01-01 00:00:00", groupName: "a", count: 2 }),
 				traceRow({ bucket: "2026-01-01 00:00:00", groupName: "b", count: 3 }),
@@ -134,20 +131,19 @@ describe("makeQueryEngineEvaluate (shared alert-lowering core)", () => {
 				{ groupKey: "a", value: 6, sampleCount: 6, hasData: true },
 				{ groupKey: "b", value: 3, sampleCount: 3, hasData: true },
 			])
-		}),
-	)
-
-	it.effect("emits a single no-data observation when there are no rows", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// emits a single no-data observation when there are no rows
 			const result = yield* makeQueryEngineEvaluate(evalStub([]))(tenant, countRequest("sum"))
 			assert.deepStrictEqual(result, [{ groupKey: "all", value: null, sampleCount: 0, hasData: false }])
-		}),
-	)
-})
+		}
+	}),
+)
 
-describe("makeQueryEngineEvaluateSeries (per-bucket preview core)", () => {
-	it.effect("returns one observation per bucket that evaluate reduces to the same scalar", () =>
-		Effect.gen(function* () {
+it.effect("makeQueryEngineEvaluateSeries (per-bucket preview core)", () =>
+	Effect.gen(function* () {
+		{
+			// returns one observation per bucket that evaluate reduces to the same scalar
 			const series = yield* makeQueryEngineEvaluateSeries(evalStub(COUNT_ROWS))(
 				tenant,
 				countRequest("sum"),
@@ -162,11 +158,9 @@ describe("makeQueryEngineEvaluateSeries (per-bucket preview core)", () => {
 			const reduced = yield* makeQueryEngineEvaluate(evalStub(COUNT_ROWS))(tenant, countRequest("sum"))
 			const total = Arr.reduce(series, 0, (sum, obs) => sum + (obs.value ?? 0))
 			assert.equal(reduced[0]?.value, total)
-		}),
-	)
-
-	it.effect("keeps groups separate with per-bucket granularity", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// keeps groups separate with per-bucket granularity
 			const rows = [
 				traceRow({ bucket: "2026-01-01 00:00:00", groupName: "a", count: 2 }),
 				traceRow({ bucket: "2026-01-01 00:00:00", groupName: "b", count: 3 }),
@@ -182,16 +176,14 @@ describe("makeQueryEngineEvaluateSeries (per-bucket preview core)", () => {
 				{ bucket: "2026-01-01T00:00:00.000Z", groupKey: "b", value: 3, sampleCount: 3 },
 				{ bucket: "2026-01-01T00:05:00.000Z", groupKey: "a", value: 4, sampleCount: 4 },
 			])
-		}),
-	)
-
-	it.effect("returns an empty series when there are no rows", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// returns an empty series when there are no rows
 			const series = yield* makeQueryEngineEvaluateSeries(evalStub([]))(tenant, countRequest("sum"))
 			assert.deepStrictEqual(series, [])
-		}),
-	)
-})
+		}
+	}),
+)
 
 const rawStub = (rows: ReadonlyArray<Record<string, unknown>>) =>
 	({
@@ -216,9 +208,10 @@ const rawRequest = (reducer: QueryEngineEvaluateRequest["reducer"]): AlertEvalua
 
 // Raw SQL goes through the very same `evaluate` as every spec source — there is
 // no separate entry point to test.
-describe("evaluate with a raw_sql source", () => {
-	it.effect("reduces bucketed rows exactly like the spec sources do", () =>
-		Effect.gen(function* () {
+it.effect("evaluate with a raw_sql source", () =>
+	Effect.gen(function* () {
+		{
+			// reduces bucketed rows exactly like the spec sources do
 			// Same 2/3/5 shape as COUNT_ROWS, so the reduced result must match
 			// the trace built-in's byte for byte.
 			const rows = [
@@ -229,28 +222,24 @@ describe("evaluate with a raw_sql source", () => {
 			const raw = yield* makeQueryEngineEvaluate(rawStub(rows))(tenant, rawRequest("sum"))
 			const spec = yield* makeQueryEngineEvaluate(evalStub(COUNT_ROWS))(tenant, countRequest("sum"))
 			assert.deepStrictEqual(raw, spec)
-		}),
-	)
-
-	it.effect("collapses an unbucketed query into one synthetic bucket", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// collapses an unbucketed query into one synthetic bucket
 			const raw = yield* makeQueryEngineEvaluate(rawStub([{ value: 10, samples: 10 }]))(
 				tenant,
 				rawRequest("sum"),
 			)
 			assert.deepStrictEqual(raw, [{ groupKey: "all", value: 10, sampleCount: 10, hasData: true }])
-		}),
-	)
-
-	it.effect("treats a null value as no data rather than a missing scalar", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// treats a null value as no data rather than a missing scalar
 			// `hasData === sampleCount > 0` must hold for raw rows exactly as it does
 			// for the spec sources.
 			const raw = yield* makeQueryEngineEvaluate(rawStub([{ value: null }]))(tenant, rawRequest("sum"))
 			assert.deepStrictEqual(raw, [{ groupKey: "all", value: null, sampleCount: 0, hasData: false }])
-		}),
-	)
-})
+		}
+	}),
+)
 
 const makeConfig = () =>
 	ConfigProvider.layer(
@@ -381,9 +370,8 @@ describe("traceCacheTtlSeconds", () => {
 	it("caches settled traces (window ended >15min ago) for 600s", () => {
 		assert.strictEqual(traceCacheTtlSeconds("2026-07-17 11:00:00", nowMs), 600)
 		assert.strictEqual(traceCacheTtlSeconds("2026-07-01 00:00:00", nowMs), 600)
-	})
 
-	it("keeps live traces (window still recent or in the future) on the 15s default", () => {
+		// keeps live traces (window still recent or in the future) on the 15s default
 		assert.strictEqual(traceCacheTtlSeconds("2026-07-17 11:50:00", nowMs), 15)
 		// ±1h windows around a fresh timestamp end in the future.
 		assert.strictEqual(traceCacheTtlSeconds("2026-07-17 12:45:00", nowMs), 15)

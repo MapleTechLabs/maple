@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { aiCreditsUsd } from "@maple/domain/billing"
 import { OrgId, UserId } from "@maple/primitives"
 import { VcsRepositoryId } from "@maple/domain/http/vcs"
@@ -14,11 +14,11 @@ import type {
 import { Effect, Layer, Option, Order, Schema, Array as Arr, Record as Rec } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { TestClock } from "effect/testing"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { SecurityAuditStore, type SecurityAuditStoreApi } from "./SecurityAuditStore"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
+
 /** Saves whose findings carry no estimated severity. */
 const NO_ESTIMATES: ReadonlyMap<string, EstimatedSeverity> = new Map()
 
@@ -28,11 +28,13 @@ const user = Schema.decodeSync(UserId)("user_a")
 /** A spend check no test reaches, for tests about the plan's invocations. */
 const NO_SPEND_LIMIT = { since: 0, limitUsd: Number.MAX_SAFE_INTEGER, sandboxFeeUsd: 0 }
 
-const withStore = <A, E>(body: (store: SecurityAuditStoreApi) => Effect.Effect<A, E>) =>
-	Effect.gen(function* () {
+const withStore = <A, E>(body: (store: SecurityAuditStoreApi, db: TestDb) => Effect.Effect<A, E>) => {
+	const db = freshDb()
+	return Effect.gen(function* () {
 		const store = yield* SecurityAuditStore
-		return yield* body(store)
-	}).pipe(Effect.provide(SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer))))
+		return yield* body(store, db)
+	}).pipe(Effect.provide(SecurityAuditStore.layer.pipe(Layer.provide(db.layer))))
+}
 
 const confirmed = (fingerprint: string, overall: "low" | "high" = "high"): Finding => ({
 	verdict: "confirmed",
@@ -222,7 +224,7 @@ describe("SecurityAuditStore findings lifecycle", () => {
 	)
 
 	it.effect("reopens a fixed finding that comes back, but never a dismissed or accepted one", () =>
-		withStore((store) =>
+		withStore((store, db) =>
 			Effect.gen(function* () {
 				const scoped = store.forOrg(orgA)
 				const first = yield* seedRun(store, orgA, "sha-1")
@@ -238,8 +240,6 @@ describe("SecurityAuditStore findings lifecycle", () => {
 					revalidation.runId,
 				)
 				// The dismissal and the acceptance are a person's decision, made outside the engine.
-				const db = trackedDbs[0]
-				assert.isDefined(db)
 				yield* Effect.promise(() =>
 					db.pglite.query(
 						`UPDATE security_audit_findings SET status = CASE fingerprint WHEN 'dismissed' THEN 'dismissed' ELSE 'accepted_risk' END WHERE fingerprint IN ('dismissed', 'accepted')`,
@@ -435,12 +435,12 @@ describe("SecurityAuditStore run findings", () => {
 	)
 
 	it.effect("reads a finding the target does not track as open and first seen in the run", () =>
-		withStore((store) =>
+		withStore((store, db) =>
 			Effect.gen(function* () {
 				const scoped = store.forOrg(orgA)
 				const { targetId, runId } = yield* seedRun(store, orgA, "sha-1")
 				yield* scoped.saveFindings(runId, [confirmed("f1")], NO_ESTIMATES)
-				yield* rawSql(`DELETE FROM security_audit_findings WHERE fingerprint = 'f1'`)
+				yield* rawSql(db, `DELETE FROM security_audit_findings WHERE fingerprint = 'f1'`)
 				const run = yield* scoped.getRun(runId)
 				const startedAt = Option.getOrThrow(run).startedAt
 
@@ -480,7 +480,7 @@ describe("SecurityAuditStore run findings", () => {
 	)
 
 	it.effect("counts each run's findings by severity and verdict, zeros for a run with none", () =>
-		withStore((store) =>
+		withStore((store, db) =>
 			Effect.gen(function* () {
 				const scoped = store.forOrg(orgA)
 				const first = yield* seedRun(store, orgA, "sha-1")
@@ -497,6 +497,7 @@ describe("SecurityAuditStore run findings", () => {
 				)
 				// Rows an engine wrote directly: a confirmed one without a severity, and an unverified one.
 				yield* rawSql(
+					db,
 					`INSERT INTO security_audit_run_findings (run_id, fingerprint, org_id, verdict, overall_severity, record)
 					 VALUES ($1, 'n1', $2, 'confirmed', null, '{}'::jsonb), ($1, 'v1', $2, 'needs_validation', null, '{}'::jsonb)`,
 					[first.runId, orgA],
@@ -537,7 +538,7 @@ describe("SecurityAuditStore run findings", () => {
 
 describe("SecurityAuditStore triage survives a resave", () => {
 	it.effect("a resave that drops a finding this run opened keeps it once a person triaged it", () =>
-		withStore((store) =>
+		withStore((store, db) =>
 			Effect.gen(function* () {
 				const scoped = store.forOrg(orgA)
 				const run = yield* seedRun(store, orgA, "sha-1")
@@ -546,8 +547,6 @@ describe("SecurityAuditStore triage survives a resave", () => {
 					[confirmed("triaged"), confirmed("draft")],
 					NO_ESTIMATES,
 				)
-				const db = trackedDbs[0]
-				assert.isDefined(db)
 				yield* Effect.promise(() =>
 					db.pglite.query(
 						`UPDATE security_audit_findings SET status = 'dismissed' WHERE fingerprint = 'triaged'`,
@@ -720,7 +719,7 @@ describe("SecurityAuditStore runs and events", () => {
 
 describe("SecurityAuditStore replays", () => {
 	it.effect("a clean resave of a run removes its findings and only the lifecycle rows it opened", () =>
-		withStore((store) =>
+		withStore((store, db) =>
 			Effect.gen(function* () {
 				const scoped = store.forOrg(orgA)
 				const first = yield* seedRun(store, orgA, "sha-1")
@@ -732,8 +731,6 @@ describe("SecurityAuditStore replays", () => {
 					NO_ESTIMATES,
 				)
 				yield* scoped.saveFindings(second.runId, [], NO_ESTIMATES)
-				const db = trackedDbs[0]
-				assert.isDefined(db)
 				const perRun = yield* Effect.promise(() =>
 					db.pglite.query<{ run_id: string; fingerprint: string }>(
 						"SELECT run_id, fingerprint FROM security_audit_run_findings ORDER BY run_id, fingerprint",
@@ -882,14 +879,12 @@ describe("SecurityAuditStore triage", () => {
 
 describe("SecurityAuditStore tolerant readers", () => {
 	it.effect("skips stored units and findings an older schema wrote, keeping the rest", () =>
-		withStore((store) =>
+		withStore((store, db) =>
 			Effect.gen(function* () {
 				const scoped = store.forOrg(orgA)
 				const { targetId, runId } = yield* seedRun(store, orgA, "sha-1")
 				yield* scoped.saveLedger(runId, [unit("u1", "covered", 1)])
 				yield* scoped.saveFindings(runId, [confirmed("f1"), confirmed("f2")], NO_ESTIMATES)
-				const db = trackedDbs[0]
-				assert.isDefined(db)
 				// Shapes an earlier skill version wrote: a unit without its refs, a finding without a verdict.
 				yield* Effect.promise(() =>
 					db.pglite.query(
@@ -951,12 +946,12 @@ describe("SecurityAuditStore large ledgers", () => {
 })
 
 /** Raw SQL against the store's database, for rows an older schema or a person wrote. */
-const rawSql = (sql: string, params: Array<unknown> = []) =>
-	Effect.promise(() => trackedDbs[0]?.pglite.query(sql, params) ?? Promise.resolve(undefined))
+const rawSql = (db: TestDb, sql: string, params: Array<unknown> = []) =>
+	Effect.promise(() => db.pglite.query(sql, params))
 
 describe("SecurityAuditStore run admission", () => {
 	it.effect("runs one at a time per target, replays a start, and refuses a disabled target", () =>
-		withStore((store) =>
+		withStore((store, db) =>
 			Effect.gen(function* () {
 				const scoped = store.forOrg(orgA)
 				const { targetId, runId } = yield* seedRun(store, orgA, "sha-1")
@@ -965,7 +960,9 @@ describe("SecurityAuditStore run admission", () => {
 					scoped.startRun({ targetId, kind: "manual", sourceRef: "sha-2" }),
 				)
 				yield* scoped.finishRun(runId, { status: "complete" })
-				yield* rawSql(`UPDATE security_audit_targets SET enabled = false WHERE id = $1`, [targetId])
+				yield* rawSql(db, `UPDATE security_audit_targets SET enabled = false WHERE id = $1`, [
+					targetId,
+				])
 				const disabled = yield* Effect.flip(
 					scoped.startRun({ targetId, kind: "manual", sourceRef: "sha-3" }),
 				)
@@ -1106,7 +1103,7 @@ describe("SecurityAuditStore run admission", () => {
 
 describe("SecurityAuditStore lenient run and event reads", () => {
 	it.effect("reads an older metadata, reports or event detail shape as null instead of failing", () =>
-		withStore((store) =>
+		withStore((store, db) =>
 			Effect.gen(function* () {
 				const scoped = store.forOrg(orgA)
 				const { targetId, runId } = yield* seedRun(store, orgA, "sha-1")
@@ -1114,10 +1111,12 @@ describe("SecurityAuditStore lenient run and event reads", () => {
 				yield* scoped.recordEvent(runId, { _tag: "Note", message: "kept" })
 				yield* scoped.recordEvent(runId, { _tag: "Note", message: "old" })
 				yield* rawSql(
+					db,
 					`UPDATE security_audit_runs SET metadata = '{"run_id":1}'::jsonb, reports = '{"report":["old"]}'::jsonb WHERE id = $1`,
 					[runId],
 				)
 				yield* rawSql(
+					db,
 					`UPDATE security_audit_events SET detail = '{"text":"old"}'::jsonb WHERE detail->>'message' = 'old'`,
 				)
 				const run = yield* scoped.getRun(runId)
@@ -1139,12 +1138,13 @@ describe("SecurityAuditStore lenient run and event reads", () => {
 	)
 
 	it.effect("triages a finding whose stored record predates the current schema", () =>
-		withStore((store) =>
+		withStore((store, db) =>
 			Effect.gen(function* () {
 				const scoped = store.forOrg(orgA)
 				const { targetId, runId } = yield* seedRun(store, orgA, "sha-1")
 				yield* scoped.saveFindings(runId, [confirmed("f1")], NO_ESTIMATES)
 				yield* rawSql(
+					db,
 					`UPDATE security_audit_findings SET record = '{"old":true}'::jsonb WHERE fingerprint = 'f1'`,
 				)
 				const triaged = yield* scoped.setFindingStatus(
@@ -1164,7 +1164,7 @@ describe("SecurityAuditStore lenient run and event reads", () => {
 	)
 
 	it.effect("pages events newest first by `beforeAt` and counts units by status in SQL", () =>
-		withStore((store) =>
+		withStore((store, db) =>
 			Effect.gen(function* () {
 				const scoped = store.forOrg(orgA)
 				const { runId } = yield* seedRun(store, orgA, "sha-1")
@@ -1172,6 +1172,7 @@ describe("SecurityAuditStore lenient run and event reads", () => {
 					[1, 2, 3, 4, 5],
 					(i) =>
 						rawSql(
+							db,
 							`INSERT INTO security_audit_events (id, run_id, org_id, at, kind, detail)
 							 VALUES ($1, $2, $3, to_timestamp($4), 'Note', $5::jsonb)`,
 							[
@@ -1275,15 +1276,13 @@ describe("SecurityAuditStore cancellation", () => {
 
 describe("SecurityAuditStore unit summaries", () => {
 	it.effect("lists every unit leanly, keeping one stored under an older shape with null fields", () =>
-		withStore((store) =>
+		withStore((store, db) =>
 			Effect.gen(function* () {
 				const scoped = store.forOrg(orgA)
 				const { runId } = yield* seedRun(store, orgA, "sha-1")
 				yield* scoped.saveLedger(runId, [
 					{ ...unit("u1", "candidate", 2), priority: 3, result_fingerprints: ["f1"] },
 				])
-				const db = trackedDbs[0]
-				assert.isDefined(db)
 				yield* Effect.promise(() =>
 					db.pglite.query(
 						`INSERT INTO security_audit_units (run_id, coverage_id, org_id, status, wave, agent_id, unit)

@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Array as Arr, Clock, Duration, Effect, Exit, Order, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import {
@@ -12,7 +12,7 @@ import {
 	type AlertMaintenanceWindowId,
 	type AlertSilenceMatchers,
 } from "@maple/domain/http"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { AlertMaintenanceWindowsService } from "./AlertMaintenanceWindowsService"
 import { AlertSilencesService } from "./AlertSilencesService"
 import {
@@ -26,8 +26,7 @@ import {
 	memberGrants,
 } from "./alerts-service-test-support"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const iso = Schema.decodeUnknownSync(IsoDateTimeString)
 const at = (ms: number) => iso(DateTime.formatIso(DateTime.makeUnsafe(ms)))
@@ -48,7 +47,7 @@ const TUE_2330 = Date.parse("2023-11-14T23:30:00Z")
 const WED_2330 = Date.parse("2023-11-15T23:30:00Z")
 const THU_2330 = Date.parse("2023-11-16T23:30:00Z")
 
-const layer = () => makeLayer(createTestDb(trackedDbs), makeWarehouseStub({ tracesAggregateRows: [] }))
+const layer = () => makeLayer(freshDb(), makeWarehouseStub({ tracesAggregateRows: [] }))
 
 const createWindow = (
 	options: {

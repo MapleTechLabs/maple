@@ -1,10 +1,10 @@
 import { at } from "../../testing/indexed"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Effect, Exit, Layer, Array as Arr } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { OrgId, StatusPageComponentId, StatusPageIncidentId, UptimeMonitorId } from "@maple/primitives"
 import { DEFAULT_STATUS_PAGE_THEME, utcDay } from "@maple/domain/status-page"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import {
 	DRAFT_PAGE_ID,
 	draftComponentId,
@@ -25,8 +25,7 @@ import {
 	seedPage,
 } from "./status-page-test-support"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const COMPONENT = StatusPageComponentId.make("22222222-2222-4222-8222-222222222222")
 const MONITOR = UptimeMonitorId.make("33333333-3333-4333-8333-333333333333")
@@ -92,61 +91,54 @@ const componentWith = (overrides: Partial<SnapshotInput["components"][number]>) 
 	{ ...API_COMPONENT, ...overrides },
 ]
 
-describe("toSnapshot", () => {
-	it("maps a down monitor to a major outage", () => {
-		const snapshot = toSnapshot(baseInput({ components: componentWith({ monitorStatus: "down" }) }))
-		assert.strictEqual(snapshot.components[0]?.status, "major_outage")
-	})
+it("toSnapshot", () => {
+	// maps a down monitor to a major outage
+	const snapshot = toSnapshot(baseInput({ components: componentWith({ monitorStatus: "down" }) }))
+	assert.strictEqual(snapshot.components[0]?.status, "major_outage")
 
-	it("links break-glass updates to their entries and names the entry that opened an incident", () => {
-		const update = (
-			id: string,
-			at: number,
-			source: "break_glass" | "dashboard",
-			entry: string | null,
-		) => ({
-			id,
-			incidentId: INCIDENT,
-			status: "investigating" as const,
-			body: id,
-			source,
-			overlayEntryId: entry,
-			createdAt: at,
-		})
-		const opened = toSnapshot(
-			baseInput({
-				incidents: [incident()],
-				updates: [
-					update("later", NOW - 1_000, "dashboard", null),
-					update("first", NOW - 60_000, "break_glass", "entry-1"),
-				],
-			}),
-		)
-		assert.strictEqual(opened.incidents[0]?.openedByOverlayEntryId, "entry-1")
-		// An imported entry keeps its overlay id, so the feed does not show it twice after import.
-		assert.deepStrictEqual(
-			Arr.map(at(opened.incidents, 0).updates, (u) => [u.id, u.overlayEntryId]),
-			[
-				["later", null],
-				["entry-1", "entry-1"],
-			],
-		)
-		const followedUp = toSnapshot(
-			baseInput({
-				incidents: [incident()],
-				updates: [
-					update("first", NOW - 60_000, "dashboard", null),
-					update("later", NOW - 1_000, "break_glass", "entry-2"),
-				],
-			}),
-		)
-		assert.isNull(followedUp.incidents[0]?.openedByOverlayEntryId)
+	// links break-glass updates to their entries and names the entry that opened an incident
+	const update = (id: string, at: number, source: "break_glass" | "dashboard", entry: string | null) => ({
+		id,
+		incidentId: INCIDENT,
+		status: "investigating" as const,
+		body: id,
+		source,
+		overlayEntryId: entry,
+		createdAt: at,
 	})
+	const opened = toSnapshot(
+		baseInput({
+			incidents: [incident()],
+			updates: [
+				update("later", NOW - 1_000, "dashboard", null),
+				update("first", NOW - 60_000, "break_glass", "entry-1"),
+			],
+		}),
+	)
+	assert.strictEqual(opened.incidents[0]?.openedByOverlayEntryId, "entry-1")
+	// An imported entry keeps its overlay id, so the feed does not show it twice after import.
+	assert.deepStrictEqual(
+		Arr.map(at(opened.incidents, 0).updates, (u) => [u.id, u.overlayEntryId]),
+		[
+			["later", null],
+			["entry-1", "entry-1"],
+		],
+	)
+	const followedUp = toSnapshot(
+		baseInput({
+			incidents: [incident()],
+			updates: [
+				update("first", NOW - 60_000, "dashboard", null),
+				update("later", NOW - 1_000, "break_glass", "entry-2"),
+			],
+		}),
+	)
+	assert.isNull(followedUp.incidents[0]?.openedByOverlayEntryId)
 })
 
 describe("StatusPageSnapshotBuilder.build", () => {
 	it.effect("reads a page from Postgres into its snapshot", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const pageId = newPageId()
 		const monitorId = crypto.randomUUID()
 		const downComponent = crypto.randomUUID()
@@ -267,7 +259,7 @@ describe("StatusPageSnapshotBuilder.build", () => {
 	})
 
 	it.effect("reads the probe pulse across orgs, or for one org only when asked", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const builder = yield* StatusPageSnapshotBuilder
 			const ours = SecureRandom.uuidV4Unsafe()
@@ -331,72 +323,76 @@ describe("StatusPageSnapshotBuilder.buildDraft", () => {
 	const draftOf = (components: ReadonlyArray<{ name: string; monitor_id?: UptimeMonitorId }>) =>
 		toStatusPageDraft({ name: "Acme", slug: "acme-preview", components })
 
-	it.effect("builds bars and statuses from the org's real monitor data, in request order", () => {
-		const testDb = createTestDb(trackedDbs)
-		const monitorId = UptimeMonitorId.make(crypto.randomUUID())
-		return Effect.gen(function* () {
-			yield* seedMonitor(testDb, { id: monitorId, status: "down" })
-			yield* seedDaily(testDb, {
-				monitorId,
-				day: utcDay(NOW),
-				checks: 10,
-				failures: 4,
-				downChecks: 4,
-				lastCheckAt: NOW - 30_000,
-			})
-			yield* seedDaily(testDb, {
-				monitorId,
-				day: utcDay(NOW - DAY_MS),
-				checks: 8,
-				failures: 0,
-				downChecks: 0,
-				lastCheckAt: NOW - DAY_MS,
-			})
-			const builder = yield* StatusPageSnapshotBuilder
-			const snapshot = yield* builder.buildDraft(
-				ORG,
-				draftOf([{ name: "Docs" }, { name: "API", monitor_id: monitorId }]),
-				NOW,
-			)
-			assert.strictEqual(snapshot.pageId, DRAFT_PAGE_ID)
-			assert.strictEqual(snapshot.revision, 0)
-			assert.isNull(snapshot.breakGlassTokenSha256)
-			assert.deepStrictEqual(snapshot.incidents, [])
-			assert.deepStrictEqual(
-				Arr.map(snapshot.components, (c) => [c.id, c.name, c.status, c.monitored]),
-				[
-					[draftComponentId(0), "Docs", "operational", false],
-					[draftComponentId(1), "API", "major_outage", true],
-				],
-			)
-			const days = snapshot.components[1]?.days ?? []
-			assert.lengthOf(days, 365)
-			assert.deepStrictEqual(days.at(-1), {
-				day: utcDay(NOW),
-				checks: 10,
-				failures: 4,
-				downChecks: 4,
-			})
-			assert.deepStrictEqual(days.at(-2), {
-				day: utcDay(NOW - DAY_MS),
-				checks: 8,
-				failures: 0,
-				downChecks: 0,
-			})
-		}).pipe(Effect.provide(StatusPageSnapshotBuilder.layer.pipe(Layer.provide(testDb.layer))))
-	})
-
-	it.effect("refuses another org's monitor", () => {
-		const testDb = createTestDb(trackedDbs)
-		const foreign = UptimeMonitorId.make(crypto.randomUUID())
-		return Effect.gen(function* () {
-			yield* seedMonitor(testDb, { id: foreign, status: "down", orgId: "org_somebody_else" })
-			const builder = yield* StatusPageSnapshotBuilder
-			const error = yield* Effect.flip(
-				builder.buildDraft(ORG, draftOf([{ name: "API", monitor_id: foreign }]), NOW),
-			)
-			assert.strictEqual(error._tag, "@maple/http/errors/StatusPageValidationError")
-			assert.include(error.message, "upm_")
-		}).pipe(Effect.provide(StatusPageSnapshotBuilder.layer.pipe(Layer.provide(testDb.layer))))
-	})
+	it.effect("builds bars and statuses from the org's real monitor data, in request order", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				const monitorId = UptimeMonitorId.make(SecureRandom.uuidV4Unsafe())
+				yield* Effect.gen(function* () {
+					yield* seedMonitor(testDb, { id: monitorId, status: "down" })
+					yield* seedDaily(testDb, {
+						monitorId,
+						day: utcDay(NOW),
+						checks: 10,
+						failures: 4,
+						downChecks: 4,
+						lastCheckAt: NOW - 30_000,
+					})
+					yield* seedDaily(testDb, {
+						monitorId,
+						day: utcDay(NOW - DAY_MS),
+						checks: 8,
+						failures: 0,
+						downChecks: 0,
+						lastCheckAt: NOW - DAY_MS,
+					})
+					const builder = yield* StatusPageSnapshotBuilder
+					const snapshot = yield* builder.buildDraft(
+						ORG,
+						draftOf([{ name: "Docs" }, { name: "API", monitor_id: monitorId }]),
+						NOW,
+					)
+					assert.strictEqual(snapshot.pageId, DRAFT_PAGE_ID)
+					assert.strictEqual(snapshot.revision, 0)
+					assert.isNull(snapshot.breakGlassTokenSha256)
+					assert.deepStrictEqual(snapshot.incidents, [])
+					assert.deepStrictEqual(
+						Arr.map(snapshot.components, (c) => [c.id, c.name, c.status, c.monitored]),
+						[
+							[draftComponentId(0), "Docs", "operational", false],
+							[draftComponentId(1), "API", "major_outage", true],
+						],
+					)
+					const days = snapshot.components[1]?.days ?? []
+					assert.lengthOf(days, 365)
+					assert.deepStrictEqual(days.at(-1), {
+						day: utcDay(NOW),
+						checks: 10,
+						failures: 4,
+						downChecks: 4,
+					})
+					assert.deepStrictEqual(days.at(-2), {
+						day: utcDay(NOW - DAY_MS),
+						checks: 8,
+						failures: 0,
+						downChecks: 0,
+					})
+				}).pipe(Effect.provide(StatusPageSnapshotBuilder.layer.pipe(Layer.provide(testDb.layer))))
+			}
+			{
+				// refuses another org's monitor
+				const testDb = freshDb()
+				const foreign = UptimeMonitorId.make(SecureRandom.uuidV4Unsafe())
+				yield* Effect.gen(function* () {
+					yield* seedMonitor(testDb, { id: foreign, status: "down", orgId: "org_somebody_else" })
+					const builder = yield* StatusPageSnapshotBuilder
+					const error = yield* Effect.flip(
+						builder.buildDraft(ORG, draftOf([{ name: "API", monitor_id: foreign }]), NOW),
+					)
+					assert.strictEqual(error._tag, "@maple/http/errors/StatusPageValidationError")
+					assert.include(error.message, "upm_")
+				}).pipe(Effect.provide(StatusPageSnapshotBuilder.layer.pipe(Layer.provide(testDb.layer))))
+			}
+		}),
+	)
 })

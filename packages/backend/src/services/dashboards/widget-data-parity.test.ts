@@ -13,7 +13,7 @@
  * different bucket policy on the server — fails here rather than in a viewer's
  * screenshot.
  */
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { DashboardDocument, IsoDateTimeString, OrgId } from "@maple/domain/http"
 import type { RawSqlValidationError } from "@maple/domain/http"
 import {
@@ -242,8 +242,9 @@ const resolveShared = (
 		),
 	)
 
-describe("shared widget data parity with the signed-in board", () => {
-	it("query set: variables reach the where clause and the runner sees the browser's request", async () => {
+it("shared widget data parity with the signed-in board", async () => {
+	{
+		// query set: variables reach the where clause and the runner sees the browser's request
 		const shared = makeHarness()
 		const expected = makeHarness()
 
@@ -283,9 +284,9 @@ describe("shared widget data parity with the signed-in board", () => {
 
 		await shared.runtime.dispose()
 		await expected.runtime.dispose()
-	})
-
-	it("raw SQL: same `$__interval_s` policy, same escaped variable, same time-series reshaping", async () => {
+	}
+	{
+		// raw SQL: same `$__interval_s` policy, same escaped variable, same time-series reshaping
 		const shared = makeHarness()
 		const expected = makeHarness()
 
@@ -337,9 +338,9 @@ describe("shared widget data parity with the signed-in board", () => {
 
 		await shared.runtime.dispose()
 		await expected.runtime.dispose()
-	})
-
-	it("a key that cannot read a variable's source learns nothing about its values", async () => {
+	}
+	{
+		// a key that cannot read a variable's source learns nothing about its values
 		const shared = makeHarness()
 		const board = new DashboardDocument({
 			...document([
@@ -369,5 +370,5 @@ describe("shared widget data parity with the signed-in board", () => {
 		expect((await batch({ service: "made-up" })).variables).toEqual({ service: "made-up" })
 		expect(Arr.some(shared.captured.execute, (r) => fieldOf(r.query, "kind") === "facets")).toBe(false)
 		await shared.runtime.dispose()
-	})
+	}
 })

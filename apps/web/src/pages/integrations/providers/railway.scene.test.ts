@@ -3,7 +3,7 @@ import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import { RAILWAY_CONNECTED } from "../detail/piece-states"
 
@@ -39,91 +39,86 @@ const story = (c: RailwayCase) =>
 const settleKeys = (subscriptions: ReadonlyArray<string>) =>
 	Arr.filter(subscriptions, Str.startsWith("railway-settle:"))
 
-describe("Railway card", () => {
-	it("a short token is never sent; a valid one is sent once, trimmed", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ status: { ok: RAILWAY_CONNECTED }, isRotating: true })
-					s.send(Msg.ChangedToken({ value: "abc" }))
-					s.send(Msg.SubmittedToken())
-					expect(s.pending).toHaveLength(0)
-					s.send(Msg.ChangedToken({ value: " rw_token_0001 " }))
-					s.send(Msg.SubmittedToken()).expectExact(ConnectRailway)
-					expect(argsOf(s)).toEqual([{ token: "rw_token_0001", mode: "rotate" }])
-					s.keepPending(ConnectRailway)
-					// A second submit while the first is out sends nothing more.
-					s.send(Msg.SubmittedToken())
-					expect(s.pending).toHaveLength(1)
-					s.resolve(ConnectRailway, { _tag: "Refused", error: "Railway rejected the token." })
-					expect(s.model.connect.error).toBe("Railway rejected the token.")
-					expect(s.model.connect.isSubmitting).toBe(false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("Railway card", async () => {
+	// a short token is never sent; a valid one is sent once, trimmed
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story({ status: { ok: RAILWAY_CONNECTED }, isRotating: true })
+				s.send(Msg.ChangedToken({ value: "abc" }))
+				s.send(Msg.SubmittedToken())
+				expect(s.pending).toHaveLength(0)
+				s.send(Msg.ChangedToken({ value: " rw_token_0001 " }))
+				s.send(Msg.SubmittedToken()).expectExact(ConnectRailway)
+				expect(argsOf(s)).toEqual([{ token: "rw_token_0001", mode: "rotate" }])
+				s.keepPending(ConnectRailway)
+				// A second submit while the first is out sends nothing more.
+				s.send(Msg.SubmittedToken())
+				expect(s.pending).toHaveLength(1)
+				s.resolve(ConnectRailway, { _tag: "Refused", error: "Railway rejected the token." })
+				expect(s.model.connect.error).toBe("Railway rejected the token.")
+				expect(s.model.connect.isSubmitting).toBe(false)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a success toasts, clears and closes the form, and re-reads the status", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ status: { ok: RAILWAY_CONNECTED }, isRotating: true })
-					s.send(Msg.ChangedToken({ value: "rw_token_0001" }))
-					s.send(Msg.SubmittedToken()).expectExact(ConnectRailway)
-					s.resolve(ConnectRailway, {
-						_tag: "Connected",
-						title: "Railway token updated",
-						description: "d",
-					}).expectExact(
-						ShowToast.make({ type: "success", title: "Railway token updated", description: "d" }),
-						reread,
-					)
-					s.resolve(ShowToast, Component.noop)
-					s.resolve(RetryStatuses, Component.noop)
-					expect(s.model.connect.token.value).toBe("")
-					expect(s.model.isRotating).toBe(false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a success toasts, clears and closes the form, and re-reads the status
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story({ status: { ok: RAILWAY_CONNECTED }, isRotating: true })
+				s.send(Msg.ChangedToken({ value: "rw_token_0001" }))
+				s.send(Msg.SubmittedToken()).expectExact(ConnectRailway)
+				s.resolve(ConnectRailway, {
+					_tag: "Connected",
+					title: "Railway token updated",
+					description: "d",
+				}).expectExact(
+					ShowToast.make({ type: "success", title: "Railway token updated", description: "d" }),
+					reread,
+				)
+				s.resolve(ShowToast, Component.noop)
+				s.resolve(RetryStatuses, Component.noop)
+				expect(s.model.connect.token.value).toBe("")
+				expect(s.model.isRotating).toBe(false)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("Update credential opens the form, Cancel closes it", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: RAILWAY_CONNECTED } })
-					s.click(button("Update credential"))
-					s.expect(button("Update token")).toHaveAttribute("disabled")
-					s.click(button("Cancel"))
-					s.expect(button("Update token")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// Update credential opens the form, Cancel closes it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: { ok: RAILWAY_CONNECTED } })
+				s.click(button("Update credential"))
+				s.expect(button("Update token")).toHaveAttribute("disabled")
+				s.click(button("Cancel"))
+				s.expect(button("Update token")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a rejected saved token shows the form with no Cancel", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: RAILWAY_AUTH_FAILED } })
-					s.expect(text("Token rejected")).toExist()
-					s.expect(button("Cancel")).toBeAbsent()
-					s.expect(button("Update token")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a rejected saved token shows the form with no Cancel
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: { ok: RAILWAY_AUTH_FAILED } })
+				s.expect(text("Token rejected")).toExist()
+				s.expect(button("Cancel")).toBeAbsent()
+				s.expect(button("Update token")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("re-reads every 15 s only while environments wait for a first sync", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: RAILWAY_ENVIRONMENTS } })
-					expect(settleKeys(s.subscriptions)).toEqual(["railway-settle:true"])
-					s.loaded("status", RAILWAY_CONNECTED)
-					expect(settleKeys(s.subscriptions)).toEqual(["railway-settle:false"])
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// re-reads every 15 s only while environments wait for a first sync
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: { ok: RAILWAY_ENVIRONMENTS } })
+				expect(settleKeys(s.subscriptions)).toEqual(["railway-settle:true"])
+				s.loaded("status", RAILWAY_CONNECTED)
+				expect(settleKeys(s.subscriptions)).toEqual(["railway-settle:false"])
+			}),
+		),
+	).resolves.toBeUndefined()
 })

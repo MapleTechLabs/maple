@@ -1,7 +1,7 @@
 import { OrgMemberResponse, OrgMembersResponse, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Schema } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { memberName, membersOf } from "./org-members"
 
 const userId = Schema.decodeSync(UserId)
@@ -18,8 +18,9 @@ const member = (
 		permissions: fields.permissions ?? Policy.grantsOf(["org:member"]),
 	})
 
-describe("org members", () => {
-	it("names members by name, else by email, and keeps only uploaded images", () => {
+it("org members", () => {
+	{
+		// names members by name, else by email, and keeps only uploaded images
 		const members = membersOf(
 			new OrgMembersResponse({
 				members: [
@@ -28,7 +29,7 @@ describe("org members", () => {
 				],
 			}),
 		)
-		expect(members).toEqual([
+		expect.soft(members).toEqual([
 			{
 				userId: "user_ada",
 				name: "Ada Lovelace",
@@ -44,10 +45,10 @@ describe("org members", () => {
 				canRespondToIncidents: true,
 			},
 		])
-		expect(memberName(members, "user_ada")).toBe("Ada Lovelace")
-	})
-
-	it("says who can respond to incidents from what each member's role grants", () => {
+		expect.soft(memberName(members, "user_ada")).toBe("Ada Lovelace")
+	}
+	{
+		// says who can respond to incidents from what each member's role grants
 		const members = membersOf(
 			new OrgMembersResponse({
 				members: [
@@ -57,11 +58,10 @@ describe("org members", () => {
 				],
 			}),
 		)
-		expect(Arr.map(members, (entry) => entry.canRespondToIncidents)).toEqual([true, false, true])
-	})
+		expect.soft(Arr.map(members, (entry) => entry.canRespondToIncidents)).toEqual([true, false, true])
+	}
 
-	it("reads unknown ids as former members only once the whole directory is known", () => {
-		expect(memberName(null, "user_1")).toBe("Member")
-		expect(memberName([], "user_1")).toBe("A former member")
-	})
+	// reads unknown ids as former members only once the whole directory is known
+	expect.soft(memberName(null, "user_1")).toBe("Member")
+	expect.soft(memberName([], "user_1")).toBe("A former member")
 })

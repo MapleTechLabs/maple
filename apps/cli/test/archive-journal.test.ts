@@ -70,157 +70,154 @@ const baseIntent = (overrides: Partial<{ operationId: string; generationId: stri
 	}
 }
 
-describe("archive operation journal", () => {
-	it("writeInitialIntent persists a parseable intent at phase intent", async () => {
-		await withArchive(async (archiveDir) => {
-			const intent = baseIntent()
-			await Effect.runPromise(writeInitialIntent({ ...intent, archiveDir }))
-			const active = Effect.runSync(readActiveOperation(archiveDir))
-			ok(active !== null && active.intent.kind === "create")
-			strictEqual(active.intent.phase, "intent")
-			strictEqual(active.intent.operationId, intent.operationId)
-			strictEqual(active.intent.pinId, intent.pinId)
-			strictEqual(active.intent.scratchSubdir, intent.scratchSubdir)
-			strictEqual(active.intent.formatVersion, ARCHIVE_OPERATION_FORMAT_VERSION)
-		})
+it("archive operation journal", async () => {
+	// writeInitialIntent persists a parseable intent at phase intent
+	await withArchive(async (archiveDir) => {
+		const intent = baseIntent()
+		await Effect.runPromise(writeInitialIntent({ ...intent, archiveDir }))
+		const active = Effect.runSync(readActiveOperation(archiveDir))
+		ok(active !== null && active.intent.kind === "create")
+		strictEqual(active.intent.phase, "intent")
+		strictEqual(active.intent.operationId, intent.operationId)
+		strictEqual(active.intent.pinId, intent.pinId)
+		strictEqual(active.intent.scratchSubdir, intent.scratchSubdir)
+		strictEqual(active.intent.formatVersion, ARCHIVE_OPERATION_FORMAT_VERSION)
 	})
 
-	it("listActiveOperationIds returns empty when no operations exist", async () => {
-		await withArchive(async (archiveDir) => {
-			strictEqual(Effect.runSync(listActiveOperationIds(archiveDir)).length, 0)
-			strictEqual(Effect.runSync(readActiveOperation(archiveDir)), null)
-		})
+	// listActiveOperationIds returns empty when no operations exist
+	await withArchive(async (archiveDir) => {
+		strictEqual(Effect.runSync(listActiveOperationIds(archiveDir)).length, 0)
+		strictEqual(Effect.runSync(readActiveOperation(archiveDir)), null)
 	})
 
-	it("advancePhase records a forward transition and refuses regression", async () => {
-		await withArchive(async (archiveDir) => {
-			const op = randomUUID()
-			await Effect.runPromise(writeInitialIntent({ ...baseIntent({ operationId: op }), archiveDir }))
-			await Effect.runPromise(advancePhase(archiveDir, op, "pin-acquired"))
-			let active = Effect.runSync(readActiveOperation(archiveDir))
-			strictEqual(active!.intent.phase, "pin-acquired")
-			// Idempotent re-advance to the same phase is allowed.
-			await Effect.runPromise(advancePhase(archiveDir, op, "pin-acquired"))
-			// Backward transition is refused.
-			await rejects(Effect.runPromise(advancePhase(archiveDir, op, "intent")), /regression/)
-			active = Effect.runSync(readActiveOperation(archiveDir))
-			strictEqual(active!.intent.phase, "pin-acquired")
-		})
+	// advancePhase records a forward transition and refuses regression
+	await withArchive(async (archiveDir) => {
+		const op = randomUUID()
+		await Effect.runPromise(writeInitialIntent({ ...baseIntent({ operationId: op }), archiveDir }))
+		await Effect.runPromise(advancePhase(archiveDir, op, "pin-acquired"))
+		let active = Effect.runSync(readActiveOperation(archiveDir))
+		strictEqual(active!.intent.phase, "pin-acquired")
+		// Idempotent re-advance to the same phase is allowed.
+		await Effect.runPromise(advancePhase(archiveDir, op, "pin-acquired"))
+		// Backward transition is refused.
+		await rejects(Effect.runPromise(advancePhase(archiveDir, op, "intent")), /regression/)
+		active = Effect.runSync(readActiveOperation(archiveDir))
+		strictEqual(active!.intent.phase, "pin-acquired")
 	})
 
-	it("clears published-manifest authority when a prepublication operation aborts", async () => {
-		await withArchive(async (archiveDir) => {
-			const op = randomUUID()
-			await Effect.runPromise(writeInitialIntent({ ...baseIntent({ operationId: op }), archiveDir }))
-			await Effect.runPromise(advancePhase(archiveDir, op, "manifest-written", Str.repeat(64)("a")))
-			await Effect.runPromise(advancePhase(archiveDir, op, "aborted"))
-			const active = Effect.runSync(readActiveOperation(archiveDir))
-			ok(active !== null && active.intent.kind === "create")
-			strictEqual(active.intent.phase, "aborted")
-			strictEqual(active.intent.manifestSha256, null)
-		})
+	// clears published-manifest authority when a prepublication operation aborts
+	await withArchive(async (archiveDir) => {
+		const op = randomUUID()
+		await Effect.runPromise(writeInitialIntent({ ...baseIntent({ operationId: op }), archiveDir }))
+		await Effect.runPromise(advancePhase(archiveDir, op, "manifest-written", Str.repeat(64)("a")))
+		await Effect.runPromise(advancePhase(archiveDir, op, "aborted"))
+		const active = Effect.runSync(readActiveOperation(archiveDir))
+		ok(active !== null && active.intent.kind === "create")
+		strictEqual(active.intent.phase, "aborted")
+		strictEqual(active.intent.manifestSha256, null)
 	})
 
-	it("readActiveOperation fails closed on more than one active operation", async () => {
-		await withArchive(async (archiveDir) => {
-			await Effect.runPromise(
-				writeInitialIntent({ ...baseIntent({ operationId: randomUUID() }), archiveDir }),
-			)
-			await Effect.runPromise(
-				writeInitialIntent({ ...baseIntent({ operationId: randomUUID() }), archiveDir }),
-			)
-			// Two active operation dirs -> ambiguous -> fail closed.
-			await rejects(
-				async () => Effect.runSync(readActiveOperation(archiveDir)),
-				/ambiguous|multiple active/,
-			)
-		})
+	// readActiveOperation fails closed on more than one active operation
+	await withArchive(async (archiveDir) => {
+		await Effect.runPromise(
+			writeInitialIntent({ ...baseIntent({ operationId: randomUUID() }), archiveDir }),
+		)
+		await Effect.runPromise(
+			writeInitialIntent({ ...baseIntent({ operationId: randomUUID() }), archiveDir }),
+		)
+		// Two active operation dirs -> ambiguous -> fail closed.
+		await rejects(
+			async () => Effect.runSync(readActiveOperation(archiveDir)),
+			/ambiguous|multiple active/,
+		)
 	})
 
-	it("readActiveOperation fails closed on an unrecognized active entry", async () => {
-		await withArchive(async (archiveDir) => {
-			// A non-conforming entry (not archive-<uuid>) is unrecognized debris.
-			mkdirSync(join(activeOperationsRoot(archiveDir), "junk"), { recursive: true })
-			await rejects(async () => Effect.runSync(readActiveOperation(archiveDir)), /unrecognized/)
-		})
+	// readActiveOperation fails closed on an unrecognized active entry
+	await withArchive(async (archiveDir) => {
+		// A non-conforming entry (not archive-<uuid>) is unrecognized debris.
+		mkdirSync(join(activeOperationsRoot(archiveDir), "junk"), { recursive: true })
+		await rejects(async () => Effect.runSync(readActiveOperation(archiveDir)), /unrecognized/)
 	})
 
-	it("archiveCompletedOperation moves the journal out of active/ and retains it", async () => {
-		await withArchive(async (archiveDir) => {
-			const op = randomUUID()
-			await Effect.runPromise(writeInitialIntent({ ...baseIntent({ operationId: op }), archiveDir }))
-			await Effect.runPromise(archiveCompletedOperation(archiveDir, op))
-			// No longer in active/.
-			strictEqual(Effect.runSync(listActiveOperationIds(archiveDir)).length, 0)
-			// Retained under completed/.
-			const completed = join(archiveDir, "operations", "completed", `archive-${op}`, "intent.json")
-			ok(existsSync(completed), "completed journal retained")
-		})
+	// archiveCompletedOperation moves the journal out of active/ and retains it
+	await withArchive(async (archiveDir) => {
+		const op = randomUUID()
+		await Effect.runPromise(writeInitialIntent({ ...baseIntent({ operationId: op }), archiveDir }))
+		await Effect.runPromise(archiveCompletedOperation(archiveDir, op))
+		// No longer in active/.
+		strictEqual(Effect.runSync(listActiveOperationIds(archiveDir)).length, 0)
+		// Retained under completed/.
+		const completed = join(archiveDir, "operations", "completed", `archive-${op}`, "intent.json")
+		ok(existsSync(completed), "completed journal retained")
 	})
 })
 
 describe("archive operation journal strict parsing (fail-closed)", () => {
 	it("rejects an unknown format version", async () => {
-		const raw = { ...baseIntent(), formatVersion: 99, phase: "intent" }
-		await rejects(
-			async () => Effect.runSync(parseArchiveOperationIntent("/archive", raw)),
-			/format version/,
-		)
-	})
-
-	it("rejects an invalid phase", async () => {
-		const raw: Record<string, unknown> = {
-			...baseIntent(),
-			formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
-			phase: "nope",
-			createdAt: "2026-06-01T00:00:00.000Z",
-			updatedAt: "2026-06-01T00:00:00.000Z",
-		} satisfies Record<string, unknown>
-		await rejects(
-			async () => Effect.runSync(parseArchiveOperationIntent("/archive", raw)),
-			/invalid.*phase/,
-		)
-	})
-
-	it("rejects a malformed/missing identity", async () => {
-		const raw: Record<string, unknown> = {
-			formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
-			kind: "create",
-			phase: "intent",
-			// missing operationId, generationId, etc.
-		} satisfies Record<string, unknown>
-		await rejects(async () => Effect.runSync(parseArchiveOperationIntent("/archive", raw)), /operationId/)
-	})
-
-	it("rejects a scratchSubdir containing a path separator (escape attempt)", async () => {
-		const intent = baseIntent()
-		const raw: ArchiveOperationIntent = {
-			formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
-			kind: "create",
-			operationId: intent.operationId,
-			generationId: intent.generationId,
-			signal: intent.signal,
-			rangeStart: intent.rangeStart,
-			checkpointId: intent.checkpointId,
-			archiveDir: "/archive",
-			dataDir: intent.dataDir,
-			scratchRoot: intent.scratchRoot,
-			pinId: intent.pinId,
-			pinPurpose: intent.pinPurpose,
-			scratchSubdir: "../escape",
-			manifestSha256: null,
-			baseActiveGenerationId: null,
-			phase: "intent",
-			createdAt: "2026-06-01T00:00:00.000Z",
-			updatedAt: "2026-06-01T00:00:00.000Z",
+		{
+			const raw = { ...baseIntent(), formatVersion: 99, phase: "intent" }
+			await rejects(
+				async () => Effect.runSync(parseArchiveOperationIntent("/archive", raw)),
+				/format version/,
+			)
 		}
-		await rejects(
-			async () => Effect.runSync(parseArchiveOperationIntent("/archive", raw)),
-			/scratch subdir/,
-		)
-	})
+		{
+			// rejects an invalid phase
+			const raw: Record<string, unknown> = {
+				...baseIntent(),
+				formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
+				phase: "nope",
+				createdAt: "2026-06-01T00:00:00.000Z",
+				updatedAt: "2026-06-01T00:00:00.000Z",
+			} satisfies Record<string, unknown>
+			await rejects(
+				async () => Effect.runSync(parseArchiveOperationIntent("/archive", raw)),
+				/invalid.*phase/,
+			)
+		}
+		{
+			// rejects a malformed/missing identity
+			const raw: Record<string, unknown> = {
+				formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
+				kind: "create",
+				phase: "intent",
+				// missing operationId, generationId, etc.
+			} satisfies Record<string, unknown>
+			await rejects(
+				async () => Effect.runSync(parseArchiveOperationIntent("/archive", raw)),
+				/operationId/,
+			)
+		}
+		{
+			// rejects a scratchSubdir containing a path separator (escape attempt)
+			const intent = baseIntent()
+			const raw: ArchiveOperationIntent = {
+				formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
+				kind: "create",
+				operationId: intent.operationId,
+				generationId: intent.generationId,
+				signal: intent.signal,
+				rangeStart: intent.rangeStart,
+				checkpointId: intent.checkpointId,
+				archiveDir: "/archive",
+				dataDir: intent.dataDir,
+				scratchRoot: intent.scratchRoot,
+				pinId: intent.pinId,
+				pinPurpose: intent.pinPurpose,
+				scratchSubdir: "../escape",
+				manifestSha256: null,
+				baseActiveGenerationId: null,
+				phase: "intent",
+				createdAt: "2026-06-01T00:00:00.000Z",
+				updatedAt: "2026-06-01T00:00:00.000Z",
+			}
+			await rejects(
+				async () => Effect.runSync(parseArchiveOperationIntent("/archive", raw)),
+				/scratch subdir/,
+			)
+		}
 
-	it("readActiveOperation fails closed when the intent operationId mismatches its directory", async () => {
+		// readActiveOperation fails closed when the intent operationId mismatches its directory
 		await withArchive(async (archiveDir) => {
 			const op = randomUUID()
 			await Effect.runPromise(writeInitialIntent({ ...baseIntent({ operationId: op }), archiveDir }))
@@ -231,9 +228,8 @@ describe("archive operation journal strict parsing (fail-closed)", () => {
 			await fs.rename(operationDir(archiveDir, op), operationDir(archiveDir, other))
 			await rejects(async () => Effect.runSync(readActiveOperation(archiveDir)), /identity mismatch/)
 		})
-	})
 
-	it("readActiveOperation fails closed on a hand-edited malformed intent file", async () => {
+		// readActiveOperation fails closed on a hand-edited malformed intent file
 		await withArchive(async (archiveDir) => {
 			const op = randomUUID()
 			await Effect.runPromise(writeInitialIntent({ ...baseIntent({ operationId: op }), archiveDir }))
@@ -241,9 +237,8 @@ describe("archive operation journal strict parsing (fail-closed)", () => {
 			writeFileSync(join(operationDir(archiveDir, op), "intent.json"), "{not json")
 			await rejects(async () => Effect.runSync(readActiveOperation(archiveDir)))
 		})
-	})
 
-	it("reconciliation rejects altered configured roots without touching outside state", async () => {
+		// reconciliation rejects altered configured roots without touching outside state
 		await withArchive(async (archiveDir) => {
 			const root = join(archiveDir, "..")
 			const dataDir = join(root, "data")
@@ -303,9 +298,8 @@ describe("archive operation journal strict parsing (fail-closed)", () => {
 			strictEqual(readFileSync(marker, "utf8"), "preserve")
 			ok(Effect.runSync(readActiveOperation(archiveDir)) !== null, "active journal retained")
 		})
-	})
 
-	it("reconciliation refuses a symlinked configured root and preserves its target", async () => {
+		// reconciliation refuses a symlinked configured root and preserves its target
 		await withArchive(async (archiveDir) => {
 			const root = join(archiveDir, "..")
 			const dataDir = join(root, "data")
@@ -332,9 +326,8 @@ describe("archive operation journal strict parsing (fail-closed)", () => {
 			strictEqual(readFileSync(marker, "utf8"), "preserve")
 			ok(Effect.runSync(readActiveOperation(archiveDir)) !== null)
 		})
-	})
 
-	it("reconciliation refuses a symlinked scratch-root ancestor and preserves outside state", async () => {
+		// reconciliation refuses a symlinked scratch-root ancestor and preserves outside state
 		await withArchive(async (archiveDir) => {
 			const root = join(archiveDir, "..")
 			const dataDir = join(root, "data")
@@ -412,9 +405,8 @@ describe("archive operation journal strict parsing (fail-closed)", () => {
 				"aborted operation evidence retained",
 			)
 		})
-	})
 
-	it("strictly binds known signal and deterministic identities", async () => {
+		// strictly binds known signal and deterministic identities
 		const base = baseIntent()
 		const raw = {
 			...base,
@@ -444,9 +436,8 @@ describe("archive operation journal strict parsing (fail-closed)", () => {
 				),
 			/scratch subdir/,
 		)
-	})
 
-	it("reconciliation rejects a mismatched pin purpose and premature pin absence", async () => {
+		// reconciliation rejects a mismatched pin purpose and premature pin absence
 		await withArchive(async (archiveDir) => {
 			const root = join(archiveDir, "..")
 			const dataDir = join(root, "data")
@@ -483,113 +474,107 @@ describe("archive operation journal strict parsing (fail-closed)", () => {
 	})
 })
 
-describe("archive operation journal v2 → v3 migration (Gate 3b)", () => {
-	it("migrateV2CreateIntent lifts a clean v2 record to v3 and round-trips through the parser", () => {
-		const operationId = randomUUID()
+it("archive operation journal v2 → v3 migration (Gate 3b)", async () => {
+	// migrateV2CreateIntent lifts a clean v2 record to v3 and round-trips through the parser
+	const operationId = randomUUID()
+	const generationId = randomUUID()
+	// A v2 record (no `kind`, formatVersion 2) as a Gate 3a binary would write.
+	const v2: Record<string, unknown> = {
+		formatVersion: 2,
+		operationId,
+		generationId,
+		signal: "traces",
+		rangeStart: "2026-06-01",
+		checkpointId: randomUUID(),
+		archiveDir: "/archive",
+		dataDir: "/data",
+		scratchRoot: "/scratch",
+		pinId: randomUUID(),
+		pinPurpose: `archive:${generationId}`,
+		scratchSubdir: `archive-${operationId}`,
+		manifestSha256: null,
+		baseActiveGenerationId: null,
+		phase: "intent",
+		createdAt: "2026-06-01T00:00:00.000Z",
+		updatedAt: "2026-06-01T00:00:00.000Z",
+	} satisfies Record<string, unknown>
+	const lifted = Effect.runSync(migrateV2CreateIntent("/archive", v2))
+	strictEqual(lifted.formatVersion, 3)
+	strictEqual(lifted.kind, "create")
+	// The lifted record parses cleanly as v3.
+	const parsed = Effect.runSync(parseArchiveOperationIntent("/archive", lifted))
+	strictEqual(parsed.kind, "create")
+	strictEqual(parsed.operationId, operationId)
+
+	// migrateV2CreateIntent rejects a corrupt v2 record rather than silently lifting it
+	const corrupt: Record<string, unknown> = {
+		formatVersion: 2,
+		// missing every required field
+	} satisfies Record<string, unknown>
+	await rejects(
+		async () => Effect.runSync(migrateV2CreateIntent("/archive", corrupt)),
+		/missing or not a string|operationId|phase|kind|invalid/,
+	)
+
+	// migrateV2CreateIntent refuses a non-v2 record
+	await rejects(
+		async () => Effect.runSync(migrateV2CreateIntent("/archive", { formatVersion: 1 })),
+		/v2 migration requires formatVersion 2/,
+	)
+	await rejects(
+		async () => Effect.runSync(migrateV2CreateIntent("/archive", { formatVersion: 3, kind: "create" })),
+		/v2 migration requires formatVersion 2/,
+	)
+
+	// migrateActiveIntentIfLegacy lifts a stranded v2 intent on disk under the lock
+	await withArchive(async (archiveDir) => {
+		const op = randomUUID()
 		const generationId = randomUUID()
-		// A v2 record (no `kind`, formatVersion 2) as a Gate 3a binary would write.
-		const v2: Record<string, unknown> = {
+		// Write a v2 intent directly to disk (as a Gate 3a binary would leave).
+		const dir = operationDir(archiveDir, op)
+		mkdirSync(dir, { recursive: true })
+		const v2 = {
 			formatVersion: 2,
-			operationId,
+			operationId: op,
 			generationId,
 			signal: "traces",
 			rangeStart: "2026-06-01",
 			checkpointId: randomUUID(),
-			archiveDir: "/archive",
-			dataDir: "/data",
-			scratchRoot: "/scratch",
+			archiveDir,
+			dataDir: join(archiveDir, "..", "data"),
+			scratchRoot: join(archiveDir, "..", "scratch"),
 			pinId: randomUUID(),
 			pinPurpose: `archive:${generationId}`,
-			scratchSubdir: `archive-${operationId}`,
+			scratchSubdir: `archive-${op}`,
 			manifestSha256: null,
 			baseActiveGenerationId: null,
 			phase: "intent",
 			createdAt: "2026-06-01T00:00:00.000Z",
 			updatedAt: "2026-06-01T00:00:00.000Z",
-		} satisfies Record<string, unknown>
-		const lifted = Effect.runSync(migrateV2CreateIntent("/archive", v2))
-		strictEqual(lifted.formatVersion, 3)
-		strictEqual(lifted.kind, "create")
-		// The lifted record parses cleanly as v3.
-		const parsed = Effect.runSync(parseArchiveOperationIntent("/archive", lifted))
-		strictEqual(parsed.kind, "create")
-		strictEqual(parsed.operationId, operationId)
-	})
-
-	it("migrateV2CreateIntent rejects a corrupt v2 record rather than silently lifting it", async () => {
-		const corrupt: Record<string, unknown> = {
-			formatVersion: 2,
-			// missing every required field
-		} satisfies Record<string, unknown>
+		}
+		writeFileSync(join(dir, "intent.json"), JSON.stringify(v2))
+		// A direct v3 parse REJECTS the v2 record (fail-closed, no silent reinterpret).
 		await rejects(
-			async () => Effect.runSync(migrateV2CreateIntent("/archive", corrupt)),
-			/missing or not a string|operationId|phase|kind|invalid/,
+			async () => Effect.runSync(parseArchiveOperationIntent(archiveDir, v2)),
+			/format version/,
 		)
+		// Migration lifts it to v3 on disk.
+		const migrated = await Effect.runPromise(migrateActiveIntentIfLegacy(archiveDir))
+		strictEqual(migrated, true, "v2 intent was migrated")
+		// Now the on-disk record parses cleanly as v3.
+		const active = Effect.runSync(readActiveOperation(archiveDir))
+		ok(active !== null)
+		strictEqual(active.intent.kind, "create")
+		strictEqual(active.intent.formatVersion, 3)
+		// A second migration is a no-op (already v3).
+		const migrated2 = await Effect.runPromise(migrateActiveIntentIfLegacy(archiveDir))
+		strictEqual(migrated2, false, "already-v3 intent is not re-migrated")
 	})
 
-	it("migrateV2CreateIntent refuses a non-v2 record", async () => {
-		await rejects(
-			async () => Effect.runSync(migrateV2CreateIntent("/archive", { formatVersion: 1 })),
-			/v2 migration requires formatVersion 2/,
-		)
-		await rejects(
-			async () =>
-				Effect.runSync(migrateV2CreateIntent("/archive", { formatVersion: 3, kind: "create" })),
-			/v2 migration requires formatVersion 2/,
-		)
-	})
-
-	it("migrateActiveIntentIfLegacy lifts a stranded v2 intent on disk under the lock", async () => {
-		await withArchive(async (archiveDir) => {
-			const op = randomUUID()
-			const generationId = randomUUID()
-			// Write a v2 intent directly to disk (as a Gate 3a binary would leave).
-			const dir = operationDir(archiveDir, op)
-			mkdirSync(dir, { recursive: true })
-			const v2 = {
-				formatVersion: 2,
-				operationId: op,
-				generationId,
-				signal: "traces",
-				rangeStart: "2026-06-01",
-				checkpointId: randomUUID(),
-				archiveDir,
-				dataDir: join(archiveDir, "..", "data"),
-				scratchRoot: join(archiveDir, "..", "scratch"),
-				pinId: randomUUID(),
-				pinPurpose: `archive:${generationId}`,
-				scratchSubdir: `archive-${op}`,
-				manifestSha256: null,
-				baseActiveGenerationId: null,
-				phase: "intent",
-				createdAt: "2026-06-01T00:00:00.000Z",
-				updatedAt: "2026-06-01T00:00:00.000Z",
-			}
-			writeFileSync(join(dir, "intent.json"), JSON.stringify(v2))
-			// A direct v3 parse REJECTS the v2 record (fail-closed, no silent reinterpret).
-			await rejects(
-				async () => Effect.runSync(parseArchiveOperationIntent(archiveDir, v2)),
-				/format version/,
-			)
-			// Migration lifts it to v3 on disk.
-			const migrated = await Effect.runPromise(migrateActiveIntentIfLegacy(archiveDir))
-			strictEqual(migrated, true, "v2 intent was migrated")
-			// Now the on-disk record parses cleanly as v3.
-			const active = Effect.runSync(readActiveOperation(archiveDir))
-			ok(active !== null)
-			strictEqual(active.intent.kind, "create")
-			strictEqual(active.intent.formatVersion, 3)
-			// A second migration is a no-op (already v3).
-			const migrated2 = await Effect.runPromise(migrateActiveIntentIfLegacy(archiveDir))
-			strictEqual(migrated2, false, "already-v3 intent is not re-migrated")
-		})
-	})
-
-	it("migrateActiveIntentIfLegacy is a no-op when there is no active operation", async () => {
-		await withArchive(async (archiveDir) => {
-			const migrated = await Effect.runPromise(migrateActiveIntentIfLegacy(archiveDir))
-			strictEqual(migrated, false)
-		})
+	// migrateActiveIntentIfLegacy is a no-op when there is no active operation
+	await withArchive(async (archiveDir) => {
+		const migrated = await Effect.runPromise(migrateActiveIntentIfLegacy(archiveDir))
+		strictEqual(migrated, false)
 	})
 })
 
@@ -628,17 +613,15 @@ describe("archive gc journal phase/cursor strictness (Gate 3b repair)", () => {
 				),
 			/not valid for kind gc/,
 		)
-	})
 
-	it("rejects a GC intent with the aborted phase", async () => {
+		// rejects a GC intent with the aborted phase
 		await rejects(
 			async () =>
 				Effect.runSync(parseArchiveOperationIntent("/archive", gcIntentBase({ phase: "aborted" }))),
 			/not valid for kind gc/,
 		)
-	})
 
-	it("rejects a GC intent at complete with an incomplete cursor", async () => {
+		// rejects a GC intent at complete with an incomplete cursor
 		await rejects(
 			async () =>
 				Effect.runSync(
@@ -649,9 +632,8 @@ describe("archive gc journal phase/cursor strictness (Gate 3b repair)", () => {
 				),
 			/phase complete requires completedTargets === targets.length/,
 		)
-	})
 
-	it("rejects a GC intent at intent with a nonzero cursor", async () => {
+		// rejects a GC intent at intent with a nonzero cursor
 		await rejects(
 			async () =>
 				Effect.runSync(
@@ -662,9 +644,8 @@ describe("archive gc journal phase/cursor strictness (Gate 3b repair)", () => {
 				),
 			/phase intent requires completedTargets 0/,
 		)
-	})
 
-	it("accepts a GC intent at gc-collecting with a full cursor (legitimate post-final-deletion state)", async () => {
+		// accepts a GC intent at gc-collecting with a full cursor (legitimate post-final-deletion state)
 		const parsed = Effect.runSync(
 			parseArchiveOperationIntent(
 				"/archive",
@@ -672,9 +653,8 @@ describe("archive gc journal phase/cursor strictness (Gate 3b repair)", () => {
 			),
 		)
 		strictEqual(parsed.kind, "gc")
-	})
 
-	it("rejects a GC intent with duplicate targets", async () => {
+		// rejects a GC intent with duplicate targets
 		const dup = randomUUID()
 		await rejects(
 			async () =>

@@ -1,11 +1,11 @@
 import * as Retry from "@distilled.cloud/aws/Retry"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { AwsAccountId, type AwsModule, AwsRegion, OrgId, UserId } from "@maple/primitives"
 import { Array as Arr, ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { HttpClient } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql } from "@maple/backend/testing/test-pglite"
 import { AwsConnectionService } from "../integrations/AwsConnectionService"
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws } from "../integrations/aws/fake-aws"
 import { MAX_PAGES, WINDOW_PAGES } from "./aws-security-readers"
@@ -21,8 +21,7 @@ import type { AuditTrailEvent } from "@maple/domain/audit-trail"
 import { CLOUDTRAIL_LATE_MS, CLOUDTRAIL_OVERLAP_MS } from "./aws-security-readers"
 import { type FakeGuardDutyFinding, type FakeRegion, makeFakeAwsSecurity } from "./fake-aws-security"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const config = {
 	PORT: "3472",
@@ -43,7 +42,7 @@ const userId = Schema.decodeSync(UserId)("user_1")
 const account = Schema.decodeSync(AwsAccountId)("111111111111")
 
 const makeWorld = () => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const sts = makeFakeAws()
 	const aws = makeFakeAwsSecurity(sts.client)
 	const audit: Array<{ readonly orgId: OrgId; readonly event: AuditTrailEvent }> = []
@@ -128,116 +127,126 @@ const sshBruteForce = (overrides: Partial<FakeGuardDutyFinding> = {}): FakeGuard
 })
 
 describe("AwsSecurityFindingsService", () => {
-	it.effect("stores each service's findings per region and records where a service is off", () => {
-		const world = makeWorld()
-		world.aws.regions["us-east-1"] = {
-			guardduty: [sshBruteForce()],
-			inspector: [
-				{
-					arn: "arn:aws:inspector2:us-east-1:111111111111:finding/1",
-					title: "CVE-2026-0001 - openssl",
-					severity: "CRITICAL",
-					status: "ACTIVE",
-					updatedAtMs: Date.parse("2026-11-02T00:00:00Z"),
-					cve: "CVE-2026-0001",
-				},
-			],
-		}
-		world.aws.regions["eu-west-1"] = {
-			accessAnalyzer: [
-				{
-					id: "aa-1",
-					findingType: "ExternalAccess",
-					status: "ACTIVE",
-					resource: "arn:aws:s3:::public-bucket",
-					updatedAtMs: Date.parse("2026-11-03T00:00:00Z"),
-				},
-			],
-		}
-		return Effect.gen(function* () {
-			const connection = yield* connect(world)
-			const summary = yield* poll
-			assert.deepStrictEqual(summary, {
-				connections: 1,
-				failedConnections: 0,
-				reads: 10,
-				findings: 3,
-				auditEvents: 0,
-			})
-			assert.deepStrictEqual(yield* findingRows(world), [
-				{
-					source: "access_analyzer",
-					region: "eu-west-1",
-					finding_id: "aa-1",
-					severity: "high",
-					status: "active",
-					resource_id: "arn:aws:s3:::public-bucket",
-					occurrences: 1,
-				},
-				{
-					source: "guardduty",
-					region: "us-east-1",
-					finding_id: "gd-1",
-					severity: "high",
-					status: "active",
-					resource_id: "i-0abc",
-					occurrences: 12,
-				},
-				{
-					source: "inspector",
-					region: "us-east-1",
-					finding_id: "arn:aws:inspector2:us-east-1:111111111111:finding/1",
-					severity: "critical",
-					status: "active",
-					resource_id: "i-0inspected",
-					occurrences: 1,
-				},
-			])
-			const store = yield* CloudSecurityStore
-			const states = yield* store.serviceStates(orgId, connection.id)
-			const stateOf = (region: string, source: string) =>
-				Arr.findFirst(states, (state) => state.region === region && state.source === source).pipe(
-					(found) => (found._tag === "Some" ? found.value.state : "missing"),
-				)
-			assert.strictEqual(stateOf("us-east-1", "guardduty"), "enabled")
-			assert.strictEqual(stateOf("us-east-1", "securityhub"), "not_enabled")
-			assert.strictEqual(stateOf("eu-west-1", "guardduty"), "not_enabled")
-			assert.strictEqual(stateOf("eu-west-1", "access_analyzer"), "enabled")
-		}).pipe(Effect.provide(world.layer))
-	})
-
-	it.effect("reads only what changed since the cursor and keeps the latest version", () => {
-		const world = makeWorld()
-		const region = { guardduty: [sshBruteForce()] }
-		world.aws.regions["us-east-1"] = region
-		return Effect.gen(function* () {
-			yield* connect(world)
-			yield* poll
-			region.guardduty = [
-				sshBruteForce({ archived: true, count: 30, updatedAtMs: Date.parse("2026-11-05T00:00:00Z") }),
-			]
-			world.aws.requests.length = 0
-			yield* poll
-			const listed = Arr.filter(
-				world.aws.requests,
-				(request) => request.service === "guardduty" && Str.endsWith("/findings")(request.path),
-			)
-			assert.deepStrictEqual(
-				Arr.map(listed, (request) => request.body["findingCriteria"]),
-				[
-					{
-						criterion: {
-							accountId: { equals: ["111111111111"] },
-							updatedAt: { greaterThanOrEqual: Date.parse("2026-11-01T00:00:00Z") },
+	it.effect("stores each service's findings per region and records where a service is off", () =>
+		Effect.gen(function* () {
+			{
+				const world = makeWorld()
+				world.aws.regions["us-east-1"] = {
+					guardduty: [sshBruteForce()],
+					inspector: [
+						{
+							arn: "arn:aws:inspector2:us-east-1:111111111111:finding/1",
+							title: "CVE-2026-0001 - openssl",
+							severity: "CRITICAL",
+							status: "ACTIVE",
+							updatedAtMs: Date.parse("2026-11-02T00:00:00Z"),
+							cve: "CVE-2026-0001",
 						},
-					},
-				],
-			)
-			const [row] = yield* findingRows(world)
-			assert.strictEqual(row?.status, "archived")
-			assert.strictEqual(row?.occurrences, 30)
-		}).pipe(Effect.provide(world.layer))
-	})
+					],
+				}
+				world.aws.regions["eu-west-1"] = {
+					accessAnalyzer: [
+						{
+							id: "aa-1",
+							findingType: "ExternalAccess",
+							status: "ACTIVE",
+							resource: "arn:aws:s3:::public-bucket",
+							updatedAtMs: Date.parse("2026-11-03T00:00:00Z"),
+						},
+					],
+				}
+				yield* Effect.gen(function* () {
+					const connection = yield* connect(world)
+					const summary = yield* poll
+					assert.deepStrictEqual(summary, {
+						connections: 1,
+						failedConnections: 0,
+						reads: 10,
+						findings: 3,
+						auditEvents: 0,
+					})
+					assert.deepStrictEqual(yield* findingRows(world), [
+						{
+							source: "access_analyzer",
+							region: "eu-west-1",
+							finding_id: "aa-1",
+							severity: "high",
+							status: "active",
+							resource_id: "arn:aws:s3:::public-bucket",
+							occurrences: 1,
+						},
+						{
+							source: "guardduty",
+							region: "us-east-1",
+							finding_id: "gd-1",
+							severity: "high",
+							status: "active",
+							resource_id: "i-0abc",
+							occurrences: 12,
+						},
+						{
+							source: "inspector",
+							region: "us-east-1",
+							finding_id: "arn:aws:inspector2:us-east-1:111111111111:finding/1",
+							severity: "critical",
+							status: "active",
+							resource_id: "i-0inspected",
+							occurrences: 1,
+						},
+					])
+					const store = yield* CloudSecurityStore
+					const states = yield* store.serviceStates(orgId, connection.id)
+					const stateOf = (region: string, source: string) =>
+						Arr.findFirst(
+							states,
+							(state) => state.region === region && state.source === source,
+						).pipe((found) => (found._tag === "Some" ? found.value.state : "missing"))
+					assert.strictEqual(stateOf("us-east-1", "guardduty"), "enabled")
+					assert.strictEqual(stateOf("us-east-1", "securityhub"), "not_enabled")
+					assert.strictEqual(stateOf("eu-west-1", "guardduty"), "not_enabled")
+					assert.strictEqual(stateOf("eu-west-1", "access_analyzer"), "enabled")
+				}).pipe(Effect.provide(world.layer))
+			}
+			{
+				// reads only what changed since the cursor and keeps the latest version
+				const world = makeWorld()
+				const region = { guardduty: [sshBruteForce()] }
+				world.aws.regions["us-east-1"] = region
+				yield* Effect.gen(function* () {
+					yield* connect(world)
+					yield* poll
+					region.guardduty = [
+						sshBruteForce({
+							archived: true,
+							count: 30,
+							updatedAtMs: Date.parse("2026-11-05T00:00:00Z"),
+						}),
+					]
+					world.aws.requests.length = 0
+					yield* poll
+					const listed = Arr.filter(
+						world.aws.requests,
+						(request) =>
+							request.service === "guardduty" && Str.endsWith("/findings")(request.path),
+					)
+					assert.deepStrictEqual(
+						Arr.map(listed, (request) => request.body["findingCriteria"]),
+						[
+							{
+								criterion: {
+									accountId: { equals: ["111111111111"] },
+									updatedAt: { greaterThanOrEqual: Date.parse("2026-11-01T00:00:00Z") },
+								},
+							},
+						],
+					)
+					const [row] = yield* findingRows(world)
+					assert.strictEqual(row?.status, "archived")
+					assert.strictEqual(row?.occurrences, 30)
+				}).pipe(Effect.provide(world.layer))
+			}
+		}),
+	)
 
 	it.effect("leaves out Security Hub's copies of the other services and closes passed controls", () => {
 		const world = makeWorld()
@@ -294,60 +303,69 @@ describe("AwsSecurityFindingsService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
-	it.effect("reads failed checks first on a first read, so passes never use up their pages", () => {
-		const world = makeWorld()
-		const at = Date.parse("2026-11-01T00:00:00Z")
-		// More passes, all older, than a poll's pages hold; one failed check after them.
-		const passes = Arr.makeBy(2_100, (index) => ({
-			id: `sh-pass-${index}`,
-			productName: "Security Hub",
-			generatorId: "security-control/S3.8",
-			title: "S3 public access block",
-			label: "INFORMATIONAL",
-			updatedAtMs: at + index,
-			compliance: "PASSED" as const,
-		}))
-		world.aws.regions["us-east-1"] = {
-			securityhub: [
-				...passes,
-				{
-					id: "sh-failed",
+	it.effect("reads failed checks first on a first read, so passes never use up their pages", () =>
+		Effect.gen(function* () {
+			{
+				const world = makeWorld()
+				const at = Date.parse("2026-11-01T00:00:00Z")
+				// More passes, all older, than a poll's pages hold; one failed check after them.
+				const passes = Arr.makeBy(2_100, (index) => ({
+					id: `sh-pass-${index}`,
 					productName: "Security Hub",
-					generatorId: "security-control/IAM.4",
-					title: "Root access key",
-					label: "CRITICAL",
-					updatedAtMs: at + 10_000,
-					compliance: "FAILED" as const,
-				},
-			],
-		}
-		return Effect.gen(function* () {
-			yield* connect(world)
-			yield* poll
-			const rows = yield* findingRows(world)
-			assert.isTrue(Arr.some(rows, (row) => row.finding_id === "sh-failed" && row.status === "active"))
-			// The passes take what pages are left: kept as evidence, up to where the read stopped.
-			assert.isTrue(Arr.some(rows, (row) => row.finding_id === "sh-pass-0"))
-		}).pipe(Effect.provide(world.layer))
-	})
-
-	it.effect("records a service the role may not read as denied and still reads the rest", () => {
-		const world = makeWorld()
-		world.aws.regions["us-east-1"] = { guardduty: [sshBruteForce()], securityhub: [] }
-		world.aws.denied.add("securityhub")
-		return Effect.gen(function* () {
-			const connection = yield* connect(world)
-			yield* poll
-			const store = yield* CloudSecurityStore
-			const hub = Arr.findFirst(
-				yield* store.serviceStates(orgId, connection.id),
-				(state) => state.source === "securityhub",
-			)
-			assert.strictEqual(hub._tag === "Some" ? hub.value.state : "missing", "denied")
-			assert.include(hub._tag === "Some" ? (hub.value.lastError ?? "") : "", "SecurityHub.DescribeHub")
-			assert.strictEqual((yield* findingRows(world)).length, 1)
-		}).pipe(Effect.provide(world.layer))
-	})
+					generatorId: "security-control/S3.8",
+					title: "S3 public access block",
+					label: "INFORMATIONAL",
+					updatedAtMs: at + index,
+					compliance: "PASSED" as const,
+				}))
+				world.aws.regions["us-east-1"] = {
+					securityhub: [
+						...passes,
+						{
+							id: "sh-failed",
+							productName: "Security Hub",
+							generatorId: "security-control/IAM.4",
+							title: "Root access key",
+							label: "CRITICAL",
+							updatedAtMs: at + 10_000,
+							compliance: "FAILED" as const,
+						},
+					],
+				}
+				yield* Effect.gen(function* () {
+					yield* connect(world)
+					yield* poll
+					const rows = yield* findingRows(world)
+					assert.isTrue(
+						Arr.some(rows, (row) => row.finding_id === "sh-failed" && row.status === "active"),
+					)
+					// The passes take what pages are left: kept as evidence, up to where the read stopped.
+					assert.isTrue(Arr.some(rows, (row) => row.finding_id === "sh-pass-0"))
+				}).pipe(Effect.provide(world.layer))
+			}
+			{
+				// records a service the role may not read as denied and still reads the rest
+				const world = makeWorld()
+				world.aws.regions["us-east-1"] = { guardduty: [sshBruteForce()], securityhub: [] }
+				world.aws.denied.add("securityhub")
+				yield* Effect.gen(function* () {
+					const connection = yield* connect(world)
+					yield* poll
+					const store = yield* CloudSecurityStore
+					const hub = Arr.findFirst(
+						yield* store.serviceStates(orgId, connection.id),
+						(state) => state.source === "securityhub",
+					)
+					assert.strictEqual(hub._tag === "Some" ? hub.value.state : "missing", "denied")
+					assert.include(
+						hub._tag === "Some" ? (hub.value.lastError ?? "") : "",
+						"SecurityHub.DescribeHub",
+					)
+					assert.strictEqual((yield* findingRows(world)).length, 1)
+				}).pipe(Effect.provide(world.layer))
+			}
+		}),
+	)
 
 	it.effect("asks a service that is off again only after an hour", () => {
 		const world = makeWorld()
@@ -418,79 +436,86 @@ describe("AwsSecurityFindingsService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
-	it.effect("continues a long first read from where the last page left off", () => {
-		const world = makeWorld()
-		const start = Date.parse("2026-11-01T00:00:00Z")
-		const total = MAX_PAGES * 50 + 10
-		world.aws.regions["us-east-1"] = {
-			guardduty: Arr.makeBy(total, (index) =>
-				sshBruteForce({ id: `gd-${index}`, updatedAtMs: start + index * 1000 }),
-			),
-		}
-		return Effect.gen(function* () {
-			const connection = yield* connect(world)
-			yield* poll
-			assert.strictEqual((yield* findingRows(world)).length, MAX_PAGES * 50)
-			const store = yield* CloudSecurityStore
-			const [state] = Arr.filter(
-				yield* store.serviceStates(orgId, connection.id),
-				(row) => row.source === "guardduty",
-			)
-			assert.strictEqual(state?.cursorAt, start + (MAX_PAGES * 50 - 1) * 1000)
-			assert.isNotNull(state?.lastError ?? null)
-			yield* poll
-			assert.strictEqual((yield* findingRows(world)).length, total)
-		}).pipe(Effect.provide(world.layer))
-	})
-
-	it.effect("reads no findings without the security grant", () => {
-		const world = makeWorld()
-		world.aws.regions["us-east-1"] = { guardduty: [sshBruteForce()] }
-		return Effect.gen(function* () {
-			yield* connect(world, [])
-			assert.deepStrictEqual(yield* poll, {
-				connections: 0,
-				failedConnections: 0,
-				reads: 0,
-				findings: 0,
-				auditEvents: 0,
-			})
-			yield* Effect.promise(() =>
-				executeSql(
-					world.testDb,
-					"UPDATE aws_connections SET granted_modules = '[\"security\"]'::jsonb",
-				),
-			)
-			// The security policy also allows CloudTrail, so the audit log is read alongside the findings.
-			assert.strictEqual((yield* poll).connections, 1)
-			assert.isTrue(Arr.some(world.aws.requests, (request) => request.service === "guardduty"))
-			assert.isTrue(Arr.some(world.aws.requests, (request) => request.service === "cloudtrail"))
-		}).pipe(Effect.provide(world.layer))
-	})
-	it.effect("reads only CloudTrail for the audit module", () => {
-		const world = makeWorld()
-		world.aws.regions["us-east-1"] = { guardduty: [sshBruteForce()] }
-		return Effect.gen(function* () {
-			yield* connect(world, ["audit"], ["audit"])
-			assert.strictEqual((yield* poll).connections, 1)
-			assert.deepStrictEqual(Arr.dedupe(Arr.map(world.aws.requests, (request) => request.service)), [
-				"account",
-				"cloudtrail",
-			])
-			assert.deepStrictEqual(yield* findingRows(world), [])
-		}).pipe(Effect.provide(world.layer))
-	})
-
-	it.effect("reads no CloudTrail for a security-only connection", () => {
-		const world = makeWorld()
-		world.aws.regions["us-east-1"] = { guardduty: [sshBruteForce()] }
-		return Effect.gen(function* () {
-			yield* connect(world, ["security"], ["security"])
-			yield* poll
-			assert.isFalse(Arr.some(world.aws.requests, (request) => request.service === "cloudtrail"))
-			assert.isTrue(Arr.some(world.aws.requests, (request) => request.service === "guardduty"))
-		}).pipe(Effect.provide(world.layer))
-	})
+	it.effect("continues a long first read from where the last page left off", () =>
+		Effect.gen(function* () {
+			{
+				const world = makeWorld()
+				const start = Date.parse("2026-11-01T00:00:00Z")
+				const total = MAX_PAGES * 50 + 10
+				world.aws.regions["us-east-1"] = {
+					guardduty: Arr.makeBy(total, (index) =>
+						sshBruteForce({ id: `gd-${index}`, updatedAtMs: start + index * 1000 }),
+					),
+				}
+				yield* Effect.gen(function* () {
+					const connection = yield* connect(world)
+					yield* poll
+					assert.strictEqual((yield* findingRows(world)).length, MAX_PAGES * 50)
+					const store = yield* CloudSecurityStore
+					const [state] = Arr.filter(
+						yield* store.serviceStates(orgId, connection.id),
+						(row) => row.source === "guardduty",
+					)
+					assert.strictEqual(state?.cursorAt, start + (MAX_PAGES * 50 - 1) * 1000)
+					assert.isNotNull(state?.lastError ?? null)
+					yield* poll
+					assert.strictEqual((yield* findingRows(world)).length, total)
+				}).pipe(Effect.provide(world.layer))
+			}
+			{
+				// reads no findings without the security grant
+				const world = makeWorld()
+				world.aws.regions["us-east-1"] = { guardduty: [sshBruteForce()] }
+				yield* Effect.gen(function* () {
+					yield* connect(world, [])
+					assert.deepStrictEqual(yield* poll, {
+						connections: 0,
+						failedConnections: 0,
+						reads: 0,
+						findings: 0,
+						auditEvents: 0,
+					})
+					yield* Effect.promise(() =>
+						executeSql(
+							world.testDb,
+							"UPDATE aws_connections SET granted_modules = '[\"security\"]'::jsonb",
+						),
+					)
+					// The security policy also allows CloudTrail, so the audit log is read alongside the findings.
+					assert.strictEqual((yield* poll).connections, 1)
+					assert.isTrue(Arr.some(world.aws.requests, (request) => request.service === "guardduty"))
+					assert.isTrue(Arr.some(world.aws.requests, (request) => request.service === "cloudtrail"))
+				}).pipe(Effect.provide(world.layer))
+			}
+			{
+				// reads only CloudTrail for the audit module
+				const world = makeWorld()
+				world.aws.regions["us-east-1"] = { guardduty: [sshBruteForce()] }
+				yield* Effect.gen(function* () {
+					yield* connect(world, ["audit"], ["audit"])
+					assert.strictEqual((yield* poll).connections, 1)
+					assert.deepStrictEqual(
+						Arr.dedupe(Arr.map(world.aws.requests, (request) => request.service)),
+						["account", "cloudtrail"],
+					)
+					assert.deepStrictEqual(yield* findingRows(world), [])
+				}).pipe(Effect.provide(world.layer))
+			}
+			{
+				// reads no CloudTrail for a security-only connection
+				const world = makeWorld()
+				world.aws.regions["us-east-1"] = { guardduty: [sshBruteForce()] }
+				yield* Effect.gen(function* () {
+					yield* connect(world, ["security"], ["security"])
+					yield* poll
+					assert.isFalse(
+						Arr.some(world.aws.requests, (request) => request.service === "cloudtrail"),
+					)
+					assert.isTrue(Arr.some(world.aws.requests, (request) => request.service === "guardduty"))
+				}).pipe(Effect.provide(world.layer))
+			}
+		}),
+	)
 
 	it.effect("writes CloudTrail changes to the audit log and leaves out role-session plumbing", () => {
 		const world = makeWorld()

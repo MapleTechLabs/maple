@@ -81,57 +81,49 @@ const hoursAgo = (hours: number) => NOW - Duration.toMillis(Duration.hours(hours
 describe("restoreMirror", () => {
 	it.effect("does nothing when backups are not configured", () =>
 		Effect.gen(function* () {
-			const host = fakeHost({ configured: false, stored: { id: "b", createdAt: hoursAgo(1) } })
-			assert.strictEqual(yield* restoreMirror(host), "unconfigured")
-			assert.deepStrictEqual(host.calls, [])
-		}),
-	)
-
-	it.effect("does nothing when the repository was never backed up", () =>
-		Effect.gen(function* () {
-			const host = fakeHost({})
-			assert.strictEqual(yield* restoreMirror(host), "none")
-			assert.deepStrictEqual(host.calls, [])
-		}),
-	)
-
-	it.effect("restores the last backup to the seed path of a cold container", () =>
-		Effect.gen(function* () {
-			const host = fakeHost({ stored: { id: "backup-1", createdAt: hoursAgo(30) }, exits: [1] })
-			assert.strictEqual(yield* restoreMirror(host), "restored")
-			assert.include(host.calls, `restore:backup-1->${SANDBOX_SEED_DIR}`)
-		}),
-	)
-
-	it.effect("leaves a container that already has a mirror alone", () =>
-		Effect.gen(function* () {
-			const host = fakeHost({ stored: { id: "backup-1", createdAt: hoursAgo(1) }, exits: [0] })
-			assert.strictEqual(yield* restoreMirror(host), "present")
-			assert.isFalse(Arr.some(host.calls, (call) => Str.startsWith("restore:")(call)))
-		}),
-	)
-
-	it.effect("forgets a backup R2 no longer has, so the next cold container does not retry it", () =>
-		Effect.gen(function* () {
-			const host = fakeHost({
-				stored: { id: "backup-1", createdAt: hoursAgo(30) },
-				exits: [1],
-				restoreFails: "gone",
-			})
-			assert.strictEqual(yield* restoreMirror(host), "gone")
-			assert.isFalse(host.store.has(MIRROR_BACKUP_KEY))
-		}),
-	)
-
-	it.effect("keeps the handle through any other restore failure", () =>
-		Effect.gen(function* () {
-			const host = fakeHost({
-				stored: { id: "backup-1", createdAt: hoursAgo(30) },
-				exits: [1],
-				restoreFails: "error",
-			})
-			assert.isTrue(Exit.isFailure(yield* Effect.exit(restoreMirror(host))))
-			assert.isTrue(host.store.has(MIRROR_BACKUP_KEY))
+			{
+				const host = fakeHost({ configured: false, stored: { id: "b", createdAt: hoursAgo(1) } })
+				assert.strictEqual(yield* restoreMirror(host), "unconfigured")
+				assert.deepStrictEqual(host.calls, [])
+			}
+			{
+				// does nothing when the repository was never backed up
+				const host = fakeHost({})
+				assert.strictEqual(yield* restoreMirror(host), "none")
+				assert.deepStrictEqual(host.calls, [])
+			}
+			{
+				// restores the last backup to the seed path of a cold container
+				const host = fakeHost({ stored: { id: "backup-1", createdAt: hoursAgo(30) }, exits: [1] })
+				assert.strictEqual(yield* restoreMirror(host), "restored")
+				assert.include(host.calls, `restore:backup-1->${SANDBOX_SEED_DIR}`)
+			}
+			{
+				// leaves a container that already has a mirror alone
+				const host = fakeHost({ stored: { id: "backup-1", createdAt: hoursAgo(1) }, exits: [0] })
+				assert.strictEqual(yield* restoreMirror(host), "present")
+				assert.isFalse(Arr.some(host.calls, (call) => Str.startsWith("restore:")(call)))
+			}
+			{
+				// forgets a backup R2 no longer has, so the next cold container does not retry it
+				const host = fakeHost({
+					stored: { id: "backup-1", createdAt: hoursAgo(30) },
+					exits: [1],
+					restoreFails: "gone",
+				})
+				assert.strictEqual(yield* restoreMirror(host), "gone")
+				assert.isFalse(host.store.has(MIRROR_BACKUP_KEY))
+			}
+			{
+				// keeps the handle through any other restore failure
+				const host = fakeHost({
+					stored: { id: "backup-1", createdAt: hoursAgo(30) },
+					exits: [1],
+					restoreFails: "error",
+				})
+				assert.isTrue(Exit.isFailure(yield* Effect.exit(restoreMirror(host))))
+				assert.isTrue(host.store.has(MIRROR_BACKUP_KEY))
+			}
 		}),
 	)
 
@@ -141,18 +133,17 @@ describe("restoreMirror", () => {
 	})
 })
 
-describe("backupMirror", () => {
-	it.effect("skips while the last backup is fresh", () =>
-		Effect.gen(function* () {
+it.effect("backupMirror", () =>
+	Effect.gen(function* () {
+		{
+			// skips while the last backup is fresh
 			const fresh = NOW - Duration.toMillis(MIRROR_BACKUP_REFRESH) + 1
 			const host = fakeHost({ stored: { id: "backup-1", createdAt: fresh } })
 			assert.strictEqual(yield* backupMirror(host), "fresh")
 			assert.deepStrictEqual(host.calls, [])
-		}),
-	)
-
-	it.effect("archives the snapshot, never the live mirror, and stores the new handle", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// archives the snapshot, never the live mirror, and stores the new handle
 			const host = fakeHost({ stored: { id: "backup-1", createdAt: hoursAgo(25) } })
 			assert.strictEqual(yield* backupMirror(host), "created")
 			assert.include(host.calls, `create:${SANDBOX_SNAPSHOT_DIR}`)
@@ -162,40 +153,32 @@ describe("backupMirror", () => {
 			)
 			// The snapshot is removed once archived.
 			assert.include(host.calls.at(-1)!, `rm -rf ${shellQuote(SANDBOX_SNAPSHOT_DIR)}`)
-		}),
-	)
-
-	it.effect("backs up a repository with no backup yet", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// backs up a repository with no backup yet
 			const host = fakeHost({})
 			assert.strictEqual(yield* backupMirror(host), "created")
-		}),
-	)
-
-	it.effect("skips a container with no mirror yet", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// skips a container with no mirror yet
 			const host = fakeHost({ exits: [3] })
 			assert.strictEqual(yield* backupMirror(host), "no-mirror")
 			assert.isFalse(Arr.some(host.calls, (call) => Str.startsWith("create:")(call)))
-		}),
-	)
-
-	it.effect("keeps the previous handle and removes the snapshot when the upload fails", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// keeps the previous handle and removes the snapshot when the upload fails
 			const previous = { id: "backup-1", createdAt: hoursAgo(25) }
 			const host = fakeHost({ stored: previous, createFails: true })
 			const exit = yield* Effect.exit(backupMirror(host))
 			assert.isTrue(Exit.isFailure(exit))
 			assert.deepStrictEqual(host.store.get(MIRROR_BACKUP_KEY), toStored(previous))
 			assert.include(host.calls.at(-1)!, `rm -rf ${shellQuote(SANDBOX_SNAPSHOT_DIR)}`)
-		}),
-	)
-
-	it.effect("does nothing when backups are not configured", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// does nothing when backups are not configured
 			const host = fakeHost({ configured: false })
 			assert.strictEqual(yield* backupMirror(host), "unconfigured")
 			assert.deepStrictEqual(host.calls, [])
-		}),
-	)
-})
+		}
+	}),
+)

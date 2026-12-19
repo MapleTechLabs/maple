@@ -16,55 +16,56 @@ describe("adClickCookie", () => {
 		)
 	})
 
-	it.each(["DE", "FR", "NO", "GB", "CH", "XX", "T1", undefined])(
-		"keeps nothing for a visitor in %s",
-		(country) => {
-			expect(adClickCookie(page("https://maple.dev/?gclid=abc"), country, NOW)).toBeNull()
-		},
-	)
+	it("keeps no ad click in restricted regions", () => {
+		for (const country of ["DE", "FR", "NO", "GB", "CH", "XX", "T1", undefined] as const) {
+			expect
+				.soft(adClickCookie(page("https://maple.dev/?gclid=abc"), country, NOW), String(country))
+				.toBeNull()
+		}
+	})
 
 	it("keeps nothing under Global Privacy Control", () => {
-		expect(adClickCookie(page("https://maple.dev/?gclid=abc", { "Sec-GPC": "1" }), "US", NOW)).toBeNull()
-	})
+		expect
+			.soft(adClickCookie(page("https://maple.dev/?gclid=abc", { "Sec-GPC": "1" }), "US", NOW))
+			.toBeNull()
 
-	it("ignores a page with no click id or an id that is not one", () => {
-		expect(adClickCookie(page("https://maple.dev/?utm_source=google"), "US", NOW)).toBeNull()
-		expect(adClickCookie(page("https://maple.dev/?gclid=a%3Bb"), "US", NOW)).toBeNull()
-	})
+		// ignores a page with no click id or an id that is not one
+		expect.soft(adClickCookie(page("https://maple.dev/?utm_source=google"), "US", NOW)).toBeNull()
+		expect.soft(adClickCookie(page("https://maple.dev/?gclid=a%3Bb"), "US", NOW)).toBeNull()
 
-	it("keeps the first click time when the same ad URL is reloaded", () => {
+		// keeps the first click time when the same ad URL is reloaded
 		const reload = page("https://maple.dev/?gclid=abc", {
 			Cookie: "maple_ad_click=gclid.abc.1700000000000",
 		})
-		expect(adClickCookie(reload, "US", NOW)).toBeNull()
+		expect.soft(adClickCookie(reload, "US", NOW)).toBeNull()
 		const newClick = page("https://maple.dev/?gclid=def", {
 			Cookie: "maple_ad_click=gclid.abc.1700000000000",
 		})
-		expect(adClickCookie(newClick, "US", NOW)).toContain("maple_ad_click=gclid.def.")
-	})
+		expect.soft(adClickCookie(newClick, "US", NOW)).toContain("maple_ad_click=gclid.def.")
 
-	it("is host-only off maple.dev", () => {
-		expect(adClickCookie(page("https://landing.localhost/?gclid=abc"), "AU", NOW)).not.toContain(
-			"Domain=",
-		)
+		// is host-only off maple.dev
+		expect
+			.soft(adClickCookie(page("https://landing.localhost/?gclid=abc"), "AU", NOW))
+			.not.toContain("Domain=")
 	})
 })
 
-describe("withAdClickCookie", () => {
-	it("adds the cookie to a page and leaves a miss alone", () => {
+it("withAdClickCookie", () => {
+	{
+		// adds the cookie to a page and leaves a miss alone
 		const request = page("https://maple.dev/?gclid=abc")
 		const ok = withAdClickCookie(request, new Response("<html>"), "NZ", NOW)
-		expect(ok.headers.get("Set-Cookie")).toContain("maple_ad_click=gclid.abc.")
+		expect.soft(ok.headers.get("Set-Cookie")).toContain("maple_ad_click=gclid.abc.")
 		const missing = withAdClickCookie(request, new Response("no", { status: 404 }), "NZ", NOW)
-		expect(missing.headers.get("Set-Cookie")).toBeNull()
-	})
-
-	it("keeps the click on a trailing-slash redirect, with its status and target", () => {
+		expect.soft(missing.headers.get("Set-Cookie")).toBeNull()
+	}
+	{
+		// keeps the click on a trailing-slash redirect, with its status and target
 		const request = page("https://maple.dev/pricing?gclid=abc")
 		const redirect = new Response(null, { status: 308, headers: { Location: "/pricing/?gclid=abc" } })
 		const kept = withAdClickCookie(request, redirect, "US", NOW)
-		expect(kept.status).toBe(308)
-		expect(kept.headers.get("Location")).toBe("/pricing/?gclid=abc")
-		expect(kept.headers.get("Set-Cookie")).toContain("maple_ad_click=gclid.abc.")
-	})
+		expect.soft(kept.status).toBe(308)
+		expect.soft(kept.headers.get("Location")).toBe("/pricing/?gclid=abc")
+		expect.soft(kept.headers.get("Set-Cookie")).toContain("maple_ad_click=gclid.abc.")
+	}
 })

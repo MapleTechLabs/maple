@@ -7,7 +7,7 @@ import { Story } from "effect/ui/testing"
 import { RunElkLayout, WaitLayoutGrace } from "@maple/views/kit/service-map/MapCommands"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
-import { assert, describe, it } from "vitest"
+import { assert, it } from "vitest"
 import { boundsForRange, snapToMinute } from "../../lib/time"
 import { RequestPresence } from "../../requests"
 import { TEST_NOW_MS } from "../../testing/context"
@@ -57,35 +57,35 @@ const laidOut = (s: Steps): Steps =>
 
 const mapOf = (s: Steps) => Option.getOrThrow(s.model.map)
 
-describe("local service map", () => {
-	it("an empty map asks for signal presence", () =>
-		story(
-			Effect.gen(function* () {
-				const s = answered(yield* opened(), FIXTURE_EMPTY)
-				assert.include(commandNames(s), RequestPresence.key)
-				s.resolve(RequestPresence, Component.noop)
-			}),
-		))
+it("local service map", async () => {
+	// an empty map asks for signal presence
+	await story(
+		Effect.gen(function* () {
+			const s = answered(yield* opened(), FIXTURE_EMPTY)
+			assert.include(commandNames(s), RequestPresence.key)
+			s.resolve(RequestPresence, Component.noop)
+		}),
+	)
 
-	it("focusing a selected service saves no prefs", () =>
-		story(
-			Effect.gen(function* () {
-				const s = answered(yield* opened(), FIXTURE_MAP)
-				s.send(
-					LocalServiceMapMessage.GotMapMessage({
-						message: ServiceMap.Message.ClickedNode({ nodeId: "storefront" }),
-					}),
-				)
-				s.send(
-					LocalServiceMapMessage.GotMapMessage({
-						message: ServiceMap.Message.ClickedFocusSelected(),
-					}),
-				)
-				assert.deepStrictEqual(
-					Option.map(mapOf(s).focus, (focus) => focus.serviceId),
-					Option.some("storefront"),
-				)
-				assert.notInclude(commandNames(s), SaveServiceMapPrefs.key)
-			}),
-		))
+	// focusing a selected service saves no prefs
+	await story(
+		Effect.gen(function* () {
+			const s = answered(yield* opened(), FIXTURE_MAP)
+			s.send(
+				LocalServiceMapMessage.GotMapMessage({
+					message: ServiceMap.Message.ClickedNode({ nodeId: "storefront" }),
+				}),
+			)
+			s.send(
+				LocalServiceMapMessage.GotMapMessage({
+					message: ServiceMap.Message.ClickedFocusSelected(),
+				}),
+			)
+			assert.deepStrictEqual(
+				Option.map(mapOf(s).focus, (focus) => focus.serviceId),
+				Option.some("storefront"),
+			)
+			assert.notInclude(commandNames(s), SaveServiceMapPrefs.key)
+		}),
+	)
 })

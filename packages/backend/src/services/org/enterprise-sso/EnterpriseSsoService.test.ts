@@ -8,6 +8,7 @@ import { Env } from "@maple/backend/platform/Env"
 import {
 	cleanupTestDbs,
 	createTestDb,
+	useFreshTestDb,
 	executeSql,
 	queryFirstRow,
 	type TestDb,
@@ -18,6 +19,8 @@ import { ClerkSsoGateway, type ClerkSsoConnection, type ClerkSsoDirectory } from
 import { DnsLookupError, DnsTxtResolver } from "@maple/backend/platform/DnsTxtResolver"
 import { EnterpriseSsoService } from "./EnterpriseSsoService"
 
+const freshDb = useFreshTestDb()
+// The test that changes the schema needs a separate database.
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
 
@@ -434,7 +437,7 @@ const verifiedDomain = (dns: Map<string, Array<string>>, domain: string) =>
 
 describe("EnterpriseSsoService", () => {
 	it.effect("verifies a domain by TXT, connects an IdP inactive, enforces it, and provisions SCIM", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -583,7 +586,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("refuses every setup write without the Enterprise feature, but lets an org relax SSO", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return Effect.gen(function* () {
 			// Set up while entitled, then the plan lapses.
@@ -630,7 +633,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("passes Clerk's validation message through and leaves nothing behind", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -692,7 +695,7 @@ describe("EnterpriseSsoService", () => {
 	it.effect(
 		"ignores directory groups for directories this region does not hold, and scopes bypass removal",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 			return run(
 				testDb,
@@ -724,7 +727,7 @@ describe("EnterpriseSsoService", () => {
 	it.effect(
 		"scopes the instance-wide bypass list to this org's members on its domains, and clears it on delete",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 			return run(
 				testDb,
@@ -759,7 +762,7 @@ describe("EnterpriseSsoService", () => {
 	)
 
 	it.effect("lets one of two concurrent SCIM set-ups win, and drops the loser's directory", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -781,7 +784,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("removes a newly created directory if its connection was replaced before the claim", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -852,7 +855,7 @@ describe("EnterpriseSsoService", () => {
 	)
 
 	it.effect("reads a connection deleted in Clerk as not set up, and never revives a deleted group", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -881,7 +884,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("refuses to exempt someone another org's SSO also covers", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -911,7 +914,7 @@ describe("EnterpriseSsoService", () => {
 	it.effect(
 		"recovers from a connection or directory deleted in Clerk: domains removable, set-up repeatable",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 			return run(
 				testDb,
@@ -946,7 +949,7 @@ describe("EnterpriseSsoService", () => {
 	)
 
 	it.effect("keeps a group deleted when an update arrives with the same timestamp", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -973,7 +976,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("edits a manual SAML connection without asking for the certificate again", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -1011,7 +1014,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("never removes a break-glass entry another org's SSO also relies on", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -1042,7 +1045,7 @@ describe("EnterpriseSsoService", () => {
 	it.live(
 		"sweeps a deprovision only while Clerk still stands behind it, retrying a blip and then failing closed",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 			return run(
 				testDb,
@@ -1065,7 +1068,7 @@ describe("EnterpriseSsoService", () => {
 	it.effect(
 		"leaves a domain pending when it is removed and re-added while its TXT record is checked",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const onLookup: MidRequestHook = { current: null }
 			const world = {
 				clerk: fakeClerk(),
@@ -1097,7 +1100,7 @@ describe("EnterpriseSsoService", () => {
 	it.effect(
 		"returns a rotated token with its own directory's endpoint even if the binding changes meanwhile",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 			return run(
 				testDb,
@@ -1132,7 +1135,7 @@ describe("EnterpriseSsoService", () => {
 	)
 
 	it.effect("sells SSO and SCIM separately: the SSO add-on alone connects an IdP but not SCIM", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = {
 			clerk: fakeClerk(),
 			dns: new Map<string, Array<string>>(),
@@ -1156,7 +1159,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("checks a domain's TXT record again before a connection is created or required", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const dnsOutage = { current: false }
 		const world = {
 			clerk: fakeClerk(),
@@ -1221,7 +1224,7 @@ describe("EnterpriseSsoService", () => {
 	it.effect(
 		"checks the TXT record of a domain an edit adds to the connection, not of the ones it keeps",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 			return run(
 				testDb,
@@ -1254,7 +1257,7 @@ describe("EnterpriseSsoService", () => {
 	it.effect(
 		"keeps token rotation and certificate replacement open after the add-on ends, and nothing else",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 			const manual = (overrides: { name?: string; ssoUrl?: string; certificate?: string }) =>
 				new SsoConnectionRequest({
@@ -1335,7 +1338,7 @@ describe("EnterpriseSsoService", () => {
 	)
 
 	it.effect("lets an OIDC client secret be replaced after the add-on ends, but not the client", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		const oidc = (clientId: string, clientSecret: string) =>
 			new SsoConnectionRequest({
@@ -1382,7 +1385,7 @@ describe("EnterpriseSsoService", () => {
 	it.effect(
 		"summarises the state for a reader who cannot manage SSO, without settings, groups or people",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 			return run(
 				testDb,
@@ -1437,7 +1440,7 @@ describe("EnterpriseSsoService", () => {
 	it.effect(
 		"takes a former member off the bypass list, unless they rejoined or another organization needs the entry",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 			const DUAL = Schema.decodeSync(UserId)("user_dual")
 			return run(
@@ -1483,7 +1486,7 @@ describe("EnterpriseSsoService", () => {
 	)
 
 	it.effect("removes the Clerk connection and directory of an organization that is being deleted", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -1515,7 +1518,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("frees a removed domain at the identity provider so another org can verify it", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -1546,7 +1549,7 @@ describe("EnterpriseSsoService", () => {
 	it.effect(
 		"keeps the domain when the identity provider cannot delete it, so removal can be retried",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 			return run(
 				testDb,
@@ -1574,7 +1577,7 @@ describe("EnterpriseSsoService", () => {
 	)
 
 	it.effect("removes a domain whose provider record is already gone", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -1591,7 +1594,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("does not leave a provider record behind when the domain is removed during verify", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -1628,7 +1631,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("keeps a provider record the org already had when the SSO domain is removed", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -1659,7 +1662,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("a stale removal leaves a re-added domain and its provider record alone", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -1688,7 +1691,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("resets a re-added domain that reused the record a removal is deleting", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -1727,7 +1730,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("never leaves a domain verified on a provider record cleanup deleted", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -1769,7 +1772,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("does not move a domain a concurrent verify finished onto a deleted record", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -1796,7 +1799,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("a re-added row that reuses a record an earlier verify created deletes it on removal", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,
@@ -1827,7 +1830,7 @@ describe("EnterpriseSsoService", () => {
 	})
 
 	it.effect("removes a record a verify bound mid-removal, and keeps it retryable if that fails", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
 		return run(
 			testDb,

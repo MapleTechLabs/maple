@@ -34,6 +34,7 @@ import { OAuthStateRepository } from "@maple/backend/services/auth/OAuthStateRep
 import {
 	cleanupTestDbs,
 	createTestDb,
+	useFreshTestDb,
 	executeSql,
 	queryFirstRow,
 	type TestDb,
@@ -316,13 +317,15 @@ const callback = (state: string, workspace: string, name?: string) =>
 const identityCallback = (state: string, account: string, extra?: Record<string, string>) =>
 	new URLSearchParams({ state, account, ...extra })
 
+const freshDb = useFreshTestDb()
+// The test that changes the schema needs a separate database.
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
 
 describe("ChatWorkspaceService", () => {
 	it.effect("lists every registered connector, with the org's workspaces", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const id = yield* insertWorkspace(
 				testDb,
 				"11111111-1111-4111-8111-111111111111",
@@ -345,7 +348,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("lists where an alert can go in the org's own workspace", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const id = yield* insertWorkspace(
 				testDb,
 				"11111111-1111-4111-8111-111111111111",
@@ -367,7 +370,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("mints an authorize URL and a state row namespaced per connector", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			yield* Effect.gen(function* () {
 				const chat = yield* ChatWorkspaceService
 				const { url } = yield* chat.beginInstall(ORG, USER, TEST_CONNECTOR, CALLBACK)
@@ -380,7 +383,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("links the workspace the connector vouched for, once", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			yield* Effect.gen(function* () {
 				const chat = yield* ChatWorkspaceService
 				const { url } = yield* chat.beginInstall(ORG, USER, TEST_CONNECTOR, CALLBACK)
@@ -408,7 +411,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("refuses an install state finished by a different Maple user or org", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			yield* Effect.gen(function* () {
 				const chat = yield* ChatWorkspaceService
 				const { url } = yield* chat.beginInstall(ORG, USER, TEST_CONNECTOR, CALLBACK)
@@ -429,7 +432,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("refuses a callback with no state, an unknown state, and an expired one", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			yield* Effect.gen(function* () {
 				const chat = yield* ChatWorkspaceService
 				const missing = yield* chat
@@ -456,7 +459,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("refuses to move a workspace another organization already linked", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			yield* insertWorkspace(testDb, "55555555-5555-4555-8555-555555555555", OTHER_ORG, "workspace-9")
 			yield* Effect.gen(function* () {
 				const chat = yield* ChatWorkspaceService
@@ -474,7 +477,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("refreshes the org's own workspace on a re-install, keeping its settings", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const id = yield* insertWorkspace(
 				testDb,
 				"66666666-6666-4666-8666-666666666666",
@@ -501,7 +504,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("scopes settings and unlink to the owning org", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const id = yield* insertWorkspace(
 				testDb,
 				"33333333-3333-4333-8333-333333333333",
@@ -528,7 +531,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("revokes the workspace's own credential at the platform, then drops the link", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const calls: Array<ChatInstallRevocation> = []
 			yield* Effect.gen(function* () {
 				const chat = yield* ChatWorkspaceService
@@ -560,7 +563,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("drops the link when the platform refuses the revoke or never answers", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const calls: Array<ChatInstallRevocation> = []
 			const down = yield* insertWorkspace(
 				testDb,
@@ -594,7 +597,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("a connector whose revoke dies still loses its link", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const calls: Array<ChatInstallRevocation> = []
 			const id = yield* insertWorkspace(
 				testDb,
@@ -616,7 +619,7 @@ describe("ChatWorkspaceService", () => {
 	Arr.forEach(["pr-2710", "development", undefined, "staging"], (environment) =>
 		it.effect(`drops the link without asking the platform when the deployment is ${environment}`, () =>
 			Effect.gen(function* () {
-				const testDb = createTestDb(trackedDbs)
+				const testDb = freshDb()
 				const calls: Array<ChatInstallRevocation> = []
 				const one = yield* insertWorkspace(
 					testDb,
@@ -689,7 +692,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("unlinks every workspace of an org and leaves another org's alone", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const calls: Array<ChatInstallRevocation> = []
 			yield* insertWorkspace(testDb, "66666666-6666-4666-8666-666666666661", ORG, "workspace-a")
 			yield* insertWorkspace(testDb, "66666666-6666-4666-8666-666666666662", ORG, "workspace-b")
@@ -715,7 +718,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("resolves a workspace to its org for the bot, and nothing else", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			yield* insertWorkspace(testDb, "44444444-4444-4444-8444-444444444444", ORG, "workspace-4")
 			yield* Effect.gen(function* () {
 				const chat = yield* ChatWorkspaceService
@@ -729,7 +732,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("stores a connector's per-workspace credential sealed, and hands it back decrypted", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			yield* Effect.gen(function* () {
 				const chat = yield* ChatWorkspaceService
 				const { url } = yield* chat.beginInstall(ORG, USER, TEST_CONNECTOR, CALLBACK)
@@ -757,7 +760,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("resolves a connector that stores no credential with none", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			yield* Effect.gen(function* () {
 				const chat = yield* ChatWorkspaceService
 				const { url } = yield* chat.beginInstall(ORG, USER, TEST_CONNECTOR, CALLBACK)
@@ -771,7 +774,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("mints a link state under the identity namespace, not the install's", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			yield* Effect.gen(function* () {
 				const chat = yield* ChatWorkspaceService
 				const { url } = yield* chat.beginLink(ORG, USER, IDENTITY_CONNECTOR, IDENTITY_CALLBACK)
@@ -787,7 +790,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("binds the chat account to the user who STARTED the link, not the callback", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			yield* Effect.gen(function* () {
 				const chat = yield* ChatWorkspaceService
 				const { url } = yield* chat.beginLink(ORG, USER, IDENTITY_CONNECTOR, IDENTITY_CALLBACK)
@@ -821,7 +824,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("refuses a link state that has expired", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			yield* Effect.gen(function* () {
 				const chat = yield* ChatWorkspaceService
 				const { url } = yield* chat.beginLink(ORG, USER, IDENTITY_CONNECTOR, IDENTITY_CALLBACK)
@@ -838,7 +841,7 @@ describe("ChatWorkspaceService", () => {
 
 	it.effect("forgets a workspace the bot was removed from, by the platform's own id", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			yield* insertWorkspace(testDb, "55555555-5555-4555-8555-555555555555", ORG, "workspace-5")
 			yield* Effect.gen(function* () {
 				const database = yield* Database

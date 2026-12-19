@@ -56,30 +56,27 @@ afterAll(async () => {
 	await rt.dispose()
 })
 
-describe("trace lookups", () => {
-	it("look back the default 30 days for an org that set no period", async () => {
-		await setRetention({})
-		await call("inspect_trace", { trace_id: FIXTURES.traceId })
-		expect(oldestProbeDays()).toBe(30)
-		await call("inspect_span", { trace_id: FIXTURES.traceId, span_id: FIXTURES.spanId })
-		expect(oldestProbeDays()).toBe(30)
-	})
+it("trace lookups", async () => {
+	// look back the default 30 days for an org that set no period
+	await setRetention({})
+	await call("inspect_trace", { trace_id: FIXTURES.traceId })
+	expect(oldestProbeDays()).toBe(30)
+	await call("inspect_span", { trace_id: FIXTURES.traceId, span_id: FIXTURES.spanId })
+	expect(oldestProbeDays()).toBe(30)
 
-	it("reach as far back as an org that keeps traces longer", async () => {
-		await setRetention({ traces: 90 })
-		await call("inspect_trace", { trace_id: FIXTURES.traceId })
-		expect(oldestProbeDays()).toBe(90)
-		await call("inspect_span", { trace_id: FIXTURES.traceId, span_id: FIXTURES.spanId })
-		expect(oldestProbeDays()).toBe(90)
-	})
+	// reach as far back as an org that keeps traces longer
+	await setRetention({ traces: 90 })
+	await call("inspect_trace", { trace_id: FIXTURES.traceId })
+	expect(oldestProbeDays()).toBe(90)
+	await call("inspect_span", { trace_id: FIXTURES.traceId, span_id: FIXTURES.spanId })
+	expect(oldestProbeDays()).toBe(90)
 
-	it("stop where an org that keeps traces for less stops", async () => {
-		await setRetention({ traces: 3 })
-		await call("inspect_trace", { trace_id: FIXTURES.traceId })
-		expect(oldestProbeDays()).toBe(3)
-		await call("inspect_span", { trace_id: FIXTURES.traceId, span_id: FIXTURES.spanId })
-		expect(oldestProbeDays()).toBe(3)
-	})
+	// stop where an org that keeps traces for less stops
+	await setRetention({ traces: 3 })
+	await call("inspect_trace", { trace_id: FIXTURES.traceId })
+	expect(oldestProbeDays()).toBe(3)
+	await call("inspect_span", { trace_id: FIXTURES.traceId, span_id: FIXTURES.spanId })
+	expect(oldestProbeDays()).toBe(3)
 })
 
 describe("the session retention note", () => {
@@ -108,9 +105,8 @@ describe("the session retention note", () => {
 		await setRetention({ traces: 90 })
 		expect(await funnelFrom(20)).not.toContain("Sessions are kept")
 		expect(await funnelFrom(60)).toContain("Sessions are kept 30 days")
-	})
 
-	it("says 30 days for an org that set no period", async () => {
+		// says 30 days for an org that set no period
 		await setRetention({})
 		expect(await funnelFrom(60)).toContain("Sessions are kept 30 days")
 	})

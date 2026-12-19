@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { makeResolveTenant } from "@maple/auth"
 import { Cause, ConfigProvider, Effect, Exit, Layer } from "effect"
 import { Env } from "@maple/backend/platform/Env"
@@ -45,22 +45,22 @@ const resolvePinned = Effect.gen(function* () {
 	}).pipe(Effect.exit)
 })
 
-describe("MAPLE_ORG_ID_OVERRIDE with the deployment's Env", () => {
-	// MAPLE_ENVIRONMENT is unset in both cases, so the Env reads it as development.
-	it.effect("refuses a non-member without the opt-in", () =>
-		Effect.gen(function* () {
+it.effect("MAPLE_ORG_ID_OVERRIDE with the deployment's Env", () =>
+	Effect.gen(function* () {
+		// MAPLE_ENVIRONMENT is unset in both cases, so the Env reads it as development.
+		// refuses a non-member without the opt-in
+		yield* Effect.gen(function* () {
 			const exit = yield* resolvePinned
 			assert.isTrue(Exit.isFailure(exit))
 			if (Exit.isFailure(exit)) {
 				assert.include(Cause.pretty(exit.cause), "OrganizationAccessDeniedError")
 			}
-		}).pipe(Effect.provide(envWith({}))),
-	)
+		}).pipe(Effect.provide(envWith({})))
 
-	it.effect("admits a non-member only with the explicit development opt-in", () =>
-		Effect.gen(function* () {
+		// admits a non-member only with the explicit development opt-in
+		yield* Effect.gen(function* () {
 			const exit = yield* resolvePinned
 			assert.isTrue(Exit.isSuccess(exit))
-		}).pipe(Effect.provide(envWith({ MAPLE_ORG_ID_OVERRIDE_ADMITS_NONMEMBERS: "true" }))),
-	)
-})
+		}).pipe(Effect.provide(envWith({ MAPLE_ORG_ID_OVERRIDE_ADMITS_NONMEMBERS: "true" })))
+	}),
+)

@@ -38,65 +38,70 @@ const v1Document = {
 
 describe("the frozen v1 schema", () => {
 	it("still decodes a pre-versioning document", () => {
-		const decoded = Schema.decodeUnknownSync(DashboardDocumentV1)(v1Document)
+		{
+			const decoded = Schema.decodeUnknownSync(DashboardDocumentV1)(v1Document)
 
-		expect(decoded.name).toBe("Legacy board")
-		expect(decoded.widgets).toHaveLength(1)
-		// Absent `schemaVersion` is the only signal a pre-versioning row carries.
-		expect(decoded.schemaVersion).toBeUndefined()
-	})
+			expect.soft(decoded.name).toBe("Legacy board")
+			expect.soft(decoded.widgets).toHaveLength(1)
+			// Absent `schemaVersion` is the only signal a pre-versioning row carries.
+			expect.soft(decoded.schemaVersion).toBeUndefined()
+		}
 
-	// `display.sparkline.dataSource` embeds a full data source, which is why the
-	// display schema is version-parameterised at all. v1's has to keep taking v1's
-	// opaque params, or a legacy sparkline stops reading.
-	it("keeps a sparkline's embedded data source on the v1 shape", () => {
-		const decoded = Schema.decodeSync(WidgetDisplayConfigV1)({
-			title: "Requests",
-			sparkline: { enabled: true, dataSource: { endpoint: "legacy_endpoint", params: { any: 1 } } },
-		})
+		// `display.sparkline.dataSource` embeds a full data source, which is why the
+		// display schema is version-parameterised at all. v1's has to keep taking v1's
+		// opaque params, or a legacy sparkline stops reading.
+		{
+			// keeps a sparkline's embedded data source on the v1 shape
+			const decoded = Schema.decodeSync(WidgetDisplayConfigV1)({
+				title: "Requests",
+				sparkline: { enabled: true, dataSource: { endpoint: "legacy_endpoint", params: { any: 1 } } },
+			})
 
-		expect(decoded.sparkline?.dataSource?.params).toEqual({ any: 1 })
-	})
+			expect.soft(decoded.sparkline?.dataSource?.params).toEqual({ any: 1 })
+		}
+		{
+			// carries widget params through as an opaque bag
+			const decoded = Schema.decodeSync(WidgetDataSourceV1)({
+				endpoint: "anything_at_all",
+				params: { arbitrary: { nested: [1, "two", null] } },
+			})
 
-	it("carries widget params through as an opaque bag", () => {
-		const decoded = Schema.decodeSync(WidgetDataSourceV1)({
-			endpoint: "anything_at_all",
-			params: { arbitrary: { nested: [1, "two", null] } },
-		})
-
-		expect(decoded.params).toEqual({ arbitrary: { nested: [1, "two", null] } })
+			expect.soft(decoded.params).toEqual({ arbitrary: { nested: [1, "two", null] } })
+		}
 	})
 
 	// The whole reason a v2 exists. These are the values v1 allowed and v2 closed;
 	// the v1 -> v2 migration is what reconciles them, so both halves of this
 	// asymmetry need to stay true for that migration to remain meaningful.
-	it.each([
-		["a panel type stored as a visualization", { visualization: "bar" }],
-		["an unknown visualization", { visualization: "sankey" }],
-		[
-			"an aggregate outside the closed set",
-			{
-				dataSource: {
-					endpoint: "x",
-					transform: { reduceToValue: { field: "value", aggregate: "median" } },
+	it("retains v1 inputs rejected by v2", () => {
+		for (const [_label, override] of [
+			["a panel type stored as a visualization", { visualization: "bar" }],
+			["an unknown visualization", { visualization: "sankey" }],
+			[
+				"an aggregate outside the closed set",
+				{
+					dataSource: {
+						endpoint: "x",
+						transform: { reduceToValue: { field: "value", aggregate: "median" } },
+					},
 				},
-			},
-		],
-		[
-			"a sort direction outside the closed set",
-			{
-				dataSource: {
-					endpoint: "x",
-					transform: { sortBy: { field: "value", direction: "descending" } },
+			],
+			[
+				"a sort direction outside the closed set",
+				{
+					dataSource: {
+						endpoint: "x",
+						transform: { sortBy: { field: "value", direction: "descending" } },
+					},
 				},
-			},
-		],
-	])("accepts %s, which v2 rejects", (_label, override) => {
-		const [base] = v1Document.widgets
-		assert.isDefined(base)
-		const widget = { ...base, ...override }
+			],
+		] as const) {
+			const [base] = v1Document.widgets
+			assert.isDefined(base)
+			const widget = { ...base, ...override }
 
-		expect(() => Schema.decodeSync(DashboardWidgetV1)(widget)).not.toThrow()
-		expect(() => Schema.decodeUnknownSync(DashboardWidgetV2)(widget)).toThrow()
+			expect.soft(() => Schema.decodeSync(DashboardWidgetV1)(widget), String(_label)).not.toThrow()
+			expect.soft(() => Schema.decodeUnknownSync(DashboardWidgetV2)(widget), String(_label)).toThrow()
+		}
 	})
 })

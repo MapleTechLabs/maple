@@ -16,25 +16,19 @@ const full = {
 	displayType: "line",
 }
 
-describe("makePromqlDataSource", () => {
-	it("refuses a query or legend longer than the PromQL routes accept", () => {
-		const tooLong = (overrides: Record<string, string>) =>
-			Result.isFailure(
-				Schema.decodeResult(WidgetDataSourceV3)({ kind: "promql", ...full, ...overrides }),
-			)
-		expect(tooLong({ query: Str.repeat(MAX_PROMQL_QUERY_LENGTH + 1)("u") })).toBe(true)
-		expect(tooLong({ legendFormat: Str.repeat(MAX_PROMQL_LEGEND_LENGTH + 1)("l") })).toBe(true)
-		expect(tooLong({})).toBe(false)
-		const step = (minStepSeconds: number) =>
-			Result.isFailure(
-				Schema.decodeResult(WidgetDataSourceV3)({ kind: "promql", ...full, minStepSeconds }),
-			)
-		expect([step(0), step(-5), step(30)]).toEqual([true, true, false])
-	})
+it("makePromqlDataSource", () => {
+	// refuses a query or legend longer than the PromQL routes accept
+	const tooLong = (overrides: Record<string, string>) =>
+		Result.isFailure(Schema.decodeResult(WidgetDataSourceV3)({ kind: "promql", ...full, ...overrides }))
+	expect.soft(tooLong({ query: Str.repeat(MAX_PROMQL_QUERY_LENGTH + 1)("u") })).toBe(true)
+	expect.soft(tooLong({ legendFormat: Str.repeat(MAX_PROMQL_LEGEND_LENGTH + 1)("l") })).toBe(true)
+	expect.soft(tooLong({})).toBe(false)
+	const step = (minStepSeconds: number) =>
+		Result.isFailure(Schema.decodeResult(WidgetDataSourceV3)({ kind: "promql", ...full, minStepSeconds }))
+	expect.soft([step(0), step(-5), step(30)]).toEqual([true, true, false])
 
-	it("refuses a promql source with no query", () => {
-		expect(() => decode({ kind: "promql" })).toThrow()
-	})
+	// refuses a promql source with no query
+	expect(() => decode({ kind: "promql" })).toThrow()
 })
 
 describe("a promql source lowered for the fetch layer", () => {

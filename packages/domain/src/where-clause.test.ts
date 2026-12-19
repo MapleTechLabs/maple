@@ -33,17 +33,18 @@ describe("parseNumber", () => {
 	})
 })
 
-describe("parseWhereClause", () => {
-	it("handles case-insensitive AND", () => {
+it("parseWhereClause", () => {
+	{
+		// handles case-insensitive AND
 		const result = parseWhereClause('service.name = "api" and root_only = true')
-		expect(result.clauses).toHaveLength(2)
-	})
-
-	it("handles mix of valid and invalid clauses", () => {
+		expect.soft(result.clauses).toHaveLength(2)
+	}
+	{
+		// handles mix of valid and invalid clauses
 		const result = parseWhereClause('service.name = "api" AND invalid clause AND root_only = true')
-		expect(result.clauses).toHaveLength(2)
-		expect(result.warnings).toHaveLength(1)
-	})
+		expect.soft(result.clauses).toHaveLength(2)
+		expect.soft(result.warnings).toHaveLength(1)
+	}
 })
 
 describe("parseWhereClause operator coverage", () => {
@@ -128,22 +129,20 @@ describe("array membership values", () => {
 	})
 })
 
-describe("a span attribute named like a span field", () => {
-	it("keeps an attribute already stored under such a name apart from both", () => {
-		// Three different things: the span's kind, the attribute `span.kind`, the attribute `attr.span.kind`.
-		const literal = spanAttributeFilterKey("attr.span.kind")
-		expect(literal).toBe("attr.attr.span.kind")
-		expect(attributeOfFilterKey(literal)).toBe("attr.span.kind")
-		expect(attributeOfFilterKey(spanAttributeFilterKey("attr.attr.status.code"))).toBe(
-			"attr.attr.status.code",
-		)
-	})
+it("a span attribute named like a span field", () => {
+	// keeps an attribute already stored under such a name apart from both
+	// Three different things: the span's kind, the attribute `span.kind`, the attribute `attr.span.kind`.
+	const literal = spanAttributeFilterKey("attr.span.kind")
+	expect.soft(literal).toBe("attr.attr.span.kind")
+	expect.soft(attributeOfFilterKey(literal)).toBe("attr.span.kind")
+	expect
+		.soft(attributeOfFilterKey(spanAttributeFilterKey("attr.attr.status.code")))
+		.toBe("attr.attr.status.code")
 
-	it("leaves every other key alone, attr. prefix included", () => {
-		expect(spanAttributeFilterKey("user.id")).toBe("user.id")
-		expect(spanAttributeFilterKey("Span.Kind")).toBe("Span.Kind")
-		expect(attributeOfFilterKey("user.id")).toBe("user.id")
-		expect(attributeOfFilterKey("attr.user.id")).toBe("attr.user.id")
-		expect(attributeOfFilterKey("span.kind")).toBe("span.kind")
-	})
+	// leaves every other key alone, attr. prefix included
+	expect.soft(spanAttributeFilterKey("user.id")).toBe("user.id")
+	expect.soft(spanAttributeFilterKey("Span.Kind")).toBe("Span.Kind")
+	expect.soft(attributeOfFilterKey("user.id")).toBe("user.id")
+	expect.soft(attributeOfFilterKey("attr.user.id")).toBe("attr.user.id")
+	expect.soft(attributeOfFilterKey("span.kind")).toBe("span.kind")
 })

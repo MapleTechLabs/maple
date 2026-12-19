@@ -1,10 +1,10 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { DependencyFindingId } from "@maple/domain/dependency-scan"
 import { GitCommitSha, VcsRepositoryId, type VcsSyncJob } from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/primitives"
 import { Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
 import { TestClock } from "effect/testing"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import {
 	recordingQueueLayer,
@@ -19,8 +19,7 @@ import {
 } from "./DependencyScanService"
 import { DependencyScanStore } from "./DependencyScanStore"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const org = Schema.decodeSync(OrgId)("org_deps")
 const admin = Schema.decodeSync(UserId)("user_admin")
@@ -34,7 +33,7 @@ interface Telemetry {
 }
 
 const serviceFor = (sent: Array<VcsSyncJob>, telemetry: Telemetry = { rows: [] }) => {
-	const db = createTestDb(trackedDbs)
+	const db = freshDb()
 	const store = DependencyScanStore.layer.pipe(Layer.provide(db.layer))
 	const vcs = testRepoLayer(db)
 	const running = Layer.succeed(RunningCommits, {
@@ -125,59 +124,64 @@ const recordScan = (repositoryId: VcsRepositoryId, commit: string, defaultBranch
 		})
 	})
 
-describe("DependencyScanService", () => {
-	it.effect("hides the findings of a repository the org no longer has access to", () => {
-		const sent: Array<VcsSyncJob> = []
-		return Effect.gen(function* () {
-			const service = yield* DependencyScanService
-			const vcs = yield* VcsRepository
-			const api = yield* seed
-			yield* recordScan(api.id, "a", true)
-			assert.strictEqual((yield* service.listFindings(tenant, {})).findings.length, 1)
-			const [finding] = (yield* service.listFindings(tenant, {})).findings
-			yield* vcs.markRepositoryRemoved(api.id)
-			assert.deepStrictEqual((yield* service.listFindings(tenant, {})).findings, [])
-			if (finding === undefined) return
-			const error = yield* Effect.flip(
-				service.updateFinding(org, admin, finding.id, { status: "dismissed", reason: "gone" }),
-			)
-			assert.strictEqual(error._tag, "@maple/http/dependency-scan/DependencyFindingNotFoundError")
-		}).pipe(Effect.provide(serviceFor(sent)))
-	})
+it.effect("DependencyScanService", () =>
+	Effect.gen(function* () {
+		{
+			// hides the findings of a repository the org no longer has access to
+			const sent: Array<VcsSyncJob> = []
+			yield* Effect.gen(function* () {
+				const service = yield* DependencyScanService
+				const vcs = yield* VcsRepository
+				const api = yield* seed
+				yield* recordScan(api.id, "a", true)
+				assert.strictEqual((yield* service.listFindings(tenant, {})).findings.length, 1)
+				const [finding] = (yield* service.listFindings(tenant, {})).findings
+				yield* vcs.markRepositoryRemoved(api.id)
+				assert.deepStrictEqual((yield* service.listFindings(tenant, {})).findings, [])
+				if (finding === undefined) return
+				const error = yield* Effect.flip(
+					service.updateFinding(org, admin, finding.id, { status: "dismissed", reason: "gone" }),
+				)
+				assert.strictEqual(error._tag, "@maple/http/dependency-scan/DependencyFindingNotFoundError")
+			}).pipe(Effect.provide(serviceFor(sent)))
+		}
+		{
+			// names each finding's repository and records who dismissed it and why
+			const sent: Array<VcsSyncJob> = []
+			yield* Effect.gen(function* () {
+				const service = yield* DependencyScanService
+				const api = yield* seed
+				yield* recordScan(api.id, "a", true)
+				const { findings } = yield* service.listFindings(tenant, {})
+				assert.deepStrictEqual(
+					Arr.map(findings, (finding) => [
+						finding.repositoryFullName,
+						finding.packageName,
+						finding.status,
+					]),
+					[["octo/api", "lodash", "open"]],
+				)
+				const [finding] = findings
+				if (finding === undefined) return
+				const dismissed = yield* service.updateFinding(org, admin, finding.id, {
+					status: "dismissed",
+					reason: "Only used in a build script",
+				})
+				assert.deepStrictEqual(
+					[dismissed.status, dismissed.statusReason, dismissed.statusChangedBy],
+					["dismissed", "Only used in a build script", admin],
+				)
+				assert.deepStrictEqual((yield* service.listFindings(tenant, { status: "open" })).findings, [])
 
-	it.effect("names each finding's repository and records who dismissed it and why", () => {
-		const sent: Array<VcsSyncJob> = []
-		return Effect.gen(function* () {
-			const service = yield* DependencyScanService
-			const api = yield* seed
-			yield* recordScan(api.id, "a", true)
-			const { findings } = yield* service.listFindings(tenant, {})
-			assert.deepStrictEqual(
-				Arr.map(findings, (finding) => [
-					finding.repositoryFullName,
-					finding.packageName,
-					finding.status,
-				]),
-				[["octo/api", "lodash", "open"]],
-			)
-			const [finding] = findings
-			if (finding === undefined) return
-			const dismissed = yield* service.updateFinding(org, admin, finding.id, {
-				status: "dismissed",
-				reason: "Only used in a build script",
-			})
-			assert.deepStrictEqual(
-				[dismissed.status, dismissed.statusReason, dismissed.statusChangedBy],
-				["dismissed", "Only used in a build script", admin],
-			)
-			assert.deepStrictEqual((yield* service.listFindings(tenant, { status: "open" })).findings, [])
-
-			const missing = Schema.decodeSync(DependencyFindingId)(Str.repeat(32)("0"))
-			const error = yield* Effect.flip(service.updateFinding(org, admin, missing, { status: "open" }))
-			assert.strictEqual(error._tag, "@maple/http/dependency-scan/DependencyFindingNotFoundError")
-		}).pipe(Effect.provide(serviceFor(sent)))
-	})
-})
+				const missing = Schema.decodeSync(DependencyFindingId)(Str.repeat(32)("0"))
+				const error = yield* Effect.flip(
+					service.updateFinding(org, admin, missing, { status: "open" }),
+				)
+				assert.strictEqual(error._tag, "@maple/http/dependency-scan/DependencyFindingNotFoundError")
+			}).pipe(Effect.provide(serviceFor(sent)))
+		}
+	}),
+)
 
 const commitOf = (digit: string) => ({
 	sha: Str.repeat(40)(digit),

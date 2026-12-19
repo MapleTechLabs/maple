@@ -90,76 +90,88 @@ const makePortableDashboard = (
 	})
 
 describe("DashboardPersistenceService", () => {
-	it.effect("lists dashboards only for the requested org", () => {
-		const testDb = createTestDb(trackedDbs)
+	it.effect("lists dashboards only for the requested org", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = createTestDb(trackedDbs)
 
-		return Effect.gen(function* () {
-			const persistence = yield* DashboardPersistenceService
-			const { document: orgA } = yield* persistence.create(
-				asOrgId("org_a"),
-				asUserId("user_a"),
-				makePortableDashboard({ name: "Org A" }),
-			)
-			yield* persistence.create(
-				asOrgId("org_b"),
-				asUserId("user_b"),
-				makePortableDashboard({ name: "Org B" }),
-			)
-			const dashboards = yield* persistence.list(asOrgId("org_a"))
+				yield* Effect.gen(function* () {
+					const persistence = yield* DashboardPersistenceService
+					const { document: orgA } = yield* persistence.create(
+						asOrgId("org_a"),
+						asUserId("user_a"),
+						makePortableDashboard({ name: "Org A" }),
+					)
+					yield* persistence.create(
+						asOrgId("org_b"),
+						asUserId("user_b"),
+						makePortableDashboard({ name: "Org B" }),
+					)
+					const dashboards = yield* persistence.list(asOrgId("org_a"))
 
-			assert.strictEqual(dashboards.dashboards.length, 1)
-			assert.strictEqual(at(dashboards.dashboards, 0).document.id, orgA.id)
-			assert.strictEqual(at(dashboards.dashboards, 0).document.name, "Org A")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					assert.strictEqual(dashboards.dashboards.length, 1)
+					assert.strictEqual(at(dashboards.dashboards, 0).document.id, orgA.id)
+					assert.strictEqual(at(dashboards.dashboards, 0).document.name, "Org A")
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// mutate replaces the stored document for the same org/id
+				const testDb = createTestDb(trackedDbs)
+				const later = asIsoDateTimeString(
+					DateTime.formatIso(DateTime.makeUnsafe("2026-01-01T01:00:00.000Z")),
+				)
 
-	it.effect("mutate replaces the stored document for the same org/id", () => {
-		const testDb = createTestDb(trackedDbs)
-		const later = asIsoDateTimeString(DateTime.formatIso(DateTime.makeUnsafe("2026-01-01T01:00:00.000Z")))
+				yield* Effect.gen(function* () {
+					const persistence = yield* DashboardPersistenceService
+					const { document: created } = yield* persistence.create(
+						org,
+						user,
+						makePortableDashboard({ name: "First Name" }),
+					)
+					yield* persistence.mutate(org, user, created.id, (current) =>
+						Effect.succeed(
+							new DashboardDocument({ ...current, name: "Second Name", updatedAt: later }),
+						),
+					)
+					const dashboards = yield* persistence.list(org)
 
-		return Effect.gen(function* () {
-			const persistence = yield* DashboardPersistenceService
-			const { document: created } = yield* persistence.create(
-				org,
-				user,
-				makePortableDashboard({ name: "First Name" }),
-			)
-			yield* persistence.mutate(org, user, created.id, (current) =>
-				Effect.succeed(new DashboardDocument({ ...current, name: "Second Name", updatedAt: later })),
-			)
-			const dashboards = yield* persistence.list(org)
+					assert.strictEqual(dashboards.dashboards.length, 1)
+					assert.strictEqual(at(dashboards.dashboards, 0).document.name, "Second Name")
+					assert.strictEqual(at(dashboards.dashboards, 0).document.updatedAt, later)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// returns DashboardNotFoundError when deleting a missing dashboard
+				const testDb = createTestDb(trackedDbs)
 
-			assert.strictEqual(dashboards.dashboards.length, 1)
-			assert.strictEqual(at(dashboards.dashboards, 0).document.name, "Second Name")
-			assert.strictEqual(at(dashboards.dashboards, 0).document.updatedAt, later)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+				yield* Effect.gen(function* () {
+					const persistence = yield* DashboardPersistenceService
+					const exit = yield* Effect.exit(
+						persistence.delete(asOrgId("org_a"), asDashboardId("missing")),
+					)
+					const failure = getError(exit)
 
-	it.effect("returns DashboardNotFoundError when deleting a missing dashboard", () => {
-		const testDb = createTestDb(trackedDbs)
+					assert.isTrue(Exit.isFailure(exit))
+					assert.instanceOf(failure, DashboardNotFoundError)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// maps database/driver errors to DashboardPersistenceError
+				const failingLayer = DashboardPersistenceService.layer.pipe(
+					Layer.provide(failingDatabaseLayer),
+				)
 
-		return Effect.gen(function* () {
-			const persistence = yield* DashboardPersistenceService
-			const exit = yield* Effect.exit(persistence.delete(asOrgId("org_a"), asDashboardId("missing")))
-			const failure = getError(exit)
+				yield* Effect.gen(function* () {
+					const persistence = yield* DashboardPersistenceService
+					const exit = yield* Effect.exit(persistence.list(asOrgId("org_a")))
+					const failure = getError(exit)
 
-			assert.isTrue(Exit.isFailure(exit))
-			assert.instanceOf(failure, DashboardNotFoundError)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("maps database/driver errors to DashboardPersistenceError", () => {
-		const failingLayer = DashboardPersistenceService.layer.pipe(Layer.provide(failingDatabaseLayer))
-
-		return Effect.gen(function* () {
-			const persistence = yield* DashboardPersistenceService
-			const exit = yield* Effect.exit(persistence.list(asOrgId("org_a")))
-			const failure = getError(exit)
-
-			assert.isTrue(Exit.isFailure(exit))
-			assert.instanceOf(failure, DashboardPersistenceError)
-		}).pipe(Effect.provide(failingLayer))
-	})
+					assert.isTrue(Exit.isFailure(exit))
+					assert.instanceOf(failure, DashboardPersistenceError)
+				}).pipe(Effect.provide(failingLayer))
+			}
+		}),
+	)
 
 	describe("schema versioning", () => {
 		/** Inserts a row straight into storage, bypassing the write path's stamping. */
@@ -256,81 +268,95 @@ describe("DashboardPersistenceService", () => {
 		})
 	})
 
-	it.effect("rejects a document with duplicate widget ids", () => {
-		const testDb = createTestDb(trackedDbs)
+	it.effect(
+		"rejects a document with duplicate widget ids and keeps a board stored with duplicate widget ids editable",
+		() =>
+			Effect.gen(function* () {
+				{
+					const testDb = createTestDb(trackedDbs)
 
-		return Effect.gen(function* () {
-			const persistence = yield* DashboardPersistenceService
-			const exit = yield* Effect.exit(
-				persistence.create(
-					org,
-					user,
-					makePortableDashboard({
-						widgets: [
-							{
-								id: "same",
-								visualization: "chart",
-								dataSource: { kind: "query", resultShape: "timeseries", queries: [] },
-								display: {},
-								layout: { x: 0, y: 0, w: 4, h: 4 },
-							},
-							{
-								id: "same",
-								visualization: "chart",
-								dataSource: { kind: "query", resultShape: "timeseries", queries: [] },
-								display: {},
-								layout: { x: 0, y: 0, w: 4, h: 4 },
-							},
-						],
-					}),
-				),
-			)
+					yield* Effect.gen(function* () {
+						const persistence = yield* DashboardPersistenceService
+						const exit = yield* Effect.exit(
+							persistence.create(
+								org,
+								user,
+								makePortableDashboard({
+									widgets: [
+										{
+											id: "same",
+											visualization: "chart",
+											dataSource: {
+												kind: "query",
+												resultShape: "timeseries",
+												queries: [],
+											},
+											display: {},
+											layout: { x: 0, y: 0, w: 4, h: 4 },
+										},
+										{
+											id: "same",
+											visualization: "chart",
+											dataSource: {
+												kind: "query",
+												resultShape: "timeseries",
+												queries: [],
+											},
+											display: {},
+											layout: { x: 0, y: 0, w: 4, h: 4 },
+										},
+									],
+								}),
+							),
+						)
 
-			const error = getError(exit)
-			assert.instanceOf(error, DashboardValidationError)
-			assert.deepStrictEqual(error.details, ["Duplicate widget id: same"])
-			assert.strictEqual((yield* persistence.list(org)).dashboards.length, 0)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+						const error = getError(exit)
+						assert.instanceOf(error, DashboardValidationError)
+						assert.deepStrictEqual(error.details, ["Duplicate widget id: same"])
+						assert.strictEqual((yield* persistence.list(org)).dashboards.length, 0)
+					}).pipe(Effect.provide(makeLayer(testDb)))
+				}
 
-	it.effect("keeps a board stored with duplicate widget ids editable", () => {
-		const testDb = createTestDb(trackedDbs)
+				{
+					const testDb = createTestDb(trackedDbs)
 
-		return Effect.gen(function* () {
-			const persistence = yield* DashboardPersistenceService
-			const { document: created } = yield* persistence.create(
-				org,
-				user,
-				makePortableDashboard({
-					widgets: [
-						{
-							id: "same",
-							visualization: "chart",
-							dataSource: { kind: "query", resultShape: "timeseries", queries: [] },
-							display: {},
-							layout: { x: 0, y: 0, w: 4, h: 4 },
-						},
-					],
-				}),
-			)
-			// Stored before the rule existed: the widget appears twice.
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`UPDATE dashboards SET payload_json = jsonb_set(payload_json, '{widgets}', (payload_json->'widgets') || (payload_json->'widgets')) WHERE id = $1`,
-					[created.id],
-				),
-			)
+					yield* Effect.gen(function* () {
+						const persistence = yield* DashboardPersistenceService
+						const { document: created } = yield* persistence.create(
+							org,
+							user,
+							makePortableDashboard({
+								widgets: [
+									{
+										id: "same",
+										visualization: "chart",
+										dataSource: { kind: "query", resultShape: "timeseries", queries: [] },
+										display: {},
+										layout: { x: 0, y: 0, w: 4, h: 4 },
+									},
+								],
+							}),
+						)
+						// Stored before the rule existed: the widget appears twice.
+						yield* Effect.promise(() =>
+							executeSql(
+								testDb,
+								`UPDATE dashboards SET payload_json = jsonb_set(payload_json, '{widgets}', (payload_json->'widgets') || (payload_json->'widgets')) WHERE id = $1`,
+								[created.id],
+							),
+						)
 
-			yield* persistence.mutate(org, user, created.id, (current) =>
-				Effect.succeed(new DashboardDocument({ ...current, name: "renamed" })),
-			)
+						yield* persistence.mutate(org, user, created.id, (current) =>
+							Effect.succeed(new DashboardDocument({ ...current, name: "renamed" })),
+						)
 
-			const { document: stored } = yield* persistence.get(org, created.id)
-			assert.strictEqual(stored.name, "renamed")
-			assert.strictEqual(stored.widgets.length, 2)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+						const { document: stored } = yield* persistence.get(org, created.id)
+						assert.strictEqual(stored.name, "renamed")
+						assert.strictEqual(stored.widgets.length, 2)
+					}).pipe(Effect.provide(makeLayer(testDb)))
+				}
+			}),
+	)
 
 	const rawSqlWidget = (id: string, sql: string) => ({
 		id,

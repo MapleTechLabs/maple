@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import {
 	Array as Arr,
 	Clock,
@@ -25,7 +25,7 @@ import { OrgProductService } from "@maple/backend/services/org/OrgProductService
 import { requestBodyText } from "@maple/backend/services/warehouse/warehouse-driver-test-support"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { AlertDestinationDelivery } from "./AlertDestinationDelivery"
 import { ChatAlertPoster } from "./ChatAlertPoster"
 
@@ -39,8 +39,7 @@ import {
 } from "./SmartAlertsNotifier"
 import { SmartAlertsShadowService, type SmartAlertsShadowReportEvent } from "./SmartAlertsShadowService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_shadow")
 const USER = Schema.decodeSync(UserId)("user_admin")
@@ -115,7 +114,7 @@ const makeHarness = () => {
 				}
 			}),
 	})
-	const base = Layer.mergeAll(createTestDb(trackedDbs).layer, Env.layer.pipe(Layer.provide(testConfig())))
+	const base = Layer.mergeAll(freshDb().layer, Env.layer.pipe(Layer.provide(testConfig())))
 	const services = SmartAlertsShadowService.layer.pipe(Layer.provideMerge(base))
 	const layer = Layer.effect(SmartAlertsNotifier, SmartAlertsNotifier.make).pipe(
 		Layer.provide(dispatcher),
@@ -283,70 +282,72 @@ describe("SmartAlertsNotifier", () => {
 	})
 
 	it("builds keys that are short, plain ASCII and free of the org's own text", () => {
-		const base = "https://app.maple.test"
-		const minute = NOW_MS - 300000
-		const hostile = {
-			minute,
-			service: `checkout\r\nx-injected: 1 ${Str.repeat(190)("é")}`,
-			reason: "a:b",
+		{
+			const base = "https://app.maple.test"
+			const minute = NOW_MS - 300000
+			const hostile = {
+				minute,
+				service: `checkout\r\nx-injected: 1 ${Str.repeat(190)("é")}`,
+				reason: "a:b",
+			}
+			const request = smartAlertsNotification(ORG, hostile, "page", minute, base)
+			Arr.forEach([request.deliveryKey, request.dedupeKey], (key) => {
+				assert.match(key, /^[0-9A-Za-z:_-]+$/u)
+				assert.isBelow(key.length, 120)
+				assert.notInclude(key, "checkout")
+			})
+			// Text that would run together when joined still gives different keys.
+			const left = smartAlertsNotification(
+				ORG,
+				{ minute, service: "a", reason: "b:c" },
+				"page",
+				minute,
+				base,
+			)
+			const right = smartAlertsNotification(
+				ORG,
+				{ minute, service: "a:b", reason: "c" },
+				"page",
+				minute,
+				base,
+			)
+			assert.notStrictEqual(left.deliveryKey, right.deliveryKey)
 		}
-		const request = smartAlertsNotification(ORG, hostile, "page", minute, base)
-		Arr.forEach([request.deliveryKey, request.dedupeKey], (key) => {
-			assert.match(key, /^[0-9A-Za-z:_-]+$/u)
-			assert.isBelow(key.length, 120)
-			assert.notInclude(key, "checkout")
-		})
-		// Text that would run together when joined still gives different keys.
-		const left = smartAlertsNotification(
-			ORG,
-			{ minute, service: "a", reason: "b:c" },
-			"page",
-			minute,
-			base,
-		)
-		const right = smartAlertsNotification(
-			ORG,
-			{ minute, service: "a:b", reason: "c" },
-			"page",
-			minute,
-			base,
-		)
-		assert.notStrictEqual(left.deliveryKey, right.deliveryKey)
-	})
-
-	it("says how far off the service was when the worker sent evidence", () => {
-		const evidence: SmartAlertsEvidence = {
-			metric: "p95 latency",
-			value: 1840,
-			unit: "ms",
-			baseline: 560,
-			windowMinutes: 5,
-			target: "GET /sync",
+		{
+			// says how far off the service was when the worker sent evidence
+			const evidence: SmartAlertsEvidence = {
+				metric: "p95 latency",
+				value: 1840,
+				unit: "ms",
+				baseline: 560,
+				windowMinutes: 5,
+				target: "GET /sync",
+			}
+			const row = {
+				minute: NOW_MS - 300000,
+				service: "maple-vcs-sync",
+				reason: "latency",
+				evidenceJson: evidence,
+			}
+			const base = "https://app.maple.test"
+			assert.strictEqual(
+				smartAlertsNotification(ORG, row, "warn", row.minute, base).detail,
+				"P95 latency was 1,840ms on GET /sync over 5m, 3.3x its 560ms baseline.",
+			)
+			assert.strictEqual(
+				evidenceSentence({ metric: "error rate", value: 0.042, unit: "ratio", baseline: 0 }),
+				"Error rate was 4.2%, against a 0% baseline.",
+			)
+			assert.strictEqual(
+				evidenceSentence({ metric: "throughput", value: 1200, unit: "per_minute" }),
+				"Throughput was 1,200 rpm.",
+			)
+			// No evidence: the reason code stays the sentence.
+			assert.strictEqual(
+				smartAlertsNotification(ORG, { ...row, evidenceJson: null }, "warn", row.minute, base).detail,
+				"Latency.",
+			)
 		}
-		const row = {
-			minute: NOW_MS - 300000,
-			service: "maple-vcs-sync",
-			reason: "latency",
-			evidenceJson: evidence,
-		}
-		const base = "https://app.maple.test"
-		assert.strictEqual(
-			smartAlertsNotification(ORG, row, "warn", row.minute, base).detail,
-			"P95 latency was 1,840ms on GET /sync over 5m, 3.3x its 560ms baseline.",
-		)
-		assert.strictEqual(
-			evidenceSentence({ metric: "error rate", value: 0.042, unit: "ratio", baseline: 0 }),
-			"Error rate was 4.2%, against a 0% baseline.",
-		)
-		assert.strictEqual(
-			evidenceSentence({ metric: "throughput", value: 1200, unit: "per_minute" }),
-			"Throughput was 1,200 rpm.",
-		)
-		// No evidence: the reason code stays the sentence.
-		assert.strictEqual(
-			smartAlertsNotification(ORG, { ...row, evidenceJson: null }, "warn", row.minute, base).detail,
-			"Latency.",
-		)
 	})
 })
 
@@ -405,7 +406,7 @@ describe("SmartAlertsNotifier through the real dispatcher", () => {
 				})
 				return new Response("", { status: url === GOOD_URL ? 200 : 500 })
 			}
-			const base = Layer.mergeAll(createTestDb(trackedDbs).layer, EnvTestLive)
+			const base = Layer.mergeAll(freshDb().layer, EnvTestLive)
 			const delivery = Layer.effect(AlertDestinationDelivery, AlertDestinationDelivery.make).pipe(
 				Layer.provide(ChatAlertPoster.layer),
 				Layer.provide(LinearIssueTracker.layer),

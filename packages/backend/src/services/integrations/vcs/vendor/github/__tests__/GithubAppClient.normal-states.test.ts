@@ -55,46 +55,50 @@ const storeError = (status: number, code: string) =>
 	new Response(`<?xml version="1.0"?><Error><Code>${code}</Code></Error>`, { status })
 
 describe("GithubAppClient responses that are normal states", () => {
-	it.effect("decodes commits whose author is the empty object GitHub sends for an unlinked email", () => {
-		const layer = clientLayer(
-			[
-				tokenResponse(),
-				jsonResponse([
-					{
-						sha: SHA,
-						html_url: "https://github.com/octo/shop/commit/a",
-						commit: { message: "fix", author: { name: "Ann", email: "ann@example.com" } },
-						author: {},
-					},
-				]),
-			],
-			[],
-		)
-		return Effect.gen(function* () {
-			const client = yield* GithubAppClient
-			const result = yield* client.listCommits("42", "octo", "shop", {})
-			assert.deepStrictEqual(
-				Arr.map(result.commits, (commit) => [commit.sha, commit.author?.login]),
-				[[SHA, undefined]],
-			)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("keeps the 404 of a tree in a repository the installation lost", () => {
-		const layer = clientLayer(
-			[
-				tokenResponse(),
-				new Response('{"message":"Not Found"}', { status: 404 }),
-				new Response('{"message":"Not Found"}', { status: 404 }),
-			],
-			[],
-		)
-		return Effect.gen(function* () {
-			const client = yield* GithubAppClient
-			const error = yield* Effect.flip(client.getRecursiveTree("42", "octo", "shop", SHA))
-			assert.deepStrictEqual([error.status, error.scope], [404, "repository"])
-		}).pipe(Effect.provide(layer))
-	})
+	it.effect("decodes commits whose author is the empty object GitHub sends for an unlinked email", () =>
+		Effect.gen(function* () {
+			{
+				const layer = clientLayer(
+					[
+						tokenResponse(),
+						jsonResponse([
+							{
+								sha: SHA,
+								html_url: "https://github.com/octo/shop/commit/a",
+								commit: { message: "fix", author: { name: "Ann", email: "ann@example.com" } },
+								author: {},
+							},
+						]),
+					],
+					[],
+				)
+				yield* Effect.gen(function* () {
+					const client = yield* GithubAppClient
+					const result = yield* client.listCommits("42", "octo", "shop", {})
+					assert.deepStrictEqual(
+						Arr.map(result.commits, (commit) => [commit.sha, commit.author?.login]),
+						[[SHA, undefined]],
+					)
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// keeps the 404 of a tree in a repository the installation lost
+				const layer = clientLayer(
+					[
+						tokenResponse(),
+						new Response('{"message":"Not Found"}', { status: 404 }),
+						new Response('{"message":"Not Found"}', { status: 404 }),
+					],
+					[],
+				)
+				yield* Effect.gen(function* () {
+					const client = yield* GithubAppClient
+					const error = yield* Effect.flip(client.getRecursiveTree("42", "octo", "shop", SHA))
+					assert.deepStrictEqual([error.status, error.scope], [404, "repository"])
+				}).pipe(Effect.provide(layer))
+			}
+		}),
+	)
 
 	describe("a tree too large for one recursive read", () => {
 		const blob = (path: string, sha: string) => ({ path, type: "blob", sha, size: 10 })

@@ -58,9 +58,8 @@ describe("uptime monitor page", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("every check in the window is a bar linking its trace; hovering one shows what it returned", async () => {
+		// every check in the window is a bar linking its trace; hovering one shows what it returned
 		const samples = [
 			sample(30, { traceId: A }),
 			sample(10, {
@@ -94,9 +93,8 @@ describe("uptime monitor page", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("hovering a timed check lists where its time went", async () => {
+		// hovering a timed check lists where its time went
 		const phases = { dnsMs: 1.2, connectMs: 3, tlsMs: 5, ttfbMs: 40, transferMs: 0.4 }
 		await expect(
 			run(
@@ -167,9 +165,8 @@ describe("uptime monitor page", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a heartbeat has no response time, expects its schedule and grace, and shows its ping lines", async () => {
+		// a heartbeat has no response time, expects its schedule and grace, and shows its ping lines
 		await expect(
 			run(
 				Effect.gen(function* () {

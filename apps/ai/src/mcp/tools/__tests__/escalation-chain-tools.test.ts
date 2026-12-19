@@ -2,7 +2,7 @@
  * The escalation chain tools through the registry: step input decoded to the service request,
  * steps rendered with destination names, and service failures as input errors on the parameter.
  */
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import { Context, Effect, Layer, Schema, Array as Arr } from "effect"
 import {
@@ -204,8 +204,9 @@ const invalidParameter = (result: Awaited<ReturnType<typeof run>>) =>
 
 const text = (result: McpToolResult) => result.content[0]?.text ?? ""
 
-describe("escalation chain tools", () => {
-	it("create and update report a bad field against the parameter it came from", async () => {
+it("escalation chain tools", async () => {
+	{
+		// create and update report a bad field against the parameter it came from
 		const step = [{ destination_ids: [PRIMARY], wait_minutes: 10 }]
 		const failures = await Promise.all([
 			run("create_escalation_chain", { name: "Loop", steps: step, repeat_count: 6 }, {}),
@@ -251,9 +252,9 @@ describe("escalation chain tools", () => {
 		expect(messages[7]).toContain(
 			"steps[0]: destination_ids, user_ids and schedule_ids together: Expected",
 		)
-	})
-
-	it("create_escalation_chain pages members and on-call schedules, and names them in the steps", async () => {
+	}
+	{
+		// create_escalation_chain pages members and on-call schedules, and names them in the steps
 		const seen: Seen = {}
 		const result = await ok(
 			"create_escalation_chain",
@@ -289,9 +290,9 @@ describe("escalation chain tools", () => {
 			{},
 		)
 		expect(invalidParameter(badSchedule)).toBe("steps")
-	})
-
-	it("update_escalation_chain sends only the given fields and needs at least one", async () => {
+	}
+	{
+		// update_escalation_chain sends only the given fields and needs at least one
 		const seen: Seen = {}
 		await ok(
 			"update_escalation_chain",
@@ -312,5 +313,5 @@ describe("escalation chain tools", () => {
 		expect(invalidParameter(nothing)).toBe("steps")
 		const missing = await run("update_escalation_chain", { chain_id: MISSING_ID, repeat_count: 0 }, {})
 		expect(invalidParameter(missing)).toBe("chain_id")
-	})
+	}
 })

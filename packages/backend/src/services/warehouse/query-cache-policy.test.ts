@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 
 import { QueryEngineExecuteRequest, type QuerySpec } from "@maple/domain/query-engine"
 import { parseWarehouseDateTime } from "@maple/query-engine"
@@ -26,27 +26,25 @@ const blobCacheOptions = (org: string, scope: string, input: QueryEngineExecuteR
 	return options(org, scope, input, nowMs, plan)
 }
 
-describe("registry cache identity", () => {
-	it("uses the registry fallback TTL and the full window when a series needs a blob", () => {
-		const first = blobCacheOptions("org", "all", request(logs), now)
-		const second = blobCacheOptions(
-			"org",
-			"all",
-			request(logs, { ...window, endTime: "2026-01-01 01:05:00" }),
-			now,
-		)
-		assert.include(first.key, ":logsTimeseries:")
-		assert.strictEqual(first.ttlSeconds, 15)
-		assert.notStrictEqual(first.key, second.key)
-	})
+it("registry cache identity", () => {
+	// uses the registry fallback TTL and the full window when a series needs a blob
+	const first = blobCacheOptions("org", "all", request(logs), now)
+	const second = blobCacheOptions(
+		"org",
+		"all",
+		request(logs, { ...window, endTime: "2026-01-01 01:05:00" }),
+		now,
+	)
+	assert.include(first.key, ":logsTimeseries:")
+	assert.strictEqual(first.ttlSeconds, 15)
+	assert.notStrictEqual(first.key, second.key)
 
-	it("uses the log-count policy with the current time and isolates readers", () => {
-		const input = request(count)
-		const live = blobCacheOptions("org", "all", input, now)
-		assert.include(live.key, ":logsCount:")
-		assert.strictEqual(live.ttlSeconds, 15)
-		assert.strictEqual(blobCacheOptions("org", "all", input, now + 900_000).ttlSeconds, 900)
-		assert.notStrictEqual(live.key, blobCacheOptions("org", "limited", input, now).key)
-		assert.notStrictEqual(live.key, blobCacheOptions("other", "all", input, now).key)
-	})
+	// uses the log-count policy with the current time and isolates readers
+	const input = request(count)
+	const live = blobCacheOptions("org", "all", input, now)
+	assert.include(live.key, ":logsCount:")
+	assert.strictEqual(live.ttlSeconds, 15)
+	assert.strictEqual(blobCacheOptions("org", "all", input, now + 900_000).ttlSeconds, 900)
+	assert.notStrictEqual(live.key, blobCacheOptions("org", "limited", input, now).key)
+	assert.notStrictEqual(live.key, blobCacheOptions("other", "all", input, now).key)
 })

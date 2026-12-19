@@ -102,33 +102,30 @@ describe("services", () => {
 		)
 
 	it("merges Cloud Run services and 1st gen functions into one list", () => {
-		expect(Arr.map(rows, (row) => [row.name, row.service])).toContainEqual([
-			"image-resize",
-			"cloudFunctions",
-		])
-		expect(
-			Option.getOrUndefined(Arr.findFirst(rows, (row) => row.name === "image-resize")),
-		).toMatchObject({
-			requests: 1000,
-			failed: 100,
-			project: "acme-data",
-			region: "europe-west1",
-		})
-	})
+		expect
+			.soft(Arr.map(rows, (row) => [row.name, row.service]))
+			.toContainEqual(["image-resize", "cloudFunctions"])
+		expect
+			.soft(Option.getOrUndefined(Arr.findFirst(rows, (row) => row.name === "image-resize")))
+			.toMatchObject({
+				requests: 1000,
+				failed: 100,
+				project: "acme-data",
+				region: "europe-west1",
+			})
 
-	it("rates each service by its worst signal", () => {
-		expect(health("checkout-api")).toBe("serving5xx")
-		expect(health("image-resize")).toBe("serving5xx")
-		expect(health("search")).toBe("slow")
-		expect(health("legacy-export")).toBe("idle")
-		expect(health("web-frontend")).toBe("ok")
-		expect(health("canary")).toBe("ok")
-		expect(health("deploy-blip")).toBe("ok")
-	})
+		// rates each service by its worst signal
+		expect.soft(health("checkout-api")).toBe("serving5xx")
+		expect.soft(health("image-resize")).toBe("serving5xx")
+		expect.soft(health("search")).toBe("slow")
+		expect.soft(health("legacy-export")).toBe("idle")
+		expect.soft(health("web-frontend")).toBe("ok")
+		expect.soft(health("canary")).toBe("ok")
+		expect.soft(health("deploy-blip")).toBe("ok")
 
-	it("scopes slow by latency alone, also when the service serves 5xx", () => {
+		// scopes slow by latency alone, also when the service serves 5xx
 		const slow = Arr.filter(rows, (row) => GCP_SERVICE_RULES.inScope(row, "slow"))
-		expect(Arr.sort(names(slow), Order.String)).toEqual(["checkout-api", "search"])
+		expect.soft(Arr.sort(names(slow), Order.String)).toEqual(["checkout-api", "search"])
 	})
 })
 
@@ -168,19 +165,15 @@ describe("Pub/Sub subscriptions", () => {
 		)
 
 	it("reads push failures as every attempt not acked, and a pull subscription as none", () => {
-		expect(find("orders-fulfil")).toMatchObject({ pushRequests: 1000, pushFailed: 10 })
-		expect(find("analytics")).toMatchObject({ pushRequests: 0, pushFailed: 0 })
-	})
+		expect.soft(find("orders-fulfil")).toMatchObject({ pushRequests: 1000, pushFailed: 10 })
+		expect.soft(find("analytics")).toMatchObject({ pushRequests: 0, pushFailed: 0 })
 
-	it("ranks dead-lettering above a stale backlog, and lists problems first", () => {
-		expect(rowHealth(GCP_SUBSCRIPTION_RULES, find("analytics"))).toBe("stale")
-		expect(rowHealth(GCP_SUBSCRIPTION_RULES, find("email-send"))).toBe("deadLettering")
-		expect(names(sortByAttention(GCP_SUBSCRIPTION_RULES, rows))).toEqual([
-			"orders-fulfil",
-			"email-send",
-			"analytics",
-			"webhooks",
-		])
+		// ranks dead-lettering above a stale backlog, and lists problems first
+		expect.soft(rowHealth(GCP_SUBSCRIPTION_RULES, find("analytics"))).toBe("stale")
+		expect.soft(rowHealth(GCP_SUBSCRIPTION_RULES, find("email-send"))).toBe("deadLettering")
+		expect
+			.soft(names(sortByAttention(GCP_SUBSCRIPTION_RULES, rows)))
+			.toEqual(["orders-fulfil", "email-send", "analytics", "webhooks"])
 	})
 })
 
@@ -291,16 +284,15 @@ describe("views", () => {
 	const counts = { services: 7, pubsub: 4, cloudSql: 0, gke: 0, computeEngine: 0, loadBalancing: 0 }
 
 	it("leaves the inventory out while no connection collects, also when it is requested", () => {
-		expect(gcpViews(counts, "resources", false)).toEqual({
+		expect.soft(gcpViews(counts, "resources", false)).toEqual({
 			views: ["services", "pubsub"],
 			view: "services",
 		})
-	})
 
-	it("tells a view whose query failed from an empty one", () => {
+		// tells a view whose query failed from an empty one
 		const fleet = [read("cloudRun", []), { ...read("cloudFunctions", []), failed: true }]
-		expect(gcpViewFailed(fleet, "services")).toBe(true)
-		expect(gcpViewFailed(fleet, "pubsub")).toBe(false)
+		expect.soft(gcpViewFailed(fleet, "services")).toBe(true)
+		expect.soft(gcpViewFailed(fleet, "pubsub")).toBe(false)
 	})
 })
 
@@ -340,23 +332,26 @@ describe("projects", () => {
 	)
 
 	it("scopes every view to one project and region", () => {
-		expect(gcpViewCounts(gcpRowsIn(rows, { project: "acme-data" }))).toMatchObject({
+		expect.soft(gcpViewCounts(gcpRowsIn(rows, { project: "acme-data" }))).toMatchObject({
 			services: 1,
 			cloudSql: 1,
 		})
-		expect(gcpViewCounts(gcpRowsIn(rows, { region: "europe-west1" }))).toMatchObject({
+		expect.soft(gcpViewCounts(gcpRowsIn(rows, { region: "europe-west1" }))).toMatchObject({
 			services: 1,
 			cloudSql: 0,
 		})
-	})
 
-	it("scopes the page to a project it knows, and resolves the view within it", () => {
+		// scopes the page to a project it knows, and resolves the view within it
 		const scoped = gcpListScope(rows, { project: "acme-staging" }, false)
-		expect(scoped).toMatchObject({ project: "acme-staging", views: ["services"], view: "services" })
-		expect(gcpListScope(rows, { project: "acme-data" }, false).views).toEqual(["services", "cloudSql"])
+		expect.soft(scoped).toMatchObject({ project: "acme-staging", views: ["services"], view: "services" })
+		expect
+			.soft(gcpListScope(rows, { project: "acme-data" }, false).views)
+			.toEqual(["services", "cloudSql"])
 		// A project from another organization's link is no scope.
-		expect(gcpListScope(rows, { project: "elsewhere" }, false).project).toBeUndefined()
-		expect(gcpListScope(null, { view: "pubsub" }, false)).toMatchObject({ counts: null, view: "pubsub" })
+		expect.soft(gcpListScope(rows, { project: "elsewhere" }, false).project).toBeUndefined()
+		expect
+			.soft(gcpListScope(null, { view: "pubsub" }, false))
+			.toMatchObject({ counts: null, view: "pubsub" })
 	})
 })
 

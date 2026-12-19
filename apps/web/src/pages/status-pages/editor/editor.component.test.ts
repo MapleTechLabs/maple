@@ -62,53 +62,53 @@ describe("a component under Settings > Monitors", () => {
 	})
 
 	it("Escape closes the panel, and with unsaved edits asks first", () => {
-		expect(selected(1).send(Msg.PressedEscape()).model.panel).toBeNull()
+		expect.soft(selected(1).send(Msg.PressedEscape()).model.panel).toBeNull()
 		const asked = selected(2)
 			.send(Msg.ChangedComponentField({ field: "name", value: "Payments" }))
 			.send(Msg.PressedEscape())
-		expect(asked.model.panel).toEqual({ _tag: "Component", componentId: componentId(2) })
-		expect(asked.model.isDiscardOpen).toBe(true)
-		expect(pendingNames(asked)).not.toContain("statusPageEditor/SaveComponent")
+		expect.soft(asked.model.panel).toEqual({ _tag: "Component", componentId: componentId(2) })
+		expect.soft(asked.model.isDiscardOpen).toBe(true)
+		expect.soft(pendingNames(asked)).not.toContain("statusPageEditor/SaveComponent")
 		asked.send(Msg.ClickedConfirmDiscardComponent())
-		expect(asked.model.panel).toBeNull()
-		expect(pendingNames(asked)).not.toContain("statusPageEditor/SaveComponent")
-	})
+		expect.soft(asked.model.panel).toBeNull()
+		expect.soft(pendingNames(asked)).not.toContain("statusPageEditor/SaveComponent")
 
-	it("removing a component asks first, then deletes it once", () => {
+		// removing a component asks first, then deletes it once
 		const s = selected(2).send(Msg.ClickedDeleteComponent({ componentId: componentId(2) }))
-		expect(s.model.confirmDeleteComponentId).toBe(componentId(2))
-		expect(s.model.isDeleteComponentOpen).toBe(true)
-		expect(pendingNames(s)).not.toContain("statusPageEditor/DeleteComponent")
+		expect.soft(s.model.confirmDeleteComponentId).toBe(componentId(2))
+		expect.soft(s.model.isDeleteComponentOpen).toBe(true)
+		expect.soft(pendingNames(s)).not.toContain("statusPageEditor/DeleteComponent")
 		s.send(Msg.ClickedConfirmDeleteComponent())
-		expect(argsOf(s, "statusPageEditor/DeleteComponent")).toMatchObject({ componentId: componentId(2) })
+		expect
+			.soft(argsOf(s, "statusPageEditor/DeleteComponent"))
+			.toMatchObject({ componentId: componentId(2) })
 		s.keepPending(DeleteEditorComponent).send(Msg.ClickedConfirmDeleteComponent())
-		expect(countOf(s, "statusPageEditor/DeleteComponent")).toBe(1)
-	})
+		expect.soft(countOf(s, "statusPageEditor/DeleteComponent")).toBe(1)
 
-	it("a monitor created from a URL goes onto the page at once, unless that Add panel closed meanwhile", () => {
+		// a monitor created from a URL goes onto the page at once, unless that Add panel closed meanwhile
 		const monitor = downMonitor()
 		const adding = () => entered(MONITORS).send(Msg.ClickedAddComponent())
 		const session = adding().model.addSession
 		const created = Msg.SucceededCreateMonitor({ session, monitor })
 		const open = adding().send(created)
-		expect(argsOf(open, "statusPageEditor/AddComponents")).toMatchObject({
+		expect.soft(argsOf(open, "statusPageEditor/AddComponents")).toMatchObject({
 			components: [{ name: monitor.name, monitor_id: monitor.id }],
 		})
-		expect(argsOf(open, "statusPageEditor/TrackMonitorCreated")).toEqual({ kind: monitor.kind })
+		expect.soft(argsOf(open, "statusPageEditor/TrackMonitorCreated")).toEqual({ kind: monitor.kind })
 		const closed = adding().send(Msg.RequestedCloseSheet())
-		expect(pendingNames(closed.send(created))).not.toContain("statusPageEditor/AddComponents")
+		expect.soft(pendingNames(closed.send(created))).not.toContain("statusPageEditor/AddComponents")
 		// Reopened before the first monitor arrived: the new panel's picker stays its own.
 		const reopened = adding().send(Msg.RequestedCloseSheet()).send(Msg.ClickedAddComponent())
 		const picker = reopened.model.addPicker
 		const panel = reopened.model.panel
 		reopened.send(created)
-		expect(pendingNames(reopened)).not.toContain("statusPageEditor/AddComponents")
-		expect(reopened.model.addPicker).toEqual(picker)
+		expect.soft(pendingNames(reopened)).not.toContain("statusPageEditor/AddComponents")
+		expect.soft(reopened.model.addPicker).toEqual(picker)
 		// And a late add from the first panel does not close the reopened one.
 		reopened
 			.keepPending(TrackEditorMonitorCreated)
 			.send(Msg.SucceededAddComponents({ session, added: [] }))
-		expect(reopened.model.panel).toEqual(panel)
+		expect.soft(reopened.model.panel).toEqual(panel)
 	})
 
 	it("the Add panel is locked while a pasted URL is being monitored", () => {

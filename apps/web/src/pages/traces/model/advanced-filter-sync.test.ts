@@ -4,45 +4,52 @@ import { applyWhereClause, formatAttributeClause, parseWhereClause } from "./adv
 import { Array as Arr } from "effect"
 
 describe("parseWhereClause", () => {
-	it("parses http.method and http.status_code", () => {
-		const { filters } = parseWhereClause('http.method = "POST" AND http.status_code = "404"')
-		expect(filters.httpMethod).toBe("POST")
-		expect(filters.httpStatusCode).toBe("404")
+	it("parses http.method and http.status_code and keeps attribute key case as typed", () => {
+		{
+			const { filters } = parseWhereClause('http.method = "POST" AND http.status_code = "404"')
+			expect.soft(filters.httpMethod).toBe("POST")
+			expect.soft(filters.httpStatusCode).toBe("404")
+		}
+
+		{
+			const { filters } = parseWhereClause('attr.userId = "u1" AND tenantId != "t1"')
+			expect.soft(Arr.map(filters.attributeFilters, (f) => f.key)).toEqual(["userId", "tenantId"])
+		}
 	})
 
-	it("keeps attribute key case as typed", () => {
-		const { filters } = parseWhereClause('attr.userId = "u1" AND tenantId != "t1"')
-		expect(Arr.map(filters.attributeFilters, (f) => f.key)).toEqual(["userId", "tenantId"])
+	it("warns instead of degrading into an exact match", () => {
+		for (const [clause, warning] of [
+			["service.name > 3", "service.name supports only =, != and contains; ignoring >"],
+			[
+				'service.name !contains "x"',
+				"service.name supports only =, != and contains; ignoring !contains",
+			],
+			["span.name exists", "span.name supports only =, != and contains; ignoring exists"],
+			['http.method contains "PO"', "http.method supports only = and !=; ignoring contains"],
+			['http.status_code > "400"', "http.status_code supports only = and !=; ignoring >"],
+			["has_error != true", "has_error supports only =; ignoring !="],
+			["min_duration_ms > 5", "min_duration_ms supports only =; ignoring >"],
+		] as const) {
+			const { filters, warnings } = parseWhereClause(clause)
+			expect.soft(warnings, String(clause)).toEqual([warning])
+			expect
+				.soft(filters, String(clause))
+				.toEqual({ attributeFilters: [], resourceAttributeFilters: [] })
+		}
 	})
 
-	it.each([
-		["service.name > 3", "service.name supports only =, != and contains; ignoring >"],
-		['service.name !contains "x"', "service.name supports only =, != and contains; ignoring !contains"],
-		["span.name exists", "span.name supports only =, != and contains; ignoring exists"],
-		['http.method contains "PO"', "http.method supports only = and !=; ignoring contains"],
-		['http.status_code > "400"', "http.status_code supports only = and !=; ignoring >"],
-		["has_error != true", "has_error supports only =; ignoring !="],
-		["min_duration_ms > 5", "min_duration_ms supports only =; ignoring >"],
-	])("warns instead of degrading %s into an exact match", (clause, warning) => {
-		const { filters, warnings } = parseWhereClause(clause)
-		expect(warnings).toEqual([warning])
-		expect(filters).toEqual({ attributeFilters: [], resourceAttributeFilters: [] })
-	})
-
-	it("warns for an invalid number", () => {
+	it("warns for an invalid number and reads service.namespace in both polarities", () => {
 		const result = parseWhereClause("min_duration_ms = nope")
-		expect(result.warnings).toEqual(["Invalid min_duration_ms value ignored: nope"])
-		expect(result.filters.minDurationMs).toBeUndefined()
-	})
+		expect.soft(result.warnings).toEqual(["Invalid min_duration_ms value ignored: nope"])
+		expect.soft(result.filters.minDurationMs).toBeUndefined()
 
-	it("reads service.namespace in both polarities", () => {
 		// The excludedNamespaces search param and its API mapping shipped before the clause knew the
 		// key, so a namespace filter used to survive the sidebar and vanish through the dialog.
 		const { filters } = parseWhereClause('service.namespace != "internal"')
-		expect(filters.excludedNamespaces).toEqual(["internal"])
+		expect.soft(filters.excludedNamespaces).toEqual(["internal"])
 
 		const positive = parseWhereClause('service.namespace = "checkout"').filters
-		expect(positive.namespace).toBe("checkout")
+		expect.soft(positive.namespace).toBe("checkout")
 	})
 })
 

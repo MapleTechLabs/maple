@@ -112,25 +112,25 @@ describe("alertSilenceMatches with incident labels", () => {
 				false,
 			],
 		] as const) {
-			expect(alertSilenceMatches(matchers, anomaly(checkoutProduction)), label).toBe(expected)
+			expect.soft(alertSilenceMatches(matchers, anomaly(checkoutProduction)), label).toBe(expected)
 		}
-	})
 
-	it("keeps the scope and group key results when the incident has no labels", () => {
-		expect(alertSilenceMatches({ services: ["checkout"] }, anomaly(null))).toBe(false)
-		expect(alertSilenceMatches({ services: ["checkout"] }, anomaly(undefined))).toBe(false)
-		expect(
-			alertSilenceMatches(
-				{ services: ["checkout"] },
-				rule({ serviceNames: ["checkout"], labels: null }),
-			),
-		).toBe(true)
-	})
+		// keeps the scope and group key results when the incident has no labels
+		expect.soft(alertSilenceMatches({ services: ["checkout"] }, anomaly(null))).toBe(false)
+		expect.soft(alertSilenceMatches({ services: ["checkout"] }, anomaly(undefined))).toBe(false)
+		expect
+			.soft(
+				alertSilenceMatches(
+					{ services: ["checkout"] },
+					rule({ serviceNames: ["checkout"], labels: null }),
+				),
+			)
+			.toBe(true)
 
-	it("lets a label win over the rule's scope", () => {
+		// lets a label win over the rule's scope
 		const scoped = rule({ serviceNames: ["payments"], labels: { service: "checkout" } })
-		expect(alertSilenceMatches({ services: ["checkout"] }, scoped)).toBe(true)
-		expect(alertSilenceMatches({ services: ["payments"] }, scoped)).toBe(false)
+		expect.soft(alertSilenceMatches({ services: ["checkout"] }, scoped)).toBe(true)
+		expect.soft(alertSilenceMatches({ services: ["payments"] }, scoped)).toBe(false)
 	})
 })
 

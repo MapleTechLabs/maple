@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { vi } from "vitest"
 import { CreateRoleRequest, OrgId, RolesUnavailableError, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
@@ -89,9 +89,10 @@ const layer = Layer.effect(RolesService, RolesService.make).pipe(
 	),
 )
 
-describe("ClerkRolesGateway", () => {
-	it.effect("reads the definitions beside the organization's other metadata", () =>
-		Effect.gen(function* () {
+it.effect("ClerkRolesGateway", () =>
+	Effect.gen(function* () {
+		// reads the definitions beside the organization's other metadata
+		yield* Effect.gen(function* () {
 			const stored = {
 				version: 3,
 				roles: [
@@ -108,11 +109,10 @@ describe("ClerkRolesGateway", () => {
 			clerkApi.publicMetadata = { region: "eu", [Policy.ORG_ROLES_METADATA_KEY]: stored }
 			const clerk = yield* ClerkRolesGateway
 			assert.deepStrictEqual(yield* clerk.customRoles(ORG), stored)
-		}).pipe(Effect.provide(gateway)),
-	)
+		}).pipe(Effect.provide(gateway))
 
-	it.effect("reads each membership's role, metadata and profile", () =>
-		Effect.gen(function* () {
+		// reads each membership's role, metadata and profile
+		yield* Effect.gen(function* () {
 			const metadata = {
 				[Policy.MEMBERSHIP_ROLE_METADATA_KEY]: { id: "role_abcdefabcdef", permissions: [36] },
 			}
@@ -160,13 +160,12 @@ describe("ClerkRolesGateway", () => {
 					hasImage: true,
 				},
 			])
-		}).pipe(Effect.provide(gateway)),
-	)
+		}).pipe(Effect.provide(gateway))
 
-	// Clerk merges nested metadata and only `null` removes a key: a role that dropped its limit
-	// has to say so, or the namespaces stay on every membership that held it.
-	it.effect("clears a membership's namespaces when its role no longer names any", () =>
-		Effect.gen(function* () {
+		// Clerk merges nested metadata and only `null` removes a key: a role that dropped its limit
+		// has to say so, or the namespaces stay on every membership that held it.
+		// clears a membership's namespaces when its role no longer names any
+		yield* Effect.gen(function* () {
 			clerkApi.metadataWrites.length = 0
 			const clerk = yield* ClerkRolesGateway
 			const id = Policy.CustomRoleId.make("role_abcdefabcdef")
@@ -183,11 +182,10 @@ describe("ClerkRolesGateway", () => {
 				{ public_metadata: { maple_role: { id, permissions: [36], namespaces: null } } },
 				{ public_metadata: { maple_role: null } },
 			])
-		}).pipe(Effect.provide(gateway)),
-	)
+		}).pipe(Effect.provide(gateway))
 
-	it.effect("refuses to edit roles over definitions it cannot read, and writes nothing", () =>
-		Effect.gen(function* () {
+		// refuses to edit roles over definitions it cannot read, and writes nothing
+		yield* Effect.gen(function* () {
 			clerkApi.publicMetadata = {
 				region: "eu",
 				[Policy.ORG_ROLES_METADATA_KEY]: { roles: [{ id: 1 }] },
@@ -202,6 +200,6 @@ describe("ClerkRolesGateway", () => {
 			)
 			assert.instanceOf(created, RolesUnavailableError)
 			assert.deepStrictEqual(clerkApi.calls, ["GET /v1/organizations/org_roles"])
-		}).pipe(Effect.provide(layer)),
-	)
-})
+		}).pipe(Effect.provide(layer))
+	}),
+)

@@ -85,59 +85,79 @@ describe("ErrorIssueReadModelsService.countOpenIssuesByService", () => {
 describe("Error issue severity, policies, and read models", () => {
 	it.effect("clearing severity nulls both fields and skips escalation", () =>
 		Effect.gen(function* () {
-			const actorService = yield* ErrorActorsService
-			const workflow = yield* ErrorIssueWorkflowService
-			const database = yield* Database
-			const issueId = asIssueId(randomUUID())
-			yield* seedIssue(issueId)
-			const actor = yield* actorService.ensureUserActor(ORG, USER)
+			yield* Effect.gen(function* () {
+				const actorService = yield* ErrorActorsService
+				const workflow = yield* ErrorIssueWorkflowService
+				const database = yield* Database
+				const issueId = asIssueId(randomUUID())
+				yield* seedIssue(issueId)
+				const actor = yield* actorService.ensureUserActor(ORG, USER)
 
-			yield* workflow.setSeverity(ORG, actor.id, issueId, "medium")
-			const cleared = yield* workflow.setSeverity(ORG, actor.id, issueId, null)
-			assert.isNull(cleared.severity)
-			assert.isNull(cleared.severitySource)
+				yield* workflow.setSeverity(ORG, actor.id, issueId, "medium")
+				const cleared = yield* workflow.setSeverity(ORG, actor.id, issueId, null)
+				assert.isNull(cleared.severity)
+				assert.isNull(cleared.severitySource)
 
-			const escalations = yield* database.execute((db) =>
-				db.run(
-					PG.from(IssueEscalations)
-						.select()
-						.where(($) => [$.issueId.eq(issueId)]),
-				),
-			)
-			// Only the initial "medium" set escalates; clearing routes nothing.
-			assert.lengthOf(escalations, 1)
-		}).pipe(Effect.provide(makeErrorsLayer())),
-	)
+				const escalations = yield* database.execute((db) =>
+					db.run(
+						PG.from(IssueEscalations)
+							.select()
+							.where(($) => [$.issueId.eq(issueId)]),
+					),
+				)
+				// Only the initial "medium" set escalates; clearing routes nothing.
+				assert.lengthOf(escalations, 1)
+			}).pipe(Effect.provide(makeErrorsLayer()))
 
-	it.effect("upsertEscalationPolicy rejects destination IDs the org does not own", () =>
-		Effect.gen(function* () {
-			const policies = yield* ErrorPolicyService
-			const database = yield* Database
-			const now = yield* Clock.currentTimeMillis
-			const ownedId = asDestinationId(randomUUID())
-			const foreignId = asDestinationId(randomUUID())
-			yield* database.execute((db) =>
-				db.run(
-					PG.insertInto(AlertDestinations).values({
-						id: ownedId,
-						orgId: ORG,
-						name: "Primary webhook",
-						type: "webhook",
-						enabled: true,
-						configJson: {},
-						secretCiphertext: "x",
-						secretIv: "x",
-						secretTag: "x",
-						createdAt: now,
-						updatedAt: now,
-						createdBy: USER,
-						updatedBy: USER,
-					}),
-				),
-			)
+			// upsertEscalationPolicy rejects destination IDs the org does not own
+			yield* Effect.gen(function* () {
+				const policies = yield* ErrorPolicyService
+				const database = yield* Database
+				const now = yield* Clock.currentTimeMillis
+				const ownedId = asDestinationId(randomUUID())
+				const foreignId = asDestinationId(randomUUID())
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(AlertDestinations).values({
+							id: ownedId,
+							orgId: ORG,
+							name: "Primary webhook",
+							type: "webhook",
+							enabled: true,
+							configJson: {},
+							secretCiphertext: "x",
+							secretIv: "x",
+							secretTag: "x",
+							createdAt: now,
+							updatedAt: now,
+							createdBy: USER,
+							updatedBy: USER,
+						}),
+					),
+				)
 
-			const rejected = yield* policies
-				.upsertEscalationPolicy(
+				const rejected = yield* policies
+					.upsertEscalationPolicy(
+						ORG,
+						USER,
+						new IssueEscalationPolicyUpsertRequest({
+							enabled: true,
+							rules: [
+								new IssueEscalationPolicyRule({
+									severity: "critical",
+									destinationIds: [ownedId, foreignId],
+								}),
+							],
+						}),
+					)
+					.pipe(Effect.flip)
+				assert.strictEqual(rejected._tag, "@maple/http/errors/ErrorValidationError")
+				if (rejected._tag === "@maple/http/errors/ErrorValidationError") {
+					assert.include(rejected.details, foreignId)
+					assert.notInclude(rejected.details, ownedId)
+				}
+
+				const accepted = yield* policies.upsertEscalationPolicy(
 					ORG,
 					USER,
 					new IssueEscalationPolicyUpsertRequest({
@@ -145,33 +165,14 @@ describe("Error issue severity, policies, and read models", () => {
 						rules: [
 							new IssueEscalationPolicyRule({
 								severity: "critical",
-								destinationIds: [ownedId, foreignId],
+								destinationIds: [ownedId],
 							}),
 						],
 					}),
 				)
-				.pipe(Effect.flip)
-			assert.strictEqual(rejected._tag, "@maple/http/errors/ErrorValidationError")
-			if (rejected._tag === "@maple/http/errors/ErrorValidationError") {
-				assert.include(rejected.details, foreignId)
-				assert.notInclude(rejected.details, ownedId)
-			}
-
-			const accepted = yield* policies.upsertEscalationPolicy(
-				ORG,
-				USER,
-				new IssueEscalationPolicyUpsertRequest({
-					enabled: true,
-					rules: [
-						new IssueEscalationPolicyRule({
-							severity: "critical",
-							destinationIds: [ownedId],
-						}),
-					],
-				}),
-			)
-			assert.strictEqual(accepted.rules[0]?.destinationIds[0], ownedId)
-		}).pipe(Effect.provide(makeErrorsLayer())),
+				assert.strictEqual(accepted.rules[0]?.destinationIds[0], ownedId)
+			}).pipe(Effect.provide(makeErrorsLayer()))
+		}),
 	)
 
 	it.effect("listIssues returns bounded actionable issues in severity order", () =>
@@ -284,9 +285,10 @@ describe("ErrorsService.claimIssue audit events", () => {
 	}
 })
 
-describe("ErrorsService.proposeFix claims the issue", () => {
-	it.effect("works from every state an issue can be worked from", () =>
-		Effect.gen(function* () {
+it.effect("ErrorsService.proposeFix claims the issue", () =>
+	Effect.gen(function* () {
+		// works from every state an issue can be worked from
+		yield* Effect.gen(function* () {
 			const errors = yield* ErrorsService
 			const actorService = yield* ErrorActorsService
 			const actor = yield* actorService.ensureUserActor(ORG, USER)
@@ -298,11 +300,10 @@ describe("ErrorsService.proposeFix claims the issue", () => {
 				})
 				assert.strictEqual(issue.workflowState, "in_review", from)
 			}
-		}).pipe(Effect.provide(makeErrorsLayer())),
-	)
+		}).pipe(Effect.provide(makeErrorsLayer()))
 
-	it.effect("refuses a closed issue before writing anything", () =>
-		Effect.gen(function* () {
+		// refuses a closed issue before writing anything
+		yield* Effect.gen(function* () {
 			const errors = yield* ErrorsService
 			const actorService = yield* ErrorActorsService
 			const database = yield* Database
@@ -325,9 +326,9 @@ describe("ErrorsService.proposeFix claims the issue", () => {
 				),
 			)
 			expect(Arr.map(events, (event) => event.type)).not.toContain("fix_proposed")
-		}).pipe(Effect.provide(makeErrorsLayer())),
-	)
-})
+		}).pipe(Effect.provide(makeErrorsLayer()))
+	}),
+)
 
 describe("ErrorsService.runTick org config priming", () => {
 	// Fresh org ids per run: the runtime-config memo is module-scoped.

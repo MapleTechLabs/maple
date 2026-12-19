@@ -79,62 +79,63 @@ describe("Vercel charges as cost rows", () => {
 				estimated: false,
 			},
 		])
-	})
 
-	it("reads a charge that carries only the three fields Vercel must send", () => {
-		const [row] = rowsOf([
-			{ BilledCost: 20, ChargePeriodStart: "2026-11-01T00:00:00Z", ServiceName: "Pro Plan" },
-		])
-		assert.deepStrictEqual(
-			[
-				row?.usageType,
-				row?.serviceCategory,
-				row?.region,
-				row?.resourceId,
-				row?.resourceType,
-				row?.chargeCategory,
-				row?.currency,
-				row?.effectiveCost,
-				row?.consumedQuantity,
-				row?.consumedUnit,
-			],
-			["", "Other", "global", "", "", "unknown", "USD", 20, 0, ""],
-		)
-	})
-
-	it("treats a null field like a missing one, and a SKU named like its product as no usage type", () => {
-		const [row] = rowsOf([
-			charge({
-				SkuId: "Function Duration",
-				RegionId: null,
-				ServiceCategory: null,
-				ConsumedQuantity: null,
-				ConsumedUnit: null,
-				EffectiveCost: null,
-				BillingCurrency: null,
-				Tags: null,
-			}),
-		])
-		assert.deepStrictEqual(
-			[row?.usageType, row?.region, row?.serviceCategory, row?.resourceId, row?.effectiveCost],
-			["", "global", "Other", "", 1.5],
-		)
-	})
-
-	it("falls back to the project's id when Vercel sends no name", () => {
-		const [row] = rowsOf([charge({ Tags: { ProjectId: "prj_web" } })])
-		assert.deepStrictEqual([row?.resourceId, row?.resourceType], ["prj_web", "project"])
-	})
-
-	it("maps each FOCUS charge category, and one it does not know to unknown", () => {
-		const categories = ["Usage", "Purchase", "Credit", "Tax", "Adjustment", "Refund"]
-		const rows = rowsOf(
-			Arr.map(categories, (ChargeCategory) => charge({ ChargeCategory, SkuId: ChargeCategory })),
-		)
-		assert.deepStrictEqual(
-			Arr.map(rows, (row) => row.chargeCategory),
-			["usage", "purchase", "credit", "tax", "adjustment", "unknown"],
-		)
+		{
+			// reads a charge that carries only the three fields Vercel must send
+			const [row] = rowsOf([
+				{ BilledCost: 20, ChargePeriodStart: "2026-11-01T00:00:00Z", ServiceName: "Pro Plan" },
+			])
+			assert.deepStrictEqual(
+				[
+					row?.usageType,
+					row?.serviceCategory,
+					row?.region,
+					row?.resourceId,
+					row?.resourceType,
+					row?.chargeCategory,
+					row?.currency,
+					row?.effectiveCost,
+					row?.consumedQuantity,
+					row?.consumedUnit,
+				],
+				["", "Other", "global", "", "", "unknown", "USD", 20, 0, ""],
+			)
+		}
+		{
+			// treats a null field like a missing one, and a SKU named like its product as no usage type
+			const [row] = rowsOf([
+				charge({
+					SkuId: "Function Duration",
+					RegionId: null,
+					ServiceCategory: null,
+					ConsumedQuantity: null,
+					ConsumedUnit: null,
+					EffectiveCost: null,
+					BillingCurrency: null,
+					Tags: null,
+				}),
+			])
+			assert.deepStrictEqual(
+				[row?.usageType, row?.region, row?.serviceCategory, row?.resourceId, row?.effectiveCost],
+				["", "global", "Other", "", 1.5],
+			)
+		}
+		{
+			// falls back to the project's id when Vercel sends no name
+			const [row] = rowsOf([charge({ Tags: { ProjectId: "prj_web" } })])
+			assert.deepStrictEqual([row?.resourceId, row?.resourceType], ["prj_web", "project"])
+		}
+		{
+			// maps each FOCUS charge category, and one it does not know to unknown
+			const categories = ["Usage", "Purchase", "Credit", "Tax", "Adjustment", "Refund"]
+			const rows = rowsOf(
+				Arr.map(categories, (ChargeCategory) => charge({ ChargeCategory, SkuId: ChargeCategory })),
+			)
+			assert.deepStrictEqual(
+				Arr.map(rows, (row) => row.chargeCategory),
+				["usage", "purchase", "credit", "tax", "adjustment", "unknown"],
+			)
+		}
 	})
 
 	it("sums lines that share day, product, SKU, project and region, and keeps the others apart", () => {
@@ -155,9 +156,8 @@ describe("Vercel charges as cost rows", () => {
 				"2026-11-02 | Function Duration | function-invocations | web | iad1 | usage | 32 | 300",
 			],
 		)
-	})
 
-	it("keeps a credit as its own negative row beside the usage it offsets", () => {
+		// keeps a credit as its own negative row beside the usage it offsets
 		assert.deepStrictEqual(
 			summary([
 				charge({ BilledCost: 5 }),
@@ -168,37 +168,37 @@ describe("Vercel charges as cost rows", () => {
 				"2026-11-02 | Function Duration | function-duration | web | iad1 | usage | 5 | 300",
 			],
 		)
-	})
 
-	it("leaves out what Vercel billed nothing for, but not a charge with an effective cost only", () => {
-		const rows = rowsOf([
-			charge({ BilledCost: 0, EffectiveCost: 0, SkuId: "included" }),
-			charge({ BilledCost: 0, EffectiveCost: 0.75, SkuId: "committed" }),
-			// Two lines of one key that cancel out are nothing billed either.
-			charge({ BilledCost: 2, EffectiveCost: 2, SkuId: "reversed" }),
-			charge({ BilledCost: -2, EffectiveCost: -2, SkuId: "reversed" }),
-		])
-		assert.deepStrictEqual(
-			Arr.map(rows, (row) => [row.usageType, row.billedCost, row.effectiveCost]),
-			[["committed", 0, 0.75]],
-		)
-	})
+		{
+			// leaves out what Vercel billed nothing for, but not a charge with an effective cost only
+			const rows = rowsOf([
+				charge({ BilledCost: 0, EffectiveCost: 0, SkuId: "included" }),
+				charge({ BilledCost: 0, EffectiveCost: 0.75, SkuId: "committed" }),
+				// Two lines of one key that cancel out are nothing billed either.
+				charge({ BilledCost: 2, EffectiveCost: 2, SkuId: "reversed" }),
+				charge({ BilledCost: -2, EffectiveCost: -2, SkuId: "reversed" }),
+			])
+			assert.deepStrictEqual(
+				Arr.map(rows, (row) => [row.usageType, row.billedCost, row.effectiveCost]),
+				[["committed", 0, 0.75]],
+			)
+		}
+		{
+			// marks yesterday and today as still open to change
+			const days = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04"]
+			const rows = rowsOf(Arr.map(days, (day) => charge({ ChargePeriodStart: `${day}T00:00:00.000Z` })))
+			assert.deepStrictEqual(
+				Arr.map(rows, (row) => [row.day, row.estimated]),
+				[
+					["2026-11-01", false],
+					["2026-11-02", false],
+					["2026-11-03", true],
+					["2026-11-04", true],
+				],
+			)
+		}
 
-	it("marks yesterday and today as still open to change", () => {
-		const days = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04"]
-		const rows = rowsOf(Arr.map(days, (day) => charge({ ChargePeriodStart: `${day}T00:00:00.000Z` })))
-		assert.deepStrictEqual(
-			Arr.map(rows, (row) => [row.day, row.estimated]),
-			[
-				["2026-11-01", false],
-				["2026-11-02", false],
-				["2026-11-03", true],
-				["2026-11-04", true],
-			],
-		)
-	})
-
-	it("drops a charge of a day outside the window", () => {
+		// drops a charge of a day outside the window
 		assert.deepStrictEqual(
 			summary([
 				charge({ ChargePeriodStart: "2026-10-31T00:00:00.000Z" }),

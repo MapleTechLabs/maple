@@ -1,6 +1,6 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
 import { nth } from "@maple/backend/testing/nth"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import {
 	Cause,
 	ConfigProvider,
@@ -22,8 +22,7 @@ import { READ_HORIZON_TTL_MS, RetentionService } from "@maple/backend/services/r
 import { DEFAULT_RETENTION_DAYS, type RetentionSignal } from "@maple/domain/retention"
 import { listOrgScopedDatasourceNames } from "@maple/backend/services/warehouse/warehouse-catalog"
 import {
-	cleanupTestDbs,
-	createTestDb,
+	useFreshTestDb,
 	TestEdgeCacheLive,
 	testEdgeCache,
 	TestReadHorizonMemoLive,
@@ -31,8 +30,7 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const SIGNING_KEY = "explicit-test-signing-key"
 const asOrgId = Schema.decodeUnknownSync(OrgId)
@@ -59,10 +57,7 @@ const testConfig = (extra: Record<string, string> = {}, includeSigning = true) =
 	)
 
 /** The service as an app root builds it, over a database of its own unless one is given. */
-const tokenLayer = (
-	config = testConfig(),
-	database: Layer.Layer<Database> = createTestDb(trackedDbs).layer,
-) =>
+const tokenLayer = (config = testConfig(), database: Layer.Layer<Database> = freshDb().layer) =>
 	TinybirdOrgTokenService.layer.pipe(
 		Layer.provide(Env.layer),
 		Layer.provide(config),
@@ -116,47 +111,53 @@ describe("TinybirdOrgTokenService", () => {
 
 	it.effect("issues distinct tokens per org", () =>
 		Effect.gen(function* () {
-			const svc = yield* TinybirdOrgTokenService
-			const a = yield* svc.getOrgReadToken(asOrgId("org_a"))
-			const b = yield* svc.getOrgReadToken(asOrgId("org_b"))
-			assert.notStrictEqual(a, b)
-			assert.isTrue(Arr.every(decodePayload(b).scopes, (s) => s.filter === "OrgId = 'org_b'"))
-		}).pipe(Effect.provide(tokenLayer())),
+			yield* Effect.gen(function* () {
+				const svc = yield* TinybirdOrgTokenService
+				const a = yield* svc.getOrgReadToken(asOrgId("org_a"))
+				const b = yield* svc.getOrgReadToken(asOrgId("org_b"))
+				assert.notStrictEqual(a, b)
+				assert.isTrue(Arr.every(decodePayload(b).scopes, (s) => s.filter === "OrgId = 'org_b'"))
+			}).pipe(Effect.provide(tokenLayer()))
+
+			{
+				// applies the configured per-org Tinybird RPS limit
+				const limitedLayer = tokenLayer(testConfig({ TINYBIRD_RAW_SQL_JWT_RPS_LIMIT: "25" }))
+				yield* Effect.gen(function* () {
+					const svc = yield* TinybirdOrgTokenService
+					const a = decodePayload(yield* svc.getOrgReadToken(asOrgId("org_a")))
+					const b = decodePayload(yield* svc.getOrgReadToken(asOrgId("org_b")))
+					assert.deepStrictEqual(a.limits, { rps: 25 })
+					assert.deepStrictEqual(b.limits, { rps: 25 })
+					assert.notStrictEqual(a.name, b.name)
+				}).pipe(Effect.provide(limitedLayer))
+			}
+			{
+				// gives Maple's own reads a bucket apart from raw SQL, without the raw-SQL ceiling
+				const limitedLayer = tokenLayer(testConfig({ TINYBIRD_RAW_SQL_JWT_RPS_LIMIT: "25" }))
+				yield* Effect.gen(function* () {
+					const svc = yield* TinybirdOrgTokenService
+					const raw = decodePayload(yield* svc.getOrgReadToken(asOrgId("org_a"), "raw-sql"))
+					const trusted = decodePayload(
+						yield* svc.getOrgReadToken(asOrgId("org_a"), "trusted-read"),
+					)
+					assert.notStrictEqual(trusted.name, raw.name)
+					assert.deepStrictEqual(raw.limits, { rps: 25 })
+					assert.isUndefined(trusted.limits)
+					// The same org filter either way. Only Maple's own reads reach the audit log, which
+					// raw SQL is kept out of even inside the caller's org.
+					assert.isTrue(Arr.every(trusted.scopes, (scope) => scope.filter === "OrgId = 'org_a'"))
+					const resources = (payload: typeof raw) =>
+						Arr.map(payload.scopes, (scope) => scope.resource)
+					assert.include(resources(trusted), "audit_log")
+					assert.notInclude(resources(raw), "audit_log")
+					assert.deepStrictEqual(
+						Arr.filter(resources(trusted), (name) => !Arr.contains(resources(raw), name)),
+						["audit_log", "audit_trail_events"],
+					)
+				}).pipe(Effect.provide(limitedLayer))
+			}
+		}),
 	)
-
-	it.effect("applies the configured per-org Tinybird RPS limit", () => {
-		const limitedLayer = tokenLayer(testConfig({ TINYBIRD_RAW_SQL_JWT_RPS_LIMIT: "25" }))
-		return Effect.gen(function* () {
-			const svc = yield* TinybirdOrgTokenService
-			const a = decodePayload(yield* svc.getOrgReadToken(asOrgId("org_a")))
-			const b = decodePayload(yield* svc.getOrgReadToken(asOrgId("org_b")))
-			assert.deepStrictEqual(a.limits, { rps: 25 })
-			assert.deepStrictEqual(b.limits, { rps: 25 })
-			assert.notStrictEqual(a.name, b.name)
-		}).pipe(Effect.provide(limitedLayer))
-	})
-
-	it.effect("gives Maple's own reads a bucket apart from raw SQL, without the raw-SQL ceiling", () => {
-		const limitedLayer = tokenLayer(testConfig({ TINYBIRD_RAW_SQL_JWT_RPS_LIMIT: "25" }))
-		return Effect.gen(function* () {
-			const svc = yield* TinybirdOrgTokenService
-			const raw = decodePayload(yield* svc.getOrgReadToken(asOrgId("org_a"), "raw-sql"))
-			const trusted = decodePayload(yield* svc.getOrgReadToken(asOrgId("org_a"), "trusted-read"))
-			assert.notStrictEqual(trusted.name, raw.name)
-			assert.deepStrictEqual(raw.limits, { rps: 25 })
-			assert.isUndefined(trusted.limits)
-			// The same org filter either way. Only Maple's own reads reach the audit log, which
-			// raw SQL is kept out of even inside the caller's org.
-			assert.isTrue(Arr.every(trusted.scopes, (scope) => scope.filter === "OrgId = 'org_a'"))
-			const resources = (payload: typeof raw) => Arr.map(payload.scopes, (scope) => scope.resource)
-			assert.include(resources(trusted), "audit_log")
-			assert.notInclude(resources(raw), "audit_log")
-			assert.deepStrictEqual(
-				Arr.filter(resources(trusted), (name) => !Arr.contains(resources(raw), name)),
-				["audit_log", "audit_trail_events"],
-			)
-		}).pipe(Effect.provide(limitedLayer))
-	})
 
 	const startsUnsigned = (extra: Record<string, string>) =>
 		Effect.asVoid(TinybirdOrgTokenService).pipe(
@@ -166,60 +167,64 @@ describe("TinybirdOrgTokenService", () => {
 
 	it.effect("never answers a limited caller with another caller's cached token", () =>
 		Effect.gen(function* () {
-			const svc = yield* TinybirdOrgTokenService
-			const org = asOrgId("org_a")
-			const sql = "SELECT 1 FROM traces"
-			const checkout = new Map([["traces", "ResourceAttributes['service.namespace'] IN ('checkout')"]])
-			const search = new Map([["traces", "ResourceAttributes['service.namespace'] IN ('search')"]])
-			const filterOf = (token: string) => decodePayload(token).scopes[0]?.filter
+			yield* Effect.gen(function* () {
+				const svc = yield* TinybirdOrgTokenService
+				const org = asOrgId("org_a")
+				const sql = "SELECT 1 FROM traces"
+				const checkout = new Map([
+					["traces", "ResourceAttributes['service.namespace'] IN ('checkout')"],
+				])
+				const search = new Map([["traces", "ResourceAttributes['service.namespace'] IN ('search')"]])
+				const filterOf = (token: string) => decodePayload(token).scopes[0]?.filter
 
-			const unlimited = yield* svc.getOrgReadToken(org, "trusted-read", sql)
-			const forCheckout = yield* svc.getOrgReadToken(org, "trusted-read", sql, checkout)
-			const forSearch = yield* svc.getOrgReadToken(org, "trusted-read", sql, search)
-			const unlimitedAgain = yield* svc.getOrgReadToken(org, "trusted-read", sql)
+				const unlimited = yield* svc.getOrgReadToken(org, "trusted-read", sql)
+				const forCheckout = yield* svc.getOrgReadToken(org, "trusted-read", sql, checkout)
+				const forSearch = yield* svc.getOrgReadToken(org, "trusted-read", sql, search)
+				const unlimitedAgain = yield* svc.getOrgReadToken(org, "trusted-read", sql)
 
-			assert.strictEqual(filterOf(unlimited), "OrgId = 'org_a'")
-			assert.include(filterOf(forCheckout) ?? "", "IN ('checkout')")
-			assert.include(filterOf(forSearch) ?? "", "IN ('search')")
-			assert.strictEqual(unlimitedAgain, unlimited)
-			// The same limit is the same token; a new map with the same conditions is the same limit.
-			assert.strictEqual(
-				yield* svc.getOrgReadToken(org, "trusted-read", sql, new Map(checkout)),
-				forCheckout,
-			)
-		}).pipe(Effect.provide(tokenLayer())),
-	)
-
-	it.effect("leaves a datasource the caller's limit has no condition for out of the token", () =>
-		Effect.gen(function* () {
-			const svc = yield* TinybirdOrgTokenService
-			const token = yield* svc.getOrgReadToken(
-				asOrgId("org_a"),
-				"raw-sql",
-				undefined,
-				new Map([["logs", "ResourceAttributes['service.namespace'] IN ('checkout')"]]),
-			)
-			assert.deepStrictEqual(
-				Arr.map(decodePayload(token).scopes, (scope) => scope.resource),
-				["logs"],
-			)
-		}).pipe(Effect.provide(tokenLayer())),
-	)
-
-	it.effect("refuses to start a multi-org deployment on Tinybird without a signing key", () =>
-		Effect.map(startsUnsigned({ MAPLE_AUTH_MODE: "clerk", CLERK_SECRET_KEY: "sk_test_x" }), (exit) => {
-			assert.isTrue(Exit.isFailure(exit))
-			if (Exit.isFailure(exit)) {
-				assert.match(
-					String(Cause.squash(exit.cause)),
-					/multi-org deployment reading Tinybird needs TINYBIRD_SIGNING_KEY/,
+				assert.strictEqual(filterOf(unlimited), "OrgId = 'org_a'")
+				assert.include(filterOf(forCheckout) ?? "", "IN ('checkout')")
+				assert.include(filterOf(forSearch) ?? "", "IN ('search')")
+				assert.strictEqual(unlimitedAgain, unlimited)
+				// The same limit is the same token; a new map with the same conditions is the same limit.
+				assert.strictEqual(
+					yield* svc.getOrgReadToken(org, "trusted-read", sql, new Map(checkout)),
+					forCheckout,
 				)
-			}
-		}),
-	)
+			}).pipe(Effect.provide(tokenLayer()))
 
-	it.effect("starts single-org self-hosted without a signing key, which has no other org to isolate", () =>
-		Effect.map(startsUnsigned({}), (exit) => assert.isTrue(Exit.isSuccess(exit))),
+			// leaves a datasource the caller's limit has no condition for out of the token
+			yield* Effect.gen(function* () {
+				const svc = yield* TinybirdOrgTokenService
+				const token = yield* svc.getOrgReadToken(
+					asOrgId("org_a"),
+					"raw-sql",
+					undefined,
+					new Map([["logs", "ResourceAttributes['service.namespace'] IN ('checkout')"]]),
+				)
+				assert.deepStrictEqual(
+					Arr.map(decodePayload(token).scopes, (scope) => scope.resource),
+					["logs"],
+				)
+			}).pipe(Effect.provide(tokenLayer()))
+
+			// refuses to start a multi-org deployment on Tinybird without a signing key
+			yield* Effect.map(
+				startsUnsigned({ MAPLE_AUTH_MODE: "clerk", CLERK_SECRET_KEY: "sk_test_x" }),
+				(exit) => {
+					assert.isTrue(Exit.isFailure(exit))
+					if (Exit.isFailure(exit)) {
+						assert.match(
+							String(Cause.squash(exit.cause)),
+							/multi-org deployment reading Tinybird needs TINYBIRD_SIGNING_KEY/,
+						)
+					}
+				},
+			)
+
+			// starts single-org self-hosted without a signing key, which has no other org to isolate
+			yield* Effect.map(startsUnsigned({}), (exit) => assert.isTrue(Exit.isSuccess(exit)))
+		}),
 	)
 
 	it.effect("bounds the per-isolate token cache with LRU eviction", () =>
@@ -287,7 +292,7 @@ describe("TinybirdOrgTokenService retention read horizon", () => {
 	const withPolicies = <A, E>(
 		run: (db: TestDb) => Effect.Effect<A, E, TinybirdOrgTokenService | RetentionService>,
 	) => {
-		const db = createTestDb(trackedDbs)
+		const db = freshDb()
 		return run(db).pipe(
 			Effect.provide(
 				Layer.merge(TinybirdOrgTokenService.layer, RetentionService.layer).pipe(
@@ -350,33 +355,31 @@ describe("TinybirdOrgTokenService retention read horizon", () => {
 	}
 
 	it.effect("an org that set nothing gets the token it got before retention could be set", () =>
-		withPolicies(() =>
-			Effect.gen(function* () {
-				const tokens = yield* TinybirdOrgTokenService
-				const retention = yield* RetentionService
-				// Another org's periods are not this org's.
-				yield* retention.setOrganization(ORG_B, ANA, { traces: 7, logs: 7 })
-				const token = yield* tokens.getOrgReadToken(ORG_A)
-				assert.strictEqual(
-					token,
-					mintOrgReadJwt({
-						signingKey: SIGNING_KEY,
-						workspaceId: "ws-uuid-abc",
-						orgId: ORG_A,
-						datasourceNames: listOrgScopedDatasourceNames(),
-						nowSeconds: 0,
-						ttlSeconds: decodePayload(token).exp,
-					}),
-				)
-				assert.deepStrictEqual(boundedIn(token, ORG_A), {})
-			}),
-		),
-	)
+		Effect.gen(function* () {
+			yield* withPolicies(() =>
+				Effect.gen(function* () {
+					const tokens = yield* TinybirdOrgTokenService
+					const retention = yield* RetentionService
+					// Another org's periods are not this org's.
+					yield* retention.setOrganization(ORG_B, ANA, { traces: 7, logs: 7 })
+					const token = yield* tokens.getOrgReadToken(ORG_A)
+					assert.strictEqual(
+						token,
+						mintOrgReadJwt({
+							signingKey: SIGNING_KEY,
+							workspaceId: "ws-uuid-abc",
+							orgId: ORG_A,
+							datasourceNames: listOrgScopedDatasourceNames(),
+							nowSeconds: 0,
+							ttlSeconds: decodePayload(token).exp,
+						}),
+					)
+					assert.deepStrictEqual(boundedIn(token, ORG_A), {})
+				}),
+			)
 
-	it.effect(
-		"cuts a shortened signal's raw tables at the org's period, and every other at its default",
-		() =>
-			withPolicies(() =>
+			// cuts a shortened signal's raw tables at the org's period, and every other at its default
+			yield* withPolicies(() =>
 				Effect.gen(function* () {
 					const tokens = yield* TinybirdOrgTokenService
 					const retention = yield* RetentionService
@@ -386,30 +389,30 @@ describe("TinybirdOrgTokenService retention read horizon", () => {
 						boundedAt(ORG_A, { logs: 7, metrics: 14 }),
 					)
 				}),
-			),
-	)
+			)
 
-	it.effect("cuts traces and the tables projected from them together, each by its own column", () =>
-		withPolicies(() =>
-			Effect.gen(function* () {
-				const tokens = yield* TinybirdOrgTokenService
-				const retention = yield* RetentionService
-				yield* retention.setOrganization(ORG_A, ANA, { traces: 7 })
-				const everything = yield* tokens.getOrgReadToken(ORG_A, "trusted-read")
-				assert.deepStrictEqual(boundedIn(everything, ORG_A), boundedAt(ORG_A, { traces: 7 }))
-				// The token of one statement lists fewer datasources, bounded the same way.
-				const one = yield* tokens.getOrgReadToken(
-					ORG_A,
-					"trusted-read",
-					"SELECT count() FROM trace_index AS i INNER JOIN logs AS l ON i.OrgId = l.OrgId WHERE i.OrgId = 'org_a'",
-				)
-				const bounded = boundedAt(ORG_A, { traces: 7 })
-				assert.deepStrictEqual(filtersOf(one), {
-					logs: bounded.logs,
-					trace_index: bounded.trace_index,
-				})
-			}),
-		),
+			// cuts traces and the tables projected from them together, each by its own column
+			yield* withPolicies(() =>
+				Effect.gen(function* () {
+					const tokens = yield* TinybirdOrgTokenService
+					const retention = yield* RetentionService
+					yield* retention.setOrganization(ORG_A, ANA, { traces: 7 })
+					const everything = yield* tokens.getOrgReadToken(ORG_A, "trusted-read")
+					assert.deepStrictEqual(boundedIn(everything, ORG_A), boundedAt(ORG_A, { traces: 7 }))
+					// The token of one statement lists fewer datasources, bounded the same way.
+					const one = yield* tokens.getOrgReadToken(
+						ORG_A,
+						"trusted-read",
+						"SELECT count() FROM trace_index AS i INNER JOIN logs AS l ON i.OrgId = l.OrgId WHERE i.OrgId = 'org_a'",
+					)
+					const bounded = boundedAt(ORG_A, { traces: 7 })
+					assert.deepStrictEqual(filtersOf(one), {
+						logs: bounded.logs,
+						trace_index: bounded.trace_index,
+					})
+				}),
+			)
+		}),
 	)
 
 	it.effect("a period changed elsewhere changes the token long before the old one would be re-minted", () =>
@@ -441,27 +444,30 @@ describe("TinybirdOrgTokenService retention read horizon", () => {
 	)
 
 	it.effect("a period set on this instance changes the next token", () =>
-		withPolicies(() =>
-			Effect.gen(function* () {
-				const tokens = yield* TinybirdOrgTokenService
-				const retention = yield* RetentionService
-				const before = yield* tokens.getOrgReadToken(ORG_A)
-				yield* retention.setOrganization(ORG_A, ANA, { logs: 3 })
-				const after = yield* tokens.getOrgReadToken(ORG_A)
-				assert.notStrictEqual(after, before)
-				assert.strictEqual(filtersOf(after)["logs"], since(ORG_A, "TimestampTime", 3))
-			}),
-		),
-	)
+		Effect.gen(function* () {
+			yield* withPolicies(() =>
+				Effect.gen(function* () {
+					const tokens = yield* TinybirdOrgTokenService
+					const retention = yield* RetentionService
+					const before = yield* tokens.getOrgReadToken(ORG_A)
+					yield* retention.setOrganization(ORG_A, ANA, { logs: 3 })
+					const after = yield* tokens.getOrgReadToken(ORG_A)
+					assert.notStrictEqual(after, before)
+					assert.strictEqual(filtersOf(after)["logs"], since(ORG_A, "TimestampTime", 3))
+				}),
+			)
 
-	it.effect("still mints a token for the org when its policy cannot be read", () => {
-		const database = makeSwitchableDatabase(createTestDb(trackedDbs))
-		database.state.down = true
-		return Effect.gen(function* () {
-			const tokens = yield* TinybirdOrgTokenService
-			const token = yield* tokens.getOrgReadToken(ORG_A)
-			assert.isAbove(decodePayload(token).scopes.length, 0)
-			assert.deepStrictEqual(boundedIn(token, ORG_A), {})
-		}).pipe(Effect.provide(tokenLayer(testConfig(), database.layer)))
-	})
+			{
+				// still mints a token for the org when its policy cannot be read
+				const database = makeSwitchableDatabase(freshDb())
+				database.state.down = true
+				yield* Effect.gen(function* () {
+					const tokens = yield* TinybirdOrgTokenService
+					const token = yield* tokens.getOrgReadToken(ORG_A)
+					assert.isAbove(decodePayload(token).scopes.length, 0)
+					assert.deepStrictEqual(boundedIn(token, ORG_A), {})
+				}).pipe(Effect.provide(tokenLayer(testConfig(), database.layer)))
+			}
+		}),
+	)
 })

@@ -84,11 +84,8 @@ describe("the source-code tools", () => {
 			)
 			const output = Schema.decodeUnknownSync(ReadSourceFileOutput)(result.structured)
 			assert.deepStrictEqual(output.lines, ["two", "three"])
-		}),
-	)
 
-	it.effect("splits a file path filter and reports the lines of the top match", () =>
-		Effect.gen(function* () {
+			// splits a file path filter and reports the lines of the top match
 			const seen: Array<{ query: string; path: string | undefined }> = []
 			const answer = yield* call(
 				"search_source_code",

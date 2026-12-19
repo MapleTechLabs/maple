@@ -133,8 +133,8 @@ const tracked = (s: S): S => s.resolve(TrackOverview, Component.noop)
 const failure = toLoadFailure(new Error("The warehouse is down"))
 
 describe("overview reads", () => {
-	it("never queries inaccessible deployments or budget and review settings", () =>
-		expect(
+	it("never queries inaccessible deployments or budget and review settings", async () => {
+		await expect(
 			story(
 				Effect.gen(function* () {
 					const home = {
@@ -166,10 +166,10 @@ describe("overview reads", () => {
 						assert.isFalse(isReading(s, name))
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("keeps an open preview when a read that lands would lead with another suggestion", () =>
-		expect(
+		// keeps an open preview when a read that lands would lead with another suggestion
+		await expect(
 			story(
 				Effect.gen(function* () {
 					const layout = { ...AUTO, order: ["cost", "services"] } as const
@@ -237,10 +237,11 @@ describe("overview reads", () => {
 					page.keepPending("anomalies").keepPending("series")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("does not compare cost periods billed in more than one currency", () =>
-		expect(
+	it("does not compare cost periods billed in more than one currency", async () => {
+		await expect(
 			story(
 				Effect.gen(function* () {
 					const layout = { ...AUTO, order: ["cost", "reviews"] } as const
@@ -267,10 +268,10 @@ describe("overview reads", () => {
 					page.expect(Locator.text("vs previous")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("puts the controls on the cards and offers hidden and unconnected sections below", () =>
-		expect(
+		// puts the controls on the cards and offers hidden and unconnected sections below
+		await expect(
 			story(
 				Effect.gen(function* () {
 					const layout = { ...AUTO, order: ["reviews", "web"] } as const
@@ -312,10 +313,10 @@ describe("overview reads", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("keeps a removed card's add tile out while its Undo stands", () =>
-		expect(
+		// keeps a removed card's add tile out while its Undo stands
+		await expect(
 			story(
 				Effect.gen(function* () {
 					const layout = { ...AUTO, order: ["reviews", "deployments"] } as const
@@ -349,7 +350,8 @@ describe("overview reads", () => {
 					page.expect(button("Add Deployments")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	it("the card menu picks both what a card shows and its size", () =>
 		expect(
@@ -389,8 +391,8 @@ describe("overview reads", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("reorders by drag, saves a size and a view on the card, and undoes a reset", () =>
-		expect(
+	it("reorders by drag, saves a size and a view on the card, and undoes a reset", async () => {
+		await expect(
 			story(
 				Effect.gen(function* () {
 					const layout = { ...AUTO, order: ["reviews", "web"] } as const
@@ -472,10 +474,10 @@ describe("overview reads", () => {
 					expect(s.model.home.isUnsaved).toBe(false)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("starts scoped reads alongside facets when the link already supplies both defaults", () =>
-		expect(
+		// starts scoped reads alongside facets when the link already supplies both defaults
+		await expect(
 			story(
 				Effect.gen(function* () {
 					const s = yield* entered({ environment: "staging", timePreset: "6h" })
@@ -485,10 +487,10 @@ describe("overview reads", () => {
 					}
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an org of demo services defaults to six hours, and a stored hint that matches is not written again", () =>
-		expect(
+		// an org of demo services defaults to six hours, and a stored hint that matches is not written again
+		await expect(
 			story(
 				Effect.gen(function* () {
 					const s = yield* entered({}, { environment: null, preset: "6h", seen: true })
@@ -497,7 +499,8 @@ describe("overview reads", () => {
 					assert.isObject(args)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	it("the log volume carries the pinned namespace", () =>
 		expect(
@@ -559,58 +562,58 @@ const withSetup = (state = DEFAULT_QUICK_START_STATE) =>
 		return waiting(s)
 	})
 
-describe("overview setup checklist", () => {
-	it("the celebration's explore dismisses the card and opens the first real service's traces", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* withSetup()
-					s.loaded("setupServices", [
-						{ serviceName: "demo-frontend", spanCount: 3 },
-						{ serviceName: "checkout-api", spanCount: 9 },
-					])
-					s.send(OverviewMessage.ClickedExploreTraces()).expectExact(SaveSetupState, Navigate)
-					s.resolve(SaveSetupState, OverviewMessage.CompletedSaveSetupState())
-					assert.strictEqual(navigationParams(s).get("services"), '["checkout-api"]')
-				}),
-			),
-		).resolves.toBeUndefined())
+it("overview setup checklist", async () => {
+	// the celebration's explore dismisses the card and opens the first real service's traces
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* withSetup()
+				s.loaded("setupServices", [
+					{ serviceName: "demo-frontend", spanCount: 3 },
+					{ serviceName: "checkout-api", spanCount: 9 },
+				])
+				s.send(OverviewMessage.ClickedExploreTraces()).expectExact(SaveSetupState, Navigate)
+				s.resolve(SaveSetupState, OverviewMessage.CompletedSaveSetupState())
+				assert.strictEqual(navigationParams(s).get("services"), '["checkout-api"]')
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("polls while it waits for a real service, and stops once one lands or traces were seen", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* withSetup()
-					s.loaded("presence", ABSENT).loaded("setupServices", [])
-					assert.isTrue(isPolling(s))
-					s.loaded("setupServices", [{ serviceName: "checkout-api", spanCount: 2 }])
-					assert.isFalse(isPolling(s))
-					const seen = yield* withSetup()
-					seen.loaded("presence", PRESENT).loaded("setupServices", [])
-					assert.isFalse(isPolling(seen))
-				}),
-			),
-		).resolves.toBeUndefined())
+	// polls while it waits for a real service, and stops once one lands or traces were seen
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* withSetup()
+				s.loaded("presence", ABSENT).loaded("setupServices", [])
+				assert.isTrue(isPolling(s))
+				s.loaded("setupServices", [{ serviceName: "checkout-api", spanCount: 2 }])
+				assert.isFalse(isPolling(s))
+				const seen = yield* withSetup()
+				seen.loaded("presence", PRESENT).loaded("setupServices", [])
+				assert.isFalse(isPolling(seen))
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("the page strip's Try again also polls a failed setup check", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* withSetup()
-					s.loaded("presence", ABSENT).loadFailed("setupServices", failure)
-					s.send(OverviewMessage.ClickedRetryPage()).expectExact(
-						RetryOverviewReads,
+	// the page strip's Try again also polls a failed setup check
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* withSetup()
+				s.loaded("presence", ABSENT).loadFailed("setupServices", failure)
+				s.send(OverviewMessage.ClickedRetryPage()).expectExact(
+					RetryOverviewReads,
+					ResolveSetupPollWindow,
+				)
+				s.resolve(RetryOverviewReads, Component.noop)
+					.resolve(
 						ResolveSetupPollWindow,
+						OverviewMessage.ResolvedSetupPollWindow({
+							window: { startTime: "2026-10-01 11:01:00", endTime: "2026-10-01 12:01:00" },
+						}),
 					)
-					s.resolve(RetryOverviewReads, Component.noop)
-						.resolve(
-							ResolveSetupPollWindow,
-							OverviewMessage.ResolvedSetupPollWindow({
-								window: { startTime: "2026-10-01 11:01:00", endTime: "2026-10-01 12:01:00" },
-							}),
-						)
-						.pipe(waiting)
-				}),
-			),
-		).resolves.toBeUndefined())
+					.pipe(waiting)
+			}),
+		),
+	).resolves.toBeUndefined()
 })

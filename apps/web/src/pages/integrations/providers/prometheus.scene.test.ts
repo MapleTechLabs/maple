@@ -73,9 +73,8 @@ describe("Prometheus card", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("Edit opens the form on the target; a save goes out once, then toasts, re-reads and probes", async () => {
+		// Edit opens the form on the target; a save goes out once, then toasts, re-reads and probes
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -122,9 +121,8 @@ describe("Prometheus card", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an out-of-range interval keeps the form invalid; a new auth type clears the credentials", async () => {
+		// an out-of-range interval keeps the form invalid; a new auth type clears the credentials
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -141,9 +139,8 @@ describe("Prometheus card", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("the enable switch writes the flipped value once, then re-reads the list", async () => {
+		// the enable switch writes the flipped value once, then re-reads the list
 		await expect(
 			run(
 				Effect.gen(function* () {

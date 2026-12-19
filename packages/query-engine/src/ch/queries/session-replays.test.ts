@@ -24,58 +24,61 @@ const UTC_WINDOW = {
 // kind + attributes ride along so the UI can render the canonical HTTP label
 // (`POST /api/foo`) instead of the raw span name (e.g. `HTTP POST`).
 
-describe("sessionTraceSummariesQuery", () => {
-	it("scopes to org and the requested trace ids", () => {
+it("sessionTraceSummariesQuery", () => {
+	{
+		// scopes to org and the requested trace ids
 		const q = sessionTraceSummariesQuery({ traceIds: ["t1", "t2"] })
 		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("traces.OrgId = 'org_1'")
+		expect.soft(sql).toContain("traces.OrgId = 'org_1'")
 		// The trace ids select the spans through the trace_index seek.
-		expect(sql).toContain(
-			"(traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT",
-		)
-		expect(sql).toMatch(
-			/FROM trace_index\s+WHERE trace_index\.OrgId = 'org_1'\s+AND trace_index\.TraceId IN \('t1', 't2'\)\)/,
-		)
-	})
+		expect
+			.soft(sql)
+			.toContain(
+				"(traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT",
+			)
+		expect
+			.soft(sql)
+			.toMatch(
+				/FROM trace_index\s+WHERE trace_index\.OrgId = 'org_1'\s+AND trace_index\.TraceId IN \('t1', 't2'\)\)/,
+			)
+	}
 
 	// The table is PARTITION BY toDate(Timestamp); the session window prunes the
 	// daily partitions an unbounded TraceId-IN scan would otherwise touch.
-	it("adds the session time window as a partition-pruning predicate when provided", () => {
+	{
+		// adds the session time window as a partition-pruning predicate when provided
 		const q = sessionTraceSummariesQuery({
 			traceIds: ["t1"],
 			startTime: DateTime.makeUnsafe("2026-06-24T04:00:00Z"),
 			endTime: DateTime.makeUnsafe("2026-06-25T06:00:00Z"),
 		})
 		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("Timestamp >= '2026-06-24 04:00:00'")
-		expect(sql).toContain("Timestamp <= '2026-06-25 06:00:00'")
+		expect.soft(sql).toContain("Timestamp >= '2026-06-24 04:00:00'")
+		expect.soft(sql).toContain("Timestamp <= '2026-06-25 06:00:00'")
 		// The trace_index lookup takes the same window, or it probes every retained day.
-		expect(sql).toContain(
-			"trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64('2026-06-24 04:00:00.000', 9))",
-		)
-		expect(sql).toContain("trace_index.Bucket <= toDateTime64('2026-06-25 06:00:00.000', 9)")
-	})
+		expect
+			.soft(sql)
+			.toContain(
+				"trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64('2026-06-24 04:00:00.000', 9))",
+			)
+		expect.soft(sql).toContain("trace_index.Bucket <= toDateTime64('2026-06-25 06:00:00.000', 9)")
+	}
 })
 
-describe("sessionReplayEventsQuery", () => {
-	it("reads the period default on a cluster without RetentionDays", () => {
-		const stamped = compileUnsafe(sessionReplayEventsQuery(), sessionParams).sql
-		const unstamped = compileUnsafe(
-			sessionReplayEventsQuery({ unstampedPeriods: true }),
-			sessionParams,
-		).sql
-		expect(stamped).toMatch(/\bRetentionDays AS retentionDays/)
-		expect(unstamped).not.toMatch(/\bRetentionDays\b/)
-		expect(unstamped).toContain("toUInt16(30) AS retentionDays")
-	})
+it("sessionReplayEventsQuery", () => {
+	// reads the period default on a cluster without RetentionDays
+	const stamped = compileUnsafe(sessionReplayEventsQuery(), sessionParams).sql
+	const unstamped = compileUnsafe(sessionReplayEventsQuery({ unstampedPeriods: true }), sessionParams).sql
+	expect.soft(stamped).toMatch(/\bRetentionDays AS retentionDays/)
+	expect.soft(unstamped).not.toMatch(/\bRetentionDays\b/)
+	expect.soft(unstamped).toContain("toUInt16(30) AS retentionDays")
 
-	it("bounds the read to a chunk range so a session is fetched in slices", () => {
-		const q = sessionReplayEventsQuery({ ...UTC_WINDOW, fromChunkSeq: 16, toChunkSeq: 31, limit: 40 })
-		const { sql } = compileUnsafe(q, sessionParams)
-		expect(sql).toContain("ChunkSeq >= 16")
-		expect(sql).toContain("ChunkSeq <= 31")
-		expect(sql).toContain("LIMIT 40")
-	})
+	// bounds the read to a chunk range so a session is fetched in slices
+	const q = sessionReplayEventsQuery({ ...UTC_WINDOW, fromChunkSeq: 16, toChunkSeq: 31, limit: 40 })
+	const { sql } = compileUnsafe(q, sessionParams)
+	expect.soft(sql).toContain("ChunkSeq >= 16")
+	expect.soft(sql).toContain("ChunkSeq <= 31")
+	expect.soft(sql).toContain("LIMIT 40")
 })
 
 describe("sessionReplayChunkIndexQuery", () => {
@@ -179,8 +182,9 @@ describe("sessionReplaysFacetsQuery duration distribution", () => {
 	})
 })
 
-describe("sessionReplaysListQuery keyset cursor", () => {
-	it("walks (StartTime, SessionId) so a tie can't swallow a page boundary", () => {
+it("sessionReplaysListQuery keyset cursor", () => {
+	{
+		// walks (StartTime, SessionId) so a tie can't swallow a page boundary
 		const { sql } = compileUnsafe(
 			sessionReplaysListQuery({
 				cursor: { startTime: DateTime.makeUnsafe("2026-09-01T12:00:00Z"), sessionId: "sess_9" },
@@ -189,19 +193,21 @@ describe("sessionReplaysListQuery keyset cursor", () => {
 		)
 		// The tie-break is a disjunction, not a second AND: rows at the boundary
 		// timestamp with a lower id still belong to the next page.
-		expect(sql).toContain(
-			"(session_replays.StartTime < '2026-09-01 12:00:00' OR (session_replays.StartTime = '2026-09-01 12:00:00' AND session_replays.SessionId < 'sess_9'))",
-		)
-	})
-
-	it("falls back to the bare timestamp comparison without a session id", () => {
+		expect
+			.soft(sql)
+			.toContain(
+				"(session_replays.StartTime < '2026-09-01 12:00:00' OR (session_replays.StartTime = '2026-09-01 12:00:00' AND session_replays.SessionId < 'sess_9'))",
+			)
+	}
+	{
+		// falls back to the bare timestamp comparison without a session id
 		const { sql } = compileUnsafe(
 			sessionReplaysListQuery({ cursor: { startTime: DateTime.makeUnsafe("2026-09-01T12:00:00Z") } }),
 			{ ...baseParams, ...WINDOW },
 		)
-		expect(sql).toContain("StartTime < '2026-09-01 12:00:00'")
-		expect(sql).not.toContain("SessionId <")
-	})
+		expect.soft(sql).toContain("StartTime < '2026-09-01 12:00:00'")
+		expect.soft(sql).not.toContain("SessionId <")
+	}
 })
 
 describe("sessionReplaysFacetsQuery header counts", () => {

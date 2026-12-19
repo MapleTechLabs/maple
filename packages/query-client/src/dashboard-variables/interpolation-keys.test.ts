@@ -23,20 +23,22 @@ const values: VariableValues = {
 }
 
 describe("interpolation key contract", () => {
-	it.each([
-		["whereClause", "queries[i].whereClause"],
-		["listWhereClause", "display.listWhereClause"],
-		["WHERECLAUSE", "any casing"],
-	])("treats %s as a where-clause (drops All-selected clauses)", (key) => {
-		const out = interpolateWidgetParams(
-			{ [key]: "service.name = $service AND environment = $env" },
-			values,
-		)
-		// `$env` is All, so its clause is removed entirely rather than substituted:
-		// "All" means "do not filter on this", not "match the literal string".
-		// The surviving value is substituted UNQUOTED — a where-clause is parsed by
-		// the engine's own grammar, not emitted as SQL. Only `sql` quotes.
-		expect(out[key]).toBe("service.name = api")
+	it("drops All selections for every where-clause key", () => {
+		for (const [key] of [
+			["whereClause", "queries[i].whereClause"],
+			["listWhereClause", "display.listWhereClause"],
+			["WHERECLAUSE", "any casing"],
+		] as const) {
+			const out = interpolateWidgetParams(
+				{ [key]: "service.name = $service AND environment = $env" },
+				values,
+			)
+			// `$env` is All, so its clause is removed entirely rather than substituted:
+			// "All" means "do not filter on this", not "match the literal string".
+			// The surviving value is substituted UNQUOTED — a where-clause is parsed by
+			// the engine's own grammar, not emitted as SQL. Only `sql` quotes.
+			expect.soft(out[key], String(key)).toBe("service.name = api")
+		}
 	})
 
 	it("treats `sql` as SQL and escapes the substituted literal", () => {

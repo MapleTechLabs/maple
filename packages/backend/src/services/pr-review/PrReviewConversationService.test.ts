@@ -442,117 +442,129 @@ describe("PrReviewConversationService", () => {
 		},
 	)
 
-	it.effect("answers a member's question on the thread it came from", () => {
-		const testDb = freshDb()
-		const recorded = record()
-		return Effect.gen(function* () {
-			yield* seed
-			const conversations = yield* PrReviewConversationService
-			const outcome = yield* conversations.onPullRequestComment(
-				orgId,
-				comment({ surface: "review_thread", threadRootId: "800", commentId: "901" }),
-			)
-			assert.equal(outcome.outcome, "started")
-			assert.deepEqual(recorded.reactions, ["901:eyes"])
-			assert.include(recorded.begun[0], "@octocat mentioned you on pull request #612")
-			assert.include(recorded.begun[0], "> @maple why does this need a lock?")
-			yield* conversations.submitReply(
-				orgId,
-				outcome.replyId!,
-				"Because two writers race on the cursor.",
-			)
-			assert.deepEqual(recorded.posted, [
-				{ body: "Because two writers race on the cursor.", threadRootId: "800" },
-			])
-			// The session's tools are held to this pull request, whatever its comments name.
-			assert.deepEqual(
-				yield* conversations.replyTarget(orgId, outcome.replyId!),
-				Option.some({
-					repository: "octo/repo",
-					number: 612,
-				}),
-			)
-			assert.deepEqual(
-				yield* conversations.replyTarget(asOrgId("org_other"), outcome.replyId!),
-				Option.none(),
-			)
-			// Nothing staged on an ask, and a second submission posts nothing.
-			assert.include(
-				yield* conversations.stageEdit(orgId, outcome.replyId!, {
-					path: "a.ts",
-					oldText: "a",
-					newText: "b",
-				}),
-				"only made when someone asks",
-			)
-			yield* conversations.submitReply(orgId, outcome.replyId!, "again")
-			assert.lengthOf(recorded.posted, 1)
-			// A redelivery of the same comment is answered once.
-			assert.equal(
-				(yield* conversations.onPullRequestComment(orgId, comment({ commentId: "901" }))).skipReason,
-				"duplicate",
-			)
-		}).pipe(Effect.provide(layerFor(testDb, recorded)))
-	})
-
-	it.effect("closes a reply that fails after its fix was pushed, without a retry notice", () => {
-		const testDb = freshDb()
-		const recorded = record()
-		const repoLookups = { left: Number.POSITIVE_INFINITY }
-		return Effect.gen(function* () {
-			yield* seed
-			const database = yield* Database
-			const conversations = yield* PrReviewConversationService
-			const outcome = yield* conversations.onPullRequestComment(
-				orgId,
-				comment({ body: "@maple fix the null check" }),
-			)
-			const replyId = outcome.replyId!
-			yield* conversations.stageEdit(orgId, replyId, {
-				path: "src/a.ts",
-				oldText: "if (x) {",
-				newText: "if (x != null) {",
-			})
-			// The fix's lookup succeeds and it pushes; the lookup to post the answer then fails.
-			repoLookups.left = 1
-			yield* Effect.flip(conversations.submitReply(orgId, replyId, "Guarded the null case."))
-			assert.lengthOf(recorded.commits, 1)
-			repoLookups.left = Number.POSITIVE_INFINITY
-			yield* conversations.failReply(orgId, replyId, "the turn failed")
-			assert.lengthOf(recorded.posted, 0, 'no "couldn\'t finish" next to a pushed fix')
-			const rows = yield* database.execute((db) =>
-				db.run(
-					PG.from(PrReviewReplies)
-						.select("status", "error")
-						.where(($) => [$.id.eq(replyId)]),
-				),
-			)
-			assert.deepEqual(rows, [{ status: "completed", error: "interrupted while posting the answer" }])
-		}).pipe(
-			Effect.provide(
-				layerFor(testDb, recorded, {
-					repoLookups,
-					files: { "src/a.ts": "const a = 1\nif (x) {\n}\n" },
-				}),
-			),
-		)
-	})
-
-	it.effect("ignores people outside a public repository and comments on disabled repositories", () => {
-		const testDb = freshDb()
-		const recorded = record()
-		return Effect.gen(function* () {
-			const conversations = yield* PrReviewConversationService
-			assert.equal((yield* conversations.onPullRequestComment(orgId, comment())).skipReason, "disabled")
-			yield* seedRepo(false)
-			assert.equal(
-				(yield* conversations.onPullRequestComment(orgId, comment({ authorAssociation: "NONE" })))
-					.skipReason,
-				"not_collaborator",
-			)
-			assert.lengthOf(recorded.begun, 0)
-		}).pipe(Effect.provide(layerFor(testDb, recorded, { permission: "read" })))
-	})
+	it.effect("answers a member's question on the thread it came from", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				const recorded = record()
+				yield* Effect.gen(function* () {
+					yield* seed
+					const conversations = yield* PrReviewConversationService
+					const outcome = yield* conversations.onPullRequestComment(
+						orgId,
+						comment({ surface: "review_thread", threadRootId: "800", commentId: "901" }),
+					)
+					assert.equal(outcome.outcome, "started")
+					assert.deepEqual(recorded.reactions, ["901:eyes"])
+					assert.include(recorded.begun[0], "@octocat mentioned you on pull request #612")
+					assert.include(recorded.begun[0], "> @maple why does this need a lock?")
+					yield* conversations.submitReply(
+						orgId,
+						outcome.replyId!,
+						"Because two writers race on the cursor.",
+					)
+					assert.deepEqual(recorded.posted, [
+						{ body: "Because two writers race on the cursor.", threadRootId: "800" },
+					])
+					// The session's tools are held to this pull request, whatever its comments name.
+					assert.deepEqual(
+						yield* conversations.replyTarget(orgId, outcome.replyId!),
+						Option.some({
+							repository: "octo/repo",
+							number: 612,
+						}),
+					)
+					assert.deepEqual(
+						yield* conversations.replyTarget(asOrgId("org_other"), outcome.replyId!),
+						Option.none(),
+					)
+					// Nothing staged on an ask, and a second submission posts nothing.
+					assert.include(
+						yield* conversations.stageEdit(orgId, outcome.replyId!, {
+							path: "a.ts",
+							oldText: "a",
+							newText: "b",
+						}),
+						"only made when someone asks",
+					)
+					yield* conversations.submitReply(orgId, outcome.replyId!, "again")
+					assert.lengthOf(recorded.posted, 1)
+					// A redelivery of the same comment is answered once.
+					assert.equal(
+						(yield* conversations.onPullRequestComment(orgId, comment({ commentId: "901" })))
+							.skipReason,
+						"duplicate",
+					)
+				}).pipe(Effect.provide(layerFor(testDb, recorded)))
+			}
+			{
+				// closes a reply that fails after its fix was pushed, without a retry notice
+				const testDb = freshDb()
+				const recorded = record()
+				const repoLookups = { left: Number.POSITIVE_INFINITY }
+				yield* Effect.gen(function* () {
+					yield* seed
+					const database = yield* Database
+					const conversations = yield* PrReviewConversationService
+					const outcome = yield* conversations.onPullRequestComment(
+						orgId,
+						comment({ body: "@maple fix the null check" }),
+					)
+					const replyId = outcome.replyId!
+					yield* conversations.stageEdit(orgId, replyId, {
+						path: "src/a.ts",
+						oldText: "if (x) {",
+						newText: "if (x != null) {",
+					})
+					// The fix's lookup succeeds and it pushes; the lookup to post the answer then fails.
+					repoLookups.left = 1
+					yield* Effect.flip(conversations.submitReply(orgId, replyId, "Guarded the null case."))
+					assert.lengthOf(recorded.commits, 1)
+					repoLookups.left = Number.POSITIVE_INFINITY
+					yield* conversations.failReply(orgId, replyId, "the turn failed")
+					assert.lengthOf(recorded.posted, 0, 'no "couldn\'t finish" next to a pushed fix')
+					const rows = yield* database.execute((db) =>
+						db.run(
+							PG.from(PrReviewReplies)
+								.select("status", "error")
+								.where(($) => [$.id.eq(replyId)]),
+						),
+					)
+					assert.deepEqual(rows, [
+						{ status: "completed", error: "interrupted while posting the answer" },
+					])
+				}).pipe(
+					Effect.provide(
+						layerFor(testDb, recorded, {
+							repoLookups,
+							files: { "src/a.ts": "const a = 1\nif (x) {\n}\n" },
+						}),
+					),
+				)
+			}
+			{
+				// ignores people outside a public repository and comments on disabled repositories
+				const testDb = freshDb()
+				const recorded = record()
+				yield* Effect.gen(function* () {
+					const conversations = yield* PrReviewConversationService
+					assert.equal(
+						(yield* conversations.onPullRequestComment(orgId, comment())).skipReason,
+						"disabled",
+					)
+					yield* seedRepo(false)
+					assert.equal(
+						(yield* conversations.onPullRequestComment(
+							orgId,
+							comment({ authorAssociation: "NONE" }),
+						)).skipReason,
+						"not_collaborator",
+					)
+					assert.lengthOf(recorded.begun, 0)
+				}).pipe(Effect.provide(layerFor(testDb, recorded, { permission: "read" })))
+			}
+		}),
+	)
 
 	it.effect("answers a private repository's commenter whatever association the webhook reports", () => {
 		const testDb = freshDb()

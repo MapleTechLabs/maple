@@ -9,28 +9,25 @@ import { describe, expect, it } from "vitest"
 import { toMrkdwn } from "./mrkdwn"
 import { Array as Arr } from "effect"
 
-describe("what mrkdwn does not have", () => {
-	it("does not let emphasis inside a heading close the heading early", () => {
-		// mrkdwn has no nested bold: the inner markers would end the heading's own `*…*` and leave
-		// the rest of the line reading as source.
-		expect(toMrkdwn("## A *heading* with **bold**")).toBe("*A _heading_ with bold*")
-		expect(toMrkdwn("## [link](https://maple.dev) in a heading")).toBe(
-			"*<https://maple.dev|link> in a heading*",
-		)
-	})
+it("what mrkdwn does not have", () => {
+	// does not let emphasis inside a heading close the heading early
+	// mrkdwn has no nested bold: the inner markers would end the heading's own `*…*` and leave
+	// the rest of the line reading as source.
+	expect.soft(toMrkdwn("## A *heading* with **bold**")).toBe("*A _heading_ with bold*")
+	expect
+		.soft(toMrkdwn("## [link](https://maple.dev) in a heading"))
+		.toBe("*<https://maple.dev|link> in a heading*")
 
-	it("fences a table so its columns still line up", () => {
-		const table = Arr.join(
-			["| service | p99 |", "| --- | --- |", "| checkout | 2.1s |", "", "after"],
-			"\n",
-		)
-		expect(toMrkdwn(table)).toBe(
+	// fences a table so its columns still line up
+	const table = Arr.join(["| service | p99 |", "| --- | --- |", "| checkout | 2.1s |", "", "after"], "\n")
+	expect
+		.soft(toMrkdwn(table))
+		.toBe(
 			Arr.join(
 				["```", "| service | p99 |", "| --- | --- |", "| checkout | 2.1s |", "```", "", "after"],
 				"\n",
 			),
 		)
-	})
 })
 
 describe("code", () => {

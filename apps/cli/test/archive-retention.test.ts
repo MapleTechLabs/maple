@@ -189,77 +189,106 @@ const writeRetiredLedger = (
 	)
 }
 
-describe("durable retired-day authority", () => {
-	it("rejects malformed or non-canonical ledgers", () => {
-		throws(
-			() => Effect.runSync(parseRetiredDayLedger({ formatVersion: 1, retiredDays: [], extra: true })),
-			/unknown field extra/,
+it("durable retired-day authority", async () => {
+	// rejects malformed or non-canonical ledgers
+	throws(
+		() => Effect.runSync(parseRetiredDayLedger({ formatVersion: 1, retiredDays: [], extra: true })),
+		/unknown field extra/,
+	)
+
+	// rejects late OTLP rows before insertion
+	await fixture(async (_root, dataDir) => {
+		const date = "2026-01-01"
+		const generations = Rec.fromEntries(
+			Arr.map(ARCHIVE_SIGNALS, (signal) => [signal.name, randomUUID()]),
+		) as Record<ArchiveSignalName, string>
+		writeRetiredLedger(dataDir, date, generations)
+		const authority = new RetiredDayAuthority(dataDir)
+		await rejects(
+			async () =>
+				authority.assertBatchAllowed(
+					"logs",
+					JSON.stringify({ timestamp: `${date} 12:00:00.000000000` }),
+				),
+			/retired UTC day/,
 		)
 	})
 
-	it("rejects late OTLP rows before insertion", async () =>
-		fixture(async (_root, dataDir) => {
-			const date = "2026-01-01"
-			const generations = Rec.fromEntries(
-				Arr.map(ARCHIVE_SIGNALS, (signal) => [signal.name, randomUUID()]),
-			) as Record<ArchiveSignalName, string>
-			writeRetiredLedger(dataDir, date, generations)
-			const authority = new RetiredDayAuthority(dataDir)
-			await rejects(
-				async () =>
-					authority.assertBatchAllowed(
-						"logs",
-						JSON.stringify({ timestamp: `${date} 12:00:00.000000000` }),
-					),
-				/retired UTC day/,
-			)
-		}))
+	// filters retired rows while preserving current rows in a mixed batch
+	await fixture(async (_root, dataDir) => {
+		const date = "2026-01-01"
+		const generations = Rec.fromEntries(
+			Arr.map(ARCHIVE_SIGNALS, (signal) => [signal.name, randomUUID()]),
+		) as Record<ArchiveSignalName, string>
+		writeRetiredLedger(dataDir, date, generations)
+		const filtered = new RetiredDayAuthority(dataDir).filterBatch(
+			"logs",
+			Arr.join(
+				[
+					JSON.stringify({ timestamp: `${date} 12:00:00.000000000`, body: "late" }),
+					JSON.stringify({ timestamp: "2026-01-04 12:00:00.000000000", body: "current" }),
+				],
+				"\n",
+			),
+		)
+		strictEqual(filtered.rejected, 1)
+		strictEqual(filtered.accepted, 1)
+		strictEqual(JSON.parse(filtered.ndjson).body, "current")
+	})
 
-	it("filters retired rows while preserving current rows in a mixed batch", async () =>
-		fixture(async (_root, dataDir) => {
-			const date = "2026-01-01"
-			const generations = Rec.fromEntries(
-				Arr.map(ARCHIVE_SIGNALS, (signal) => [signal.name, randomUUID()]),
-			) as Record<ArchiveSignalName, string>
-			writeRetiredLedger(dataDir, date, generations)
-			const filtered = new RetiredDayAuthority(dataDir).filterBatch(
-				"logs",
-				Arr.join(
-					[
-						JSON.stringify({ timestamp: `${date} 12:00:00.000000000`, body: "late" }),
-						JSON.stringify({ timestamp: "2026-01-04 12:00:00.000000000", body: "current" }),
-					],
-					"\n",
-				),
-			)
-			strictEqual(filtered.rejected, 1)
-			strictEqual(filtered.accepted, 1)
-			strictEqual(JSON.parse(filtered.ndjson).body, "current")
-		}))
-
-	it("replays retirement after checkpoint restoration before serving", async () =>
-		fixture(async (_root, dataDir) => {
-			const date = "2026-01-01"
-			const generations = Rec.fromEntries(
-				Arr.map(ARCHIVE_SIGNALS, (signal) => [signal.name, randomUUID()]),
-			) as Record<ArchiveSignalName, string>
-			writeRetiredLedger(dataDir, date, generations)
-			const mocked = mockDb({ date })
-			Effect.runSync(new RetiredDayAuthority(dataDir).replay(mocked.db))
-			for (const signal of ARCHIVE_SIGNALS) strictEqual(mocked.counts.get(signal.name), 0)
-			strictEqual(
-				Arr.every(mocked.execs, (sql) => Str.includes("toDate(")(sql) && Str.includes("'UTC'")(sql)),
-				true,
-			)
-		}))
+	// replays retirement after checkpoint restoration before serving
+	await fixture(async (_root, dataDir) => {
+		const date = "2026-01-01"
+		const generations = Rec.fromEntries(
+			Arr.map(ARCHIVE_SIGNALS, (signal) => [signal.name, randomUUID()]),
+		) as Record<ArchiveSignalName, string>
+		writeRetiredLedger(dataDir, date, generations)
+		const mocked = mockDb({ date })
+		Effect.runSync(new RetiredDayAuthority(dataDir).replay(mocked.db))
+		for (const signal of ARCHIVE_SIGNALS) strictEqual(mocked.counts.get(signal.name), 0)
+		strictEqual(
+			Arr.every(mocked.execs, (sql) => Str.includes("toDate(")(sql) && Str.includes("'UTC'")(sql)),
+			true,
+		)
+	})
 })
 
-describe("server-coordinated live retirement", () => {
-	it("commits authority before exact UTC deletion", async () =>
-		fixture(async (_root, dataDir, archiveDir) => {
-			await seedCompleteDay(archiveDir, "2026-01-01")
-			const mocked = mockDb({ date: "2026-01-01" })
-			await Effect.runPromise(
+it("server-coordinated live retirement", async () => {
+	// commits authority before exact UTC deletion
+	await fixture(async (_root, dataDir, archiveDir) => {
+		await seedCompleteDay(archiveDir, "2026-01-01")
+		const mocked = mockDb({ date: "2026-01-01" })
+		await Effect.runPromise(
+			retireLiveDayInServer({
+				db: mocked.db,
+				authority: new RetiredDayAuthority(dataDir),
+				archiveDir,
+				rangeDate: "2026-01-01",
+				now: Date.parse("2026-01-03T00:00:00.000Z"),
+			}),
+		)
+		strictEqual(Effect.runSync(readRetiredDayLedger(dataDir)).retiredDays.length, 1)
+		strictEqual(existsSync(join(dataDir, "retention")), false)
+		strictEqual(mocked.execs.length, ARCHIVE_SIGNALS.length)
+		strictEqual(
+			Arr.every(
+				mocked.execs,
+				(sql) => Str.includes("DELETE WHERE")(sql) && !Str.includes("DROP PARTITION")(sql),
+			),
+			true,
+		)
+	})
+
+	// refuses equal-count, different-content data before deletion
+	await fixture(async (_root, dataDir, archiveDir) => {
+		await seedCompleteDay(archiveDir, "2026-01-01")
+		const mocked = mockDb({
+			date: "2026-01-01",
+			liveDigest: "1:2:3:41",
+			archiveDigest: "1:2:3:42",
+		})
+		await rejects(
+			Effect.runPromise(
 				retireLiveDayInServer({
 					db: mocked.db,
 					authority: new RetiredDayAuthority(dataDir),
@@ -267,76 +296,45 @@ describe("server-coordinated live retirement", () => {
 					rangeDate: "2026-01-01",
 					now: Date.parse("2026-01-03T00:00:00.000Z"),
 				}),
-			)
-			strictEqual(Effect.runSync(readRetiredDayLedger(dataDir)).retiredDays.length, 1)
-			strictEqual(existsSync(join(dataDir, "retention")), false)
-			strictEqual(mocked.execs.length, ARCHIVE_SIGNALS.length)
-			strictEqual(
-				Arr.every(
-					mocked.execs,
-					(sql) => Str.includes("DELETE WHERE")(sql) && !Str.includes("DROP PARTITION")(sql),
-				),
-				true,
-			)
-		}))
-
-	it("refuses equal-count, different-content data before deletion", async () =>
-		fixture(async (_root, dataDir, archiveDir) => {
-			await seedCompleteDay(archiveDir, "2026-01-01")
-			const mocked = mockDb({
-				date: "2026-01-01",
-				liveDigest: "1:2:3:41",
-				archiveDigest: "1:2:3:42",
-			})
-			await rejects(
-				Effect.runPromise(
-					retireLiveDayInServer({
-						db: mocked.db,
-						authority: new RetiredDayAuthority(dataDir),
-						archiveDir,
-						rangeDate: "2026-01-01",
-						now: Date.parse("2026-01-03T00:00:00.000Z"),
-					}),
-				),
-				/content digest mismatch/,
-			)
-			strictEqual(mocked.execs.length, 0)
-			strictEqual(existsSync(retiredDayLedgerPath(dataDir)), false)
-		}))
-
-	it("re-hashes shards after evidence collection and before commit", async () =>
-		fixture(async (_root, dataDir, archiveDir) => {
-			const generations = await seedCompleteDay(archiveDir, "2026-01-01")
-			const shard = join(shardsRoot(archiveDir, "logs", "2026-01-01", generations.logs), "00.parquet")
-			const mocked = mockDb({
-				date: "2026-01-01",
-				corruptDuringDigest: () => writeFileSync(shard, "NOPE"),
-			})
-			await rejects(
-				Effect.runPromise(
-					retireLiveDayInServer({
-						db: mocked.db,
-						authority: new RetiredDayAuthority(dataDir),
-						archiveDir,
-						rangeDate: "2026-01-01",
-						now: Date.parse("2026-01-03T00:00:00.000Z"),
-					}),
-				),
-				/SHA-256 mismatch/,
-			)
-			strictEqual(mocked.execs.length, 0)
-		}))
-
-	it("enforces an explicit UTC sealing lag", () => {
-		strictEqual(
-			Effect.runSync(assertSealedUtcDay("2026-01-01", 24, Date.parse("2026-01-03T00:00:00Z"))),
-			"2026-01-01",
+			),
+			/content digest mismatch/,
 		)
-		throws(
-			() => Effect.runSync(assertSealedUtcDay("2026-01-01", 24, Date.parse("2026-01-02T23:59:59Z"))),
-			/not sealed/,
-		)
+		strictEqual(mocked.execs.length, 0)
+		strictEqual(existsSync(retiredDayLedgerPath(dataDir)), false)
 	})
+
+	// re-hashes shards after evidence collection and before commit
+	await fixture(async (_root, dataDir, archiveDir) => {
+		const generations = await seedCompleteDay(archiveDir, "2026-01-01")
+		const shard = join(shardsRoot(archiveDir, "logs", "2026-01-01", generations.logs), "00.parquet")
+		const mocked = mockDb({
+			date: "2026-01-01",
+			corruptDuringDigest: () => writeFileSync(shard, "NOPE"),
+		})
+		await rejects(
+			Effect.runPromise(
+				retireLiveDayInServer({
+					db: mocked.db,
+					authority: new RetiredDayAuthority(dataDir),
+					archiveDir,
+					rangeDate: "2026-01-01",
+					now: Date.parse("2026-01-03T00:00:00.000Z"),
+				}),
+			),
+			/SHA-256 mismatch/,
+		)
+		strictEqual(mocked.execs.length, 0)
+	})
+
+	// enforces an explicit UTC sealing lag
+	strictEqual(
+		Effect.runSync(assertSealedUtcDay("2026-01-01", 24, Date.parse("2026-01-03T00:00:00Z"))),
+		"2026-01-01",
+	)
+	throws(
+		() => Effect.runSync(assertSealedUtcDay("2026-01-01", 24, Date.parse("2026-01-02T23:59:59Z"))),
+		/not sealed/,
+	)
 })
 
 describe("request quiescence", () => {
@@ -356,74 +354,74 @@ describe("request quiescence", () => {
 	})
 })
 
-describe("archive expiration", () => {
-	it("expires only an already-retired complete day", async () =>
-		fixture(async (_root, dataDir, archiveDir, scratchRoot) => {
-			const date = "2026-01-01"
-			const generations = await seedCompleteDay(archiveDir, date)
-			writeRetiredLedger(dataDir, date, generations)
-			await Effect.runPromise(expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date }))
-			for (const signal of ARCHIVE_SIGNALS)
-				strictEqual(existsSync(rangeRoot(archiveDir, signal.name, date)), false)
-		}))
+it("archive expiration", async () => {
+	// expires only an already-retired complete day
+	await fixture(async (_root, dataDir, archiveDir, scratchRoot) => {
+		const date = "2026-01-01"
+		const generations = await seedCompleteDay(archiveDir, date)
+		writeRetiredLedger(dataDir, date, generations)
+		await Effect.runPromise(expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date }))
+		for (const signal of ARCHIVE_SIGNALS)
+			strictEqual(existsSync(rangeRoot(archiveDir, signal.name, date)), false)
+	})
 
-	it("refuses to delete the only archive copy of a live day", async () =>
-		fixture(async (_root, dataDir, archiveDir, scratchRoot) => {
-			const date = "2026-01-01"
-			await seedCompleteDay(archiveDir, date)
-			await rejects(
-				Effect.runPromise(expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date })),
-				/is not retired/,
-			)
-			strictEqual(existsSync(rangeRoot(archiveDir, "logs", date)), true)
-		}))
+	// refuses to delete the only archive copy of a live day
+	await fixture(async (_root, dataDir, archiveDir, scratchRoot) => {
+		const date = "2026-01-01"
+		await seedCompleteDay(archiveDir, date)
+		await rejects(
+			Effect.runPromise(expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date })),
+			/is not retired/,
+		)
+		strictEqual(existsSync(rangeRoot(archiveDir, "logs", date)), true)
+	})
 
-	it("resumes absence only after a durable per-signal removal intent", async () =>
-		fixture(async (_root, dataDir, archiveDir, scratchRoot) => {
-			const date = "2026-01-01"
-			const generations = await seedCompleteDay(archiveDir, date)
-			writeRetiredLedger(dataDir, date, generations)
-			const journalDir = join(archiveDir, ".retention")
-			mkdirSync(journalDir, { recursive: true })
-			writeFileSync(
-				join(journalDir, "expire.json"),
-				`${JSON.stringify({
-					formatVersion: 3,
-					operationId: randomUUID(),
-					rangeDate: date,
-					completedSignals: [],
-					removingSignal: "logs",
-					archivedGenerations: generations,
-				})}\n`,
-			)
-			rmSync(rangeRoot(archiveDir, "logs", date), { recursive: true })
-			await Effect.runPromise(expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date }))
-			for (const signal of ARCHIVE_SIGNALS)
-				strictEqual(existsSync(rangeRoot(archiveDir, signal.name, date)), false)
-		}))
+	// resumes absence only after a durable per-signal removal intent
+	await fixture(async (_root, dataDir, archiveDir, scratchRoot) => {
+		const date = "2026-01-01"
+		const generations = await seedCompleteDay(archiveDir, date)
+		writeRetiredLedger(dataDir, date, generations)
+		const journalDir = join(archiveDir, ".retention")
+		mkdirSync(journalDir, { recursive: true })
+		writeFileSync(
+			join(journalDir, "expire.json"),
+			`${JSON.stringify({
+				formatVersion: 3,
+				operationId: randomUUID(),
+				rangeDate: date,
+				completedSignals: [],
+				removingSignal: "logs",
+				archivedGenerations: generations,
+			})}\n`,
+		)
+		rmSync(rangeRoot(archiveDir, "logs", date), { recursive: true })
+		await Effect.runPromise(expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date }))
+		for (const signal of ARCHIVE_SIGNALS)
+			strictEqual(existsSync(rangeRoot(archiveDir, signal.name, date)), false)
+	})
 
-	it("rejects altered progress that skips a canonical signal", async () =>
-		fixture(async (_root, dataDir, archiveDir, scratchRoot) => {
-			const date = "2026-01-01"
-			const generations = await seedCompleteDay(archiveDir, date)
-			writeRetiredLedger(dataDir, date, generations)
-			const journalDir = join(archiveDir, ".retention")
-			mkdirSync(journalDir, { recursive: true })
-			writeFileSync(
-				join(journalDir, "expire.json"),
-				`${JSON.stringify({
-					formatVersion: 3,
-					operationId: randomUUID(),
-					rangeDate: date,
-					completedSignals: ["traces"],
-					removingSignal: null,
-					archivedGenerations: generations,
-				})}\n`,
-			)
-			await rejects(
-				Effect.runPromise(expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date })),
-				/canonical completed prefix/,
-			)
-			strictEqual(existsSync(rangeRoot(archiveDir, "logs", date)), true)
-		}))
+	// rejects altered progress that skips a canonical signal
+	await fixture(async (_root, dataDir, archiveDir, scratchRoot) => {
+		const date = "2026-01-01"
+		const generations = await seedCompleteDay(archiveDir, date)
+		writeRetiredLedger(dataDir, date, generations)
+		const journalDir = join(archiveDir, ".retention")
+		mkdirSync(journalDir, { recursive: true })
+		writeFileSync(
+			join(journalDir, "expire.json"),
+			`${JSON.stringify({
+				formatVersion: 3,
+				operationId: randomUUID(),
+				rangeDate: date,
+				completedSignals: ["traces"],
+				removingSignal: null,
+				archivedGenerations: generations,
+			})}\n`,
+		)
+		await rejects(
+			Effect.runPromise(expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date })),
+			/canonical completed prefix/,
+		)
+		strictEqual(existsSync(rangeRoot(archiveDir, "logs", date)), true)
+	})
 })

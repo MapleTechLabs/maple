@@ -3,15 +3,16 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, String as Str } from "effect"
-import { describe, it } from "vitest"
+import { it } from "vitest"
 import {
 	ensureEventConsumerToken,
 	eventConsumerTokenMatches,
 	eventConsumerTokenPath,
 } from "@maple/local-server/eventing/consumer-auth"
 
-describe("local event consumer authorization", () => {
-	it("creates a stable private token separate from the data directory", async () => {
+it("local event consumer authorization", async () => {
+	{
+		// creates a stable private token separate from the data directory
 		const parent = mkdtempSync(join(tmpdir(), "maple-event-consumer-auth-"))
 		const dataDir = join(parent, "data")
 		mkdirSync(dataDir)
@@ -27,9 +28,9 @@ describe("local event consumer authorization", () => {
 		} finally {
 			rmSync(parent, { recursive: true, force: true })
 		}
-	})
-
-	it("refuses a symlink in place of the token", async () => {
+	}
+	{
+		// refuses a symlink in place of the token
 		const parent = mkdtempSync(join(tmpdir(), "maple-event-consumer-auth-"))
 		const dataDir = join(parent, "data")
 		mkdirSync(dataDir)
@@ -45,5 +46,5 @@ describe("local event consumer authorization", () => {
 		} finally {
 			rmSync(parent, { recursive: true, force: true })
 		}
-	})
+	}
 })

@@ -6,23 +6,24 @@ import { computeBucketSeconds } from "../datetime"
 const orgId = "org_test"
 const MIN = 60_000
 
-describe("generateFingerprint", () => {
-	it("changes with the data scope and holds within one", async () => {
+it("generateFingerprint", async () => {
+	{
+		// changes with the data scope and holds within one
 		const query = { source: "traces", kind: "timeseries" }
 		const all = await generateFingerprint(orgId, "all", query, 60)
 		const checkout = await generateFingerprint(orgId, "ns:8.checkout", query, 60)
 		expect(checkout).not.toBe(all)
 		expect(await generateFingerprint(orgId, "ns:8.checkout", query, 60)).toBe(checkout)
-	})
-
-	it("changes when orgId changes", async () => {
+	}
+	{
+		// changes when orgId changes
 		const query = { source: "traces", kind: "timeseries" }
 		const a = await generateFingerprint("org-1", "all", query, 60)
 		const b = await generateFingerprint("org-2", "all", query, 60)
 		expect(a).not.toBe(b)
-	})
-
-	it("is order-insensitive at every nesting depth", async () => {
+	}
+	{
+		// is order-insensitive at every nesting depth
 		const a = await generateFingerprint(
 			orgId,
 			"all",
@@ -36,9 +37,9 @@ describe("generateFingerprint", () => {
 			60,
 		)
 		expect(a).toBe(b)
-	})
-
-	it("normalizes allowlisted set-like filter arrays without reordering groupBy keys", async () => {
+	}
+	{
+		// normalizes allowlisted set-like filter arrays without reordering groupBy keys
 		const a = await generateFingerprint(
 			orgId,
 			"all",
@@ -77,30 +78,31 @@ describe("generateFingerprint", () => {
 		)
 		expect(a).toBe(b)
 		expect(a).not.toBe(c)
-	})
+	}
 })
 
-describe("computeBucketSeconds", () => {
+it("computeBucketSeconds", () => {
 	// bucketSeconds is part of the fingerprint, so an unstable step is an
 	// unstable cache key. It depends only on the window's duration — this pins
 	// that, so a future ladder change can't destabilize every key by accident.
-	it("is constant for a fixed duration regardless of where the window sits", () => {
+	{
+		// is constant for a fixed duration regardless of where the window sits
 		const windowMs = 60 * MIN
 		const base = 1_760_000_000_000
 		const expected = computeBucketSeconds(base - windowMs, base)
 
 		for (let tick = 0; tick < 600; tick++) {
 			const endMs = base + tick * 1000
-			expect(computeBucketSeconds(endMs - windowMs, endMs)).toBe(expected)
+			expect.soft(computeBucketSeconds(endMs - windowMs, endMs)).toBe(expected)
 		}
-	})
-
-	it("still changes when the user zooms, so zoomed views get their own entries", () => {
+	}
+	{
+		// still changes when the user zooms, so zoomed views get their own entries
 		const base = 1_760_000_000_000
 		const oneHour = computeBucketSeconds(base - 60 * MIN, base)
 		const oneDay = computeBucketSeconds(base - 24 * 60 * MIN, base)
-		expect(oneHour).not.toBe(oneDay)
-	})
+		expect.soft(oneHour).not.toBe(oneDay)
+	}
 })
 
 describe("segment validation", () => {

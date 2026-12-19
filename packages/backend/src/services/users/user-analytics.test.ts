@@ -91,9 +91,8 @@ describe("eventServicesOf", () => {
 	it("resolves a namespace to the services that emit under it", () => {
 		assert.deepStrictEqual(eventServicesOf(["payments"], [], map), ["checkout", "ledger"])
 		assert.deepStrictEqual(eventServicesOf(["payments"], ["ledger"], map), ["ledger"])
-	})
 
-	it("reads no event for a service outside the namespace", () => {
+		// reads no event for a service outside the namespace
 		assert.deepStrictEqual(eventServicesOf(["storefront"], ["ledger"], map), [])
 	})
 })

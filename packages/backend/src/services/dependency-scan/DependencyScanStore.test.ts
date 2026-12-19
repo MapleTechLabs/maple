@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import type {
 	DependencyScanId,
 	DependencyScanLockfile,
@@ -8,15 +8,14 @@ import { GitCommitSha, VcsRepositoryId } from "@maple/domain/http/vcs"
 import { OrgId, UserId } from "@maple/primitives"
 import { Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import {
 	DependencyScanStore,
 	type DependencyScanMatchInput,
 	type DependencyScanStoreApi,
 } from "./DependencyScanStore"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgA = Schema.decodeSync(OrgId)("org_a")
 const orgB = Schema.decodeSync(OrgId)("org_b")
@@ -28,7 +27,7 @@ const withStore = <A, E>(body: (store: DependencyScanStoreApi) => Effect.Effect<
 	Effect.gen(function* () {
 		const store = yield* DependencyScanStore
 		return yield* body(store)
-	}).pipe(Effect.provide(DependencyScanStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer))))
+	}).pipe(Effect.provide(DependencyScanStore.layer.pipe(Layer.provide(freshDb().layer))))
 
 const lockfile = (
 	path: string,

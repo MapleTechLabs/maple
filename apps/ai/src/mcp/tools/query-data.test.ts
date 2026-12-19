@@ -23,8 +23,9 @@ const resolved = (overrides: Partial<ResolvedQuery> = {}): ResolvedQuery => ({
 
 const decode = (raw: Record<string, unknown>) => Schema.decodeUnknownSync(QuerySpec)(raw)
 
-describe("buildRawSpec", () => {
-	it("groups traces by a resource attribute on the resource map", () => {
+it("buildRawSpec", () => {
+	{
+		// groups traces by a resource attribute on the resource map
 		const spec = buildRawSpec(
 			params({ group_by: "resource_attribute", attribute_key: "deployment.environment" }),
 			resolved({ attributeScope: "resource" }),
@@ -34,20 +35,20 @@ describe("buildRawSpec", () => {
 			filters: { groupByResourceAttributeKey: "deployment.environment" },
 		})
 		expect(() => decode(spec)).not.toThrow()
-	})
-
-	it("filters traces on a resource attribute when the key resolved to resource", () => {
+	}
+	{
+		// filters traces on a resource attribute when the key resolved to resource
 		const spec = buildRawSpec(
 			params({ group_by: "service", attribute_key: "k8s.pod.name", attribute_value: "api-0" }),
 			resolved({ groupBy: "service", attributeScope: "resource" }),
 		)
-		expect(spec).toMatchObject({
+		expect.soft(spec).toMatchObject({
 			filters: { resourceAttributeFilters: [{ key: "k8s.pod.name", value: "api-0", mode: "equals" }] },
 		})
-		expect(spec).not.toHaveProperty("filters.attributeFilters")
-	})
-
-	it("keeps the value filter when grouping metrics by the same label", () => {
+		expect.soft(spec).not.toHaveProperty("filters.attributeFilters")
+	}
+	{
+		// keeps the value filter when grouping metrics by the same label
 		const spec = buildRawSpec(
 			params({
 				source: "metrics",
@@ -67,9 +68,9 @@ describe("buildRawSpec", () => {
 			},
 		})
 		expect(() => decode(spec)).not.toThrow()
-	})
-
-	it("breaks metrics down by a resource attribute instead of falling back to service", () => {
+	}
+	{
+		// breaks metrics down by a resource attribute instead of falling back to service
 		const spec = buildRawSpec(
 			params({
 				source: "metrics",
@@ -85,9 +86,9 @@ describe("buildRawSpec", () => {
 			filters: { groupByResourceAttributeKey: "deployment.environment.name" },
 		})
 		expect(() => decode(spec)).not.toThrow()
-	})
-
-	it("groups a logs timeseries by a log attribute or a resource attribute", () => {
+	}
+	{
+		// groups a logs timeseries by a log attribute or a resource attribute
 		const attribute = buildRawSpec(
 			params({
 				source: "logs",
@@ -117,9 +118,9 @@ describe("buildRawSpec", () => {
 			filters: { groupByResourceAttributeKey: "k8s.pod.name" },
 		})
 		expect(() => decode(resource)).not.toThrow()
-	})
-
-	it("matches span_name as a substring when asked, and filters logs by attribute and environment", () => {
+	}
+	{
+		// matches span_name as a substring when asked, and filters logs by attribute and environment
 		expect(
 			buildRawSpec(
 				params({ group_by: "service", span_name: "reset" }),
@@ -139,11 +140,12 @@ describe("buildRawSpec", () => {
 			filters: { environments: ["prod"], attributeFilters: [{ key: "code.file", value: "a.ts" }] },
 		})
 		expect(() => decode(logs)).not.toThrow()
-	})
+	}
 })
 
-describe("product events", () => {
-	it("filters on the event's session and reads a numeric prop for sum", () => {
+it("product events", () => {
+	{
+		// filters on the event's session and reads a numeric prop for sum
 		const spec = buildRawSpec(
 			params({
 				source: "product_events",
@@ -168,16 +170,16 @@ describe("product events", () => {
 			},
 		})
 		expect(() => decode(spec)).not.toThrow()
-	})
-
-	it("leaves the value prop out of a count, which would not read it", () => {
+	}
+	{
+		// leaves the value prop out of a count, which would not read it
 		const spec = buildRawSpec(
 			params({ source: "product_events", value_attribute: "amount", group_by: "event_name" }),
 			resolved({ metric: "groups", groupBy: "event_name" }),
 		)
 		expect(spec).not.toHaveProperty("filters.valueAttributeKey")
 		expect(() => decode(spec)).not.toThrow()
-	})
+	}
 })
 
 describe("attribute_filters", () => {
@@ -192,12 +194,11 @@ describe("attribute_filters", () => {
 			}),
 			resolved({ groupBy: "event_name", attributeScope: "resource" }),
 		)
-		expect(Schema.decodeUnknownSync(QuerySpec)(spec)).toMatchObject({
+		expect.soft(Schema.decodeUnknownSync(QuerySpec)(spec)).toMatchObject({
 			filters: { attributeFilters: [{ key: "plan", value: "pro", mode: "equals" }] },
 		})
-	})
 
-	it("reads the mode from what was sent", () => {
+		// reads the mode from what was sent
 		const filters = engineAttributeFilters([
 			{ key: "http.route", value: "/checkout" },
 			{ key: "http.response.status_code", value: 500, mode: "gte", negated: true },
@@ -205,29 +206,36 @@ describe("attribute_filters", () => {
 			{ key: " user.id ", scope: "resource" },
 			{ key: "feature.flags", value: "new-checkout", mode: "has" },
 		])
-		expect(Result.getOrThrow(filters)).toEqual([
-			{ filter: { key: "http.route", mode: "equals", value: "/checkout" } },
-			{ filter: { key: "http.response.status_code", mode: "gte", value: "500", negated: true } },
-			{ filter: { key: "plan", mode: "in", values: ["pro", "team"] } },
-			{ scope: "resource", filter: { key: "user.id", mode: "exists" } },
-			{ filter: { key: "feature.flags", mode: "has", value: "new-checkout" } },
-		])
+		expect
+			.soft(Result.getOrThrow(filters))
+			.toEqual([
+				{ filter: { key: "http.route", mode: "equals", value: "/checkout" } },
+				{ filter: { key: "http.response.status_code", mode: "gte", value: "500", negated: true } },
+				{ filter: { key: "plan", mode: "in", values: ["pro", "team"] } },
+				{ scope: "resource", filter: { key: "user.id", mode: "exists" } },
+				{ filter: { key: "feature.flags", mode: "has", value: "new-checkout" } },
+			])
 	})
 
-	it.each([
-		[[{ key: "http.route", mode: "contains" as const }], "mode=contains needs a `value`"],
-		[[{ key: "tags", mode: "has" as const }], "mode=has needs a `value`"],
-		[[{ key: "plan", mode: "in" as const }], "mode=in needs a non-empty `values` array"],
-		[[{ key: "plan", values: [] }], "mode=in needs a non-empty `values` array"],
-		[[{ key: "plan", value: "pro", values: ["team"] }], "not both"],
-		[[{ key: "plan", mode: "exists" as const, value: "pro" }], "mode=exists takes no `value`"],
-		[[{ key: "plan", mode: "contains" as const, values: ["pro"] }], "`values` is for mode=in"],
-		[[{ key: "http.response.status_code", mode: "gte" as const, value: "5xx" }], "is not one"],
-		[[{ key: "  ", value: "x" }], "empty `key`"],
-		[Array.from({ length: 9 }, (_, index) => ({ key: `k${index}`, value: "v" })), "at most 8 conditions"],
-	])("refuses a condition that cannot run", (filters, reason) => {
-		const result = engineAttributeFilters(filters)
-		expect(Result.isFailure(result) ? result.failure : "accepted").toContain(reason)
+	it("refuses a condition that cannot run", () => {
+		for (const [filters, reason] of [
+			[[{ key: "http.route", mode: "contains" as const }], "mode=contains needs a `value`"],
+			[[{ key: "tags", mode: "has" as const }], "mode=has needs a `value`"],
+			[[{ key: "plan", mode: "in" as const }], "mode=in needs a non-empty `values` array"],
+			[[{ key: "plan", values: [] }], "mode=in needs a non-empty `values` array"],
+			[[{ key: "plan", value: "pro", values: ["team"] }], "not both"],
+			[[{ key: "plan", mode: "exists" as const, value: "pro" }], "mode=exists takes no `value`"],
+			[[{ key: "plan", mode: "contains" as const, values: ["pro"] }], "`values` is for mode=in"],
+			[[{ key: "http.response.status_code", mode: "gte" as const, value: "5xx" }], "is not one"],
+			[[{ key: "  ", value: "x" }], "empty `key`"],
+			[
+				Array.from({ length: 9 }, (_, index) => ({ key: `k${index}`, value: "v" })),
+				"at most 8 conditions",
+			],
+		] as const) {
+			const result = engineAttributeFilters(filters)
+			expect.soft(Result.isFailure(result) ? result.failure : "accepted", reason).toContain(reason)
+		}
 	})
 })
 

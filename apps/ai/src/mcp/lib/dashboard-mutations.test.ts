@@ -10,7 +10,7 @@
 // (add/update/remove/reorder) and metadata-only `update_dashboard` calls. These
 // tests drive the real production paths and assert they succeed.
 
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr } from "effect"
 import { DashboardDocument, OrgId, PortableDashboardDocument, UserId } from "@maple/domain/http"
@@ -19,13 +19,11 @@ import type { Database } from "@maple/backend/platform/DatabaseLive"
 import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
 import { Env } from "@maple/backend/platform/Env"
 
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { dataSourceJson, widgetJson, withDashboardMutation } from "./dashboard-mutations"
 import { CurrentMcpTenant } from "../tenant"
 
-const trackedDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 // MCP transport authentication resolves the tenant before dispatch. Tool tests
 // inject that already-resolved context directly, matching both HTTP and RPC.
@@ -93,7 +91,7 @@ const seed = (): PortableDashboardDocument =>
 
 describe("dashboard mutations on tag-less / description-less dashboards", () => {
 	it.effect("withDashboardMutation adds a widget without crashing on the absent tags key", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const layer = makeLayer(testDb)
 
 		return Effect.gen(function* () {
@@ -146,11 +144,8 @@ describe("legacy v2 payloads get a corrective error", () => {
 			)
 			assert.include(error.message, "has no `dataSource`")
 			assert.include(error.message, '"kind":"route"')
-		}),
-	)
 
-	it.effect("a genuinely malformed source keeps the raw decode error", () =>
-		Effect.gen(function* () {
+			// a genuinely malformed source keeps the raw decode error
 			const message = yield* decodeErrorOf('{"kind":"raw_sql"}')
 			assert.notInclude(message, "legacy v2")
 			assert.include(message, "sql")

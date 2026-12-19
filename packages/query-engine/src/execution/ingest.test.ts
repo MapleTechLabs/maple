@@ -75,25 +75,25 @@ describe("ingest", () => {
 
 	it.effect("does not retry a 520 unless the caller opts in, since the rows may have landed", () =>
 		Effect.gen(function* () {
-			const attempts = { count: 0 }
-			const executor = makeWriter(failingInsertDeps(2, 520, attempts))
-			const exit = yield* executor
-				.ingest(tenant, "service_map_edges_hourly", [{ OrgId: "org_test" }])
-				.pipe(Effect.exit)
-			assert.isTrue(Exit.isFailure(exit))
-			assert.strictEqual(attempts.count, 1)
-		}),
-	)
-
-	it.effect("does not retry an insert the warehouse rejects as bad input", () =>
-		Effect.gen(function* () {
-			const attempts = { count: 0 }
-			const executor = makeWriter(failingInsertDeps(5, 400, attempts))
-			const exit = yield* executor
-				.ingest(tenant, "audit_log", [{ OrgId: "org_test" }], { retryTransient: true })
-				.pipe(Effect.exit)
-			assert.isTrue(Exit.isFailure(exit))
-			assert.strictEqual(attempts.count, 1)
+			{
+				const attempts = { count: 0 }
+				const executor = makeWriter(failingInsertDeps(2, 520, attempts))
+				const exit = yield* executor
+					.ingest(tenant, "service_map_edges_hourly", [{ OrgId: "org_test" }])
+					.pipe(Effect.exit)
+				assert.isTrue(Exit.isFailure(exit))
+				assert.strictEqual(attempts.count, 1)
+			}
+			{
+				// does not retry an insert the warehouse rejects as bad input
+				const attempts = { count: 0 }
+				const executor = makeWriter(failingInsertDeps(5, 400, attempts))
+				const exit = yield* executor
+					.ingest(tenant, "audit_log", [{ OrgId: "org_test" }], { retryTransient: true })
+					.pipe(Effect.exit)
+				assert.isTrue(Exit.isFailure(exit))
+				assert.strictEqual(attempts.count, 1)
+			}
 		}),
 	)
 

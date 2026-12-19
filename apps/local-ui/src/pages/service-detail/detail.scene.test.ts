@@ -1,7 +1,7 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
-import { assert, describe, it } from "vitest"
+import { assert, it } from "vitest"
 import { boundsForRange, snapToMinute } from "../../lib/time"
 
 import { TEST_NOW_MS } from "../../testing/context"
@@ -34,34 +34,34 @@ const opened = (search = "") =>
 		return s
 	})
 
-describe("local service detail", () => {
-	it("entry asks the overview, operations, golden signals and profile; the throughput chart waits for operations", () =>
-		scene(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				assert.deepStrictEqual(argsOf(s, "overview"), WINDOW)
-				assert.deepStrictEqual(argsOf(s, "operations"), WINDOW)
-				assert.deepInclude(argsOf(s, "golden"), WINDOW)
-				assert.deepStrictEqual(argsOf(s, "profile"), WINDOW)
-				assert.strictEqual(argsOf(s, "timeseries"), undefined)
-				s.keepPending("overview").keepPending("golden").keepPending("profile")
-				s.loaded("operations", FIXTURE_OPERATIONS)
-				assert.deepInclude(argsOf(s, "timeseries"), {
-					spanNames: ["POST /api/checkout", "GET /api/cart", "charge card"],
-				})
-				s.keepPending("timeseries")
-			}),
-		))
+it("local service detail", async () => {
+	// entry asks the overview, operations, golden signals and profile; the throughput chart waits for operations
+	await scene(
+		Effect.gen(function* () {
+			const s = yield* opened()
+			assert.deepStrictEqual(argsOf(s, "overview"), WINDOW)
+			assert.deepStrictEqual(argsOf(s, "operations"), WINDOW)
+			assert.deepInclude(argsOf(s, "golden"), WINDOW)
+			assert.deepStrictEqual(argsOf(s, "profile"), WINDOW)
+			assert.strictEqual(argsOf(s, "timeseries"), undefined)
+			s.keepPending("overview").keepPending("golden").keepPending("profile")
+			s.loaded("operations", FIXTURE_OPERATIONS)
+			assert.deepInclude(argsOf(s, "timeseries"), {
+				spanNames: ["POST /api/checkout", "GET /api/cart", "charge card"],
+			})
+			s.keepPending("timeseries")
+		}),
+	)
 
-	it("a window with profile samples and no spans still shows the profile", () =>
-		scene(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				s.loaded("overview", null).loaded("profile", FIXTURE_PROFILE)
-				s.keepPending("operations").keepPending("golden")
-				s.expect(Locator.text("No spans from this service in this window")).toExist()
-				s.expect(HtmlLocator.role("table", { name: "Top functions" })).toExist()
-				assert.strictEqual(argsOf(s, "timeseries"), undefined)
-			}),
-		))
+	// a window with profile samples and no spans still shows the profile
+	await scene(
+		Effect.gen(function* () {
+			const s = yield* opened()
+			s.loaded("overview", null).loaded("profile", FIXTURE_PROFILE)
+			s.keepPending("operations").keepPending("golden")
+			s.expect(Locator.text("No spans from this service in this window")).toExist()
+			s.expect(HtmlLocator.role("table", { name: "Top functions" })).toExist()
+			assert.strictEqual(argsOf(s, "timeseries"), undefined)
+		}),
+	)
 })

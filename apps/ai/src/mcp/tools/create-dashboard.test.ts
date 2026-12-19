@@ -26,49 +26,54 @@ describe("buildSimpleWidgets", () => {
 	const { where: _where, ...withoutWhere } = cpu
 
 	it("accepts an attr.<key> group_by for logs", () => {
-		const widgets = buildSimpleWidgets([
-			{ title: "Errors by tenant", source: "logs", group_by: "attr.tenantId" },
-		])
-		const draft = typeof widgets === "string" ? undefined : dataSourceQuerySet(widgets[0]?.dataSource)
-		expect(draft?.queries[0]?.groupBy).toEqual(["attr.tenantId"])
-	})
-
-	it("quotes service so a double quote cannot open a second clause", () => {
-		const widgets = buildSimpleWidgets([{ ...withoutWhere, service: 'x" AND attr.a = "1' }])
-		const draft = typeof widgets === "string" ? undefined : dataSourceQuerySet(widgets[0]?.dataSource)
-		expect(draft?.queries[0]?.whereClause).toBe(`service.name = 'x" AND attr.a = "1'`)
-	})
-
-	it("still scopes by the retired service_name, and prefers service when both are set", () => {
-		const draftOf = (spec: Parameters<typeof buildSimpleWidgets>[0][number]) => {
-			const widgets = buildSimpleWidgets([spec])
-			return typeof widgets === "string" ? undefined : dataSourceQuerySet(widgets[0]?.dataSource)
+		{
+			const widgets = buildSimpleWidgets([
+				{ title: "Errors by tenant", source: "logs", group_by: "attr.tenantId" },
+			])
+			const draft = typeof widgets === "string" ? undefined : dataSourceQuerySet(widgets[0]?.dataSource)
+			expect.soft(draft?.queries[0]?.groupBy).toEqual(["attr.tenantId"])
 		}
-		expect(draftOf({ ...withoutWhere, service_name: "old" })?.queries[0]?.whereClause).toBe(
-			'service.name = "old"',
-		)
-		expect(
-			draftOf({ ...withoutWhere, service: "new", service_name: "old" })?.queries[0]?.whereClause,
-		).toBe('service.name = "new"')
-	})
-
-	it("groups a traces widget by a span attribute", () => {
-		const widgets = buildSimpleWidgets([
-			{
-				title: "Spans by namespace",
+		{
+			// quotes service so a double quote cannot open a second clause
+			const widgets = buildSimpleWidgets([{ ...withoutWhere, service: 'x" AND attr.a = "1' }])
+			const draft = typeof widgets === "string" ? undefined : dataSourceQuerySet(widgets[0]?.dataSource)
+			expect.soft(draft?.queries[0]?.whereClause).toBe(`service.name = 'x" AND attr.a = "1'`)
+		}
+		{
+			// still scopes by the retired service_name, and prefers service when both are set
+			const draftOf = (spec: Parameters<typeof buildSimpleWidgets>[0][number]) => {
+				const widgets = buildSimpleWidgets([spec])
+				return typeof widgets === "string" ? undefined : dataSourceQuerySet(widgets[0]?.dataSource)
+			}
+			expect
+				.soft(draftOf({ ...withoutWhere, service_name: "old" })?.queries[0]?.whereClause)
+				.toBe('service.name = "old"')
+			expect
+				.soft(
+					draftOf({ ...withoutWhere, service: "new", service_name: "old" })?.queries[0]
+						?.whereClause,
+				)
+				.toBe('service.name = "new"')
+		}
+		{
+			// groups a traces widget by a span attribute
+			const widgets = buildSimpleWidgets([
+				{
+					title: "Spans by namespace",
+					source: "traces",
+					visualization: "table",
+					group_by: "attr.code.namespace",
+				},
+			])
+			const draft = typeof widgets === "string" ? undefined : dataSourceQuerySet(widgets[0]?.dataSource)
+			const query = draft?.queries[0]
+			const spec = query === undefined ? undefined : buildBreakdownQuerySpec(query)
+			expect.soft(spec?.error ?? null).toBeNull()
+			expect.soft(spec?.query).toMatchObject({
 				source: "traces",
-				visualization: "table",
-				group_by: "attr.code.namespace",
-			},
-		])
-		const draft = typeof widgets === "string" ? undefined : dataSourceQuerySet(widgets[0]?.dataSource)
-		const query = draft?.queries[0]
-		const spec = query === undefined ? undefined : buildBreakdownQuerySpec(query)
-		expect(spec?.error ?? null).toBeNull()
-		expect(spec?.query).toMatchObject({
-			source: "traces",
-			groupBy: "attribute",
-			filters: { groupByAttributeKeys: ["code.namespace"] },
-		})
+				groupBy: "attribute",
+				filters: { groupByAttributeKeys: ["code.namespace"] },
+			})
+		}
 	})
 })

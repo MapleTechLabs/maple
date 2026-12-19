@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
@@ -11,7 +11,7 @@ import {
 } from "@maple/domain/http"
 
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import { ScrapeTargetsService } from "../ScrapeTargetsService"
 import { ScrapeTargetRuntimeService } from "../ScrapeTargetRuntimeService"
@@ -23,8 +23,7 @@ import {
 	makeFakeSupabase,
 } from "./__fixtures__/fake-supabase-api"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const config = {
 	PORT: "3472",
@@ -128,7 +127,7 @@ const targetCount = (testDb: TestDb) =>
 
 describe("Supabase managed scrape targets", () => {
 	it.effect("reconnecting to a different organization deletes the old organization's targets", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A), fakeProject(REF_B)] })
 		return Effect.gen(function* () {
 			yield* connect(fake)
@@ -144,7 +143,7 @@ describe("Supabase managed scrape targets", () => {
 	it.effect(
 		"the scraper's target list carries the grant's Bearer token, and a revoked grant fails as revoked",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
 			return Effect.gen(function* () {
 				const scrapeTargetRuntime = yield* ScrapeTargetRuntimeService
@@ -173,7 +172,7 @@ describe("Supabase managed scrape targets", () => {
 	it.effect(
 		"the generic scrape-target API refuses Supabase targets and the supabase_oauth auth type",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
 			return Effect.gen(function* () {
 				const scrapeTargets = yield* ScrapeTargetsService

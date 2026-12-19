@@ -1,10 +1,10 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/domain/http"
 import { SupabaseProjectRef } from "@maple/primitives"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import {
 	FAKE_CLIENT_ID,
@@ -16,8 +16,7 @@ import {
 import { SupabaseConnectionService } from "./SupabaseConnectionService"
 import { SupabaseInsightsService } from "./SupabaseInsightsService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const config = {
 	PORT: "3472",
@@ -132,7 +131,7 @@ const run = <A, E>(
 
 describe("SupabaseInsightsService", () => {
 	it.effect("records a refused statement read and keeps the last good result", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = makeWorld()
 		return run(
 			testDb,
@@ -162,7 +161,7 @@ describe("SupabaseInsightsService", () => {
 	})
 
 	it.effect("leaves a rate-limited project unchecked and without an error", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = makeWorld()
 		world.state.advisorsStatus = 429
 		return run(
@@ -192,7 +191,7 @@ describe("SupabaseInsightsService", () => {
 	})
 
 	it.effect("answers not found for a project the org does not have", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = makeWorld()
 		return run(
 			testDb,

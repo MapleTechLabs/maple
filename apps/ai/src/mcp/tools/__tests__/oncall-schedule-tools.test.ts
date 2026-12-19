@@ -2,7 +2,7 @@
  * The on-call tools through the registry: layer input decoded to the service request, people
  * rendered by display name, schedules found by name, and service failures as parameter errors.
  */
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import { DateTime, Array as Arr, Context, Effect, Layer, Schema } from "effect"
 import {
@@ -235,8 +235,9 @@ const invalidParameter = (result: Awaited<ReturnType<typeof run>>) =>
 
 const text = (result: McpToolResult) => result.content[0]?.text ?? ""
 
-describe("on-call schedule tools", () => {
-	it("list_oncall_schedules says a gap list cut at its cap may be longer", async () => {
+it("on-call schedule tools", async () => {
+	{
+		// list_oncall_schedules says a gap list cut at its cap may be longer
 		const gap = (day: number) => ({
 			startsAt: `2026-11-${String(day).padStart(2, "0")}T16:00:00.000Z`,
 			endsAt: `2026-11-${String(day).padStart(2, "0")}T18:00:00.000Z`,
@@ -253,9 +254,9 @@ describe("on-call schedule tools", () => {
 			{ schedule: { coverageGaps: Arr.map(Arr.range(1, 3), gap) } },
 		)
 		expect(text(few)).toContain("3 gaps with nobody on call")
-	})
-
-	it("who_is_on_call finds the first shift after a gap and says when nothing follows", async () => {
+	}
+	{
+		// who_is_on_call finds the first shift after a gap and says when nothing follows
 		const gap = await ok("who_is_on_call", { schedule: SCHEDULE_ID, at: "2026-11-12 10:00:00" })
 		expect(text(gap)).toContain("Nobody is on call")
 		expect(text(gap)).toContain(
@@ -265,9 +266,9 @@ describe("on-call schedule tools", () => {
 		const output = Schema.decodeUnknownSync(WhoIsOnCallOutput)(last.structuredContent)
 		expect([output.onCall?.user.userId, output.next]).toEqual(["user_ana", null])
 		expect(text(last)).toContain("no handoff within two weeks")
-	})
-
-	it("update_oncall_schedule sends only the given fields and needs at least one", async () => {
+	}
+	{
+		// update_oncall_schedule sends only the given fields and needs at least one
 		const seen: Seen = {}
 		await ok(
 			"update_oncall_schedule",
@@ -279,5 +280,5 @@ describe("on-call schedule tools", () => {
 		expect(invalidParameter(nothing)).toBe("layers")
 		const missing = await run("update_oncall_schedule", { schedule_id: MISSING_ID, name: "x" }, {})
 		expect(invalidParameter(missing)).toBe("schedule_id")
-	})
+	}
 })

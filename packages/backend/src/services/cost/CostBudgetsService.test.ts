@@ -220,78 +220,86 @@ describe("CostBudgetsService", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("refuses an unknown destination, or one of another org, and saves nothing", () => {
-		const { layer } = budgetHarness(trackedDbs, { days: [] })
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const budgets = yield* CostBudgetsService
-			const theirs = yield* createWebhookDestination(alerts, otherOrgId, userId)
-			const unknown = AlertDestinationId.make("0b7f4f0e-51a5-4c6e-8f0e-6a7d2c9b1e3f")
-			const notifying = (destinationId: AlertDestinationId) =>
-				budgetInput({
-					alerts: [
-						{
-							severity: "critical",
-							percent: 100,
-							basis: "actual",
-							destinationIds: [destinationId],
-						},
-					],
-				})
+	it.effect("refuses an unknown destination, or one of another org, and saves nothing", () =>
+		Effect.gen(function* () {
+			{
+				const { layer } = budgetHarness(trackedDbs, { days: [] })
+				yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					const budgets = yield* CostBudgetsService
+					const theirs = yield* createWebhookDestination(alerts, otherOrgId, userId)
+					const unknown = AlertDestinationId.make("0b7f4f0e-51a5-4c6e-8f0e-6a7d2c9b1e3f")
+					const notifying = (destinationId: AlertDestinationId) =>
+						budgetInput({
+							alerts: [
+								{
+									severity: "critical",
+									percent: 100,
+									basis: "actual",
+									destinationIds: [destinationId],
+								},
+							],
+						})
 
-			const outcomes = yield* Effect.all([
-				refusal(budgets.create(orgId, notifying(unknown), userId)),
-				refusal(budgets.create(orgId, notifying(theirs.id), userId)),
-			])
+					const outcomes = yield* Effect.all([
+						refusal(budgets.create(orgId, notifying(unknown), userId)),
+						refusal(budgets.create(orgId, notifying(theirs.id), userId)),
+					])
 
-			assert.deepStrictEqual(Arr.dedupe(outcomes), ["@maple/http/errors/CostBudgetInvalidError"])
-			assert.lengthOf(yield* budgets.list(tenantOf(orgId)), 0)
-		}).pipe(Effect.provide(layer))
-	})
+					assert.deepStrictEqual(Arr.dedupe(outcomes), [
+						"@maple/http/errors/CostBudgetInvalidError",
+					])
+					assert.lengthOf(yield* budgets.list(tenantOf(orgId)), 0)
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// refuses a name another budget or another alert rule already has
+				const { layer } = budgetHarness(trackedDbs, { days: [] })
+				yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					const budgets = yield* CostBudgetsService
+					const destination = yield* createWebhookDestination(alerts, orgId, userId)
+					const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+					const first = yield* budgets.create(orgId, budgetInput({ name: "First" }), userId)
+					const second = yield* budgets.create(orgId, budgetInput({ name: "Second" }), userId)
 
-	it.effect("refuses a name another budget or another alert rule already has", () => {
-		const { layer } = budgetHarness(trackedDbs, { days: [] })
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const budgets = yield* CostBudgetsService
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-			const first = yield* budgets.create(orgId, budgetInput({ name: "First" }), userId)
-			const second = yield* budgets.create(orgId, budgetInput({ name: "Second" }), userId)
+					const outcomes = yield* Effect.all([
+						refusal(budgets.create(orgId, budgetInput({ name: "First" }), userId)),
+						refusal(budgets.create(orgId, budgetInput({ name: rule.name }), userId)),
+						refusal(budgets.update(orgId, second.id, { name: first.name }, userId)),
+					])
 
-			const outcomes = yield* Effect.all([
-				refusal(budgets.create(orgId, budgetInput({ name: "First" }), userId)),
-				refusal(budgets.create(orgId, budgetInput({ name: rule.name }), userId)),
-				refusal(budgets.update(orgId, second.id, { name: first.name }, userId)),
-			])
+					assert.deepStrictEqual(Arr.dedupe(outcomes), [
+						"@maple/http/errors/CostBudgetInvalidError",
+					])
+					// Another org's names are its own.
+					assert.strictEqual(
+						(yield* budgets.create(otherOrgId, budgetInput({ name: "First" }), userId)).name,
+						"First",
+					)
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// caps an org's budgets and leaves another org's room alone
+				const { layer } = budgetHarness(trackedDbs, { days: [] })
+				yield* Effect.gen(function* () {
+					const budgets = yield* CostBudgetsService
+					yield* Effect.forEach(Arr.range(1, MAX_COST_BUDGETS_PER_ORG), (index) =>
+						budgets.create(orgId, budgetInput({ name: `Budget ${index}` }), userId),
+					)
 
-			assert.deepStrictEqual(Arr.dedupe(outcomes), ["@maple/http/errors/CostBudgetInvalidError"])
-			// Another org's names are its own.
-			assert.strictEqual(
-				(yield* budgets.create(otherOrgId, budgetInput({ name: "First" }), userId)).name,
-				"First",
-			)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("caps an org's budgets and leaves another org's room alone", () => {
-		const { layer } = budgetHarness(trackedDbs, { days: [] })
-		return Effect.gen(function* () {
-			const budgets = yield* CostBudgetsService
-			yield* Effect.forEach(Arr.range(1, MAX_COST_BUDGETS_PER_ORG), (index) =>
-				budgets.create(orgId, budgetInput({ name: `Budget ${index}` }), userId),
-			)
-
-			assert.strictEqual(
-				yield* refusal(budgets.create(orgId, budgetInput({ name: "One too many" }), userId)),
-				"@maple/http/errors/CostBudgetInvalidError",
-			)
-			assert.strictEqual(
-				(yield* budgets.create(otherOrgId, budgetInput(), userId)).name,
-				"AWS production",
-			)
-		}).pipe(Effect.provide(layer))
-	})
+					assert.strictEqual(
+						yield* refusal(budgets.create(orgId, budgetInput({ name: "One too many" }), userId)),
+						"@maple/http/errors/CostBudgetInvalidError",
+					)
+					assert.strictEqual(
+						(yield* budgets.create(otherOrgId, budgetInput(), userId)).name,
+						"AWS production",
+					)
+				}).pipe(Effect.provide(layer))
+			}
+		}),
+	)
 
 	it.effect("removes the rule with its state and incidents, open ones included", () => {
 		const { layer, testDb } = budgetHarness(trackedDbs, { days: [{ day: "2026-11-15", cost: 1500 }] })
@@ -325,70 +333,73 @@ describe("CostBudgetsService", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("answers not found for an id that is not one of the org's budgets", () => {
-		const { layer } = budgetHarness(trackedDbs, { days: [] })
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const budgets = yield* CostBudgetsService
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			// Another kind of rule is edited and deleted through its own owner, never from here.
-			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-			const theirs = yield* budgets.create(otherOrgId, budgetInput(), userId)
+	it.effect("answers not found for an id that is not one of the org's budgets", () =>
+		Effect.gen(function* () {
+			{
+				const { layer } = budgetHarness(trackedDbs, { days: [] })
+				yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					const budgets = yield* CostBudgetsService
+					const destination = yield* createWebhookDestination(alerts, orgId, userId)
+					// Another kind of rule is edited and deleted through its own owner, never from here.
+					const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+					const theirs = yield* budgets.create(otherOrgId, budgetInput(), userId)
 
-			const outcomes = yield* Effect.all([
-				refusal(budgets.get(orgId, theirs.id)),
-				refusal(budgets.update(orgId, theirs.id, { amount: 9 }, userId)),
-				refusal(budgets.remove(orgId, theirs.id)),
-				refusal(budgets.update(orgId, rule.id, { amount: 9 }, userId)),
-				refusal(budgets.remove(orgId, rule.id)),
-			])
+					const outcomes = yield* Effect.all([
+						refusal(budgets.get(orgId, theirs.id)),
+						refusal(budgets.update(orgId, theirs.id, { amount: 9 }, userId)),
+						refusal(budgets.remove(orgId, theirs.id)),
+						refusal(budgets.update(orgId, rule.id, { amount: 9 }, userId)),
+						refusal(budgets.remove(orgId, rule.id)),
+					])
 
-			assert.deepStrictEqual(Arr.dedupe(outcomes), ["@maple/http/errors/CostBudgetNotFoundError"])
-			assert.lengthOf((yield* alerts.listRules(orgId)).rules, 1)
-			assert.strictEqual((yield* budgets.get(otherOrgId, theirs.id)).amount, 1000)
-		}).pipe(Effect.provide(layer))
-	})
+					assert.deepStrictEqual(Arr.dedupe(outcomes), [
+						"@maple/http/errors/CostBudgetNotFoundError",
+					])
+					assert.lengthOf((yield* alerts.listRules(orgId)).rules, 1)
+					assert.strictEqual((yield* budgets.get(otherOrgId, theirs.id)).amount, 1000)
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// the generic rule APIs refuse to create, edit or delete a budget's rule and do not list it
+				const { layer } = budgetHarness(trackedDbs, { days: [] })
+				yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					const budgets = yield* CostBudgetsService
+					const created = yield* budgets.create(orgId, budgetInput(), userId)
+					const request = new AlertRuleUpsertRequest({
+						name: "Sneaky budget",
+						severity: "critical",
+						signalType: "cost_budget",
+						comparator: "gte",
+						threshold: 1,
+						windowMinutes: 5,
+					})
 
-	it.effect(
-		"the generic rule APIs refuse to create, edit or delete a budget's rule and do not list it",
-		() => {
-			const { layer } = budgetHarness(trackedDbs, { days: [] })
-			return Effect.gen(function* () {
-				const alerts = yield* alertServices
-				const budgets = yield* CostBudgetsService
-				const created = yield* budgets.create(orgId, budgetInput(), userId)
-				const request = new AlertRuleUpsertRequest({
-					name: "Sneaky budget",
-					severity: "critical",
-					signalType: "cost_budget",
-					comparator: "gte",
-					threshold: 1,
-					windowMinutes: 5,
-				})
+					assert.lengthOf((yield* alerts.listRules(orgId)).rules, 0)
+					const refusedCreate = yield* alerts
+						.createRule(orgId, userId, adminGrants, request)
+						.pipe(Effect.flip)
+					const refusedEdit = yield* alerts
+						.updateRule(orgId, userId, adminGrants, created.id, request)
+						.pipe(Effect.flip)
+					const refusedDelete = yield* alerts
+						.deleteRule(orgId, adminGrants, created.id)
+						.pipe(Effect.flip)
 
-				assert.lengthOf((yield* alerts.listRules(orgId)).rules, 0)
-				const refusedCreate = yield* alerts
-					.createRule(orgId, userId, adminGrants, request)
-					.pipe(Effect.flip)
-				const refusedEdit = yield* alerts
-					.updateRule(orgId, userId, adminGrants, created.id, request)
-					.pipe(Effect.flip)
-				const refusedDelete = yield* alerts
-					.deleteRule(orgId, adminGrants, created.id)
-					.pipe(Effect.flip)
-
-				assert.deepStrictEqual(
-					[refusedCreate._tag, refusedEdit._tag, refusedDelete._tag],
-					[
-						"@maple/http/errors/AlertValidationError",
-						"@maple/http/errors/AlertValidationError",
-						"@maple/http/errors/AlertRuleNotFoundError",
-					],
-				)
-				// The refusal says where a budget is managed instead.
-				assert.include(refusedEdit.message, "Cost page")
-				assert.strictEqual((yield* budgets.get(orgId, created.id)).name, "AWS production")
-			}).pipe(Effect.provide(layer))
-		},
+					assert.deepStrictEqual(
+						[refusedCreate._tag, refusedEdit._tag, refusedDelete._tag],
+						[
+							"@maple/http/errors/AlertValidationError",
+							"@maple/http/errors/AlertValidationError",
+							"@maple/http/errors/AlertRuleNotFoundError",
+						],
+					)
+					// The refusal says where a budget is managed instead.
+					assert.include(refusedEdit.message, "Cost page")
+					assert.strictEqual((yield* budgets.get(orgId, created.id)).name, "AWS production")
+				}).pipe(Effect.provide(layer))
+			}
+		}),
 	)
 })

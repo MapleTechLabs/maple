@@ -4,7 +4,7 @@
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
-import { assert, describe, it } from "vitest"
+import { assert, it } from "vitest"
 import type { RootRequest } from "../requests"
 import { ProbeOutcome } from "../server/state"
 import { ApplyTheme, LoadExternal, NavigateHash, ProbeServer, SaveRange, WaitBeforeProbe } from "./commands"
@@ -60,70 +60,70 @@ const settled = (props: RootProps = PROPS) =>
 		return s
 	})
 
-describe("local root", () => {
-	it("a 401 sends the bundled UI to the sign-in page; the hosted UI keeps probing", () =>
-		story(
-			Effect.gen(function* () {
-				const rejected = probed(ProbeOutcome.Rejected({ status: 401, detail: "" }))
-				const signedOut = yield* Story.make(LocalRootNoDeps, PROPS)
-				signedOut.resolve(ApplyTheme, Component.noop).resolve(ProbeServer, rejected)
-				assert.deepStrictEqual(argsOf(signedOut, "local/LoadExternal"), { href: "/login" })
-				signedOut.resolve(LoadExternal, Component.noop)
+it("local root", async () => {
+	// a 401 sends the bundled UI to the sign-in page; the hosted UI keeps probing
+	await story(
+		Effect.gen(function* () {
+			const rejected = probed(ProbeOutcome.Rejected({ status: 401, detail: "" }))
+			const signedOut = yield* Story.make(LocalRootNoDeps, PROPS)
+			signedOut.resolve(ApplyTheme, Component.noop).resolve(ProbeServer, rejected)
+			assert.deepStrictEqual(argsOf(signedOut, "local/LoadExternal"), { href: "/login" })
+			signedOut.resolve(LoadExternal, Component.noop)
 
-				const hosted = yield* Story.make(LocalRootNoDeps, {
-					...PROPS,
-					env: { ...FRAME_ENV, isHosted: true },
-				})
-				hosted.resolve(ApplyTheme, Component.noop).resolve(ProbeServer, rejected)
-				assert.deepStrictEqual(pendingNames(hosted), ["local/WaitBeforeProbe"])
-				drained(hosted)
-			}),
-		))
+			const hosted = yield* Story.make(LocalRootNoDeps, {
+				...PROPS,
+				env: { ...FRAME_ENV, isHosted: true },
+			})
+			hosted.resolve(ApplyTheme, Component.noop).resolve(ProbeServer, rejected)
+			assert.deepStrictEqual(pendingNames(hosted), ["local/WaitBeforeProbe"])
+			drained(hosted)
+		}),
+	)
 
-	it("an empty state reads the presence; a refresh in place re-probes and reads it again", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* settled()
-				assert.strictEqual(presenceArgs(s), undefined)
-				s.subscription(REQUESTS, request({ _tag: "RequestedSignalPresence" })).keepPending("presence")
-				assert.deepStrictEqual(presenceArgs(s), { apiBase: "", version: 0 })
-				s.subscription(REQUESTS, request({ _tag: "RefetchedInPlace" })).keepPending("presence")
-				assert.deepStrictEqual(presenceArgs(s), { apiBase: "", version: 1 })
-				assert.include(pendingNames(s), ProbeServer.key)
-				drained(s)
-			}),
-		))
+	// an empty state reads the presence; a refresh in place re-probes and reads it again
+	await story(
+		Effect.gen(function* () {
+			const s = yield* settled()
+			assert.strictEqual(presenceArgs(s), undefined)
+			s.subscription(REQUESTS, request({ _tag: "RequestedSignalPresence" })).keepPending("presence")
+			assert.deepStrictEqual(presenceArgs(s), { apiBase: "", version: 0 })
+			s.subscription(REQUESTS, request({ _tag: "RefetchedInPlace" })).keepPending("presence")
+			assert.deepStrictEqual(presenceArgs(s), { apiBase: "", version: 1 })
+			assert.include(pendingNames(s), ProbeServer.key)
+			drained(s)
+		}),
+	)
 
-	it("a page's navigation pushes, a range pick is remembered and replaces, Back without history opens the list", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* settled()
-				s.subscription(
-					REQUESTS,
-					request({ _tag: "RequestedNavigation", hash: "#/traces/abc", isReplace: false }),
-				)
-				assert.deepStrictEqual(argsOf(s, "local/NavigateHash"), {
-					hash: "#/traces/abc",
-					isReplace: false,
-				})
-				s.resolve(NavigateHash, Component.noop)
-				s.subscription(
-					REQUESTS,
-					request({ _tag: "RememberedRange", range: "6h", hash: "#/traces?range=6h" }),
-				)
-				assert.deepStrictEqual(argsOf(s, "local/SaveRange"), { range: "6h" })
-				assert.deepStrictEqual(argsOf(s, "local/NavigateHash"), {
-					hash: "#/traces?range=6h",
-					isReplace: true,
-				})
-				s.resolve(NavigateHash, Component.noop).resolve(SaveRange, Component.noop)
-				s.subscription(REQUESTS, request({ _tag: "RequestedBack", fallbackHash: "#/traces" }))
-				assert.deepStrictEqual(argsOf(s, "local/NavigateHash"), {
-					hash: "#/traces",
-					isReplace: false,
-				})
-				s.resolve(NavigateHash, Component.noop)
-				drained(s)
-			}),
-		))
+	// a page's navigation pushes, a range pick is remembered and replaces, Back without history opens the list
+	await story(
+		Effect.gen(function* () {
+			const s = yield* settled()
+			s.subscription(
+				REQUESTS,
+				request({ _tag: "RequestedNavigation", hash: "#/traces/abc", isReplace: false }),
+			)
+			assert.deepStrictEqual(argsOf(s, "local/NavigateHash"), {
+				hash: "#/traces/abc",
+				isReplace: false,
+			})
+			s.resolve(NavigateHash, Component.noop)
+			s.subscription(
+				REQUESTS,
+				request({ _tag: "RememberedRange", range: "6h", hash: "#/traces?range=6h" }),
+			)
+			assert.deepStrictEqual(argsOf(s, "local/SaveRange"), { range: "6h" })
+			assert.deepStrictEqual(argsOf(s, "local/NavigateHash"), {
+				hash: "#/traces?range=6h",
+				isReplace: true,
+			})
+			s.resolve(NavigateHash, Component.noop).resolve(SaveRange, Component.noop)
+			s.subscription(REQUESTS, request({ _tag: "RequestedBack", fallbackHash: "#/traces" }))
+			assert.deepStrictEqual(argsOf(s, "local/NavigateHash"), {
+				hash: "#/traces",
+				isReplace: false,
+			})
+			s.resolve(NavigateHash, Component.noop)
+			drained(s)
+		}),
+	)
 })

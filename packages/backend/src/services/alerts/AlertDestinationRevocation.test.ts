@@ -1,12 +1,12 @@
 import { vi } from "vitest"
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { OrgId, UserId } from "@maple/domain/http"
 import { Array as Arr, ConfigProvider, Effect, Layer, Option, Order, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
 import { openSecret, parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
 import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { emailPublicConfig, emailSecretConfig, type EmailDestinationMember } from "./AlertDestinationConfig"
 import { SecretConfigFromJson } from "./AlertDestinationHydration"
 import {
@@ -16,8 +16,7 @@ import {
 	LAST_RECIPIENT_LEFT_REASON,
 } from "./AlertDestinationRevocation"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ENCRYPTION_KEY = Buffer.alloc(32, 7)
 
@@ -156,7 +155,7 @@ describe("AlertDestinationRevocation", () => {
 	it.effect(
 		"disables only matching enabled non-email destinations and supports org or global scope",
 		() => {
-			const db = createTestDb(createdDbs)
+			const db = freshDb()
 			return Effect.gen(function* () {
 				const revocation = yield* AlertDestinationRevocation
 				const database = yield* Database
@@ -247,7 +246,7 @@ describe("AlertDestinationRevocation", () => {
 	)
 
 	it.effect("participates in the caller transaction and rolls back on failure", () => {
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		return Effect.gen(function* () {
 			const revocation = yield* AlertDestinationRevocation
 			const database = yield* Database
@@ -286,7 +285,7 @@ describe("AlertDestinationRevocation", () => {
 	it.effect(
 		"strips recipients across org or global scope, retains unrelated public fields, re-seals secrets, and auto-disables when empty",
 		() => {
-			const db = createTestDb(createdDbs)
+			const db = freshDb()
 			return Effect.gen(function* () {
 				const revocation = yield* AlertDestinationRevocation
 				const sharedDest = "00000000-0000-4000-8000-000000000021"
@@ -381,53 +380,55 @@ describe("AlertDestinationRevocation", () => {
 		},
 	)
 
-	it.effect("maps decrypt failures with orgId only when org-scoped", () => {
-		const db = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			const badDest = "00000000-0000-4000-8000-000000000031"
-			yield* Effect.promise(() =>
-				db.pglite.query(
-					`insert into alert_destinations
+	it.effect("maps decrypt failures with orgId only when org-scoped", () =>
+		Effect.gen(function* () {
+			{
+				const db = freshDb()
+				yield* Effect.gen(function* () {
+					const badDest = "00000000-0000-4000-8000-000000000031"
+					yield* Effect.promise(() =>
+						db.pglite.query(
+							`insert into alert_destinations
 						(id, org_id, name, type, config_json, secret_ciphertext, secret_iv, secret_tag,
 						 created_at, updated_at, created_by, updated_by)
 					 values ($1, $2, 'Corrupt', 'email', '{}'::jsonb, 'bad', 'bad', 'bad', now(), now(), $3, $3)`,
-					[badDest, orgId, leaverId],
-				),
-			)
-			const revocation = yield* AlertDestinationRevocation
+							[badDest, orgId, leaverId],
+						),
+					)
+					const revocation = yield* AlertDestinationRevocation
 
-			const orgScopedError = yield* revocation
-				.stripFromEmailDestinations(orgId, leaverId)
-				.pipe(Effect.flip)
-			expect(orgScopedError).toBeInstanceOf(AlertDestinationRevocationError)
-			expect(orgScopedError.message).toBe(`Could not decrypt alert destination ${badDest}`)
-			expect(orgScopedError.orgId).toBe(orgId)
+					const orgScopedError = yield* revocation
+						.stripFromEmailDestinations(orgId, leaverId)
+						.pipe(Effect.flip)
+					expect(orgScopedError).toBeInstanceOf(AlertDestinationRevocationError)
+					expect(orgScopedError.message).toBe(`Could not decrypt alert destination ${badDest}`)
+					expect(orgScopedError.orgId).toBe(orgId)
 
-			const globalError = yield* revocation.stripFromEmailDestinations(null, leaverId).pipe(Effect.flip)
-			expect(globalError).toBeInstanceOf(AlertDestinationRevocationError)
-			expect(globalError.message).toBe(`Could not decrypt alert destination ${badDest}`)
-			expect(globalError.orgId).toBeUndefined()
-		}).pipe(Effect.provide(makeLayer(db)))
-	})
+					const globalError = yield* revocation
+						.stripFromEmailDestinations(null, leaverId)
+						.pipe(Effect.flip)
+					expect(globalError).toBeInstanceOf(AlertDestinationRevocationError)
+					expect(globalError.message).toBe(`Could not decrypt alert destination ${badDest}`)
+					expect(globalError.orgId).toBeUndefined()
+				}).pipe(Effect.provide(makeLayer(db)))
+			}
+			{
+				// fails layer construction with AlertDestinationRevocationError when encryption key is invalid
+				const db = freshDb()
 
-	it.effect(
-		"fails layer construction with AlertDestinationRevocationError when encryption key is invalid",
-		() => {
-			const db = createTestDb(createdDbs)
-			return Effect.gen(function* () {
 				const invalidLayerError = yield* Effect.flatMap(
 					AlertDestinationRevocation,
 					() => Effect.void,
 				).pipe(Effect.provide(makeLayer(db, "not-a-valid-key")), Effect.flip)
 				expect(invalidLayerError).toBeInstanceOf(AlertDestinationRevocationError)
-			})
-		},
+			}
+		}),
 	)
 
 	it.effect(
 		"locks email destinations FOR UPDATE and preserves other recipients across concurrent removals",
 		() => {
-			const db = createTestDb(createdDbs)
+			const db = freshDb()
 			const destId = "00000000-0000-4000-8000-000000000041"
 			return Effect.gen(function* () {
 				const revocation = yield* AlertDestinationRevocation

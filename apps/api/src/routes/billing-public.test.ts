@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { CatalogPlan } from "@maple/domain/http"
 import { ProductId, type Products } from "@maple/domain/product"
 import { Array as Arr, Schema } from "effect"
@@ -16,18 +16,19 @@ const products: Products = [
 ]
 const plan = (id: string) => new CatalogPlan({ id, name: id, items: [] })
 
-describe("withPlanProducts", () => {
-	it("tags a product's plan with the product and leaves Maple's plans untagged", () => {
+it("withPlanProducts", () => {
+	{
+		// tags a product's plan with the product and leaves Maple's plans untagged
 		const tagged = withPlanProducts([plan("startup"), plan("acme_team")], products)
-		expect(Arr.map(tagged, (p) => [p.id, p.product])).toEqual([
+		expect.soft(Arr.map(tagged, (p) => [p.id, p.product])).toEqual([
 			["startup", undefined],
 			["acme_team", acme],
 		])
-		expect(Arr.map(tagged, (p) => "product" in p)).toEqual([false, true])
-	})
-
-	it("tags nothing on a deploy that serves only Maple", () => {
+		expect.soft(Arr.map(tagged, (p) => "product" in p)).toEqual([false, true])
+	}
+	{
+		// tags nothing on a deploy that serves only Maple
 		const tagged = withPlanProducts([plan("acme_team")], [])
-		expect(tagged[0]?.product).toBeUndefined()
-	})
+		expect.soft(tagged[0]?.product).toBeUndefined()
+	}
 })

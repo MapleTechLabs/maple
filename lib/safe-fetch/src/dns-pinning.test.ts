@@ -67,101 +67,90 @@ const run = (
 describe("guardPinned", () => {
 	it.effect("rejects a public-looking hostname that resolves to a private address", () =>
 		Effect.gen(function* () {
-			const failure = yield* Effect.flip(
-				run(resolverOf({ "rebind.example.com": ["10.0.0.5"] }), "https://rebind.example.com/x"),
-			)
-			assert.instanceOf(failure.error, UrlValidationError)
-			assert.strictEqual(failure.seen.length, 0)
-		}),
-	)
-
-	it.effect("rejects when any resolved address is private", () =>
-		Effect.gen(function* () {
-			const failure = yield* Effect.flip(
-				run(
-					resolverOf({ "mixed.example.com": ["93.184.216.34", "169.254.169.254"] }),
-					"https://mixed.example.com/x",
-				),
-			)
-			assert.instanceOf(failure.error, UrlValidationError)
-		}),
-	)
-
-	it.effect("rejects private IPv6 answers", () =>
-		Effect.gen(function* () {
-			const failure = yield* Effect.flip(
-				run(resolverOf({ "v6.example.com": ["fd00:ec2::254"] }), "https://v6.example.com/x"),
-			)
-			assert.instanceOf(failure.error, UrlValidationError)
-		}),
-	)
-
-	it.effect("connects to the validated address, keeping the name for Host and TLS", () =>
-		Effect.gen(function* () {
-			const { response, seen } = yield* run(
-				resolverOf({ "api.example.com": ["93.184.216.34"] }),
-				"https://api.example.com:8443/metrics?sig=s",
-			)
-			assert.strictEqual(response.status, 200)
-			assert.deepStrictEqual(seen, [
-				{
-					url: "https://93.184.216.34:8443/metrics?sig=s",
-					host: "api.example.com:8443",
-					serverName: "api.example.com",
-				},
-			])
-		}),
-	)
-
-	it.effect("prefers an IPv4 answer when the lookup lists IPv6 first", () =>
-		Effect.gen(function* () {
-			const { seen } = yield* run(
-				resolverOf({ "dual.example.com": ["2606:2800:220:1::1", "93.184.216.34"] }),
-				"https://dual.example.com/x",
-			)
-			assert.strictEqual(seen[0]?.url, "https://93.184.216.34/x")
-		}),
-	)
-
-	it.effect("brackets a pinned IPv6 address", () =>
-		Effect.gen(function* () {
-			const { seen } = yield* run(
-				resolverOf({ "v6.example.com": ["2606:2800:220:1::1"] }),
-				"https://v6.example.com/x",
-			)
-			assert.strictEqual(seen[0]?.url, "https://[2606:2800:220:1::1]/x")
-		}),
-	)
-
-	it.effect("re-resolves and rejects a redirect to a name that resolves privately", () =>
-		Effect.gen(function* () {
-			const failure = yield* Effect.flip(
-				run(
-					resolverOf({ "api.example.com": ["93.184.216.34"], "next.example.com": ["127.0.0.1"] }),
-					"https://api.example.com/x",
-					() =>
-						new Response(null, {
-							status: 302,
-							headers: { location: "https://next.example.com/y" },
+			{
+				const failure = yield* Effect.flip(
+					run(resolverOf({ "rebind.example.com": ["10.0.0.5"] }), "https://rebind.example.com/x"),
+				)
+				assert.instanceOf(failure.error, UrlValidationError)
+				assert.strictEqual(failure.seen.length, 0)
+			}
+			{
+				// rejects when any resolved address is private
+				const failure = yield* Effect.flip(
+					run(
+						resolverOf({ "mixed.example.com": ["93.184.216.34", "169.254.169.254"] }),
+						"https://mixed.example.com/x",
+					),
+				)
+				assert.instanceOf(failure.error, UrlValidationError)
+			}
+			{
+				// rejects private IPv6 answers
+				const failure = yield* Effect.flip(
+					run(resolverOf({ "v6.example.com": ["fd00:ec2::254"] }), "https://v6.example.com/x"),
+				)
+				assert.instanceOf(failure.error, UrlValidationError)
+			}
+			{
+				// connects to the validated address, keeping the name for Host and TLS
+				const { response, seen } = yield* run(
+					resolverOf({ "api.example.com": ["93.184.216.34"] }),
+					"https://api.example.com:8443/metrics?sig=s",
+				)
+				assert.strictEqual(response.status, 200)
+				assert.deepStrictEqual(seen, [
+					{
+						url: "https://93.184.216.34:8443/metrics?sig=s",
+						host: "api.example.com:8443",
+						serverName: "api.example.com",
+					},
+				])
+			}
+			{
+				// prefers an IPv4 answer when the lookup lists IPv6 first
+				const { seen } = yield* run(
+					resolverOf({ "dual.example.com": ["2606:2800:220:1::1", "93.184.216.34"] }),
+					"https://dual.example.com/x",
+				)
+				assert.strictEqual(seen[0]?.url, "https://93.184.216.34/x")
+			}
+			{
+				// brackets a pinned IPv6 address
+				const { seen } = yield* run(
+					resolverOf({ "v6.example.com": ["2606:2800:220:1::1"] }),
+					"https://v6.example.com/x",
+				)
+				assert.strictEqual(seen[0]?.url, "https://[2606:2800:220:1::1]/x")
+			}
+			{
+				// re-resolves and rejects a redirect to a name that resolves privately
+				const failure = yield* Effect.flip(
+					run(
+						resolverOf({
+							"api.example.com": ["93.184.216.34"],
+							"next.example.com": ["127.0.0.1"],
 						}),
-				),
-			)
-			assert.instanceOf(failure.error, UrlValidationError)
-			assert.strictEqual(failure.seen.length, 1)
+						"https://api.example.com/x",
+						() =>
+							new Response(null, {
+								status: 302,
+								headers: { location: "https://next.example.com/y" },
+							}),
+					),
+				)
+				assert.instanceOf(failure.error, UrlValidationError)
+				assert.strictEqual(failure.seen.length, 1)
+			}
 		}),
 	)
 
-	it.effect("does not resolve a public IP literal", () =>
+	it.effect("does not resolve a public IP literal and surfaces a resolution failure without fetching", () =>
 		Effect.gen(function* () {
 			const asked: Array<string> = []
 			const { seen } = yield* run(resolverOf({}, asked), "http://93.184.216.34/metrics")
 			assert.deepStrictEqual(asked, [])
 			assert.strictEqual(seen[0]?.url, "http://93.184.216.34/metrics")
-		}),
-	)
 
-	it.effect("surfaces a resolution failure without fetching", () =>
-		Effect.gen(function* () {
 			const failure = yield* Effect.flip(run(resolverOf({}), "https://gone.example.com/x"))
 			assert.instanceOf(failure.error, HostResolutionError)
 			assert.strictEqual(failure.seen.length, 0)

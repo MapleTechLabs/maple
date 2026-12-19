@@ -181,9 +181,8 @@ describeWithChdb("Search Console reads on chDB", () => {
 			["a", 9],
 			["b", 2],
 		])
-	})
 
-	test("keeps the complete import's keys after a merge replaces their older versions", () => {
+		// keeps the complete import's keys after a merge replaces their older versions
 		db.exec("OPTIMIZE TABLE search_console_daily FINAL")
 		expectations()
 		expect(topQueries("partial")).toEqual([

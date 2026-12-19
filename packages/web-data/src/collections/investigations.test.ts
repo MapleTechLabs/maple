@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 
 import { rowsToInvestigation, type InvestigationRow } from "./investigations"
 
@@ -48,21 +48,22 @@ const row = (overrides: Partial<InvestigationRow> = {}): InvestigationRow => ({
 	...overrides,
 })
 
-describe("rowsToInvestigation", () => {
+it("rowsToInvestigation", () => {
 	/**
 	 * `snapshot_json` is nullable in the table but non-nullable on the resource,
 	 * and the page reads straight through it. Passing the null along was the bug a
 	 * cast hid; the server has had `fallbackSnapshot` for this all along.
 	 */
-	it("substitutes a snapshot for an investigation opened without one", () => {
+	{
+		// substitutes a snapshot for an investigation opened without one
 		const investigation = rowsToInvestigation(row({ snapshot_json: null }))
-		expect(investigation?.snapshot).toMatchObject({
+		expect.soft(investigation?.snapshot).toMatchObject({
 			title: "Error incident",
 			facts: [{ label: "Incident", value: "018f2b3c-4d5e-6f70-8192-a3b4c5d6e7f8" }],
 		})
-	})
-
-	it("carries a freeform subject through", () => {
+	}
+	{
+		// carries a freeform subject through
 		const investigation = rowsToInvestigation(
 			row({
 				subject_json: {
@@ -74,7 +75,7 @@ describe("rowsToInvestigation", () => {
 				snapshot_json: null,
 			}),
 		)
-		expect(investigation?.subject).toMatchObject({ type: "freeform", title: "why is checkout slow" })
-		expect(investigation?.snapshot.title).toBe("why is checkout slow")
-	})
+		expect.soft(investigation?.subject).toMatchObject({ type: "freeform", title: "why is checkout slow" })
+		expect.soft(investigation?.snapshot.title).toBe("why is checkout slow")
+	}
 })

@@ -92,30 +92,35 @@ const readInFreshIsolate = Effect.gen(function* () {
 	return yield* service.flags(orgId)
 }).pipe(Effect.provide(Layer.fresh(OrganizationFeatureFlagsService.layer)))
 
-describe("OrganizationFeatureFlagsService", () => {
-	it.effect("a second isolate reads the flags its colo already fetched, without calling Clerk", () => {
-		const clerk = fakeClerkFetch(() => clerkOrganization({ datasources: true }))
-		return Effect.gen(function* () {
-			const first = yield* readInFreshIsolate
-			const second = yield* readInFreshIsolate
-			expect(first.dataSources).toBe(true)
-			expect(second.dataSources).toBe(true)
-			expect(clerk.calls.count).toBe(1)
-		}).pipe(Effect.provide([clerkEnv, EdgeCacheServiceLive, clerk.layer]))
-	})
-
-	it.effect("a failed Clerk read is not shared: the next isolate asks Clerk again", () => {
-		let fail = true
-		const clerk = fakeClerkFetch(() =>
-			fail ? new Response("unavailable", { status: 503 }) : clerkOrganization({ datasources: true }),
-		)
-		return Effect.gen(function* () {
-			const first = yield* readInFreshIsolate
-			expect(first.dataSources).toBe(false)
-			fail = false
-			const second = yield* readInFreshIsolate
-			expect(second.dataSources).toBe(true)
-			expect(clerk.calls.count).toBe(2)
-		}).pipe(Effect.provide([clerkEnv, EdgeCacheServiceLive, clerk.layer]))
-	})
-})
+it.effect("OrganizationFeatureFlagsService", () =>
+	Effect.gen(function* () {
+		{
+			// a second isolate reads the flags its colo already fetched, without calling Clerk
+			const clerk = fakeClerkFetch(() => clerkOrganization({ datasources: true }))
+			yield* Effect.gen(function* () {
+				const first = yield* readInFreshIsolate
+				const second = yield* readInFreshIsolate
+				expect(first.dataSources).toBe(true)
+				expect(second.dataSources).toBe(true)
+				expect(clerk.calls.count).toBe(1)
+			}).pipe(Effect.provide([clerkEnv, EdgeCacheServiceLive, clerk.layer]))
+		}
+		{
+			// a failed Clerk read is not shared: the next isolate asks Clerk again
+			let fail = true
+			const clerk = fakeClerkFetch(() =>
+				fail
+					? new Response("unavailable", { status: 503 })
+					: clerkOrganization({ datasources: true }),
+			)
+			yield* Effect.gen(function* () {
+				const first = yield* readInFreshIsolate
+				expect(first.dataSources).toBe(false)
+				fail = false
+				const second = yield* readInFreshIsolate
+				expect(second.dataSources).toBe(true)
+				expect(clerk.calls.count).toBe(2)
+			}).pipe(Effect.provide([clerkEnv, EdgeCacheServiceLive, clerk.layer]))
+		}
+	}),
+)

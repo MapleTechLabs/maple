@@ -37,8 +37,8 @@ const steps = (body: (s: StoryS) => void, answers = NEW, model: Partial<FlowEdit
 	)
 
 describe("alert flow editor steps", () => {
-	it("N opens the picker from the selected step's free output, Escape closes it, overlays never open it", () =>
-		expect(
+	it("N opens the picker from the selected step's free output, Escape closes it, overlays never open it", async () => {
+		await expect(
 			steps((s) => {
 				send(s, Msg.ClickedNode({ nodeId: "both" }))
 				s.send(Msg.PressedCanvasKey({ key: "n" }))
@@ -52,17 +52,18 @@ describe("alert flow editor steps", () => {
 				send(s, Msg.PressedCanvasKey({ key: "n" }))
 				expect(s.model.picker).toBeNull()
 			}, editing()),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("Enter in the picker takes the step named like the query, not one whose description holds it", () =>
-		expect(
+		// Enter in the picker takes the step named like the query, not one whose description holds it
+		await expect(
 			steps((s) => {
 				send(s, Msg.ClickedAddStep())
 				send(s, Msg.ChangedPickerQuery({ value: "end" }))
 				send(s, Msg.SubmittedPicker())
 				expect(Option.map(selectedOf(s.model), (node) => node.kind)).toEqual(Option.some("end"))
 			}, editing()),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	it("a new flow's draft is locked while its create is out, and opens again when it fails", () =>
 		expect(
@@ -138,9 +139,8 @@ describe("alert flow editor steps", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("the guard holds a navigation for edits no save carries, for a viewer who may edit", async () => {
+		// the guard holds a navigation for edits no save carries, for a viewer who may edit
 		const blocking = (s: StoryS) => s.subscriptions.includes("blocking:true")
 		await expect(
 			steps((s) => {
@@ -198,10 +198,9 @@ describe("alert flow editor steps", () => {
 				{ name: "Changed" },
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a viewer who may not change flows edits nothing", () =>
-		expect(
+		// a viewer who may not change flows edits nothing
+		await expect(
 			steps(
 				(s) => {
 					send(s, Msg.ChangedName({ value: "Mine now" }))
@@ -215,5 +214,6 @@ describe("alert flow editor steps", () => {
 				},
 				{ ...editing(), grants: ["telemetry:read"] },
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

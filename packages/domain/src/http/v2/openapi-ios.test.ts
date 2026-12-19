@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { PublicHttpErrorBodySchema } from "../error-policy"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
@@ -128,13 +128,14 @@ const operations = (): ReadonlyArray<JsonObject> =>
 		),
 	)
 
-describe("iOS OpenAPI spec", () => {
-	it("exposes exactly the allowlisted operations", () => {
+it("iOS OpenAPI spec", () => {
+	{
+		// exposes exactly the allowlisted operations
 		const ids = Arr.map(operations(), (operation) => operation.operationId as string).sort()
-		expect(ids).toEqual([...IOS_OPERATIONS].sort())
-	})
-
-	it("has no dangling $refs", () => {
+		expect.soft(ids).toEqual([...IOS_OPERATIONS].sort())
+	}
+	{
+		// has no dangling $refs
 		const refs = new Set<string>()
 		const walk = (node: unknown): void => {
 			if (Arr.isArray(node)) return Arr.forEach(node, walk)
@@ -149,10 +150,10 @@ describe("iOS OpenAPI spec", () => {
 			const name = Str.replace("#/components/schemas/", "")(ref)
 			return schemas[name] === undefined
 		})
-		expect(dangling).toEqual([])
-	})
-
-	it("carries no unreachable schemas", () => {
+		expect.soft(dangling).toEqual([])
+	}
+	{
+		// carries no unreachable schemas
 		const reachable = new Set<string>()
 		const walk = (node: unknown): void => {
 			if (Arr.isArray(node)) return Arr.forEach(node, walk)
@@ -169,28 +170,28 @@ describe("iOS OpenAPI spec", () => {
 		}
 		walk(spec.paths)
 
-		expect(Arr.filter(Rec.keys(schemas), (name) => !reachable.has(name))).toEqual([])
-	})
+		expect.soft(Arr.filter(Rec.keys(schemas), (name) => !reachable.has(name))).toEqual([])
+	}
 
 	/**
 	 * Each of these would generate a `Union_N` struct-of-optionals in Swift:
 	 * `notes` as `.value1: String?`, `error_rate` as a wrapper around a Double.
 	 */
-	it("collapses every synthetic union", () => {
-		expect([...unionLocations()].sort()).toEqual([...GENUINE_UNIONS].sort())
-		expect(specText).not.toContain('"allOf"')
-		expect(specText).not.toContain('"type":"null"')
-		expect(Arr.filter(Rec.keys(schemas), (name) => Str.startsWith("Union_")(name))).toEqual([])
-	})
+	// collapses every synthetic union
+	expect.soft([...unionLocations()].sort()).toEqual([...GENUINE_UNIONS].sort())
+	expect.soft(specText).not.toContain('"allOf"')
+	expect.soft(specText).not.toContain('"type":"null"')
+	expect.soft(Arr.filter(Rec.keys(schemas), (name) => Str.startsWith("Union_")(name))).toEqual([])
 
-	it("emits one component per domain enum", () => {
+	{
+		// emits one component per domain enum
 		// `_maple_AlertSignalType_2` next to `_maple_AlertSignalType` would give
 		// the app two unrelated Swift enums for the same wire values.
 		const numbered = Arr.filter(Rec.keys(schemas), (name) => /^_maple_.+_\d+$/.test(name))
-		expect(numbered).toEqual([])
-	})
-
-	it("keeps nullable fields optional and non-nullable fields required", () => {
+		expect.soft(numbered).toEqual([])
+	}
+	{
+		// keeps nullable fields optional and non-nullable fields required
 		const issue = schemas.ErrorIssue as JsonObject
 		const required = issue.required as ReadonlyArray<string>
 
@@ -205,59 +206,60 @@ describe("iOS OpenAPI spec", () => {
 		expect(issue.properties.occurrence_count).toEqual({ type: "number" })
 		expect((schemas.Service as JsonObject).required).toContain("error_rate")
 		expect((schemas.Service as JsonObject).properties.error_rate).toEqual({ type: "number" })
-	})
-
-	it("merges widened enum query params into a single enum", () => {
+	}
+	{
+		// merges widened enum query params into a single enum
 		const parameters = (spec.paths["/v2/error_issues"] as JsonObject).get
 			.parameters as ReadonlyArray<JsonObject>
 		const severity = Arr.findFirst(parameters, (parameter) => parameter.name === "severity")
-		expect(Option.getOrUndefined(severity)?.schema).toEqual({
+		expect.soft(Option.getOrUndefined(severity)?.schema).toEqual({
 			type: "string",
 			enum: ["critical", "high", "medium", "low", "unset"],
 		})
-	})
+	}
 
-	it("routes every error response through the single envelope", () => {
-		for (const operation of operations()) {
-			for (const [status, response] of Rec.toEntries(operation.responses as JsonObject)) {
-				if (/^2\d\d$/.test(status)) continue
-				const schema = (response as JsonObject).content?.["application/json"]?.schema
-				if (schema === undefined) continue
-				expect(schema, `${operation.operationId} ${status}`).toEqual({
-					$ref: "#/components/schemas/MapleErrorEnvelope",
-				})
-			}
+	// routes every error response through the single envelope
+	for (const operation of operations()) {
+		for (const [status, response] of Rec.toEntries(operation.responses as JsonObject)) {
+			if (/^2\d\d$/.test(status)) continue
+			const schema = (response as JsonObject).content?.["application/json"]?.schema
+			if (schema === undefined) continue
+			expect.soft(schema, `${operation.operationId} ${status}`).toEqual({
+				$ref: "#/components/schemas/MapleErrorEnvelope",
+			})
 		}
-	})
+	}
 
 	/**
 	 * The envelope is hand-authored in the generator rather than derived, so a new
 	 * field on the real error body would otherwise never reach the iOS client.
 	 */
-	it("declares every field the runtime error envelope can emit", () => {
+	{
+		// declares every field the runtime error envelope can emit
 		const runtimeFields = Rec.keys(PublicHttpErrorBodySchema.fields)
 		const declared = Rec.keys((schemas.MapleErrorEnvelope as JsonObject).properties.error.properties)
-		expect(declared.sort()).toEqual(runtimeFields.sort())
-	})
-
-	it("keeps timestamps as plain strings", () => {
+		expect.soft(declared.sort()).toEqual(runtimeFields.sort())
+	}
+	{
+		// keeps timestamps as plain strings
 		// A `format: date-time` would make swift-openapi-generator emit `Foundation.Date`,
 		// which cannot parse the fractional-seconds form the API returns.
 		const issue = schemas.ErrorIssue as JsonObject
 		for (const key of ["first_seen_at", "last_seen_at"]) {
-			expect(issue.properties[key]).toEqual({ type: "string" })
+			expect.soft(issue.properties[key]).toEqual({ type: "string" })
 		}
-	})
+	}
 
-	it("declares each production region as a server and bearer as the only scheme", () => {
-		expect(spec.servers).toEqual([
-			{ url: "https://api.maple.dev", description: "Production" },
-			{ url: "https://api.eu.maple.dev", description: "Production, EU region" },
-		])
-		expect(Rec.keys(spec.components.securitySchemes)).toEqual(["bearer"])
-		for (const operation of operations()) {
-			const id = operation.operationId as string
-			expect(operation.security, id).toEqual(UNAUTHENTICATED_OPERATIONS.has(id) ? [] : [{ bearer: [] }])
-		}
-	})
+	// declares each production region as a server and bearer as the only scheme
+	expect.soft(spec.servers).toEqual([
+		{ url: "https://api.maple.dev", description: "Production" },
+		{ url: "https://api.eu.maple.dev", description: "Production, EU region" },
+	])
+	expect.soft(Rec.keys(spec.components.securitySchemes)).toEqual(["bearer"])
+	for (const operation of operations()) {
+		const id = operation.operationId as string
+		expect
+			.soft(operation.security, id)
+			.toEqual(UNAUTHENTICATED_OPERATIONS.has(id) ? [] : [{ bearer: [] }])
+	}
 })

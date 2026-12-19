@@ -240,9 +240,10 @@ describe("AutumnClient.updateCustomerIdentity", () => {
 // The one Autumn call a cached read makes, answered by `run`.
 const autumnOf = (run: Effect.Effect<AutumnResult>) => ({ getOrCreateCustomer: () => run })
 
-describe("readCustomerCached", () => {
-	it.effect("caches a 200 response: 2nd call hits the cache, upstream runs once", () =>
-		Effect.gen(function* () {
+it.effect("readCustomerCached", () =>
+	Effect.gen(function* () {
+		{
+			// caches a 200 response: 2nd call hits the cache, upstream runs once
 			const cache = makeCache()
 			let calls = 0
 			const run = Effect.sync(() => {
@@ -257,11 +258,9 @@ describe("readCustomerCached", () => {
 			assert.isFalse(first.hit)
 			assert.isTrue(second.hit)
 			assert.deepStrictEqual(second.result.response, { customer: ORG, calls: 1 })
-		}),
-	)
-
-	it.effect("does NOT cache a non-200 response — recomputes on every call", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// does NOT cache a non-200 response — recomputes on every call
 			const cache = makeCache()
 			let calls = 0
 			const run = Effect.sync(() => {
@@ -276,11 +275,9 @@ describe("readCustomerCached", () => {
 			assert.isFalse(first.hit)
 			assert.isFalse(second.hit)
 			assert.strictEqual(first.result.statusCode, 500)
-		}),
-	)
-
-	it.effect("recomputes after the org entry is invalidated", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// recomputes after the org entry is invalidated
 			const cache = makeCache()
 			let calls = 0
 			const run = Effect.sync(() => {
@@ -296,11 +293,9 @@ describe("readCustomerCached", () => {
 			assert.strictEqual(calls, 2)
 			assert.isFalse(after.hit)
 			assert.deepStrictEqual(after.result.response, { calls: 2 })
-		}),
-	)
-
-	it.effect("scopes the cache per org — a different orgId is a separate entry", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// scopes the cache per org — a different orgId is a separate entry
 			const cache = makeCache()
 			let calls = 0
 			const run = Effect.sync(() => {
@@ -312,38 +307,30 @@ describe("readCustomerCached", () => {
 			yield* readCustomerCached(cache, autumnOf(run), BillingCustomerId.make("org_b"))
 
 			assert.strictEqual(calls, 2)
-		}),
-	)
-
-	it.effect("caches an active-plan customer for the full TTL", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// caches an active-plan customer for the full TTL
 			const { cache, puts } = makeRecordingBackend()
 			const run = Effect.succeed({ statusCode: 200, response: activePlanResponse })
 			yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
 			assert.deepStrictEqual(puts, [CUSTOMER_CACHE_TTL_SECONDS])
-		}),
-	)
-
-	it.effect("caches a never-subscribed customer for the short TTL — checkout is imminent", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// caches a never-subscribed customer for the short TTL — checkout is imminent
 			const { cache, puts } = makeRecordingBackend()
 			const run = Effect.succeed({ statusCode: 200, response: noPlanResponse })
 			yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
 			assert.deepStrictEqual(puts, [CUSTOMER_CACHE_UNSETTLED_TTL_SECONDS])
-		}),
-	)
-
-	it.effect("caches a lapsed customer for the middle TTL — durably planless, not mid-signup", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// caches a lapsed customer for the middle TTL — durably planless, not mid-signup
 			const { cache, puts } = makeRecordingBackend()
 			const run = Effect.succeed({ statusCode: 200, response: lapsedPlanResponse })
 			yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
 			assert.deepStrictEqual(puts, [CUSTOMER_CACHE_LAPSED_TTL_SECONDS])
-		}),
-	)
-
-	it.effect("caches an ended no-card trial as lapsed: Autumn drops its row but keeps trials_used", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// caches an ended no-card trial as lapsed: Autumn drops its row but keeps trials_used
 			const { cache, puts } = makeRecordingBackend()
 			// The payload Autumn returned for a sandbox customer once its 1-day trial ended.
 			const run = Effect.succeed({
@@ -352,11 +339,9 @@ describe("readCustomerCached", () => {
 			})
 			yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
 			assert.deepStrictEqual(puts, [CUSTOMER_CACHE_LAPSED_TTL_SECONDS])
-		}),
-	)
-
-	it.effect("asks Autumn for trials_used, an ended trial's only trace, on every cached read", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// asks Autumn for trials_used, an ended trial's only trace, on every cached read
 			const requests: Array<{ customerId: string; expand: ReadonlyArray<string> }> = []
 			const autumn = {
 				getOrCreateCustomer: (customerId: string, options: { expand: ReadonlyArray<string> }) =>
@@ -374,72 +359,63 @@ describe("readCustomerCached", () => {
 				Arr.flatMap(requests, (request) => request.expand),
 				["trials_used", "subscriptions.plan"],
 			)
-		}),
-	)
-
-	it.effect("treats an error-shaped 200 (no subscriptions array) as unsettled → short TTL", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// treats an error-shaped 200 (no subscriptions array) as unsettled → short TTL
 			const { cache, puts } = makeRecordingBackend()
 			const run = Effect.succeed({ statusCode: 200, response: { error: "autumn_api_error" } })
 			yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
 			assert.deepStrictEqual(puts, [CUSTOMER_CACHE_UNSETTLED_TTL_SECONDS])
-		}),
-	)
-})
+		}
+	}),
+)
 
-describe("decodeInvoices", () => {
-	it.effect("decodes the invoices array off an expanded customer response", () =>
-		Effect.gen(function* () {
-			const decoded = yield* decodeInvoices({
-				id: ORG,
-				subscriptions: [],
-				invoices: [
-					{
-						stripeId: "in_123",
-						planIds: ["startup"],
-						processorType: "stripe",
-						status: "paid",
-						total: 42.3,
-						currency: "usd",
-						createdAt: 1_750_000_000_000,
-						hostedInvoiceUrl: "https://invoice.stripe.com/i/in_123",
-					},
-					// Draft invoice: no hosted URL yet; unknown status must not fail decoding.
-					{
-						stripeId: "in_456",
-						planIds: [],
-						status: "some_future_status",
-						total: 0,
-						currency: "usd",
-						createdAt: 1_751_000_000_000,
-						hostedInvoiceUrl: null,
-					},
-				],
-			})
-			assert.strictEqual(decoded.invoices.length, 2)
-			assert.strictEqual(decoded.invoices[0]?.stripeId, "in_123")
-			assert.strictEqual(decoded.invoices[0]?.total, 42.3)
-			assert.strictEqual(decoded.invoices[1]?.status, "some_future_status")
-			assert.isNull(decoded.invoices[1]?.hostedInvoiceUrl)
-		}),
-	)
+it.effect("decodeInvoices", () =>
+	Effect.gen(function* () {
+		// decodes the invoices array off an expanded customer response
+		const decoded = yield* decodeInvoices({
+			id: ORG,
+			subscriptions: [],
+			invoices: [
+				{
+					stripeId: "in_123",
+					planIds: ["startup"],
+					processorType: "stripe",
+					status: "paid",
+					total: 42.3,
+					currency: "usd",
+					createdAt: 1_750_000_000_000,
+					hostedInvoiceUrl: "https://invoice.stripe.com/i/in_123",
+				},
+				// Draft invoice: no hosted URL yet; unknown status must not fail decoding.
+				{
+					stripeId: "in_456",
+					planIds: [],
+					status: "some_future_status",
+					total: 0,
+					currency: "usd",
+					createdAt: 1_751_000_000_000,
+					hostedInvoiceUrl: null,
+				},
+			],
+		})
+		assert.strictEqual(decoded.invoices.length, 2)
+		assert.strictEqual(decoded.invoices[0]?.stripeId, "in_123")
+		assert.strictEqual(decoded.invoices[0]?.total, 42.3)
+		assert.strictEqual(decoded.invoices[1]?.status, "some_future_status")
+		assert.isNull(decoded.invoices[1]?.hostedInvoiceUrl)
 
-	it.effect("decodes an absent/null invoices key as an empty list", () =>
-		Effect.gen(function* () {
-			const missing = yield* decodeInvoices({ id: ORG, subscriptions: [] })
-			assert.deepStrictEqual([...missing.invoices], [])
-			const nulled = yield* decodeInvoices({ id: ORG, invoices: null })
-			assert.deepStrictEqual([...nulled.invoices], [])
-		}),
-	)
+		// decodes an absent/null invoices key as an empty list
+		const missing = yield* decodeInvoices({ id: ORG, subscriptions: [] })
+		assert.deepStrictEqual([...missing.invoices], [])
+		const nulled = yield* decodeInvoices({ id: ORG, invoices: null })
+		assert.deepStrictEqual([...nulled.invoices], [])
 
-	it.effect("fails with BillingUpstreamError on a malformed invoice entry", () =>
-		Effect.gen(function* () {
-			const exit = yield* Effect.exit(decodeInvoices({ invoices: [{ status: "paid" }] }))
-			assert.isTrue(exit._tag === "Failure")
-		}),
-	)
-})
+		// fails with BillingUpstreamError on a malformed invoice entry
+		const exit = yield* Effect.exit(decodeInvoices({ invoices: [{ status: "paid" }] }))
+		assert.isTrue(exit._tag === "Failure")
+	}),
+)
 
 describe("sumDailySpend", () => {
 	const day = (date: string, logsGB: number, productEvents?: number, profilesGB?: number) =>
@@ -485,124 +461,118 @@ describe("resolveCycleWindow", () => {
 	const NOW = Date.UTC(2026, 6, 29, 12) // Jul 29, 2026
 
 	it("uses the active subscription's period, not the calendar month", () => {
-		// An org that subscribed on the 12th is billed on its own anniversary; a
-		// calendar-month chart would disagree with the invoice.
-		const window = resolveCycleWindow(
-			asCustomer([
-				{
-					planId: "startup",
-					status: "active",
-					currentPeriodStart: Date.UTC(2026, 6, 12),
-					currentPeriodEnd: Date.UTC(2026, 7, 12),
-				},
-			]),
-			NOW,
-		)
+		{
+			// An org that subscribed on the 12th is billed on its own anniversary; a
+			// calendar-month chart would disagree with the invoice.
+			const window = resolveCycleWindow(
+				asCustomer([
+					{
+						planId: "startup",
+						status: "active",
+						currentPeriodStart: Date.UTC(2026, 6, 12),
+						currentPeriodEnd: Date.UTC(2026, 7, 12),
+					},
+				]),
+				NOW,
+			)
 
-		assert.strictEqual(window.startMs, Date.UTC(2026, 6, 12))
-		// The full period, NOT clamped to now: the chart has to reach the day the
-		// bill closes to show where the cycle is headed. `nowMs` rides along so the
-		// warehouse read can clamp itself.
-		assert.strictEqual(window.endMs, Date.UTC(2026, 7, 12))
-		assert.strictEqual(window.nowMs, NOW)
-	})
+			assert.strictEqual(window.startMs, Date.UTC(2026, 6, 12))
+			// The full period, NOT clamped to now: the chart has to reach the day the
+			// bill closes to show where the cycle is headed. `nowMs` rides along so the
+			// warehouse read can clamp itself.
+			assert.strictEqual(window.endMs, Date.UTC(2026, 7, 12))
+			assert.strictEqual(window.nowMs, NOW)
+		}
+		{
+			// falls back to the calendar month with no active subscription — there is still usage to show
+			const window = resolveCycleWindow(asCustomer([]), NOW)
 
-	it("falls back to the calendar month with no active subscription — there is still usage to show", () => {
-		const window = resolveCycleWindow(asCustomer([]), NOW)
-
-		assert.strictEqual(window.startMs, Date.UTC(2026, 6, 1))
-		// Through the end of July, so a planless org still gets a full axis.
-		assert.strictEqual(window.endMs, Date.UTC(2026, 7, 1) - 1)
-	})
-})
-
-describe("responseHasActivePlan", () => {
-	it("is true for an active (trialing) base-plan subscription", () => {
-		assert.isTrue(responseHasActivePlan(activePlanResponse))
-	})
-
-	it("is false with no subscriptions, an empty list, or a non-active status", () => {
-		assert.isFalse(responseHasActivePlan(noPlanResponse))
-		assert.isFalse(responseHasActivePlan({ id: ORG }))
-		assert.isFalse(responseHasActivePlan({ subscriptions: [{ planId: "startup", status: "expired" }] }))
+			assert.strictEqual(window.startMs, Date.UTC(2026, 6, 1))
+			// Through the end of July, so a planless org still gets a full axis.
+			assert.strictEqual(window.endMs, Date.UTC(2026, 7, 1) - 1)
+		}
 	})
 })
 
-describe("responseHasPlanHistory", () => {
-	it("separates a lapsed customer from one that never subscribed", () => {
-		assert.isTrue(responseHasPlanHistory(lapsedPlanResponse))
-		assert.isTrue(responseHasPlanHistory(activePlanResponse))
-		assert.isFalse(responseHasPlanHistory(noPlanResponse))
-		assert.isFalse(responseHasPlanHistory({ id: ORG }))
-	})
+it("responseHasActivePlan", () => {
+	// is true for an active (trialing) base-plan subscription
+	assert.isTrue(responseHasActivePlan(activePlanResponse))
 
-	it("ignores add-on, auto-enabled and free rows — they never gated anything", () => {
-		assert.isFalse(
-			responseHasPlanHistory({ subscriptions: [{ planId: "byoc", status: "expired", addOn: true }] }),
-		)
-		assert.isFalse(responseHasPlanHistory({ subscriptions: [{ planId: "free", status: "expired" }] }))
-	})
+	// is false with no subscriptions, an empty list, or a non-active status
+	assert.isFalse(responseHasActivePlan(noPlanResponse))
+	assert.isFalse(responseHasActivePlan({ id: ORG }))
+	assert.isFalse(responseHasActivePlan({ subscriptions: [{ planId: "startup", status: "expired" }] }))
 })
 
-describe("summariseSubscriptions", () => {
-	it("describes every row Autumn returned, aligned by position", () => {
-		// The whole point is diagnosing a wrongly-gated org from telemetry alone,
-		// so an excluded row must still appear in the lists — knowing the row was
-		// there and was discarded is the answer we go looking for.
-		assert.deepStrictEqual(
-			summariseSubscriptions({
-				subscriptions: [
-					{ planId: "startup", status: "expired" },
-					{ planId: "byoc", status: "active", addOn: true },
-					{ planId: "free", status: "active", autoEnable: true },
-				],
-			}),
-			{
-				"maple.billing.subscription_count": 3,
-				"maple.billing.subscription_statuses": "expired,active,active",
-				"maple.billing.subscription_plan_ids": "startup,byoc,free",
-				"maple.billing.subscription_excluded": "-,addon,auto",
-				"maple.billing.trials_used": "",
-				"maple.billing.has_active_plan": false,
-				"maple.billing.has_plan_history": true,
-			},
-		)
-	})
+it("responseHasPlanHistory", () => {
+	// separates a lapsed customer from one that never subscribed
+	assert.isTrue(responseHasPlanHistory(lapsedPlanResponse))
+	assert.isTrue(responseHasPlanHistory(activePlanResponse))
+	assert.isFalse(responseHasPlanHistory(noPlanResponse))
+	assert.isFalse(responseHasPlanHistory({ id: ORG }))
 
-	it("reports a never-subscribed customer as empty rather than throwing", () => {
-		assert.deepStrictEqual(summariseSubscriptions(noPlanResponse), {
-			"maple.billing.subscription_count": 0,
-			"maple.billing.subscription_statuses": "",
-			"maple.billing.subscription_plan_ids": "",
-			"maple.billing.subscription_excluded": "",
+	// ignores add-on, auto-enabled and free rows — they never gated anything
+	assert.isFalse(
+		responseHasPlanHistory({ subscriptions: [{ planId: "byoc", status: "expired", addOn: true }] }),
+	)
+	assert.isFalse(responseHasPlanHistory({ subscriptions: [{ planId: "free", status: "expired" }] }))
+})
+
+it("summariseSubscriptions", () => {
+	// describes every row Autumn returned, aligned by position
+	// The whole point is diagnosing a wrongly-gated org from telemetry alone,
+	// so an excluded row must still appear in the lists — knowing the row was
+	// there and was discarded is the answer we go looking for.
+	assert.deepStrictEqual(
+		summariseSubscriptions({
+			subscriptions: [
+				{ planId: "startup", status: "expired" },
+				{ planId: "byoc", status: "active", addOn: true },
+				{ planId: "free", status: "active", autoEnable: true },
+			],
+		}),
+		{
+			"maple.billing.subscription_count": 3,
+			"maple.billing.subscription_statuses": "expired,active,active",
+			"maple.billing.subscription_plan_ids": "startup,byoc,free",
+			"maple.billing.subscription_excluded": "-,addon,auto",
 			"maple.billing.trials_used": "",
 			"maple.billing.has_active_plan": false,
-			"maple.billing.has_plan_history": false,
-		})
+			"maple.billing.has_plan_history": true,
+		},
+	)
+
+	// reports a never-subscribed customer as empty rather than throwing
+	assert.deepStrictEqual(summariseSubscriptions(noPlanResponse), {
+		"maple.billing.subscription_count": 0,
+		"maple.billing.subscription_statuses": "",
+		"maple.billing.subscription_plan_ids": "",
+		"maple.billing.subscription_excluded": "",
+		"maple.billing.trials_used": "",
+		"maple.billing.has_active_plan": false,
+		"maple.billing.has_plan_history": false,
 	})
 
-	it("survives an error-shaped payload with no subscriptions array", () => {
-		// `getCustomer` annotates BEFORE `ensureOk`, so it sees Autumn's error
-		// bodies too — the summary must never be the thing that fails the request.
-		const summary = summariseSubscriptions({ code: "autumn_api_error", message: "boom" })
-		assert.strictEqual(summary["maple.billing.subscription_count"], 0)
-		assert.strictEqual(summary["maple.billing.has_plan_history"], false)
-	})
+	// survives an error-shaped payload with no subscriptions array
+	// `getCustomer` annotates BEFORE `ensureOk`, so it sees Autumn's error
+	// bodies too — the summary must never be the thing that fails the request.
+	const summary = summariseSubscriptions({ code: "autumn_api_error", message: "boom" })
+	assert.strictEqual(summary["maple.billing.subscription_count"], 0)
+	assert.strictEqual(summary["maple.billing.has_plan_history"], false)
 
-	it("marks a row missing planId or status without shifting the columns", () => {
-		assert.deepStrictEqual(
-			summariseSubscriptions({ subscriptions: [{ status: "expired" }, { planId: "pro" }] }),
-			{
-				"maple.billing.subscription_count": 2,
-				"maple.billing.subscription_statuses": "expired,-",
-				"maple.billing.subscription_plan_ids": "-,pro",
-				"maple.billing.subscription_excluded": "-,-",
-				"maple.billing.trials_used": "",
-				"maple.billing.has_active_plan": false,
-				"maple.billing.has_plan_history": true,
-			},
-		)
-	})
+	// marks a row missing planId or status without shifting the columns
+	assert.deepStrictEqual(
+		summariseSubscriptions({ subscriptions: [{ status: "expired" }, { planId: "pro" }] }),
+		{
+			"maple.billing.subscription_count": 2,
+			"maple.billing.subscription_statuses": "expired,-",
+			"maple.billing.subscription_plan_ids": "-,pro",
+			"maple.billing.subscription_excluded": "-,-",
+			"maple.billing.trials_used": "",
+			"maple.billing.has_active_plan": false,
+			"maple.billing.has_plan_history": true,
+		},
+	)
 })
 
 describe("resolveAttachConflict", () => {
@@ -616,51 +586,55 @@ describe("resolveAttachConflict", () => {
 		Effect.succeed({ statusCode, response } satisfies AutumnResult)
 
 	it("answers success when the customer already holds the plan", async () => {
-		// The double-click case that produced 5 of our 9 attach 502s: the first
-		// attach succeeded, the page sat on the old DOM while the browser navigated
-		// to Stripe, and the customer clicked again. Telling someone who has just
-		// paid that their purchase failed is the worst outcome available here.
-		const result = await Effect.runPromise(
-			resolveAttachConflict(customerRead(activePlanResponse), "startup", conflict),
-		)
-		assert.deepStrictEqual(result, {})
-	})
-
-	it("re-fails when the conflict was about something else", async () => {
-		// 409 is not exclusively "already attached", so a conflict we cannot
-		// explain must keep its status rather than be swallowed as success.
-		const error = await Effect.runPromise(
-			Effect.flip(resolveAttachConflict(customerRead(noPlanResponse), "startup", conflict)),
-		)
-		assert.strictEqual(error._tag, "@maple/http/errors/BillingConflictError")
-	})
-
-	it("re-fails when the customer holds a DIFFERENT plan", async () => {
-		const error = await Effect.runPromise(
-			Effect.flip(resolveAttachConflict(customerRead(activePlanResponse), "enterprise", conflict)),
-		)
-		assert.strictEqual(error._tag, "@maple/http/errors/BillingConflictError")
-	})
-
-	it("re-fails when the confirming read itself fails", async () => {
-		// No confirmation means no licence to call it a success.
-		const error = await Effect.runPromise(
-			Effect.flip(resolveAttachConflict(customerRead({ message: "boom" }, 503), "startup", conflict)),
-		)
-		assert.strictEqual(error._tag, "@maple/http/errors/BillingConflictError")
-	})
-
-	it("counts a trialing subscription Autumn reports as active", async () => {
-		// Autumn reports trials as `active`; a trialist re-clicking Subscribe is
-		// the exact population this incident came from.
-		const trialing = {
-			id: ORG,
-			subscriptions: [{ planId: "startup", status: "active", trialEndsAt: 9_999_999_999_000 }],
+		{
+			// The double-click case that produced 5 of our 9 attach 502s: the first
+			// attach succeeded, the page sat on the old DOM while the browser navigated
+			// to Stripe, and the customer clicked again. Telling someone who has just
+			// paid that their purchase failed is the worst outcome available here.
+			const result = await Effect.runPromise(
+				resolveAttachConflict(customerRead(activePlanResponse), "startup", conflict),
+			)
+			assert.deepStrictEqual(result, {})
 		}
-		const result = await Effect.runPromise(
-			resolveAttachConflict(customerRead(trialing), "startup", conflict),
-		)
-		assert.deepStrictEqual(result, {})
+		{
+			// re-fails when the conflict was about something else
+			// 409 is not exclusively "already attached", so a conflict we cannot
+			// explain must keep its status rather than be swallowed as success.
+			const error = await Effect.runPromise(
+				Effect.flip(resolveAttachConflict(customerRead(noPlanResponse), "startup", conflict)),
+			)
+			assert.strictEqual(error._tag, "@maple/http/errors/BillingConflictError")
+		}
+		{
+			// re-fails when the customer holds a DIFFERENT plan
+			const error = await Effect.runPromise(
+				Effect.flip(resolveAttachConflict(customerRead(activePlanResponse), "enterprise", conflict)),
+			)
+			assert.strictEqual(error._tag, "@maple/http/errors/BillingConflictError")
+		}
+		{
+			// re-fails when the confirming read itself fails
+			// No confirmation means no licence to call it a success.
+			const error = await Effect.runPromise(
+				Effect.flip(
+					resolveAttachConflict(customerRead({ message: "boom" }, 503), "startup", conflict),
+				),
+			)
+			assert.strictEqual(error._tag, "@maple/http/errors/BillingConflictError")
+		}
+		{
+			// counts a trialing subscription Autumn reports as active
+			// Autumn reports trials as `active`; a trialist re-clicking Subscribe is
+			// the exact population this incident came from.
+			const trialing = {
+				id: ORG,
+				subscriptions: [{ planId: "startup", status: "active", trialEndsAt: 9_999_999_999_000 }],
+			}
+			const result = await Effect.runPromise(
+				resolveAttachConflict(customerRead(trialing), "startup", conflict),
+			)
+			assert.deepStrictEqual(result, {})
+		}
 	})
 })
 
@@ -910,295 +884,307 @@ describe("billing writes over HTTP", () => {
 		}
 
 		it("starts the trial on the plan's own terms for an org that never had a plan", async () => {
-			const { response, attaches } = await attachWith("trial", [])
-			assert.strictEqual(response.status, 200)
-			assert.deepStrictEqual(response.body, { paymentUrl: "https://checkout.stripe.test/c" })
-			assert.strictEqual(attaches.length, 1)
-			assert.strictEqual(attaches[0]?.planId, "trial")
-			assert.isUndefined(attaches[0]?.trialDays)
+			{
+				const { response, attaches } = await attachWith("trial", [])
+				assert.strictEqual(response.status, 200)
+				assert.deepStrictEqual(response.body, { paymentUrl: "https://checkout.stripe.test/c" })
+				assert.strictEqual(attaches.length, 1)
+				assert.strictEqual(attaches[0]?.planId, "trial")
+				assert.isUndefined(attaches[0]?.trialDays)
+			}
+			{
+				// gives a no-card trial's customer the member's email, which only checkout used to set
+				const { response, attaches, identities } = await attachWith("trial", [], {
+					memberEmail: "ada@acme.test",
+				})
+				assert.strictEqual(response.status, 200)
+				assert.strictEqual(attaches[0]?.planId, "trial")
+				assert.deepStrictEqual(identities, [{ email: "ada@acme.test" }])
+			}
+			{
+				// answers a second trial click while the trial runs as done, without attaching again
+				const { response, attaches } = await attachWith("trial", [
+					{
+						planId: "trial",
+						status: "active",
+						trialEndsAt: DateTime.nowUnsafe().epochMilliseconds + 10 * DAY_MS,
+					},
+				])
+				assert.strictEqual(response.status, 200)
+				assert.deepStrictEqual(response.body, {})
+				assert.deepStrictEqual(attaches, [])
+			}
+			{
+				// refuses a second trial once the org has had any plan
+				const histories = [
+					[
+						{
+							planId: "trial",
+							status: "expired",
+							trialEndsAt: DateTime.nowUnsafe().epochMilliseconds - DAY_MS,
+						},
+					],
+					[{ planId: "startup", status: "expired" }],
+				]
+				const outcomes = []
+				for (const subscriptions of histories) {
+					const { response, attaches } = await attachWith("trial", subscriptions)
+					outcomes.push([response.status, response.body._tag, attaches.length])
+				}
+				assert.deepStrictEqual(outcomes, [
+					[409, "@maple/http/errors/BillingConflictError", 0],
+					[409, "@maple/http/errors/BillingConflictError", 0],
+				])
+			}
+			{
+				// refuses a trial Autumn counts as used even when no subscription row is left
+				const { response, attaches } = await attachWith("trial", [], { trialsUsed: ["trial"] })
+				assert.strictEqual(response.status, 409)
+				assert.strictEqual(response.body._tag, "@maple/http/errors/BillingConflictError")
+				assert.deepStrictEqual(attaches, [])
+			}
 		})
 
-		it("gives a no-card trial's customer the member's email, which only checkout used to set", async () => {
-			const { response, attaches, identities } = await attachWith("trial", [], {
-				memberEmail: "ada@acme.test",
-			})
-			assert.strictEqual(response.status, 200)
-			assert.strictEqual(attaches[0]?.planId, "trial")
-			assert.deepStrictEqual(identities, [{ email: "ada@acme.test" }])
-		})
-
-		it("answers a second trial click while the trial runs as done, without attaching again", async () => {
-			const { response, attaches } = await attachWith("trial", [
-				{
-					planId: "trial",
-					status: "active",
-					trialEndsAt: DateTime.nowUnsafe().epochMilliseconds + 10 * DAY_MS,
-				},
-			])
-			assert.strictEqual(response.status, 200)
-			assert.deepStrictEqual(response.body, {})
-			assert.deepStrictEqual(attaches, [])
-		})
-
-		it("refuses a second trial once the org has had any plan", async () => {
-			const histories = [
-				[
+		it("falls back to a card trial on Startup while Autumn has no trial plan yet", async () => {
+			{
+				const { response, attaches } = await attachWith("trial", [], { isTrialMissing: true })
+				assert.strictEqual(response.status, 200)
+				assert.deepStrictEqual(response.body, { paymentUrl: "https://checkout.stripe.test/c" })
+				assert.deepStrictEqual(
+					Arr.map(attaches, (attach) => [attach.planId, attach.trialDays]),
+					[
+						["trial", undefined],
+						["startup", 14],
+					],
+				)
+			}
+			{
+				// carries the trial's days left onto Startup, bills now once it ended, and gives a first plan the card trial
+				const running = await attachWith("startup", [
+					{
+						planId: "trial",
+						status: "active",
+						trialEndsAt: DateTime.nowUnsafe().epochMilliseconds + 8.5 * DAY_MS,
+					},
+				])
+				const ended = await attachWith("startup", [
 					{
 						planId: "trial",
 						status: "expired",
 						trialEndsAt: DateTime.nowUnsafe().epochMilliseconds - DAY_MS,
 					},
-				],
-				[{ planId: "startup", status: "expired" }],
-			]
-			const outcomes = []
-			for (const subscriptions of histories) {
-				const { response, attaches } = await attachWith("trial", subscriptions)
-				outcomes.push([response.status, response.body._tag, attaches.length])
+				])
+				const neverTrialed = await attachWith("startup", [])
+				// A plan held before gets no second trial. A no-card trial Autumn remembers with its row
+				// gone (Autumn deletes it at the end) bills now, like one whose row is still there.
+				const trialRemembered = await attachWith("startup", [], { trialsUsed: ["trial"] })
+				const lapsed = await attachWith("startup", [{ planId: "startup", status: "expired" }])
+				assert.deepStrictEqual(
+					Arr.map(
+						[running, ended, neverTrialed, trialRemembered, lapsed],
+						({ response, attaches }) => [
+							response.status,
+							attaches.length,
+							attaches[0]?.trialDays,
+						],
+					),
+					[
+						[200, 1, 9],
+						[200, 1, null],
+						[200, 1, 14],
+						[200, 1, null],
+						[200, 1, undefined],
+					],
+				)
 			}
-			assert.deepStrictEqual(outcomes, [
-				[409, "@maple/http/errors/BillingConflictError", 0],
-				[409, "@maple/http/errors/BillingConflictError", 0],
-			])
-		})
-
-		it("refuses a trial Autumn counts as used even when no subscription row is left", async () => {
-			const { response, attaches } = await attachWith("trial", [], { trialsUsed: ["trial"] })
-			assert.strictEqual(response.status, 409)
-			assert.strictEqual(response.body._tag, "@maple/http/errors/BillingConflictError")
-			assert.deepStrictEqual(attaches, [])
-		})
-
-		it("falls back to a card trial on Startup while Autumn has no trial plan yet", async () => {
-			const { response, attaches } = await attachWith("trial", [], { isTrialMissing: true })
-			assert.strictEqual(response.status, 200)
-			assert.deepStrictEqual(response.body, { paymentUrl: "https://checkout.stripe.test/c" })
-			assert.deepStrictEqual(
-				Arr.map(attaches, (attach) => [attach.planId, attach.trialDays]),
-				[
-					["trial", undefined],
-					["startup", 14],
-				],
-			)
-		})
-
-		it("carries the trial's days left onto Startup, bills now once it ended, and gives a first plan the card trial", async () => {
-			const running = await attachWith("startup", [
-				{
-					planId: "trial",
-					status: "active",
-					trialEndsAt: DateTime.nowUnsafe().epochMilliseconds + 8.5 * DAY_MS,
-				},
-			])
-			const ended = await attachWith("startup", [
-				{
-					planId: "trial",
-					status: "expired",
-					trialEndsAt: DateTime.nowUnsafe().epochMilliseconds - DAY_MS,
-				},
-			])
-			const neverTrialed = await attachWith("startup", [])
-			// A plan held before gets no second trial. A no-card trial Autumn remembers with its row
-			// gone (Autumn deletes it at the end) bills now, like one whose row is still there.
-			const trialRemembered = await attachWith("startup", [], { trialsUsed: ["trial"] })
-			const lapsed = await attachWith("startup", [{ planId: "startup", status: "expired" }])
-			assert.deepStrictEqual(
-				Arr.map([running, ended, neverTrialed, trialRemembered, lapsed], ({ response, attaches }) => [
-					response.status,
-					attaches.length,
-					attaches[0]?.trialDays,
-				]),
-				[
-					[200, 1, 9],
-					[200, 1, null],
-					[200, 1, 14],
-					[200, 1, null],
-					[200, 1, undefined],
-				],
-			)
-		})
-
-		it("attaches an add-on without reading the customer for trial terms", async () => {
-			const { response, attaches, customerReads } = await attachWith("bringyourowncloud", [
-				{
-					planId: "trial",
-					status: "active",
-					trialEndsAt: DateTime.nowUnsafe().epochMilliseconds + 8.5 * DAY_MS,
-				},
-			])
-			assert.strictEqual(response.status, 200)
-			assert.strictEqual(customerReads, 0)
-			assert.strictEqual(attaches.length, 1)
-			assert.isUndefined(attaches[0]?.trialDays)
+			{
+				// attaches an add-on without reading the customer for trial terms
+				const { response, attaches, customerReads } = await attachWith("bringyourowncloud", [
+					{
+						planId: "trial",
+						status: "active",
+						trialEndsAt: DateTime.nowUnsafe().epochMilliseconds + 8.5 * DAY_MS,
+					},
+				])
+				assert.strictEqual(response.status, 200)
+				assert.strictEqual(customerReads, 0)
+				assert.strictEqual(attaches.length, 1)
+				assert.isUndefined(attaches[0]?.trialDays)
+			}
 		})
 	})
 
 	it("shows the daily spend chart to telemetry readers and billing managers, and no one else", async () => {
-		const spend = new DailySpendResponse({ days: [], cycleStart: 1_000, cycleEnd: 2_000 })
-		const overrides = {
-			dailySpend: { get: () => Effect.succeed(spend) },
-			autumn: {
-				getOrCreateCustomer: () =>
-					Effect.succeed({ statusCode: 200, response: { id: ORG, subscriptions: [] } }),
-			},
+		{
+			const spend = new DailySpendResponse({ days: [], cycleStart: 1_000, cycleEnd: 2_000 })
+			const overrides = {
+				dailySpend: { get: () => Effect.succeed(spend) },
+				autumn: {
+					getOrCreateCustomer: () =>
+						Effect.succeed({ statusCode: 200, response: { id: ORG, subscriptions: [] } }),
+				},
+			}
+			const outcomes = []
+			for (const custom of [["telemetry:read"], ["billing:manage"], []] as const) {
+				const harness = makeHarness(["org:custom"], { ...overrides, custom })
+				try {
+					const response = await harness.get("/internal/billing/daily-spend")
+					outcomes.push(response.status === 200 ? response.status : response.body.message)
+				} finally {
+					await harness.dispose()
+				}
+			}
+			assert.deepStrictEqual(outcomes, [200, 200, Policy.denialFor("billing:manage").message])
 		}
-		const outcomes = []
-		for (const custom of [["telemetry:read"], ["billing:manage"], []] as const) {
-			const harness = makeHarness(["org:custom"], { ...overrides, custom })
+		{
+			// answers a details save against a customer Stripe no longer has as unavailable
+			const missing = {
+				statusCode: 404,
+				response: { message: "No such customer", code: "resource_missing", statusCode: 404 },
+			}
+			const harness = makeHarness(["org:admin"], {
+				autumn: {
+					getOrCreateCustomer: () =>
+						Effect.succeed({ statusCode: 200, response: { id: ORG, stripeId: "cus_deleted" } }),
+				},
+				stripe: { updateCustomer: () => Effect.succeed(missing) },
+			})
 			try {
-				const response = await harness.get("/internal/billing/daily-spend")
-				outcomes.push(response.status === 200 ? response.status : response.body.message)
+				const response = await harness.put("/internal/billing/profile", { name: "Acme GmbH" })
+				assert.strictEqual(response.status, 409)
+				assert.strictEqual(response.body._tag, "@maple/http/errors/BillingProfileUnavailableError")
 			} finally {
 				await harness.dispose()
 			}
 		}
-		assert.deepStrictEqual(outcomes, [200, 200, Policy.denialFor("billing:manage").message])
-	})
-
-	it("answers a details save against a customer Stripe no longer has as unavailable", async () => {
-		const missing = {
-			statusCode: 404,
-			response: { message: "No such customer", code: "resource_missing", statusCode: 404 },
-		}
-		const harness = makeHarness(["org:admin"], {
-			autumn: {
-				getOrCreateCustomer: () =>
-					Effect.succeed({ statusCode: 200, response: { id: ORG, stripeId: "cus_deleted" } }),
-			},
-			stripe: { updateCustomer: () => Effect.succeed(missing) },
-		})
-		try {
-			const response = await harness.put("/internal/billing/profile", { name: "Acme GmbH" })
-			assert.strictEqual(response.status, 409)
-			assert.strictEqual(response.body._tag, "@maple/http/errors/BillingProfileUnavailableError")
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("answers a tax-ID add against a customer Stripe no longer has as unavailable", async () => {
-		const missing = {
-			statusCode: 404,
-			response: { message: "No such customer", code: "resource_missing", statusCode: 404 },
-		}
-		const harness = makeHarness(["org:admin"], {
-			autumn: {
-				getOrCreateCustomer: () =>
-					Effect.succeed({ statusCode: 200, response: { id: ORG, stripeId: "cus_deleted" } }),
-			},
-			stripe: { createTaxId: () => Effect.succeed(missing) },
-		})
-		try {
-			const response = await harness.post("/internal/billing/profile/tax-ids", {
-				type: "eu_vat",
-				value: "DE123456789",
+		{
+			// answers a tax-ID add against a customer Stripe no longer has as unavailable
+			const missing = {
+				statusCode: 404,
+				response: { message: "No such customer", code: "resource_missing", statusCode: 404 },
+			}
+			const harness = makeHarness(["org:admin"], {
+				autumn: {
+					getOrCreateCustomer: () =>
+						Effect.succeed({ statusCode: 200, response: { id: ORG, stripeId: "cus_deleted" } }),
+				},
+				stripe: { createTaxId: () => Effect.succeed(missing) },
 			})
-			assert.strictEqual(response.status, 409)
-			assert.strictEqual(response.body._tag, "@maple/http/errors/BillingProfileUnavailableError")
-		} finally {
-			await harness.dispose()
+			try {
+				const response = await harness.post("/internal/billing/profile/tax-ids", {
+					type: "eu_vat",
+					value: "DE123456789",
+				})
+				assert.strictEqual(response.status, 409)
+				assert.strictEqual(response.body._tag, "@maple/http/errors/BillingProfileUnavailableError")
+			} finally {
+				await harness.dispose()
+			}
 		}
-	})
-
-	it("refuses plan and portal changes from an org billed through another org", async () => {
-		const harness = makeHarness(["org:admin"], { billedThrough: PAYER_ORG })
-		try {
-			const attach = await harness.post("/internal/billing/attach", { planId: "startup" })
-			assert.strictEqual(attach.status, 409)
-			assert.strictEqual(attach.body._tag, "@maple/http/errors/BillingManagedByBillingOrgError")
-			assert.strictEqual(attach.body.billingOrgId, PAYER_ORG)
-			const portal = await harness.post("/internal/billing/portal", {
-				returnUrl: "https://maple.test/settings/billing",
-			})
-			assert.strictEqual(portal.status, 409)
-			assert.strictEqual(portal.body._tag, "@maple/http/errors/BillingManagedByBillingOrgError")
-		} finally {
-			await harness.dispose()
+		{
+			// refuses plan and portal changes from an org billed through another org
+			const harness = makeHarness(["org:admin"], { billedThrough: PAYER_ORG })
+			try {
+				const attach = await harness.post("/internal/billing/attach", { planId: "startup" })
+				assert.strictEqual(attach.status, 409)
+				assert.strictEqual(attach.body._tag, "@maple/http/errors/BillingManagedByBillingOrgError")
+				assert.strictEqual(attach.body.billingOrgId, PAYER_ORG)
+				const portal = await harness.post("/internal/billing/portal", {
+					returnUrl: "https://maple.test/settings/billing",
+				})
+				assert.strictEqual(portal.status, 409)
+				assert.strictEqual(portal.body._tag, "@maple/http/errors/BillingManagedByBillingOrgError")
+			} finally {
+				await harness.dispose()
+			}
 		}
 	})
 
 	it("breaks AI credits down over the whole bill, and keeps the spend when the model split fails", async () => {
-		const SIBLING = Schema.decodeSync(OrgId)("org_billing_sibling")
-		const spendOrgs: Array<ReadonlyArray<string>> = []
-		const harness = makeHarness(["org:member"], {
-			billedThrough: PAYER_ORG,
-			billingOrgs: {
-				members: (payer: OrgId) => Effect.succeed(payer === PAYER_ORG ? [{ orgId: SIBLING }] : []),
-			},
-			codeReviews: {
-				spend: (orgIds: ReadonlyArray<string>) =>
-					Effect.sync(() => {
-						spendOrgs.push(orgIds)
-						return {
-							reviews: 1,
-							pullRequests: 1,
-							credits: 0.05,
-							unpricedReviews: 0,
-							reReviews: 0,
-							reReviewCredits: 0,
-							repositories: [],
-							topPullRequests: [],
-						}
-					}),
-			},
-			autumn: {
-				getOrCreateCustomer: () =>
-					Effect.succeed({
-						statusCode: 200,
-						response: {
-							id: PAYER_ORG,
-							subscriptions: [
-								{
-									planId: "startup",
-									status: "active",
-									currentPeriodStart: 1_000,
-									currentPeriodEnd: 2_000_000_000_000,
-								},
-							],
-						},
-					}),
-				aggregateEvents: (_customer: string, options: { readonly groupBy?: string }) =>
-					Effect.succeed(
-						options.groupBy === "properties.model"
-							? { statusCode: 500, response: { message: "aggregate failed" } }
-							: {
-									statusCode: 200,
-									response: {
-										list: [
-											{
-												period: 0,
-												values: { ai_credits: 0.05 },
-												groupedValues: { ai_credits: { review: 0.05 } },
-											},
-										],
+		{
+			const SIBLING = Schema.decodeSync(OrgId)("org_billing_sibling")
+			const spendOrgs: Array<ReadonlyArray<string>> = []
+			const harness = makeHarness(["org:member"], {
+				billedThrough: PAYER_ORG,
+				billingOrgs: {
+					members: (payer: OrgId) =>
+						Effect.succeed(payer === PAYER_ORG ? [{ orgId: SIBLING }] : []),
+				},
+				codeReviews: {
+					spend: (orgIds: ReadonlyArray<string>) =>
+						Effect.sync(() => {
+							spendOrgs.push(orgIds)
+							return {
+								reviews: 1,
+								pullRequests: 1,
+								credits: 0.05,
+								unpricedReviews: 0,
+								reReviews: 0,
+								reReviewCredits: 0,
+								repositories: [],
+								topPullRequests: [],
+							}
+						}),
+				},
+				autumn: {
+					getOrCreateCustomer: () =>
+						Effect.succeed({
+							statusCode: 200,
+							response: {
+								id: PAYER_ORG,
+								subscriptions: [
+									{
+										planId: "startup",
+										status: "active",
+										currentPeriodStart: 1_000,
+										currentPeriodEnd: 2_000_000_000_000,
 									},
-								},
-					),
-			},
-		})
-		try {
-			const response = await harness.get("/internal/billing/ai-credit-usage")
-			assert.strictEqual(response.status, 200)
-			assert.deepStrictEqual(response.body.bySource, [{ source: "review", credits: 0.05 }])
-			assert.deepStrictEqual(response.body.byModel, [])
-			assert.strictEqual(response.body.codeReview.reviews, 1)
-			// The viewer is a member org: the breakdown covers the payer and every org it pays for.
-			assert.deepStrictEqual(spendOrgs, [[PAYER_ORG, SIBLING]])
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("refuses the Stripe customer portal from a non-admin member", async () => {
-		const harness = makeHarness(["org:member"])
-		try {
-			const response = await harness.post("/internal/billing/portal", {
-				returnUrl: "https://maple.test/settings/billing",
+								],
+							},
+						}),
+					aggregateEvents: (_customer: string, options: { readonly groupBy?: string }) =>
+						Effect.succeed(
+							options.groupBy === "properties.model"
+								? { statusCode: 500, response: { message: "aggregate failed" } }
+								: {
+										statusCode: 200,
+										response: {
+											list: [
+												{
+													period: 0,
+													values: { ai_credits: 0.05 },
+													groupedValues: { ai_credits: { review: 0.05 } },
+												},
+											],
+										},
+									},
+						),
+				},
 			})
-			assert.strictEqual(response.status, 403)
-			assert.strictEqual(response.body._tag, "@maple/http/errors/BillingForbiddenError")
-		} finally {
-			await harness.dispose()
+			try {
+				const response = await harness.get("/internal/billing/ai-credit-usage")
+				assert.strictEqual(response.status, 200)
+				assert.deepStrictEqual(response.body.bySource, [{ source: "review", credits: 0.05 }])
+				assert.deepStrictEqual(response.body.byModel, [])
+				assert.strictEqual(response.body.codeReview.reviews, 1)
+				// The viewer is a member org: the breakdown covers the payer and every org it pays for.
+				assert.deepStrictEqual(spendOrgs, [[PAYER_ORG, SIBLING]])
+			} finally {
+				await harness.dispose()
+			}
+		}
+		{
+			// refuses the Stripe customer portal from a non-admin member
+			const harness = makeHarness(["org:member"])
+			try {
+				const response = await harness.post("/internal/billing/portal", {
+					returnUrl: "https://maple.test/settings/billing",
+				})
+				assert.strictEqual(response.status, 403)
+				assert.strictEqual(response.body._tag, "@maple/http/errors/BillingForbiddenError")
+			} finally {
+				await harness.dispose()
+			}
 		}
 	})
 
@@ -1225,100 +1211,102 @@ describe("billing writes over HTTP", () => {
 			harness.post("/internal/billing/portal", { returnUrl: "https://maple.test/settings/billing" })
 
 		it("names it after the org and gives it the member's email when it has none", async () => {
-			const calls: Array<string> = []
-			const harness = makeHarness(["org:admin"], {
-				organizations: acme,
-				auth: { getVerifiedPrimaryEmail: () => Effect.succeed("ada@acme.test") },
-				autumn: {
-					getOrCreateCustomer: customerWithEmail(null),
-					updateCustomerIdentity: recordIdentity(calls),
-					openCustomerPortal: openPortal(calls),
-				},
-			})
-			try {
-				const response = await portal(harness)
-				assert.strictEqual(response.status, 200)
-				assert.deepStrictEqual(calls, ["identify:Acme Inc:ada@acme.test", "portal"])
-			} finally {
-				await harness.dispose()
+			{
+				const calls: Array<string> = []
+				const harness = makeHarness(["org:admin"], {
+					organizations: acme,
+					auth: { getVerifiedPrimaryEmail: () => Effect.succeed("ada@acme.test") },
+					autumn: {
+						getOrCreateCustomer: customerWithEmail(null),
+						updateCustomerIdentity: recordIdentity(calls),
+						openCustomerPortal: openPortal(calls),
+					},
+				})
+				try {
+					const response = await portal(harness)
+					assert.strictEqual(response.status, 200)
+					assert.deepStrictEqual(calls, ["identify:Acme Inc:ada@acme.test", "portal"])
+				} finally {
+					await harness.dispose()
+				}
 			}
-		})
-
-		it("keeps the email the customer already has", async () => {
-			const calls: Array<string> = []
-			const harness = makeHarness(["org:admin"], {
-				organizations: acme,
-				auth: { getVerifiedPrimaryEmail: () => Effect.succeed("ada@acme.test") },
-				autumn: {
-					getOrCreateCustomer: customerWithEmail("billing@acme.test"),
-					updateCustomerIdentity: recordIdentity(calls),
-					openCustomerPortal: openPortal(calls),
-				},
-			})
-			try {
-				const response = await portal(harness)
-				assert.strictEqual(response.status, 200)
-				assert.deepStrictEqual(calls, ["identify:Acme Inc:-", "portal"])
-			} finally {
-				await harness.dispose()
+			{
+				// keeps the email the customer already has
+				const calls: Array<string> = []
+				const harness = makeHarness(["org:admin"], {
+					organizations: acme,
+					auth: { getVerifiedPrimaryEmail: () => Effect.succeed("ada@acme.test") },
+					autumn: {
+						getOrCreateCustomer: customerWithEmail("billing@acme.test"),
+						updateCustomerIdentity: recordIdentity(calls),
+						openCustomerPortal: openPortal(calls),
+					},
+				})
+				try {
+					const response = await portal(harness)
+					assert.strictEqual(response.status, 200)
+					assert.deepStrictEqual(calls, ["identify:Acme Inc:-", "portal"])
+				} finally {
+					await harness.dispose()
+				}
 			}
-		})
-
-		it("still opens the portal when identifying the customer fails", async () => {
-			const calls: Array<string> = []
-			const harness = makeHarness(["org:admin"], {
-				organizations: acme,
-				autumn: {
-					getOrCreateCustomer: customerWithEmail(null),
-					updateCustomerIdentity: recordIdentity(calls, 503),
-					openCustomerPortal: openPortal(calls),
-				},
-			})
-			try {
-				const response = await portal(harness)
-				assert.strictEqual(response.status, 200)
-			} finally {
-				await harness.dispose()
+			{
+				// still opens the portal when identifying the customer fails
+				const calls: Array<string> = []
+				const harness = makeHarness(["org:admin"], {
+					organizations: acme,
+					autumn: {
+						getOrCreateCustomer: customerWithEmail(null),
+						updateCustomerIdentity: recordIdentity(calls, 503),
+						openCustomerPortal: openPortal(calls),
+					},
+				})
+				try {
+					const response = await portal(harness)
+					assert.strictEqual(response.status, 200)
+				} finally {
+					await harness.dispose()
+				}
 			}
-		})
-
-		it("creates the customer already identified when it does not exist yet", async () => {
-			const calls: Array<string> = []
-			const harness = makeHarness(["org:admin"], {
-				organizations: acme,
-				auth: { getVerifiedPrimaryEmail: () => Effect.succeed("ada@acme.test") },
-				autumn: {
-					updateCustomerIdentity: recordIdentity(calls, 404),
-					getOrCreateCustomer: (
-						_customer: string,
-						options: {
-							readonly customerData?: {
-								readonly name?: string | null
-								readonly email?: string | null
-							}
-						},
-					) =>
-						Effect.sync(() => {
-							if (options.customerData !== undefined) {
-								calls.push(
-									`create:${options.customerData.name}:${options.customerData.email}`,
-								)
-							}
-							return { statusCode: 200, response: { id: ORG, email: null } }
-						}),
-					openCustomerPortal: openPortal(calls),
-				},
-			})
-			try {
-				const response = await portal(harness)
-				assert.strictEqual(response.status, 200)
-				assert.deepStrictEqual(calls, [
-					"identify:Acme Inc:ada@acme.test",
-					"create:Acme Inc:ada@acme.test",
-					"portal",
-				])
-			} finally {
-				await harness.dispose()
+			{
+				// creates the customer already identified when it does not exist yet
+				const calls: Array<string> = []
+				const harness = makeHarness(["org:admin"], {
+					organizations: acme,
+					auth: { getVerifiedPrimaryEmail: () => Effect.succeed("ada@acme.test") },
+					autumn: {
+						updateCustomerIdentity: recordIdentity(calls, 404),
+						getOrCreateCustomer: (
+							_customer: string,
+							options: {
+								readonly customerData?: {
+									readonly name?: string | null
+									readonly email?: string | null
+								}
+							},
+						) =>
+							Effect.sync(() => {
+								if (options.customerData !== undefined) {
+									calls.push(
+										`create:${options.customerData.name}:${options.customerData.email}`,
+									)
+								}
+								return { statusCode: 200, response: { id: ORG, email: null } }
+							}),
+						openCustomerPortal: openPortal(calls),
+					},
+				})
+				try {
+					const response = await portal(harness)
+					assert.strictEqual(response.status, 200)
+					assert.deepStrictEqual(calls, [
+						"identify:Acme Inc:ada@acme.test",
+						"create:Acme Inc:ada@acme.test",
+						"portal",
+					])
+				} finally {
+					await harness.dispose()
+				}
 			}
 		})
 
@@ -1360,9 +1348,8 @@ describe("billing writes over HTTP", () => {
 			}
 		}
 		assert.deepStrictEqual(outcomes, [200, 200, 403, 403])
-	})
 
-	it("rejects untrusted redirect URLs on attach and customer portal without calling Autumn", async () => {
+		// rejects untrusted redirect URLs on attach and customer portal without calling Autumn
 		const harness = makeHarness(["org:admin"])
 		try {
 			for (const badUrl of [

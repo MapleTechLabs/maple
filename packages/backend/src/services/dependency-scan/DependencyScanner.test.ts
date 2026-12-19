@@ -307,46 +307,53 @@ const keyOf = (finding: {
 }) => `${finding.packageName}:${finding.advisoryId}:${finding.status}`
 
 describe("DependencyScanner", () => {
-	it.effect("records a broken lockfile as failed and does not parse the same blob again", () => {
-		const state = world({ "package-lock.json": "{ not json" })
-		return Effect.gen(function* () {
-			const scanner = yield* DependencyScanner
-			const first = yield* scanner.scan(installation, repository, { trigger: "schedule" })
-			state.head = sha("b")
-			const second = yield* scanner.scan(installation, repository, { trigger: "schedule" })
-			assert.deepStrictEqual(
-				Arr.map([first, second], (outcome) =>
-					outcome._tag === "Scanned"
-						? Arr.map(outcome.scan.lockfiles, (lockfile) => [lockfile.path, lockfile.status])
-						: outcome._tag,
-				),
-				[[["package-lock.json", "failed"]], [["package-lock.json", "failed"]]],
-			)
-			assert.strictEqual(state.blobReads.length, 1)
-		}).pipe(Effect.provide(scannerFor(state)))
-	})
-
-	it.effect("records skipped lockfiles only up to a cap, and leaves a scan past it unreconciled", () => {
-		const total = MAX_LOCKFILES + MAX_SKIPPED_LOCKFILES + 5
-		const many = Rec.fromEntries(
-			Array.from({ length: total }, (_, i): [string, string] => [
-				`pkg${i}/package-lock.json`,
-				packageLock("4.17.15"),
-			]),
-		)
-		const state = world(many)
-		return Effect.gen(function* () {
-			const scanner = yield* DependencyScanner
-			const outcome = yield* scanner.scan(installation, repository, { trigger: "schedule" })
-			assert.strictEqual(outcome._tag, "Scanned")
-			if (outcome._tag !== "Scanned") return
-			assert.strictEqual(outcome.scan.lockfiles.length, MAX_LOCKFILES + MAX_SKIPPED_LOCKFILES)
-			assert.strictEqual(
-				outcome.scan.error,
-				`5 lockfiles past the ${MAX_LOCKFILES + MAX_SKIPPED_LOCKFILES} a scan records were left out`,
-			)
-		}).pipe(Effect.provide(scannerFor(state)))
-	})
+	it.effect("records a broken lockfile as failed and does not parse the same blob again", () =>
+		Effect.gen(function* () {
+			{
+				const state = world({ "package-lock.json": "{ not json" })
+				yield* Effect.gen(function* () {
+					const scanner = yield* DependencyScanner
+					const first = yield* scanner.scan(installation, repository, { trigger: "schedule" })
+					state.head = sha("b")
+					const second = yield* scanner.scan(installation, repository, { trigger: "schedule" })
+					assert.deepStrictEqual(
+						Arr.map([first, second], (outcome) =>
+							outcome._tag === "Scanned"
+								? Arr.map(outcome.scan.lockfiles, (lockfile) => [
+										lockfile.path,
+										lockfile.status,
+									])
+								: outcome._tag,
+						),
+						[[["package-lock.json", "failed"]], [["package-lock.json", "failed"]]],
+					)
+					assert.strictEqual(state.blobReads.length, 1)
+				}).pipe(Effect.provide(scannerFor(state)))
+			}
+			{
+				// records skipped lockfiles only up to a cap, and leaves a scan past it unreconciled
+				const total = MAX_LOCKFILES + MAX_SKIPPED_LOCKFILES + 5
+				const many = Rec.fromEntries(
+					Array.from({ length: total }, (_, i): [string, string] => [
+						`pkg${i}/package-lock.json`,
+						packageLock("4.17.15"),
+					]),
+				)
+				const state = world(many)
+				yield* Effect.gen(function* () {
+					const scanner = yield* DependencyScanner
+					const outcome = yield* scanner.scan(installation, repository, { trigger: "schedule" })
+					assert.strictEqual(outcome._tag, "Scanned")
+					if (outcome._tag !== "Scanned") return
+					assert.strictEqual(outcome.scan.lockfiles.length, MAX_LOCKFILES + MAX_SKIPPED_LOCKFILES)
+					assert.strictEqual(
+						outcome.scan.error,
+						`5 lockfiles past the ${MAX_LOCKFILES + MAX_SKIPPED_LOCKFILES} a scan records were left out`,
+					)
+				}).pipe(Effect.provide(scannerFor(state)))
+			}
+		}),
+	)
 
 	it.live("records a failed scan and keeps the findings when OSV cannot be read", () => {
 		const state = world({ "package-lock.json": packageLock("4.17.15") })
@@ -391,97 +398,111 @@ describe("DependencyScanner", () => {
 		}).pipe(Effect.provide(scannerFor(state)))
 	})
 
-	it.effect("records a tree too large to list once, not on every push", () => {
-		const state = world({ "package-lock.json": packageLock("4.17.15") })
-		return Effect.gen(function* () {
-			const scanner = yield* DependencyScanner
-			const store = yield* DependencyScanStore
-			state.truncated = true
-			const first = yield* scanner.scan(installation, repository, { trigger: "push" })
-			assert.strictEqual(first._tag, "TreeTooLarge")
-			state.head = sha("b")
-			const again = yield* scanner.scan(installation, repository, { trigger: "push" })
-			assert.strictEqual(again._tag, "Unchanged")
-			assert.strictEqual((yield* store.listScans({ orgId: repository.orgId, limit: 10 })).length, 1)
-			// Scan now records its own result, so the page sees the scan it asked for.
-			yield* scanner.scan(installation, repository, { trigger: "manual" })
-			assert.strictEqual((yield* store.listScans({ orgId: repository.orgId, limit: 10 })).length, 2)
-		}).pipe(Effect.provide(scannerFor(state)))
-	})
-
-	it.effect("answers a repository the provider blocks or lost as unreachable, recording no scan", () => {
-		const state = world({ "package-lock.json": packageLock("4.17.15") })
-		const refusals = [
-			new VcsRepositoryBlockedError({ message: "Repository access blocked", status: 451 }),
-			new VcsRepoUnavailableError({ message: "Not Found" }),
-			new VcsInstallationGoneError({ message: "Not Found" }),
-		]
-		return Effect.gen(function* () {
-			const scanner = yield* DependencyScanner
-			const store = yield* DependencyScanStore
-			const reasons = yield* Effect.forEach(refusals, (refusal) => {
-				state.refusal = refusal
-				return scanner
-					.scan(installation, repository, { trigger: "schedule" })
-					.pipe(
-						Effect.map((outcome) =>
-							outcome._tag === "RepositoryUnreachable" ? outcome.reason : outcome._tag,
-						),
+	it.effect("records a tree too large to list once, not on every push", () =>
+		Effect.gen(function* () {
+			{
+				const state = world({ "package-lock.json": packageLock("4.17.15") })
+				yield* Effect.gen(function* () {
+					const scanner = yield* DependencyScanner
+					const store = yield* DependencyScanStore
+					state.truncated = true
+					const first = yield* scanner.scan(installation, repository, { trigger: "push" })
+					assert.strictEqual(first._tag, "TreeTooLarge")
+					state.head = sha("b")
+					const again = yield* scanner.scan(installation, repository, { trigger: "push" })
+					assert.strictEqual(again._tag, "Unchanged")
+					assert.strictEqual(
+						(yield* store.listScans({ orgId: repository.orgId, limit: 10 })).length,
+						1,
 					)
-			})
-			assert.deepStrictEqual(reasons, ["blocked", "unavailable", "installation_gone"])
-			assert.strictEqual((yield* store.listScans({ orgId: repository.orgId, limit: 10 })).length, 0)
-			assert.strictEqual(state.calls.fetchTreeFiles, 0)
-		}).pipe(Effect.provide(scannerFor(state)))
-	})
-
-	it.effect("reads a yarn lockfile's manifests but never one too large to be a package.json", () => {
-		const state = world({
-			"yarn.lock": '"lodash@4.17.15":\n  version "4.17.15"\n',
-			"package.json": '{"dependencies":{"lodash":"4.17.15"}}',
-		})
-		state.files.set("packages/huge/package.json", {
-			sha: "huge-manifest",
-			content: "{}",
-			size: MAX_MANIFEST_BYTES + 1,
-		})
-		return Effect.gen(function* () {
-			const scanner = yield* DependencyScanner
-			const outcome = yield* scanner.scan(installation, repository, { trigger: "schedule" })
-			assert.strictEqual(outcome._tag, "Scanned")
-			assert.isTrue(state.blobReads.includes(state.files.get("package.json")!.sha))
-			assert.isFalse(state.blobReads.includes("huge-manifest"))
-		}).pipe(Effect.provide(scannerFor(state)))
-	})
-
-	it.effect("stores an older commit's matches without touching the findings", () => {
-		const state = world({ "package-lock.json": packageLock("4.17.15") })
-		return Effect.gen(function* () {
-			const scanner = yield* DependencyScanner
-			const store = yield* DependencyScanStore
-			const outcome = yield* scanner.scan(installation, repository, {
-				trigger: "production",
-				commitSha: sha("e"),
-			})
-			assert.strictEqual(outcome._tag, "Scanned")
-			if (outcome._tag !== "Scanned") return
-			assert.isFalse(outcome.scan.defaultBranchHead)
-			assert.isNull(outcome.scan.ref)
-			assert.strictEqual(
-				(yield* store.scanMatches({ orgId: repository.orgId, scanId: outcome.scan.id })).length,
-				7,
-			)
-			assert.deepStrictEqual(yield* findingsOf, [])
-			// A commit's content never changes, so asking again reads nothing.
-			const reads = state.blobReads.length
-			const again = yield* scanner.scan(installation, repository, {
-				trigger: "production",
-				commitSha: sha("e"),
-			})
-			assert.strictEqual(again._tag, "Unchanged")
-			assert.strictEqual(state.blobReads.length, reads)
-		}).pipe(Effect.provide(scannerFor(state)))
-	})
+					// Scan now records its own result, so the page sees the scan it asked for.
+					yield* scanner.scan(installation, repository, { trigger: "manual" })
+					assert.strictEqual(
+						(yield* store.listScans({ orgId: repository.orgId, limit: 10 })).length,
+						2,
+					)
+				}).pipe(Effect.provide(scannerFor(state)))
+			}
+			{
+				// answers a repository the provider blocks or lost as unreachable, recording no scan
+				const state = world({ "package-lock.json": packageLock("4.17.15") })
+				const refusals = [
+					new VcsRepositoryBlockedError({ message: "Repository access blocked", status: 451 }),
+					new VcsRepoUnavailableError({ message: "Not Found" }),
+					new VcsInstallationGoneError({ message: "Not Found" }),
+				]
+				yield* Effect.gen(function* () {
+					const scanner = yield* DependencyScanner
+					const store = yield* DependencyScanStore
+					const reasons = yield* Effect.forEach(refusals, (refusal) => {
+						state.refusal = refusal
+						return scanner
+							.scan(installation, repository, { trigger: "schedule" })
+							.pipe(
+								Effect.map((outcome) =>
+									outcome._tag === "RepositoryUnreachable" ? outcome.reason : outcome._tag,
+								),
+							)
+					})
+					assert.deepStrictEqual(reasons, ["blocked", "unavailable", "installation_gone"])
+					assert.strictEqual(
+						(yield* store.listScans({ orgId: repository.orgId, limit: 10 })).length,
+						0,
+					)
+					assert.strictEqual(state.calls.fetchTreeFiles, 0)
+				}).pipe(Effect.provide(scannerFor(state)))
+			}
+			{
+				// reads a yarn lockfile's manifests but never one too large to be a package.json
+				const state = world({
+					"yarn.lock": '"lodash@4.17.15":\n  version "4.17.15"\n',
+					"package.json": '{"dependencies":{"lodash":"4.17.15"}}',
+				})
+				state.files.set("packages/huge/package.json", {
+					sha: "huge-manifest",
+					content: "{}",
+					size: MAX_MANIFEST_BYTES + 1,
+				})
+				yield* Effect.gen(function* () {
+					const scanner = yield* DependencyScanner
+					const outcome = yield* scanner.scan(installation, repository, { trigger: "schedule" })
+					assert.strictEqual(outcome._tag, "Scanned")
+					assert.isTrue(state.blobReads.includes(state.files.get("package.json")!.sha))
+					assert.isFalse(state.blobReads.includes("huge-manifest"))
+				}).pipe(Effect.provide(scannerFor(state)))
+			}
+			{
+				// stores an older commit's matches without touching the findings
+				const state = world({ "package-lock.json": packageLock("4.17.15") })
+				yield* Effect.gen(function* () {
+					const scanner = yield* DependencyScanner
+					const store = yield* DependencyScanStore
+					const outcome = yield* scanner.scan(installation, repository, {
+						trigger: "production",
+						commitSha: sha("e"),
+					})
+					assert.strictEqual(outcome._tag, "Scanned")
+					if (outcome._tag !== "Scanned") return
+					assert.isFalse(outcome.scan.defaultBranchHead)
+					assert.isNull(outcome.scan.ref)
+					assert.strictEqual(
+						(yield* store.scanMatches({ orgId: repository.orgId, scanId: outcome.scan.id }))
+							.length,
+						7,
+					)
+					assert.deepStrictEqual(yield* findingsOf, [])
+					// A commit's content never changes, so asking again reads nothing.
+					const reads = state.blobReads.length
+					const again = yield* scanner.scan(installation, repository, {
+						trigger: "production",
+						commitSha: sha("e"),
+					})
+					assert.strictEqual(again._tag, "Unchanged")
+					assert.strictEqual(state.blobReads.length, reads)
+				}).pipe(Effect.provide(scannerFor(state)))
+			}
+		}),
+	)
 })
 
 describe("DependencyScanner scheduled rescans", () => {

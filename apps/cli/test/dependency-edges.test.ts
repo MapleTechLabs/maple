@@ -333,43 +333,43 @@ describeWithChdb("dependency edges", () => {
 
 	test("external targets: peer.service, rpc.system.name and the host chain, from the rollup", async () => {
 		expect(await externalEdges(sealedWindow)).toEqual(EXTERNAL_EDGES)
-	})
 
-	test("external targets: the same spans read from raw traces name the same targets", async () => {
+		// external targets: the same spans read from raw traces name the same targets
 		expect(await externalEdges(liveWindow)).toEqual(EXTERNAL_EDGES)
-	})
 
-	test("a peer.service that names a traced callee stays under Services only", async () => {
-		// The view did write the row: the read drops it, so this is not vacuous.
-		const stored = decodeNames(
-			db.query(
-				"SELECT TargetName AS name FROM service_external_edges_hourly WHERE OrgId = 'local' AND TargetName = 'inventory' GROUP BY name FORMAT JSONEachRow",
-			),
-		)
-		expect(Arr.map(stored, (row) => row.name)).toEqual(["inventory"])
-		const edges = await externalEdges(sealedWindow)
-		expect(Arr.filter(edges, Str.includes("inventory"))).toEqual([])
-	})
-
-	test("a call a traced service answers is not external, whichever attribute holds its host", async () => {
-		// The view did write a row per host: the read drops them, so this is not vacuous.
-		const stored = decodeNames(
-			db.query(
-				"SELECT TargetName AS name FROM service_external_edges_hourly WHERE OrgId = 'local' AND ServiceName = 'checkout' AND TargetName LIKE 'inventory-%' GROUP BY name ORDER BY name FORMAT JSONEachRow",
-			),
-		)
-		expect(Arr.map(stored, (row) => row.name)).toEqual(
-			Arr.map(["a", "b", "c", "d", "e", "f"], (id) => `inventory-${id}.prod.svc.cluster.local`),
-		)
-		const internal = (edges: ReadonlyArray<string>) => Arr.filter(edges, Str.includes("inventory"))
-		expect(internal(await externalEdges(sealedWindow))).toEqual([])
-		expect(internal(await externalEdges(liveWindow))).toEqual([])
-	})
-
-	test("a traced callee in the hour the window ends in hides its peer.service target", async () => {
-		const window = { startTime: seconds(hoursBack(2, 1)), endTime: seconds(hoursBack(2, 15)) }
-		// `billing` stays: its traced edge is in the next hour, outside the window.
-		expect(await externalEdges(window, "web")).toEqual(["http - billing x1"])
+		{
+			// a peer.service that names a traced callee stays under Services only
+			// The view did write the row: the read drops it, so this is not vacuous.
+			const stored = decodeNames(
+				db.query(
+					"SELECT TargetName AS name FROM service_external_edges_hourly WHERE OrgId = 'local' AND TargetName = 'inventory' GROUP BY name FORMAT JSONEachRow",
+				),
+			)
+			expect(Arr.map(stored, (row) => row.name)).toEqual(["inventory"])
+			const edges = await externalEdges(sealedWindow)
+			expect(Arr.filter(edges, Str.includes("inventory"))).toEqual([])
+		}
+		{
+			// a call a traced service answers is not external, whichever attribute holds its host
+			// The view did write a row per host: the read drops them, so this is not vacuous.
+			const stored = decodeNames(
+				db.query(
+					"SELECT TargetName AS name FROM service_external_edges_hourly WHERE OrgId = 'local' AND ServiceName = 'checkout' AND TargetName LIKE 'inventory-%' GROUP BY name ORDER BY name FORMAT JSONEachRow",
+				),
+			)
+			expect(Arr.map(stored, (row) => row.name)).toEqual(
+				Arr.map(["a", "b", "c", "d", "e", "f"], (id) => `inventory-${id}.prod.svc.cluster.local`),
+			)
+			const internal = (edges: ReadonlyArray<string>) => Arr.filter(edges, Str.includes("inventory"))
+			expect(internal(await externalEdges(sealedWindow))).toEqual([])
+			expect(internal(await externalEdges(liveWindow))).toEqual([])
+		}
+		{
+			// a traced callee in the hour the window ends in hides its peer.service target
+			const window = { startTime: seconds(hoursBack(2, 1)), endTime: seconds(hoursBack(2, 15)) }
+			// `billing` stays: its traced edge is in the next hour, outside the window.
+			expect(await externalEdges(window, "web")).toEqual(["http - billing x1"])
+		}
 	})
 
 	test("rpc targets: JSON-RPC is named by its system, renamed systems are one", async () => {
@@ -384,9 +384,8 @@ describeWithChdb("dependency edges", () => {
 		expect(await externalEdges(sealedWindow, RPC_SERVICE)).toEqual(
 			Arr.map(live, Str.replace("shop.Stock x2", "shop.Stock x7")),
 		)
-	})
 
-	test("http targets: userinfo, ports and IPv6 brackets do not split one host", async () => {
+		// http targets: userinfo, ports and IPv6 brackets do not split one host
 		const hosts = [
 			"http - 2001:db8::1 x2",
 			"http - 2001:db8::2 x1",
@@ -398,17 +397,14 @@ describeWithChdb("dependency edges", () => {
 		]
 		expect(await externalEdges(sealedWindow, HOST_SERVICE)).toEqual(hosts)
 		expect(await externalEdges(liveWindow, HOST_SERVICE)).toEqual(hosts)
-	})
 
-	test("database edges: one node per database across db.system spellings, old rows included", async () => {
+		// database edges: one node per database across db.system spellings, old rows included
 		expect(await dbEdges(sealedWindow)).toEqual(["microsoft.sql_server crm x2", "postgresql orders x8"])
-	})
 
-	test("database edges: the same spans read from raw traces land on the same node", async () => {
+		// database edges: the same spans read from raw traces land on the same node
 		expect(await dbEdges(liveWindow)).toEqual(["microsoft.sql_server crm x2", "postgresql orders x3"])
-	})
 
-	test("every database rollup stores the canonical system for new rows", () => {
+		// every database rollup stores the canonical system for new rows
 		const systems = (table: string) =>
 			sortedStrings(
 				Arr.map(
@@ -429,10 +425,9 @@ describeWithChdb("dependency edges", () => {
 				"(SELECT OrgId, DbSystem, QueryKey AS QueryKeyOrEmpty FROM service_map_db_query_shapes_hourly)",
 			),
 		).toEqual(canonical)
-	})
 
-	// A caller's filter is folded in TypeScript, a stored row in SQL: they must agree on every value.
-	test("canonicalDbSystem folds a value exactly as canonicalDbSystemSql does", () => {
+		// A caller's filter is folded in TypeScript, a stored row in SQL: they must agree on every value.
+		// canonicalDbSystem folds a value exactly as canonicalDbSystemSql does
 		const values = [...Rec.keys(DB_SYSTEM_ALIASES), "PostgreSQL", "MsSql", "clickhouse", "Redis", ""]
 		const fromSql = decodeNames(
 			db.query(

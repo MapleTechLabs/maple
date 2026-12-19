@@ -387,35 +387,33 @@ describe("get_service_top_operations", () => {
 	})
 })
 
-describe("ingest_freshness", () => {
-	it("tells a receiving signal from a stalled one and one never sent", async () => {
-		const result = await call("ingest_freshness", { end_time: END })
-		expect(result.isError).toBeUndefined()
-		const output = Schema.decodeUnknownSync(IngestFreshnessOutput)(result.structuredContent)
-		expect(output.probeWindow).toEqual({ start: "2026-10-01 11:00:00", end: END })
-		expect(Arr.map(output.signals, (s) => [s.signal, s.status])).toEqual([
-			["traces", "receiving"],
-			["logs", "stalled"],
-			["metrics", "none"],
-		])
-		expect(output.signals[0]?.lagSeconds).toBe(60)
-		const probeSql = sqlSeen.at(-1) ?? ""
-		expect(probeSql).toContain("FROM service_operations_minutely")
-		expect(probeSql).toContain("metric_catalog.FirstSeen <= ")
-		expect(probeSql).not.toMatch(/FROM logs\b/)
-		expect(output.signals[1]?.lastHourWithData).toBe("2026-10-01 08:00:00")
-		expect(markdown(result)).toContain("logs stopped while traces kept arriving")
-	})
+it("ingest_freshness", async () => {
+	// tells a receiving signal from a stalled one and one never sent
+	const result = await call("ingest_freshness", { end_time: END })
+	expect(result.isError).toBeUndefined()
+	const output = Schema.decodeUnknownSync(IngestFreshnessOutput)(result.structuredContent)
+	expect(output.probeWindow).toEqual({ start: "2026-10-01 11:00:00", end: END })
+	expect(Arr.map(output.signals, (s) => [s.signal, s.status])).toEqual([
+		["traces", "receiving"],
+		["logs", "stalled"],
+		["metrics", "none"],
+	])
+	expect(output.signals[0]?.lagSeconds).toBe(60)
+	const probeSql = sqlSeen.at(-1) ?? ""
+	expect(probeSql).toContain("FROM service_operations_minutely")
+	expect(probeSql).toContain("metric_catalog.FirstSeen <= ")
+	expect(probeSql).not.toMatch(/FROM logs\b/)
+	expect(output.signals[1]?.lastHourWithData).toBe("2026-10-01 08:00:00")
+	expect(markdown(result)).toContain("logs stopped while traces kept arriving")
 
-	it("calls a stale newest event delayed", () => {
-		const row = freshnessRow(
-			"traces",
-			Date.parse("2026-10-01T12:00:00Z"),
-			Option.some({ count: 3, lastSeen: "2026-10-01 11:40:00" }),
-			Option.some({ count: 3, lastSeen: "2026-10-01 11:00:00" }),
-		)
-		expect(row).toMatchObject({ status: "delayed", lagSeconds: 1200 })
-	})
+	// calls a stale newest event delayed
+	const row = freshnessRow(
+		"traces",
+		Date.parse("2026-10-01T12:00:00Z"),
+		Option.some({ count: 3, lastSeen: "2026-10-01 11:40:00" }),
+		Option.some({ count: 3, lastSeen: "2026-10-01 11:00:00" }),
+	)
+	expect.soft(row).toMatchObject({ status: "delayed", lagSeconds: 1200 })
 })
 
 describe("db_query_volume", () => {

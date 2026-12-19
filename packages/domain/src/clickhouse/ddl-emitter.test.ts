@@ -4,8 +4,9 @@ import { describe, expect, it } from "vitest"
 import { buildTinybirdProjectManifest } from "../tinybird/project-manifest"
 import { emitCreateTable, emitJsonPathSpec, emitProjectDdl, extractColumnDefinition } from "./ddl-emitter"
 
-describe("ClickHouse DDL emitter", () => {
-	it("emits a CREATE TABLE for every datasource and a CREATE MATERIALIZED VIEW for every pipe", async () => {
+it("ClickHouse DDL emitter", async () => {
+	{
+		// emits a CREATE TABLE for every datasource and a CREATE MATERIALIZED VIEW for every pipe
 		const manifest = Effect.runSync(buildTinybirdProjectManifest)
 		const stmts = emitProjectDdl(manifest)
 
@@ -16,9 +17,9 @@ describe("ClickHouse DDL emitter", () => {
 		expect(Arr.filter(stmts, (s) => Str.startsWith("CREATE MATERIALIZED VIEW")(s)).length).toBe(
 			manifest.pipes.length,
 		)
-	})
-
-	it("strips Tinybird `json:$.path` annotations from column definitions", async () => {
+	}
+	{
+		// strips Tinybird `json:$.path` annotations from column definitions
 		const manifest = Effect.runSync(buildTinybirdProjectManifest)
 		const traces = Option.getOrUndefined(
 			Arr.findFirst(manifest.datasources, (ds) => ds.name === "traces"),
@@ -31,33 +32,33 @@ describe("ClickHouse DDL emitter", () => {
 		expect(ddl).toContain("ORDER BY (OrgId, ServiceName, toStartOfFiveMinutes(Timestamp), TraceId)")
 		expect(ddl).toContain("PARTITION BY toDate(Timestamp)")
 		expect(ddl).toContain("TTL toDate(Timestamp) + INTERVAL 30 DAY")
-	})
-
-	it("keeps one period per table where the managed warehouse expires each row on its own", () => {
+	}
+	{
+		// keeps one period per table where the managed warehouse expires each row on its own
 		const manifest = Effect.runSync(buildTinybirdProjectManifest)
 		const productEvents = Option.getOrUndefined(
 			Arr.findFirst(manifest.datasources, (ds) => ds.name === "product_events"),
 		)
-		expect(productEvents?.content).toContain(
-			'ENGINE_TTL "toDate(Timestamp) + toIntervalDay(RetentionDays)"',
-		)
+		expect
+			.soft(productEvents?.content)
+			.toContain('ENGINE_TTL "toDate(Timestamp) + toIntervalDay(RetentionDays)"')
 
 		const ddl = emitCreateTable(productEvents!)
-		expect(ddl).toContain("RetentionDays UInt16 DEFAULT 365")
-		expect(ddl).toContain("PARTITION BY toDate(Timestamp)\n")
-		expect(ddl).toContain("TTL toDate(Timestamp) + INTERVAL 365 DAY")
-	})
-
-	it("keeps generated DDL portable while text indexes are reconciled separately", async () => {
+		expect.soft(ddl).toContain("RetentionDays UInt16 DEFAULT 365")
+		expect.soft(ddl).toContain("PARTITION BY toDate(Timestamp)\n")
+		expect.soft(ddl).toContain("TTL toDate(Timestamp) + INTERVAL 365 DAY")
+	}
+	{
+		// keeps generated DDL portable while text indexes are reconciled separately
 		const manifest = Effect.runSync(buildTinybirdProjectManifest)
 		const logs = Option.getOrUndefined(Arr.findFirst(manifest.datasources, (ds) => ds.name === "logs"))
 
 		const portable = emitCreateTable(logs!)
 		expect(portable).toContain("INDEX idx_lower_body lower(Body) TYPE tokenbf_v1")
 		expect(portable).not.toContain("TYPE text(")
-	})
-
-	it("emits a JSONPath spec mapping each ingested column to its $.path", async () => {
+	}
+	{
+		// emits a JSONPath spec mapping each ingested column to its $.path
 		const manifest = Effect.runSync(buildTinybirdProjectManifest)
 		const logs = Option.getOrUndefined(Arr.findFirst(manifest.datasources, (ds) => ds.name === "logs"))
 		expect(logs).toBeDefined()
@@ -76,7 +77,7 @@ describe("ClickHouse DDL emitter", () => {
 		)
 		const serviceUsageSpec = emitJsonPathSpec(serviceUsage!)
 		expect(Arr.every(serviceUsageSpec, (c) => c.jsonPath === null)).toBe(true)
-	})
+	}
 })
 
 describe("extractColumnDefinition", () => {
@@ -90,12 +91,12 @@ ENGINE = MergeTree
 PARTITION BY toDate(Timestamp)
 ORDER BY (OrgId, ServiceName, Timestamp)`
 
-	it("returns a plain-type column line when there's no DEFAULT", () => {
-		expect(extractColumnDefinition(SIMPLE, "OrgId")).toBe("OrgId LowCardinality(String)")
-	})
+	it("returns a plain-type column line when there's no DEFAULT and returns null for non-CREATE-TABLE input", () => {
+		expect.soft(extractColumnDefinition(SIMPLE, "OrgId")).toBe("OrgId LowCardinality(String)")
 
-	it("returns null for non-CREATE-TABLE input", () => {
-		expect(extractColumnDefinition("CREATE MATERIALIZED VIEW foo TO bar AS SELECT 1", "OrgId")).toBeNull()
-		expect(extractColumnDefinition("not sql at all", "OrgId")).toBeNull()
+		expect
+			.soft(extractColumnDefinition("CREATE MATERIALIZED VIEW foo TO bar AS SELECT 1", "OrgId"))
+			.toBeNull()
+		expect.soft(extractColumnDefinition("not sql at all", "OrgId")).toBeNull()
 	})
 })

@@ -59,8 +59,8 @@ const RULES = fx.ingestRules()
 const FIRST = RULES[0]
 
 describe("Ingestion tab", () => {
-	it("a regenerate asks first, holds the dialog while it runs, then reads the keys again", () =>
-		run(
+	it("a regenerate asks first, holds the dialog while it runs, then reads the keys again", async () => {
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				s.send(Msg.ClickedRegenerateKey({ kind: "private" }))
@@ -81,10 +81,10 @@ describe("Ingestion tab", () => {
 				})
 				s.resolve(ShowToast, Component.noop)
 			}),
-		))
+		)
 
-	it("applying a rename creates its mapping once, then reads recommendations and mappings again", () =>
-		run(
+		// applying a rename creates its mapping once, then reads recommendations and mappings again
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				const id = fx.renameRecommendation().id
@@ -108,10 +108,10 @@ describe("Ingestion tab", () => {
 				expect(argsOf(s)).toMatchObject({ title: "Mapping created: a → b" })
 				s.resolve(ShowToast, Component.noop)
 			}),
-		))
+		)
 
-	it("a picked framework shows at once and is stored with the org's quick start", () =>
-		run(
+		// a picked framework shows at once and is stored with the org's quick start
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				s.send(Msg.ClickedFramework({ framework: "python" })).expectExact(SaveQuickStartFramework)
@@ -122,10 +122,10 @@ describe("Ingestion tab", () => {
 				expect(s.model.framework).toBe("python")
 				s.resolve(SaveQuickStartFramework, Msg.SavedFramework())
 			}),
-		))
+		)
 
-	it("a deleted mapping closes its dialog, reads the lists again and toasts", () =>
-		run(
+		// a deleted mapping closes its dialog, reads the lists again and toasts
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				const mapping = fx.attributeMapping()
@@ -141,10 +141,10 @@ describe("Ingestion tab", () => {
 				s.resolve(RefreshIngestion, Component.noop)
 				s.resolve(ShowToast, Component.noop)
 			}),
-		))
+		)
 
-	it("a rule toggle in flight ignores a second click, and a failure toasts", () =>
-		run(
+		// a rule toggle in flight ignores a second click, and a failure toasts
+		await run(
 			Effect.gen(function* () {
 				if (FIRST === undefined) return
 				const s = yield* loaded()
@@ -158,7 +158,8 @@ describe("Ingestion tab", () => {
 				expect(argsOf(s)).toMatchObject({ title: "Couldn't update ingest rule" })
 				s.resolve(ShowToast, Component.noop)
 			}),
-		))
+		)
+	})
 
 	it("an idle tab polls 90 times in its first waiting hour, 60 after, and 12 an hour while receiving", () => {
 		const ticksIn = (phase: IngestPollPhase, hours: number) =>

@@ -81,38 +81,37 @@ const withFetch = async (
 	return { captured, result }
 }
 
-describe("encodeForm", () => {
-	it("flattens nested objects into Stripe's bracket keys and drops undefined", () => {
-		assert.deepStrictEqual(
-			encodeForm({
-				name: "Acme GmbH",
-				address: { line1: "Hauptstr. 1", line2: undefined, country: "DE" },
-				skipped: undefined,
-			}),
-			[
-				["name", "Acme GmbH"],
-				["address[line1]", "Hauptstr. 1"],
-				["address[country]", "DE"],
-			],
-		)
-	})
+it("encodeForm", () => {
+	// flattens nested objects into Stripe's bracket keys and drops undefined
+	assert.deepStrictEqual(
+		encodeForm({
+			name: "Acme GmbH",
+			address: { line1: "Hauptstr. 1", line2: undefined, country: "DE" },
+			skipped: undefined,
+		}),
+		[
+			["name", "Acme GmbH"],
+			["address[line1]", "Hauptstr. 1"],
+			["address[country]", "DE"],
+		],
+	)
 
-	it("sends null as the empty string, which is how Stripe unsets a field", () => {
-		assert.deepStrictEqual(encodeForm({ name: null, address: null }), [
-			["name", ""],
-			["address", ""],
-		])
-	})
+	// sends null as the empty string, which is how Stripe unsets a field
+	assert.deepStrictEqual(encodeForm({ name: null, address: null }), [
+		["name", ""],
+		["address", ""],
+	])
 })
 
-describe("StripeClient request construction", () => {
-	it("getCustomer GETs the customer", async () => {
+it("StripeClient request construction", async () => {
+	{
+		// getCustomer GETs the customer
 		const { captured } = await withFetch({}, (stripe) => stripe.getCustomer(CUS))
 		assert.strictEqual(captured?.url, `${API_URL}/v1/customers/${CUS}`)
 		assert.strictEqual(captured?.method, "GET")
-	})
-
-	it("listSubscriptions GETs every subscription of the customer, cancelled ones included", async () => {
+	}
+	{
+		// listSubscriptions GETs every subscription of the customer, cancelled ones included
 		const { captured } = await withFetch({ body: JSON.stringify({ data: [] }) }, (stripe) =>
 			stripe.listSubscriptions(CUS),
 		)
@@ -125,9 +124,9 @@ describe("StripeClient request construction", () => {
 			limit: "100",
 			"expand[]": "data.discounts",
 		})
-	})
-
-	it("listCharges GETs the customer's latest charges", async () => {
+	}
+	{
+		// listCharges GETs the customer's latest charges
 		const { captured } = await withFetch({ body: JSON.stringify({ data: [] }) }, (stripe) =>
 			stripe.listCharges(CUS),
 		)
@@ -135,9 +134,9 @@ describe("StripeClient request construction", () => {
 		const url = new URL(captured?.url ?? "")
 		assert.strictEqual(`${url.origin}${url.pathname}`, `${API_URL}/v1/charges`)
 		assert.deepStrictEqual(Rec.fromEntries(url.searchParams), { customer: CUS, limit: "20" })
-	})
-
-	it("updateCustomer POSTs form-encoded name + nested address", async () => {
+	}
+	{
+		// updateCustomer POSTs form-encoded name + nested address
 		const { captured } = await withFetch({}, (stripe) =>
 			stripe.updateCustomer(CUS, {
 				name: "Acme GmbH",
@@ -156,123 +155,125 @@ describe("StripeClient request construction", () => {
 		// Omitted lines stay omitted: Stripe leaves them as they are.
 		assert.isFalse(params.has("address[line2]"))
 		assert.isFalse(params.has("address[state]"))
-	})
-
-	it("updateCustomer clears the address with an empty string when given null", async () => {
+	}
+	{
+		// updateCustomer clears the address with an empty string when given null
 		const { captured } = await withFetch({}, (stripe) => stripe.updateCustomer(CUS, { address: null }))
 		const params = new URLSearchParams(captured?.body)
 		assert.strictEqual(params.get("address"), "")
 		assert.isFalse(params.has("name"))
-	})
-
-	it("listTaxIds GETs the customer's tax_ids with the page maximum", async () => {
+	}
+	{
+		// listTaxIds GETs the customer's tax_ids with the page maximum
 		const { captured } = await withFetch(
 			{ body: JSON.stringify({ object: "list", data: [] }) },
 			(stripe) => stripe.listTaxIds(CUS),
 		)
 		assert.strictEqual(captured?.url, `${API_URL}/v1/customers/${CUS}/tax_ids?limit=100`)
 		assert.strictEqual(captured?.method, "GET")
-	})
-
-	it("createTaxId POSTs type + value form-encoded", async () => {
+	}
+	{
+		// createTaxId POSTs type + value form-encoded
 		const { captured } = await withFetch({}, (stripe) =>
 			stripe.createTaxId(CUS, { type: "eu_vat", value: "DE123456789" }),
 		)
 		assert.strictEqual(captured?.url, `${API_URL}/v1/customers/${CUS}/tax_ids`)
 		assert.strictEqual(captured?.method, "POST")
 		assert.strictEqual(captured?.body, "type=eu_vat&value=DE123456789")
-	})
-
-	it("deleteTaxId DELETEs the tax id", async () => {
+	}
+	{
+		// deleteTaxId DELETEs the tax id
 		const { captured } = await withFetch({ body: JSON.stringify({ deleted: true }) }, (stripe) =>
 			stripe.deleteTaxId(CUS, "txi_1"),
 		)
 		assert.strictEqual(captured?.url, `${API_URL}/v1/customers/${CUS}/tax_ids/txi_1`)
 		assert.strictEqual(captured?.method, "DELETE")
-	})
+	}
 })
 
 describe("StripeClient responses", () => {
 	it("camelises a 2xx body so the Autumn decoders apply", async () => {
-		const { result } = await withFetch(
-			{
-				body: JSON.stringify({
-					object: "list",
-					data: [
-						{
-							id: "txi_1",
-							type: "eu_vat",
-							value: "DE123456789",
-							country: "DE",
-							verification: { status: "pending", verified_name: null },
-						},
-					],
-				}),
-			},
-			(stripe) => stripe.listTaxIds(CUS),
-		)
-		assert.strictEqual(result.statusCode, 200)
-		assert.deepStrictEqual(result.response, {
-			object: "list",
-			data: [
+		{
+			const { result } = await withFetch(
 				{
-					id: "txi_1",
-					type: "eu_vat",
-					value: "DE123456789",
-					country: "DE",
-					verification: { status: "pending", verifiedName: null },
+					body: JSON.stringify({
+						object: "list",
+						data: [
+							{
+								id: "txi_1",
+								type: "eu_vat",
+								value: "DE123456789",
+								country: "DE",
+								verification: { status: "pending", verified_name: null },
+							},
+						],
+					}),
 				},
-			],
-		})
-	})
-
-	it("flattens Stripe's nested error into the Autumn-shaped rejection body", async () => {
-		const { result } = await withFetch(
-			{
-				status: 400,
-				body: JSON.stringify({
-					error: {
-						type: "invalid_request_error",
-						code: "tax_id_invalid",
-						message: "Invalid value for eu_vat: DE1",
-						param: "value",
+				(stripe) => stripe.listTaxIds(CUS),
+			)
+			assert.strictEqual(result.statusCode, 200)
+			assert.deepStrictEqual(result.response, {
+				object: "list",
+				data: [
+					{
+						id: "txi_1",
+						type: "eu_vat",
+						value: "DE123456789",
+						country: "DE",
+						verification: { status: "pending", verifiedName: null },
 					},
-				}),
-			},
-			(stripe) => stripe.createTaxId(CUS, { type: "eu_vat", value: "DE1" }),
-		)
-		assert.strictEqual(result.statusCode, 400)
-		assert.deepStrictEqual(result.response, {
-			message: "Invalid value for eu_vat: DE1",
-			code: "tax_id_invalid",
-			statusCode: 400,
-		})
+				],
+			})
+		}
+		{
+			// flattens Stripe's nested error into the Autumn-shaped rejection body
+			const { result } = await withFetch(
+				{
+					status: 400,
+					body: JSON.stringify({
+						error: {
+							type: "invalid_request_error",
+							code: "tax_id_invalid",
+							message: "Invalid value for eu_vat: DE1",
+							param: "value",
+						},
+					}),
+				},
+				(stripe) => stripe.createTaxId(CUS, { type: "eu_vat", value: "DE1" }),
+			)
+			assert.strictEqual(result.statusCode, 400)
+			assert.deepStrictEqual(result.response, {
+				message: "Invalid value for eu_vat: DE1",
+				code: "tax_id_invalid",
+				statusCode: 400,
+			})
 
-		// …which `classifyAutumn` then turns into the public 400 with Stripe's
-		// wording — the only place the format expectation is spelled out.
-		const error = await Effect.runPromise(Effect.flip(classifyAutumn(result)))
-		assert.strictEqual(error._tag, "@maple/http/errors/BillingRequestError")
-		assert.strictEqual(error.message, "Invalid value for eu_vat: DE1")
-	})
-
-	it("falls back to the error type when Stripe sends no code", async () => {
-		const { result } = await withFetch(
-			{
-				status: 404,
-				body: JSON.stringify({
-					error: { type: "invalid_request_error", message: "No such customer: cus_x" },
-				}),
-			},
-			(stripe) => stripe.getCustomer(CUS),
-		)
-		assert.deepStrictEqual(result.response, {
-			message: "No such customer: cus_x",
-			code: "invalid_request_error",
-			statusCode: 404,
-		})
-		// A pure read collapses to 502 — a 4xx on GET is OUR bug, not the caller's.
-		const error = await Effect.runPromise(Effect.flip(ensureOk(result)))
-		assert.strictEqual(error._tag, "@maple/http/errors/BillingUpstreamError")
+			// …which `classifyAutumn` then turns into the public 400 with Stripe's
+			// wording — the only place the format expectation is spelled out.
+			const error = await Effect.runPromise(Effect.flip(classifyAutumn(result)))
+			assert.strictEqual(error._tag, "@maple/http/errors/BillingRequestError")
+			assert.strictEqual(error.message, "Invalid value for eu_vat: DE1")
+		}
+		{
+			// falls back to the error type when Stripe sends no code
+			const { result } = await withFetch(
+				{
+					status: 404,
+					body: JSON.stringify({
+						error: { type: "invalid_request_error", message: "No such customer: cus_x" },
+					}),
+				},
+				(stripe) => stripe.getCustomer(CUS),
+			)
+			assert.deepStrictEqual(result.response, {
+				message: "No such customer: cus_x",
+				code: "invalid_request_error",
+				statusCode: 404,
+			})
+			// A pure read collapses to 502 — a 4xx on GET is OUR bug, not the caller's.
+			const error = await Effect.runPromise(Effect.flip(ensureOk(result)))
+			assert.strictEqual(error._tag, "@maple/http/errors/BillingUpstreamError")
+		}
 	})
 
 	it("treats an empty 2xx body as an upstream failure", async () => {

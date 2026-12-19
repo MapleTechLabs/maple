@@ -82,14 +82,16 @@ describe("matchedValue", () => {
 })
 
 describe("frameModule", () => {
-	it.each([
-		["/app/node_modules/effect/dist/Fiber.js", "effect"],
-		["/app/node_modules/.bun/x/node_modules/@effect/platform/dist/a.js", "@effect/platform"],
-		["node:internal/timers", "(runtime)"],
-		["/app/src/server.ts", "app"],
-		["", "(native)"],
-	])("%s -> %s", (file, module) => {
-		expect(frameModule(file)).toBe(module)
+	it("derives module names from frame paths", () => {
+		for (const [file, module] of [
+			["/app/node_modules/effect/dist/Fiber.js", "effect"],
+			["/app/node_modules/.bun/x/node_modules/@effect/platform/dist/a.js", "@effect/platform"],
+			["node:internal/timers", "(runtime)"],
+			["/app/src/server.ts", "app"],
+			["", "(native)"],
+		] as const) {
+			expect.soft(frameModule(file), String(file)).toBe(module)
+		}
 	})
 })
 
@@ -119,18 +121,17 @@ describe("scopedStacks", () => {
 
 	it("keeps only the service's own frames, so library time counts as the own caller's", () => {
 		const own = scopedStacks(mixed, "app")
-		expect(Arr.map(own.stacks, (each) => [each.frames, each.value])).toEqual([
+		expect.soft(Arr.map(own.stacks, (each) => [each.frames, each.value])).toEqual([
 			[["handle"], 50],
 			[[OUTSIDE_NAME], 50],
 		])
-		expect(Arr.map(topFunctions(own, 5), (row) => [row.name, row.self])).toEqual([
+		expect.soft(Arr.map(topFunctions(own, 5), (row) => [row.name, row.self])).toEqual([
 			["handle", 50],
 			[OUTSIDE_NAME, 50],
 		])
-	})
 
-	it("leaves the total and the unscoped stacks as they were", () => {
-		expect(scopedStacks(mixed, "app").totalValue).toBe(100)
-		expect(scopedStacks(mixed, "all")).toBe(mixed)
+		// leaves the total and the unscoped stacks as they were
+		expect.soft(scopedStacks(mixed, "app").totalValue).toBe(100)
+		expect.soft(scopedStacks(mixed, "all")).toBe(mixed)
 	})
 })

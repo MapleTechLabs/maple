@@ -1,5 +1,5 @@
 import * as Policy from "@maple/domain/policy"
-import { afterEach, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import {
 	AlertMemberDirectoryUnavailableError,
 	ApiSchemaErrors,
@@ -22,7 +22,7 @@ import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
 import { AuditDetectionsService } from "@maple/backend/services/audit-trail/AuditDetectionsService"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	type AuditTrailListFilters,
 	type AuditTrailPage,
@@ -51,8 +51,7 @@ const asDetections = Schema.decodeUnknownSync(AuditDetectionListResponse)
 const asSources = Schema.decodeUnknownSync(AuditTrailSourcesResponse)
 const asFailure = Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const event = (overrides: Partial<AuditTrailEntry> = {}): AuditTrailEntry => ({
 	id: Str.repeat(32)("a"),
@@ -83,7 +82,7 @@ const makeHarness = (
 	roles: ReadonlyArray<string>,
 	page: AuditTrailPage,
 	directoryDown = false,
-	testDb: TestDb = createTestDb(trackedDbs),
+	testDb: TestDb = freshDb(),
 	inventoryDown = false,
 ) => {
 	const asked: Array<AuditTrailListFilters> = []
@@ -404,7 +403,7 @@ const UNKNOWN_ID = "00000000-0000-4000-8000-000000000000"
 describe("/internal/audit-trail/detections", () => {
 	// A detection says what the audit log holds, so it sits behind the audit log permission.
 	it("refuses an engineer on every endpoint and stores nothing", async () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const admin = makeHarness(ADMIN, EMPTY_PAGE, false, testDb)
 		const engineer = makeHarness(["org:engineer"], EMPTY_PAGE, false, testDb)
 		try {

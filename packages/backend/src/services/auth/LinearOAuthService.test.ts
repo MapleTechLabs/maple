@@ -1,14 +1,12 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { LinearFeatureSettingsRequest, LinearFeatureSwitches, OrgId, UserId } from "@maple/domain/http"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
 import { ALL_LINEAR_FEATURES, LinearOAuthService } from "./LinearOAuthService"
 
-const trackedDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const decodeOperation = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ operationName: Schema.String })),
@@ -146,176 +144,185 @@ const connect = Effect.gen(function* () {
 })
 
 describe("LinearOAuthService", () => {
-	it.effect("refuses to start without the OAuth app's credentials", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* LinearOAuthService
-			const error = yield* service
-				.startConnect(orgA, userA, { callbackUrl: CALLBACK_URL })
-				.pipe(Effect.flip)
-			assert.include(error.message, "LINEAR_OAUTH_CLIENT_SECRET")
-		}).pipe(Effect.provide(makeLayer(testDb, mockLinear(), { LINEAR_OAUTH_CLIENT_ID: "lin-client-id" })))
-	})
-
-	it.effect("asks Linear to install the app as its own actor", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* LinearOAuthService
-			const { redirectUrl, state } = yield* service.startConnect(orgA, userA, {
-				callbackUrl: CALLBACK_URL,
-				returnTo: "/integrations",
-			})
-			const url = new URL(redirectUrl)
-			assert.strictEqual(url.origin + url.pathname, "https://linear.app/oauth/authorize")
-			assert.strictEqual(url.searchParams.get("actor"), "app")
-			assert.strictEqual(url.searchParams.get("scope"), "read,write")
-			assert.strictEqual(url.searchParams.get("redirect_uri"), CALLBACK_URL)
-			assert.strictEqual(url.searchParams.get("state"), state)
-		}).pipe(Effect.provide(makeLayer(testDb, mockLinear())))
-	})
-
-	it.effect("stores the workspace and encrypted tokens on connect", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const result = yield* connect
-			assert.strictEqual(result.orgId, "org_a")
-
-			const status = yield* (yield* LinearOAuthService).getStatus(orgA)
-			assert.deepStrictEqual(status, {
-				connected: true,
-				workspaceName: "Acme",
-				connectedByUserId: userA,
-				revoked: false,
-				features: ALL_LINEAR_FEATURES,
-			})
-			// A switch saved here is the one every later read sees; the others stay on.
-			const saved = yield* (yield* LinearOAuthService).setFeatures(
-				orgA,
-				userA,
-				new LinearFeatureSettingsRequest({ reopenIssuesEnabled: false }),
-			)
-			assert.isFalse(saved.reopenIssuesEnabled)
-			const reread = yield* (yield* LinearOAuthService).getFeatures(orgA)
-			assert.deepStrictEqual(
-				reread,
-				new LinearFeatureSwitches({ ...ALL_LINEAR_FEATURES, reopenIssuesEnabled: false }),
-			)
-			const row = yield* Effect.promise(() =>
-				queryFirstRow<{ external_user_id: string; access_token_ciphertext: string }>(
-					testDb,
-					"SELECT external_user_id, access_token_ciphertext FROM oauth_connections WHERE org_id = $1 AND provider = 'linear'",
-					["org_a"],
-				),
-			)
-			assert.strictEqual(row?.external_user_id, "lin_org_1")
-			assert.notStrictEqual(row?.access_token_ciphertext, "lin-access")
-		}).pipe(Effect.provide(makeLayer(testDb, mockLinear())))
-	})
-
-	it.effect("two switches saved at once both stick", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* connect
-			const linear = yield* LinearOAuthService
-			// The first save inserts the row; the concurrent pair then race on the update path.
-			yield* linear.setFeatures(orgA, userA, new LinearFeatureSettingsRequest({}))
-			yield* Effect.all(
-				[
-					linear.setFeatures(
-						orgA,
-						userA,
-						new LinearFeatureSettingsRequest({ openIssuesEnabled: false }),
+	it.effect("refuses to start without the OAuth app's credentials", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* LinearOAuthService
+					const error = yield* service
+						.startConnect(orgA, userA, { callbackUrl: CALLBACK_URL })
+						.pipe(Effect.flip)
+					assert.include(error.message, "LINEAR_OAUTH_CLIENT_SECRET")
+				}).pipe(
+					Effect.provide(
+						makeLayer(testDb, mockLinear(), { LINEAR_OAUTH_CLIENT_ID: "lin-client-id" }),
 					),
-					linear.setFeatures(
+				)
+			}
+			{
+				// asks Linear to install the app as its own actor
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* LinearOAuthService
+					const { redirectUrl, state } = yield* service.startConnect(orgA, userA, {
+						callbackUrl: CALLBACK_URL,
+						returnTo: "/integrations",
+					})
+					const url = new URL(redirectUrl)
+					assert.strictEqual(url.origin + url.pathname, "https://linear.app/oauth/authorize")
+					assert.strictEqual(url.searchParams.get("actor"), "app")
+					assert.strictEqual(url.searchParams.get("scope"), "read,write")
+					assert.strictEqual(url.searchParams.get("redirect_uri"), CALLBACK_URL)
+					assert.strictEqual(url.searchParams.get("state"), state)
+				}).pipe(Effect.provide(makeLayer(testDb, mockLinear())))
+			}
+			{
+				// stores the workspace and encrypted tokens on connect
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const result = yield* connect
+					assert.strictEqual(result.orgId, "org_a")
+
+					const status = yield* (yield* LinearOAuthService).getStatus(orgA)
+					assert.deepStrictEqual(status, {
+						connected: true,
+						workspaceName: "Acme",
+						connectedByUserId: userA,
+						revoked: false,
+						features: ALL_LINEAR_FEATURES,
+					})
+					// A switch saved here is the one every later read sees; the others stay on.
+					const saved = yield* (yield* LinearOAuthService).setFeatures(
 						orgA,
 						userA,
 						new LinearFeatureSettingsRequest({ reopenIssuesEnabled: false }),
-					),
-				],
-				{ concurrency: "unbounded" },
-			)
-			assert.deepStrictEqual(
-				yield* linear.getFeatures(orgA),
-				new LinearFeatureSwitches({
-					...ALL_LINEAR_FEATURES,
-					openIssuesEnabled: false,
-					reopenIssuesEnabled: false,
-				}),
-			)
-		}).pipe(Effect.provide(makeLayer(testDb, mockLinear())))
-	})
-
-	it.effect("lists teams by name, refreshing a token Linear rejects", () => {
-		const testDb = createTestDb(trackedDbs)
-		const linear = mockLinear({ rejectedTokens: ["lin-access"] })
-		return Effect.gen(function* () {
-			// The connect-time lookup must succeed, so connect with a mock that accepts the first token.
-			yield* connect.pipe(Effect.provide(makeLayer(testDb, mockLinear())))
-			const teams = yield* (yield* LinearOAuthService).listTeams(orgA)
-			assert.deepStrictEqual(
-				Arr.map(teams, (team) => team.key),
-				["ENG", "OPS"],
-			)
-			assert.deepStrictEqual(linear.graphqlTokens, ["lin-access", "lin-access-refreshed"])
-		}).pipe(Effect.provide(makeLayer(testDb, linear)))
-	})
-
-	it.effect("marks the connection revoked when a refreshed token is rejected too", () => {
-		const testDb = createTestDb(trackedDbs)
-		const linear = mockLinear({ rejectedTokens: ["lin-access", "lin-access-refreshed"] })
-		return Effect.gen(function* () {
-			yield* connect.pipe(Effect.provide(makeLayer(testDb, mockLinear())))
-			const service = yield* LinearOAuthService
-			const error = yield* service.listTeams(orgA).pipe(Effect.flip)
-			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsRevokedError")
-			const status = yield* service.getStatus(orgA)
-			assert.isTrue(status.connected && status.revoked)
-		}).pipe(Effect.provide(makeLayer(testDb, linear)))
-	})
-
-	it.effect(
-		"revokes the refresh token, then the access token, and drops the connection on disconnect",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const linear = mockLinear()
-			return Effect.gen(function* () {
-				yield* connect
-				const service = yield* LinearOAuthService
-				assert.deepStrictEqual(yield* service.disconnect(orgA), {
-					disconnected: true,
-					grantRevoked: true,
-				})
-				// The refresh token is the live credential of an idle org, so it goes first.
-				assert.deepStrictEqual(linear.revoked, ["lin-refresh", "lin-access"])
-				assert.deepStrictEqual(yield* service.getStatus(orgA), { connected: false })
-			}).pipe(Effect.provide(makeLayer(testDb, linear)))
-		},
+					)
+					assert.isFalse(saved.reopenIssuesEnabled)
+					const reread = yield* (yield* LinearOAuthService).getFeatures(orgA)
+					assert.deepStrictEqual(
+						reread,
+						new LinearFeatureSwitches({ ...ALL_LINEAR_FEATURES, reopenIssuesEnabled: false }),
+					)
+					const row = yield* Effect.promise(() =>
+						queryFirstRow<{ external_user_id: string; access_token_ciphertext: string }>(
+							testDb,
+							"SELECT external_user_id, access_token_ciphertext FROM oauth_connections WHERE org_id = $1 AND provider = 'linear'",
+							["org_a"],
+						),
+					)
+					assert.strictEqual(row?.external_user_id, "lin_org_1")
+					assert.notStrictEqual(row?.access_token_ciphertext, "lin-access")
+				}).pipe(Effect.provide(makeLayer(testDb, mockLinear())))
+			}
+			{
+				// two switches saved at once both stick
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					yield* connect
+					const linear = yield* LinearOAuthService
+					// The first save inserts the row; the concurrent pair then race on the update path.
+					yield* linear.setFeatures(orgA, userA, new LinearFeatureSettingsRequest({}))
+					yield* Effect.all(
+						[
+							linear.setFeatures(
+								orgA,
+								userA,
+								new LinearFeatureSettingsRequest({ openIssuesEnabled: false }),
+							),
+							linear.setFeatures(
+								orgA,
+								userA,
+								new LinearFeatureSettingsRequest({ reopenIssuesEnabled: false }),
+							),
+						],
+						{ concurrency: "unbounded" },
+					)
+					assert.deepStrictEqual(
+						yield* linear.getFeatures(orgA),
+						new LinearFeatureSwitches({
+							...ALL_LINEAR_FEATURES,
+							openIssuesEnabled: false,
+							reopenIssuesEnabled: false,
+						}),
+					)
+				}).pipe(Effect.provide(makeLayer(testDb, mockLinear())))
+			}
+			{
+				// lists teams by name, refreshing a token Linear rejects
+				const testDb = freshDb()
+				const linear = mockLinear({ rejectedTokens: ["lin-access"] })
+				yield* Effect.gen(function* () {
+					// The connect-time lookup must succeed, so connect with a mock that accepts the first token.
+					yield* connect.pipe(Effect.provide(makeLayer(testDb, mockLinear())))
+					const teams = yield* (yield* LinearOAuthService).listTeams(orgA)
+					assert.deepStrictEqual(
+						Arr.map(teams, (team) => team.key),
+						["ENG", "OPS"],
+					)
+					assert.deepStrictEqual(linear.graphqlTokens, ["lin-access", "lin-access-refreshed"])
+				}).pipe(Effect.provide(makeLayer(testDb, linear)))
+			}
+		}),
 	)
 
-	it.effect("drops the connection and says so when Linear refuses the revoke", () => {
-		const testDb = createTestDb(trackedDbs)
-		const linear = mockLinear({ revokeStatus: 503 })
-		return Effect.gen(function* () {
-			yield* connect
-			const service = yield* LinearOAuthService
-			assert.deepStrictEqual(yield* service.disconnect(orgA), {
-				disconnected: true,
-				grantRevoked: false,
-			})
-			assert.deepStrictEqual(yield* service.getStatus(orgA), { connected: false })
-		}).pipe(Effect.provide(makeLayer(testDb, linear)))
-	})
-
-	it.effect("an org that never connected has no grant left behind", () => {
-		const testDb = createTestDb(trackedDbs)
-		const linear = mockLinear()
-		return Effect.gen(function* () {
-			const service = yield* LinearOAuthService
-			assert.deepStrictEqual(yield* service.disconnect(orgA), {
-				disconnected: false,
-				grantRevoked: true,
-			})
-			assert.deepStrictEqual(linear.revoked, [])
-		}).pipe(Effect.provide(makeLayer(testDb, linear)))
-	})
+	it.effect("marks the connection revoked when a refreshed token is rejected too", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				const linear = mockLinear({ rejectedTokens: ["lin-access", "lin-access-refreshed"] })
+				yield* Effect.gen(function* () {
+					yield* connect.pipe(Effect.provide(makeLayer(testDb, mockLinear())))
+					const service = yield* LinearOAuthService
+					const error = yield* service.listTeams(orgA).pipe(Effect.flip)
+					assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsRevokedError")
+					const status = yield* service.getStatus(orgA)
+					assert.isTrue(status.connected && status.revoked)
+				}).pipe(Effect.provide(makeLayer(testDb, linear)))
+			}
+			{
+				// revokes the refresh token, then the access token, and drops the connection on disconnect
+				const testDb = freshDb()
+				const linear = mockLinear()
+				yield* Effect.gen(function* () {
+					yield* connect
+					const service = yield* LinearOAuthService
+					assert.deepStrictEqual(yield* service.disconnect(orgA), {
+						disconnected: true,
+						grantRevoked: true,
+					})
+					// The refresh token is the live credential of an idle org, so it goes first.
+					assert.deepStrictEqual(linear.revoked, ["lin-refresh", "lin-access"])
+					assert.deepStrictEqual(yield* service.getStatus(orgA), { connected: false })
+				}).pipe(Effect.provide(makeLayer(testDb, linear)))
+			}
+			{
+				// drops the connection and says so when Linear refuses the revoke
+				const testDb = freshDb()
+				const linear = mockLinear({ revokeStatus: 503 })
+				yield* Effect.gen(function* () {
+					yield* connect
+					const service = yield* LinearOAuthService
+					assert.deepStrictEqual(yield* service.disconnect(orgA), {
+						disconnected: true,
+						grantRevoked: false,
+					})
+					assert.deepStrictEqual(yield* service.getStatus(orgA), { connected: false })
+				}).pipe(Effect.provide(makeLayer(testDb, linear)))
+			}
+			{
+				// an org that never connected has no grant left behind
+				const testDb = freshDb()
+				const linear = mockLinear()
+				yield* Effect.gen(function* () {
+					const service = yield* LinearOAuthService
+					assert.deepStrictEqual(yield* service.disconnect(orgA), {
+						disconnected: false,
+						grantRevoked: true,
+					})
+					assert.deepStrictEqual(linear.revoked, [])
+				}).pipe(Effect.provide(makeLayer(testDb, linear)))
+			}
+		}),
+	)
 })

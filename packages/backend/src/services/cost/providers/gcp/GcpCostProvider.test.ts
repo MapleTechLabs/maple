@@ -1,23 +1,16 @@
-import { afterEach, assert, beforeAll, describe, it } from "@effect/vitest"
+import { assert, beforeAll, describe, it } from "@effect/vitest"
 import { GcpServiceAccountKey } from "@maple/infra/secrets"
 import { OrgId } from "@maple/domain/http"
 import { ConfigProvider, DateTime, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	insertTestSource,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, insertTestSource, type TestDb } from "@maple/backend/testing/test-pglite"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
 import type { CostProviderError, CostPullRow } from "../../CostProvider"
 import { MAX_BYTES_BILLED } from "./bigquery"
 import { GcpCostProvider, MAX_RESULT_ROWS, MAX_WAITS } from "./GcpCostProvider"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_gcp")
 const OTHER_ORG = Schema.decodeSync(OrgId)("org_other")
@@ -209,270 +202,284 @@ const summary = (row: CostPullRow) => [
 describe("GcpCostProvider", () => {
 	it.effect(
 		"queries the export as the connector's reader, in its host project, and splits out credits",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const fake = fakeGoogle(makeWorld())
-			return Effect.gen(function* () {
-				yield* insertConnector(testDb)
-				const pulled = yield* run(testDb, fake, pull())
-
-				const impersonated = Arr.findFirst(fake.calls, (call) =>
-					Str.endsWith(":generateAccessToken")(call.path),
-				)
-				// The SDK percent-encodes each path segment, `@` included.
-				assert.include(decodeURIComponent(Option.getOrThrow(impersonated).path), READER)
-				const query = Option.getOrThrow(
-					Arr.findFirst(
-						fake.calls,
-						(call) => call.method === "POST" && Str.endsWith("/queries")(call.path),
-					),
-				)
-				assert.strictEqual(query.path, "/bigquery/v2/projects/acme-prod/queries")
-				assert.strictEqual(query.authorization, `Bearer ${READER_TOKEN}`)
-				assert.strictEqual(query.headers.get("x-goog-user-project"), "acme-prod")
-				const body = Schema.decodeSync(Schema.fromJsonString(QueryBody))(query.body)
-				assert.include(body.query, `\`${TABLE}\``)
-				assert.include(body.query, "resource.global_name")
-				assert.include(
-					body.query,
-					"_PARTITIONTIME >= TIMESTAMP(DATE_SUB(@start_day, INTERVAL 1 DAY))",
-				)
-				assert.include(body.query, "_PARTITIONTIME < TIMESTAMP(DATE_ADD(@end_day, INTERVAL 45 DAY))")
-				// The table is scanned once: the resource ranking runs over the grouped rows.
-				assert.lengthOf(Str.split(TABLE)(body.query), 2)
-				assert.isString(body.requestId)
-				// Unnamed charges rank after every named resource.
-				assert.include(body.query, "ORDER BY resource = '', resource_cost DESC")
-				assert.strictEqual(body.maximumBytesBilled, String(MAX_BYTES_BILLED))
-				assert.deepStrictEqual(
-					Arr.map(body.queryParameters, (p) => [p.name, p.parameterValue.value]),
-					[
-						["start_day", "2026-11-01"],
-						["end_day", "2026-11-04"],
-					],
-				)
-
-				assert.deepStrictEqual(Arr.map(pulled.rows, summary), [
-					["2026-11-02", "usage", 10.5, 12, true],
-					["2026-11-02", "credit", -2.5, 0, true],
-				])
-				const [usage] = pulled.rows
-				assert.strictEqual(usage?.accountId, "acme-prod")
-				assert.strictEqual(usage?.serviceCategory, "Compute")
-				assert.strictEqual(usage?.resourceType, "instances")
-				// Sign-in, impersonation, table read and query.
-				assert.strictEqual(pulled.requests, 4)
-			})
-		},
-	)
-
-	it.effect("leaves resources out of a standard export, and the list price when the table has none", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = fakeGoogle(makeWorld({ tableBody: { schema: { fields: [{ name: "cost" }] } } }))
-		return Effect.gen(function* () {
-			yield* insertConnector(testDb)
-			yield* run(testDb, fake, pull())
-			const query = Option.getOrThrow(
-				Arr.findFirst(fake.calls, (call) => Str.endsWith("/queries")(call.path)),
-			)
-			const sql: string = JSON.parse(query.body).query
-			assert.notInclude(sql, "resource.global_name")
-			assert.notInclude(sql, "cost_at_list")
-			assert.notInclude(sql, "_PARTITIONTIME")
-		})
-	})
-
-	it.effect("waits for a running job, then reads every page", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld({
-			queryBody: { jobComplete: false, jobReference: { jobId: "job_1", location: "US" } },
-			pages: [
-				{ jobComplete: true, jobReference: { jobId: "job_1" }, rows: [line()], pageToken: "p2" },
+		() =>
+			Effect.gen(function* () {
 				{
-					jobComplete: true,
-					jobReference: { jobId: "job_1" },
-					rows: [line({ day: "2026-11-03", credits: "0" })],
-				},
-			],
-		})
-		const fake = fakeGoogle(world)
-		return Effect.gen(function* () {
-			yield* insertConnector(testDb)
-			const pulled = yield* run(testDb, fake, pull())
-			assert.deepStrictEqual(Arr.map(pulled.rows, summary), [
-				["2026-11-02", "usage", 10.5, 12, true],
-				["2026-11-02", "credit", -2.5, 0, true],
-				["2026-11-03", "usage", 10.5, 12, true],
-			])
-			const pageReads = Arr.filter(
-				fake.calls,
-				(call) => call.method === "GET" && Str.includes("/queries/")(call.path),
-			)
-			assert.deepStrictEqual(
-				Arr.map(pageReads, (call) => [call.search.get("location"), call.search.get("pageToken")]),
-				[
-					["US", null],
-					[null, "p2"],
-				],
-			)
-			assert.strictEqual(pulled.requests, 6)
-		})
-	})
+					const testDb = freshDb()
+					const fake = fakeGoogle(makeWorld())
 
-	it.effect("says which grant is missing when BigQuery refuses the reader", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = fakeGoogle(
-			makeWorld({
-				tableStatus: 403,
-				tableBody: { error: { code: 403, message: "Access Denied", status: "PERMISSION_DENIED" } },
-			}),
-		)
-		return Effect.gen(function* () {
-			yield* insertConnector(testDb)
-			const error = yield* Effect.flip(run(testDb, fake, pull()))
-			assert.deepStrictEqual(reasonOf(error), {
-				reason: "not_ready",
-				message:
-					"The reader account cannot query the billing export. Grant it BigQuery Data Viewer on the export table and BigQuery Job User on project acme-prod.",
-			})
-			assert.strictEqual(error.requests, 3)
-		})
-	})
+					yield* insertConnector(testDb)
+					const pulled = yield* run(testDb, fake, pull())
 
-	it.effect("asks for the BigQuery API when the host project has it off", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = fakeGoogle(
-			makeWorld({
-				queryStatus: 403,
-				queryBody: {
-					error: {
-						status: "PERMISSION_DENIED",
-						details: [
+					const impersonated = Arr.findFirst(fake.calls, (call) =>
+						Str.endsWith(":generateAccessToken")(call.path),
+					)
+					// The SDK percent-encodes each path segment, `@` included.
+					assert.include(decodeURIComponent(Option.getOrThrow(impersonated).path), READER)
+					const query = Option.getOrThrow(
+						Arr.findFirst(
+							fake.calls,
+							(call) => call.method === "POST" && Str.endsWith("/queries")(call.path),
+						),
+					)
+					assert.strictEqual(query.path, "/bigquery/v2/projects/acme-prod/queries")
+					assert.strictEqual(query.authorization, `Bearer ${READER_TOKEN}`)
+					assert.strictEqual(query.headers.get("x-goog-user-project"), "acme-prod")
+					const body = Schema.decodeSync(Schema.fromJsonString(QueryBody))(query.body)
+					assert.include(body.query, `\`${TABLE}\``)
+					assert.include(body.query, "resource.global_name")
+					assert.include(
+						body.query,
+						"_PARTITIONTIME >= TIMESTAMP(DATE_SUB(@start_day, INTERVAL 1 DAY))",
+					)
+					assert.include(
+						body.query,
+						"_PARTITIONTIME < TIMESTAMP(DATE_ADD(@end_day, INTERVAL 45 DAY))",
+					)
+					// The table is scanned once: the resource ranking runs over the grouped rows.
+					assert.lengthOf(Str.split(TABLE)(body.query), 2)
+					assert.isString(body.requestId)
+					// Unnamed charges rank after every named resource.
+					assert.include(body.query, "ORDER BY resource = '', resource_cost DESC")
+					assert.strictEqual(body.maximumBytesBilled, String(MAX_BYTES_BILLED))
+					assert.deepStrictEqual(
+						Arr.map(body.queryParameters, (p) => [p.name, p.parameterValue.value]),
+						[
+							["start_day", "2026-11-01"],
+							["end_day", "2026-11-04"],
+						],
+					)
+
+					assert.deepStrictEqual(Arr.map(pulled.rows, summary), [
+						["2026-11-02", "usage", 10.5, 12, true],
+						["2026-11-02", "credit", -2.5, 0, true],
+					])
+					const [usage] = pulled.rows
+					assert.strictEqual(usage?.accountId, "acme-prod")
+					assert.strictEqual(usage?.serviceCategory, "Compute")
+					assert.strictEqual(usage?.resourceType, "instances")
+					// Sign-in, impersonation, table read and query.
+					assert.strictEqual(pulled.requests, 4)
+				}
+				{
+					// leaves resources out of a standard export, and the list price when the table has none
+					const testDb = freshDb()
+					const fake = fakeGoogle(
+						makeWorld({ tableBody: { schema: { fields: [{ name: "cost" }] } } }),
+					)
+
+					yield* insertConnector(testDb)
+					yield* run(testDb, fake, pull())
+					const query = Option.getOrThrow(
+						Arr.findFirst(fake.calls, (call) => Str.endsWith("/queries")(call.path)),
+					)
+					const sql: string = JSON.parse(query.body).query
+					assert.notInclude(sql, "resource.global_name")
+					assert.notInclude(sql, "cost_at_list")
+					assert.notInclude(sql, "_PARTITIONTIME")
+				}
+				{
+					// waits for a running job, then reads every page
+					const testDb = freshDb()
+					const world = makeWorld({
+						queryBody: { jobComplete: false, jobReference: { jobId: "job_1", location: "US" } },
+						pages: [
 							{
-								"@type": "type.googleapis.com/google.rpc.ErrorInfo",
-								reason: "SERVICE_DISABLED",
+								jobComplete: true,
+								jobReference: { jobId: "job_1" },
+								rows: [line()],
+								pageToken: "p2",
+							},
+							{
+								jobComplete: true,
+								jobReference: { jobId: "job_1" },
+								rows: [line({ day: "2026-11-03", credits: "0" })],
 							},
 						],
-					},
-				},
+					})
+					const fake = fakeGoogle(world)
+
+					yield* insertConnector(testDb)
+					const pulled = yield* run(testDb, fake, pull())
+					assert.deepStrictEqual(Arr.map(pulled.rows, summary), [
+						["2026-11-02", "usage", 10.5, 12, true],
+						["2026-11-02", "credit", -2.5, 0, true],
+						["2026-11-03", "usage", 10.5, 12, true],
+					])
+					const pageReads = Arr.filter(
+						fake.calls,
+						(call) => call.method === "GET" && Str.includes("/queries/")(call.path),
+					)
+					assert.deepStrictEqual(
+						Arr.map(pageReads, (call) => [
+							call.search.get("location"),
+							call.search.get("pageToken"),
+						]),
+						[
+							["US", null],
+							[null, "p2"],
+						],
+					)
+					assert.strictEqual(pulled.requests, 6)
+				}
 			}),
-		)
-		return Effect.gen(function* () {
-			yield* insertConnector(testDb)
-			const error = yield* Effect.flip(run(testDb, fake, pull()))
-			assert.deepStrictEqual(reasonOf(error), {
-				reason: "not_ready",
-				message: "Enable the BigQuery API in project acme-prod.",
-			})
-		})
-	})
+	)
 
-	it.effect("reads a BigQuery rate or quota refusal as rate limited, not a missing grant", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = fakeGoogle(
-			makeWorld({
-				queryStatus: 403,
-				queryBody: {
-					error: {
-						code: 403,
-						status: "PERMISSION_DENIED",
-						message:
-							"Exceeded rate limits: too many concurrent queries for this project_and_region.",
-						errors: [{ reason: "rateLimitExceeded", message: "Exceeded rate limits" }],
-					},
-				},
-			}),
-		)
-		return Effect.gen(function* () {
-			yield* insertConnector(testDb)
-			const error = yield* Effect.flip(run(testDb, fake, pull()))
-			assert.strictEqual(error.reason, "rate_limited")
-		})
-	})
+	it.effect("says which grant is missing when BigQuery refuses the reader", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				const fake = fakeGoogle(
+					makeWorld({
+						tableStatus: 403,
+						tableBody: {
+							error: { code: 403, message: "Access Denied", status: "PERMISSION_DENIED" },
+						},
+					}),
+				)
 
-	it.effect("gives up on a job still running after the last wait, without storing part of it", () => {
-		const testDb = createTestDb(trackedDbs)
-		const running = { jobComplete: false, jobReference: { jobId: "job_1", location: "US" } }
-		const fake = fakeGoogle(
-			makeWorld({ queryBody: running, pages: Arr.makeBy(MAX_WAITS + 1, () => running) }),
-		)
-		return Effect.gen(function* () {
-			yield* insertConnector(testDb)
-			const error = yield* Effect.flip(run(testDb, fake, pull()))
-			assert.deepStrictEqual([error.reason, error.requests], ["upstream", 4 + MAX_WAITS])
-		})
-	})
+				yield* insertConnector(testDb)
+				const error = yield* Effect.flip(run(testDb, fake, pull()))
+				assert.deepStrictEqual(reasonOf(error), {
+					reason: "not_ready",
+					message:
+						"The reader account cannot query the billing export. Grant it BigQuery Data Viewer on the export table and BigQuery Job User on project acme-prod.",
+				})
+				assert.strictEqual(error.requests, 3)
+			}
+			{
+				// asks for the BigQuery API when the host project has it off
+				const testDb = freshDb()
+				const fake = fakeGoogle(
+					makeWorld({
+						queryStatus: 403,
+						queryBody: {
+							error: {
+								status: "PERMISSION_DENIED",
+								details: [
+									{
+										"@type": "type.googleapis.com/google.rpc.ErrorInfo",
+										reason: "SERVICE_DISABLED",
+									},
+								],
+							},
+						},
+					}),
+				)
 
-	it.effect("holds a query BigQuery refuses for scanning past the byte cap as too large", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = fakeGoogle(
-			makeWorld({
-				queryStatus: 400,
-				queryBody: {
-					error: {
-						status: "INVALID_ARGUMENT",
-						message: "Query exceeded limit for bytes billed: 107374182400.",
-					},
-				},
-			}),
-		)
-		return Effect.gen(function* () {
-			yield* insertConnector(testDb)
-			const error = yield* Effect.flip(run(testDb, fake, pull()))
-			assert.strictEqual(error.reason, "too_large")
-		})
-	})
+				yield* insertConnector(testDb)
+				const error = yield* Effect.flip(run(testDb, fake, pull()))
+				assert.deepStrictEqual(reasonOf(error), {
+					reason: "not_ready",
+					message: "Enable the BigQuery API in project acme-prod.",
+				})
+			}
+			{
+				// reads a BigQuery rate or quota refusal as rate limited, not a missing grant
+				const testDb = freshDb()
+				const fake = fakeGoogle(
+					makeWorld({
+						queryStatus: 403,
+						queryBody: {
+							error: {
+								code: 403,
+								status: "PERMISSION_DENIED",
+								message:
+									"Exceeded rate limits: too many concurrent queries for this project_and_region.",
+								errors: [{ reason: "rateLimitExceeded", message: "Exceeded rate limits" }],
+							},
+						},
+					}),
+				)
 
-	it.effect("refuses a result past the row cap as too large rather than storing part of it", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = fakeGoogle(
-			makeWorld({
-				queryBody: {
-					jobComplete: true,
-					jobReference: { jobId: "job_1" },
-					rows: Arr.makeBy(MAX_RESULT_ROWS + 1, () => line()),
-				},
-			}),
-		)
-		return Effect.gen(function* () {
-			yield* insertConnector(testDb)
-			const error = yield* Effect.flip(run(testDb, fake, pull()))
-			assert.strictEqual(error.reason, "too_large")
-			assert.strictEqual(error.requests, 4)
-		})
-	})
+				yield* insertConnector(testDb)
+				const error = yield* Effect.flip(run(testDb, fake, pull()))
+				assert.strictEqual(error.reason, "rate_limited")
+			}
+			{
+				// gives up on a job still running after the last wait, without storing part of it
+				const testDb = freshDb()
+				const running = { jobComplete: false, jobReference: { jobId: "job_1", location: "US" } }
+				const fake = fakeGoogle(
+					makeWorld({ queryBody: running, pages: Arr.makeBy(MAX_WAITS + 1, () => running) }),
+				)
 
-	it.effect("asks for Metrics and resources before calling Google when the connector has no reader", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = fakeGoogle(makeWorld())
-		return Effect.gen(function* () {
-			yield* insertConnector(testDb, { metricsEnabled: false })
-			const error = yield* Effect.flip(run(testDb, fake, pull()))
-			assert.strictEqual(error.reason, "not_ready")
-			assert.include(error.message, "Metrics and resources")
-			assert.lengthOf(fake.calls, 0)
-		})
-	})
+				yield* insertConnector(testDb)
+				const error = yield* Effect.flip(run(testDb, fake, pull()))
+				assert.deepStrictEqual([error.reason, error.requests], ["upstream", 4 + MAX_WAITS])
+			}
+			{
+				// holds a query BigQuery refuses for scanning past the byte cap as too large
+				const testDb = freshDb()
+				const fake = fakeGoogle(
+					makeWorld({
+						queryStatus: 400,
+						queryBody: {
+							error: {
+								status: "INVALID_ARGUMENT",
+								message: "Query exceeded limit for bytes billed: 107374182400.",
+							},
+						},
+					}),
+				)
 
-	it.effect("never reads another org's export", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = fakeGoogle(makeWorld())
-		return Effect.gen(function* () {
-			yield* insertConnector(testDb)
-			const error = yield* Effect.flip(run(testDb, fake, pull(OTHER_ORG)))
-			assert.strictEqual(error.reason, "auth")
-			assert.lengthOf(fake.calls, 0)
-		})
-	})
+				yield* insertConnector(testDb)
+				const error = yield* Effect.flip(run(testDb, fake, pull()))
+				assert.strictEqual(error.reason, "too_large")
+			}
+		}),
+	)
 
-	it.effect("fails as auth on a deployment with no Google identity for Maple", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = fakeGoogle(makeWorld())
-		return Effect.gen(function* () {
-			yield* insertConnector(testDb)
-			const error = yield* Effect.flip(run(testDb, fake, pull(), null))
-			assert.strictEqual(error.reason, "auth")
-			assert.lengthOf(fake.calls, 0)
-		})
-	})
+	it.effect("refuses a result past the row cap as too large rather than storing part of it", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				const fake = fakeGoogle(
+					makeWorld({
+						queryBody: {
+							jobComplete: true,
+							jobReference: { jobId: "job_1" },
+							rows: Arr.makeBy(MAX_RESULT_ROWS + 1, () => line()),
+						},
+					}),
+				)
+
+				yield* insertConnector(testDb)
+				const error = yield* Effect.flip(run(testDb, fake, pull()))
+				assert.strictEqual(error.reason, "too_large")
+				assert.strictEqual(error.requests, 4)
+			}
+			{
+				// asks for Metrics and resources before calling Google when the connector has no reader
+				const testDb = freshDb()
+				const fake = fakeGoogle(makeWorld())
+
+				yield* insertConnector(testDb, { metricsEnabled: false })
+				const error = yield* Effect.flip(run(testDb, fake, pull()))
+				assert.strictEqual(error.reason, "not_ready")
+				assert.include(error.message, "Metrics and resources")
+				assert.lengthOf(fake.calls, 0)
+			}
+			{
+				// never reads another org's export
+				const testDb = freshDb()
+				const fake = fakeGoogle(makeWorld())
+
+				yield* insertConnector(testDb)
+				const error = yield* Effect.flip(run(testDb, fake, pull(OTHER_ORG)))
+				assert.strictEqual(error.reason, "auth")
+				assert.lengthOf(fake.calls, 0)
+			}
+			{
+				// fails as auth on a deployment with no Google identity for Maple
+				const testDb = freshDb()
+				const fake = fakeGoogle(makeWorld())
+
+				yield* insertConnector(testDb)
+				const error = yield* Effect.flip(run(testDb, fake, pull(), null))
+				assert.strictEqual(error.reason, "auth")
+				assert.lengthOf(fake.calls, 0)
+			}
+		}),
+	)
 })

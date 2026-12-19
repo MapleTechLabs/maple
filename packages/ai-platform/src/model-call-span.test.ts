@@ -381,125 +381,131 @@ describe("the model-call span", () => {
 
 	it.effect("keeps the usage of a call the run rejects after the model finished", () =>
 		Effect.gen(function* () {
-			const { exit, delivered, attributes } = yield* runModelCall(
-				LanguageModel.streamText({
-					prompt: "hi",
-					toolkit: Toolkit.make(submitPlan),
-					// What the agent engine sends: the run owns tool execution.
-					disableToolCallResolution: true,
-				}),
-				[
-					chunk({ role: "assistant", content: "On it." }, null),
-					...rejectedToolCallFrames({
-						prompt_tokens: 40,
-						completion_tokens: 12,
-						total_tokens: 52,
-						cost: 0.0042,
+			{
+				const { exit, delivered, attributes } = yield* runModelCall(
+					LanguageModel.streamText({
+						prompt: "hi",
+						toolkit: Toolkit.make(submitPlan),
+						// What the agent engine sends: the run owns tool execution.
+						disableToolCallResolution: true,
 					}),
-				],
-			)
-
-			// The call still fails the way it always did — a parameter the tool cannot take is the
-			// run's problem to report — just once the stream has been read to its end, and from the
-			// rejected chunk on the consumer is handed nothing.
-			assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
-			assert.include(delivered, "text-delta")
-			assert.notInclude(delivered, "tool-call")
-			assert.notInclude(delivered, "finish")
-			assert.strictEqual(attributes.get("gen_ai.usage.input_tokens"), 40)
-			assert.strictEqual(attributes.get("gen_ai.usage.output_tokens"), 12)
-			assert.strictEqual(attributes.get("gen_ai.usage.cost"), 0.0042)
-			assert.deepStrictEqual(attributes.get("gen_ai.response.finish_reasons"), ["tool_call"])
-			// The run's rejection is recorded the way a provider's failure is, so the session view's
-			// failure counting sees it, next to the usage it still has to bill.
-			assert.strictEqual(attributes.get("error.type"), "invalid_output")
-			assert.strictEqual(attributes.get("gen_ai.response.status"), "failed")
-			// The first chunk passed the tap that times it; the finish part never did, so the
-			// transformer stamps the duration itself as the drained stream ends. The test clock does not
-			// move, so both read as the instant the call started.
-			assert.strictEqual(attributes.get("gen_ai.response.time_to_first_chunk"), 0)
-			assert.strictEqual(attributes.get("maple_ai.model_duration_ms"), 0)
-			assert.deepStrictEqual(JSON.parse(String(attributes.get("gen_ai.output.messages"))), [
-				{
-					role: "assistant",
-					parts: [
-						{ type: "text", content: "On it." },
-						{ type: "tool_call", id: "call_1", name: "submit_plan", arguments: { limit: "ten" } },
+					[
+						chunk({ role: "assistant", content: "On it." }, null),
+						...rejectedToolCallFrames({
+							prompt_tokens: 40,
+							completion_tokens: 12,
+							total_tokens: 52,
+							cost: 0.0042,
+						}),
 					],
-					finish_reason: "tool_call",
-				},
-			])
-		}),
-	)
+				)
 
-	it.effect("times a rejected call whose very first chunk was the rejected one", () =>
-		Effect.gen(function* () {
-			const { exit, delivered, attributes } = yield* runModelCall(
-				LanguageModel.streamText({
-					prompt: "hi",
-					toolkit: Toolkit.make(submitPlan),
-					disableToolCallResolution: true,
-				}),
-				rejectedToolCallFrames({ prompt_tokens: 40, completion_tokens: 12, total_tokens: 52 }),
-			)
+				// The call still fails the way it always did — a parameter the tool cannot take is the
+				// run's problem to report — just once the stream has been read to its end, and from the
+				// rejected chunk on the consumer is handed nothing.
+				assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
+				assert.include(delivered, "text-delta")
+				assert.notInclude(delivered, "tool-call")
+				assert.notInclude(delivered, "finish")
+				assert.strictEqual(attributes.get("gen_ai.usage.input_tokens"), 40)
+				assert.strictEqual(attributes.get("gen_ai.usage.output_tokens"), 12)
+				assert.strictEqual(attributes.get("gen_ai.usage.cost"), 0.0042)
+				assert.deepStrictEqual(attributes.get("gen_ai.response.finish_reasons"), ["tool_call"])
+				// The run's rejection is recorded the way a provider's failure is, so the session view's
+				// failure counting sees it, next to the usage it still has to bill.
+				assert.strictEqual(attributes.get("error.type"), "invalid_output")
+				assert.strictEqual(attributes.get("gen_ai.response.status"), "failed")
+				// The first chunk passed the tap that times it; the finish part never did, so the
+				// transformer stamps the duration itself as the drained stream ends. The test clock does not
+				// move, so both read as the instant the call started.
+				assert.strictEqual(attributes.get("gen_ai.response.time_to_first_chunk"), 0)
+				assert.strictEqual(attributes.get("maple_ai.model_duration_ms"), 0)
+				assert.deepStrictEqual(JSON.parse(String(attributes.get("gen_ai.output.messages"))), [
+					{
+						role: "assistant",
+						parts: [
+							{ type: "text", content: "On it." },
+							{
+								type: "tool_call",
+								id: "call_1",
+								name: "submit_plan",
+								arguments: { limit: "ten" },
+							},
+						],
+						finish_reason: "tool_call",
+					},
+				])
+			}
+			{
+				// times a rejected call whose very first chunk was the rejected one
+				const { exit, delivered, attributes } = yield* runModelCall(
+					LanguageModel.streamText({
+						prompt: "hi",
+						toolkit: Toolkit.make(submitPlan),
+						disableToolCallResolution: true,
+					}),
+					rejectedToolCallFrames({ prompt_tokens: 40, completion_tokens: 12, total_tokens: 52 }),
+				)
 
-			assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
-			assert.deepStrictEqual(delivered, [])
-			assert.strictEqual(attributes.get("gen_ai.usage.input_tokens"), 40)
-			assert.strictEqual(attributes.get("error.type"), "invalid_output")
-			// Nothing passed the tap, so there is no first chunk to time — the attribute is omitted
-			// rather than guessed — while the withheld finish part still gets the duration stamped.
-			assert.isFalse(attributes.has("gen_ai.response.time_to_first_chunk"))
-			assert.strictEqual(attributes.get("maple_ai.model_duration_ms"), 0)
-		}),
-	)
+				assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
+				assert.deepStrictEqual(delivered, [])
+				assert.strictEqual(attributes.get("gen_ai.usage.input_tokens"), 40)
+				assert.strictEqual(attributes.get("error.type"), "invalid_output")
+				// Nothing passed the tap, so there is no first chunk to time — the attribute is omitted
+				// rather than guessed — while the withheld finish part still gets the duration stamped.
+				assert.isFalse(attributes.has("gen_ai.response.time_to_first_chunk"))
+				assert.strictEqual(attributes.get("maple_ai.model_duration_ms"), 0)
+			}
+			{
+				// marks a rejected call whose terminal chunk carried no usage
+				// The provider closes every stream with a finish part, usage or not.
+				const { exit, delivered, attributes } = yield* runModelCall(
+					LanguageModel.streamText({
+						prompt: "hi",
+						toolkit: Toolkit.make(submitPlan),
+						disableToolCallResolution: true,
+					}),
+					[rejectedToolCallChunk],
+				)
 
-	it.effect("marks a rejected call whose terminal chunk carried no usage", () =>
-		Effect.gen(function* () {
-			// The provider closes every stream with a finish part, usage or not.
-			const { exit, delivered, attributes } = yield* runModelCall(
-				LanguageModel.streamText({
-					prompt: "hi",
-					toolkit: Toolkit.make(submitPlan),
-					disableToolCallResolution: true,
-				}),
-				[rejectedToolCallChunk],
-			)
+				assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
+				assert.deepStrictEqual(delivered, [])
+				assert.isFalse(attributes.has("gen_ai.usage.input_tokens"))
+				assert.isFalse(attributes.has("gen_ai.usage.cost"))
+				assert.strictEqual(attributes.get("error.type"), "invalid_output")
+				assert.strictEqual(attributes.get("maple_ai.model_duration_ms"), 0)
+			}
+			{
+				// records no duration or failure when a rejected stream ends without a finish part
+				const { exit, attributes } = yield* runFakeProviderCall(
+					Stream.make({
+						type: "tool-call",
+						id: "call_1",
+						name: "submit_plan",
+						params: { limit: "ten" },
+					}),
+				)
 
-			assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
-			assert.deepStrictEqual(delivered, [])
-			assert.isFalse(attributes.has("gen_ai.usage.input_tokens"))
-			assert.isFalse(attributes.has("gen_ai.usage.cost"))
-			assert.strictEqual(attributes.get("error.type"), "invalid_output")
-			assert.strictEqual(attributes.get("maple_ai.model_duration_ms"), 0)
-		}),
-	)
-
-	it.effect("records no duration or failure when a rejected stream ends without a finish part", () =>
-		Effect.gen(function* () {
-			const { exit, attributes } = yield* runFakeProviderCall(
-				Stream.make({
-					type: "tool-call",
-					id: "call_1",
-					name: "submit_plan",
-					params: { limit: "ten" },
-				}),
-			)
-
-			assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
-			// No finish part means nothing to bill and no moment to time; the failure is the stream's
-			// own exit, so the Maple attributes do not repeat it.
-			assert.isFalse(attributes.has("gen_ai.usage.input_tokens"))
-			assert.isFalse(attributes.has("maple_ai.model_duration_ms"))
-			assert.isFalse(attributes.has("error.type"))
-			assert.deepStrictEqual(JSON.parse(String(attributes.get("gen_ai.output.messages"))), [
-				{
-					role: "assistant",
-					parts: [
-						{ type: "tool_call", id: "call_1", name: "submit_plan", arguments: { limit: "ten" } },
-					],
-				},
-			])
+				assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
+				// No finish part means nothing to bill and no moment to time; the failure is the stream's
+				// own exit, so the Maple attributes do not repeat it.
+				assert.isFalse(attributes.has("gen_ai.usage.input_tokens"))
+				assert.isFalse(attributes.has("maple_ai.model_duration_ms"))
+				assert.isFalse(attributes.has("error.type"))
+				assert.deepStrictEqual(JSON.parse(String(attributes.get("gen_ai.output.messages"))), [
+					{
+						role: "assistant",
+						parts: [
+							{
+								type: "tool_call",
+								id: "call_1",
+								name: "submit_plan",
+								arguments: { limit: "ten" },
+							},
+						],
+					},
+				])
+			}
 		}),
 	)
 

@@ -37,12 +37,17 @@ describe("pointsToBuckets", () => {
 })
 
 describe("bucketsToWrite", () => {
-	for (const status of ["timeout", "error", "skipped"] as const) {
-		it(`repopulates from settled buckets alone after a ${status} read`, () => {
+	it("repopulates from settled buckets after an unsuccessful read", () => {
+		for (const status of ["timeout", "error", "skipped"] as const) {
 			const first = bucket(MIN, 2 * MIN)
 			const second = bucket(2 * MIN, 3 * MIN)
 			const read = { segmentStartMs: 0, status, buckets: [bucket(0, MIN)] }
-			expect(bucketsToWrite(read, [second, first])).toEqual([first, second])
-		})
-	}
+			expect
+				.soft(
+					bucketsToWrite(read, [second, first]),
+					`repopulates from settled buckets alone after a ${status} read`,
+				)
+				.toEqual([first, second])
+		}
+	})
 })

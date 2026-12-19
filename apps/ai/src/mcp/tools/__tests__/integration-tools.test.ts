@@ -55,8 +55,9 @@ afterAll(async () => {
 const decode = <S extends Schema.Codec<unknown, unknown>>(schema: S, result: McpToolResult) =>
 	Schema.decodeSync(schema)(result.structuredContent)
 
-describe("list_integrations", () => {
-	it("names every broken resource in one call, with unhealthy of total per provider", async () => {
+it("list_integrations", async () => {
+	{
+		// names every broken resource in one call, with unhealthy of total per provider
 		const result = await runToolDirect(member, "list_integrations", {})
 		const output = decode(ListIntegrationsOutput, result)
 		const byProvider = new Map(Arr.map(output.integrations, (i) => [i.provider, i]))
@@ -76,15 +77,15 @@ describe("list_integrations", () => {
 			"search_console",
 		])
 		expect(markdown(result)).toContain("no successful update for 4 h")
-	})
-
-	it("never shows a scrape URL's token", async () => {
+	}
+	{
+		// never shows a scrape URL's token
 		const result = await runToolDirect(member, "list_integrations", { provider: "prometheus" })
 		expect(markdown(result)).not.toContain("fixture-secret")
 		expect(JSON.stringify(result.structuredContent)).not.toContain("fixture-secret")
-	})
-
-	it("points an agent at the GitHub tools but not a public MCP client, which cannot call them", async () => {
+	}
+	{
+		// points an agent at the GitHub tools but not a public MCP client, which cannot call them
 		const github = { provider: "github" }
 		expect(markdown(await runToolDirect(member, "list_integrations", github, "chat"))).toContain(
 			"list_source_repositories",
@@ -92,7 +93,7 @@ describe("list_integrations", () => {
 		expect(markdown(await runToolDirect(member, "list_integrations", github))).not.toContain(
 			"list_source_repositories",
 		)
-	})
+	}
 })
 
 describe("list_sources", () => {
@@ -128,8 +129,9 @@ describe("ci_runs", () => {
 	})
 })
 
-describe("compare_commits", () => {
-	it("lists what a service's latest deploy shipped", async () => {
+it("compare_commits", async () => {
+	{
+		// lists what a service's latest deploy shipped
 		const result = await runToolDirect(member, "compare_commits", { service: "checkout" }, "chat")
 		const output = decode(CompareCommitsOutput, result)
 		expect(output.status).toBe("resolved")
@@ -138,9 +140,9 @@ describe("compare_commits", () => {
 			CI_WORLD.retryCommit,
 			CI_WORLD.couponCommit,
 		])
-	})
-
-	it("names the repository even when the range cannot be listed", async () => {
+	}
+	{
+		// names the repository even when the range cannot be listed
 		const result = await runToolDirect(
 			member,
 			"compare_commits",
@@ -152,49 +154,51 @@ describe("compare_commits", () => {
 		expect(output.repository).toBe("acme/shop")
 		expect(output.reason).toContain("swap them")
 		expect(markdown(result)).toContain("Repository: acme/shop")
-	})
+	}
 })
 
-describe("sync_vercel", () => {
-	it("is refused for a member who is not an org admin or engineer", async () => {
+it("sync_vercel", async () => {
+	{
+		// is refused for a member who is not an org admin or engineer
 		const result = await runToolDirect(member, "sync_vercel", {})
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain(Policy.denialFor("integrations:manage").message)
-	})
-
-	it("says where to connect Vercel when it is not connected", async () => {
+	}
+	{
+		// says where to connect Vercel when it is not connected
 		const result = await runToolDirect(admin, "sync_vercel", {})
 		expect(markdown(result)).toContain("Vercel is not connected")
-	})
+	}
 })
 
-describe("update_scrape_target", () => {
-	it("is refused for a member who is not an org admin", async () => {
+it("update_scrape_target", async () => {
+	{
+		// is refused for a member who is not an org admin
 		const result = await runToolDirect(member, "update_scrape_target", {
 			target: INTEGRATION_WORLD.failingScrapeTarget,
 			enabled: false,
 		})
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain(Policy.denialFor("scrape_targets:manage").message)
-	})
-
-	it("pauses a target for an admin and says it is paused", async () => {
+	}
+	{
+		// pauses a target for an admin and says it is paused
 		const result = await runToolDirect(admin, "update_scrape_target", {
 			target: INTEGRATION_WORLD.failingScrapeTarget,
 			enabled: false,
 		})
 		expect(decode(ScrapeTargetMutationOutput, result).target.enabled).toBe(false)
 		expect(markdown(result)).toContain("Scraping is paused")
-	})
-
-	it("returns a target's URL without its token", async () => {
+	}
+	{
+		// returns a target's URL without its token
 		const result = await runToolDirect(admin, "update_scrape_target", {
 			target: "node-exporter",
 			interval_seconds: 30,
 		})
 		expect(decode(ScrapeTargetMutationOutput, result).target.url).toBe("https://metrics.acme.dev/node")
 		expect(markdown(result)).not.toContain("fixture-secret")
-	})
+	}
 })
 
 describe("create_scrape_target", () => {

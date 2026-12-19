@@ -82,9 +82,8 @@ describeWithChdb("list_services namespace", () => {
 			["ledger", "payments-canary", 2],
 			["cron-sweeper", "", 1],
 		])
-	})
 
-	test("a namespace filter keeps only that namespace's spans", async () => {
+		// a namespace filter keeps only that namespace's spans
 		expect(await overview(["payments"])).toEqual([["ledger", "payments", 6]])
 		expect(await overview(["shop", "payments-canary"])).toEqual([
 			["catalog-search", "shop", 4],

@@ -292,286 +292,324 @@ const window = {
 } as const
 
 describe("ExternalDataSourceService", () => {
-	it.effect("saves nothing when the connection test fails", () => {
-		const world = makeWorld()
-		world.testFails = true
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const error = yield* service.create(ORG, USER, shopProd).pipe(Effect.flip)
-			expect(error.message).toBe("Could not connect: connection refused")
-			expect(yield* service.list(ORG, { agent: false })).toEqual([])
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
+	it.effect("saves nothing when the connection test fails", () =>
+		Effect.gen(function* () {
+			{
+				const world = makeWorld()
+				world.testFails = true
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const error = yield* service.create(ORG, USER, shopProd).pipe(Effect.flip)
+					expect(error.message).toBe("Could not connect: connection refused")
+					expect(yield* service.list(ORG, { agent: false })).toEqual([])
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// stores the secret encrypted, hands it to the driver, and captures the catalog
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const created = yield* service.create(ORG, USER, shopProd)
+					expect(created).toMatchObject({
+						name: "shop-prod",
+						queryLanguage: "sql:clickhouse",
+						secretHint: "1234",
+						status: "ok",
+						catalogEntryCount: 2,
+					})
 
-	it.effect("stores the secret encrypted, hands it to the driver, and captures the catalog", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const created = yield* service.create(ORG, USER, shopProd)
-			expect(created).toMatchObject({
-				name: "shop-prod",
-				queryLanguage: "sql:clickhouse",
-				secretHint: "1234",
-				status: "ok",
-				catalogEntryCount: 2,
-			})
+					const database = yield* Database
+					const [row] = yield* database.execute((db) =>
+						db.run(PG.from(ExternalDataSources).select()),
+					)
+					expect(row?.secretCiphertext).not.toContain(SECRET)
+					expect(JSON.stringify(row)).not.toContain(SECRET)
 
-			const database = yield* Database
-			const [row] = yield* database.execute((db) => db.run(PG.from(ExternalDataSources).select()))
-			expect(row?.secretCiphertext).not.toContain(SECRET)
-			expect(JSON.stringify(row)).not.toContain(SECRET)
+					const result = yield* service.query(
+						ORG,
+						"shop-prod",
+						{ _tag: "sql", sql: "SELECT 1" },
+						window,
+						{
+							agent: false,
+						},
+						ENGINEER,
+					)
+					expect(result).toMatchObject({
+						rows: [{ n: 3 }],
+						executed: true,
+						language: "sql:clickhouse",
+					})
+					expect(world.seenSecrets).toEqual([SECRET, SECRET])
+					expect(yield* service.list(OTHER_ORG, { agent: false })).toEqual([])
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// runs queries with a password replaced through an update
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const created = yield* service.create(ORG, USER, shopProd)
+					yield* service.update(ORG, USER, created.id, {
+						connection: { ...shopProd.connection, password: "sk_replaced_later" },
+					})
+					yield* service.query(
+						ORG,
+						"shop-prod",
+						{ _tag: "sql", sql: "SELECT 1" },
+						window,
+						{ agent: false },
+						ENGINEER,
+					)
+					expect(world.seenSecrets.at(-1)).toBe("sk_replaced_later")
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// refuses a stored secret that is not in the v2 envelope
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const created = yield* service.create(ORG, USER, shopProd)
+					const database = yield* Database
+					yield* database.execute((db) =>
+						db.run(
+							PG.update(ExternalDataSources)
+								.set({
+									secretCiphertext: Buffer.from("old").toString("base64"),
+									secretIv: Buffer.alloc(12, 1).toString("base64"),
+									secretTag: Buffer.alloc(16, 2).toString("base64"),
+								})
+								.where(($) => [$.id.eq(created.id)]),
+						),
+					)
+					const runsBefore = world.runs
+					const error = yield* service
+						.query(
+							ORG,
+							"shop-prod",
+							{ _tag: "sql", sql: "SELECT 1" },
+							window,
+							{ agent: false },
+							ENGINEER,
+						)
+						.pipe(Effect.flip)
+					expect(error._tag).toBe("@maple/data-sources/Persistence")
+					expect(world.runs).toBe(runsBefore)
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+		}),
+	)
 
-			const result = yield* service.query(
-				ORG,
-				"shop-prod",
-				{ _tag: "sql", sql: "SELECT 1" },
-				window,
-				{
-					agent: false,
-				},
-				ENGINEER,
-			)
-			expect(result).toMatchObject({ rows: [{ n: 3 }], executed: true, language: "sql:clickhouse" })
-			expect(world.seenSecrets).toEqual([SECRET, SECRET])
-			expect(yield* service.list(OTHER_ORG, { agent: false })).toEqual([])
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
+	it.effect("keeps admin curation across a refresh and drops entries the source lost", () =>
+		Effect.gen(function* () {
+			{
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const created = yield* service.create(ORG, USER, shopProd)
+					yield* service.updateCatalogEntry(ORG, created.id, "shop.payments", {
+						exposed: false,
+						note: "Amounts in cents",
+						fieldNotes: { status: "paid, failed, refunded" },
+					})
+					world.sqlCatalog = { ...world.sqlCatalog, entries: [at(world.sqlCatalog.entries, 0)] }
+					const refreshed = yield* service.refreshCatalog(ORG, created.id)
+					expect(refreshed.catalogEntryCount).toBe(1)
 
-	it.effect("runs queries with a password replaced through an update", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const created = yield* service.create(ORG, USER, shopProd)
-			yield* service.update(ORG, USER, created.id, {
-				connection: { ...shopProd.connection, password: "sk_replaced_later" },
-			})
-			yield* service.query(
-				ORG,
-				"shop-prod",
-				{ _tag: "sql", sql: "SELECT 1" },
-				window,
-				{ agent: false },
-				ENGINEER,
-			)
-			expect(world.seenSecrets.at(-1)).toBe("sk_replaced_later")
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
+					const view = yield* service.catalog(ORG, "shop-prod", { agent: false })
+					expect(view.entries).toHaveLength(1)
+					expect(view.entries[0]).toMatchObject({
+						name: "shop.payments",
+						exposed: false,
+						note: "Amounts in cents",
+					})
+					expect(
+						Arr.findFirst(view.entries[0]?.fields ?? [], (field) => field.name === "status").pipe(
+							Option.map((field) => field.note),
+							Option.getOrUndefined,
+						),
+					).toBe("paid, failed, refunded")
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// shows agents only what the admin allowed
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const shop = yield* service.create(ORG, USER, shopProd)
+					yield* service.create(ORG, USER, {
+						name: "clerk-dev",
+						description: "Development user accounts",
+						environment: "development",
+						agentAccess: false,
+						connection: { _tag: "clerk", secretKey: SECRET },
+					})
+					yield* service.updateCatalogEntry(ORG, shop.id, "shop.orders", { exposed: false })
 
-	it.effect("refuses a stored secret that is not in the v2 envelope", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const created = yield* service.create(ORG, USER, shopProd)
-			const database = yield* Database
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(ExternalDataSources)
-						.set({
-							secretCiphertext: Buffer.from("old").toString("base64"),
-							secretIv: Buffer.alloc(12, 1).toString("base64"),
-							secretTag: Buffer.alloc(16, 2).toString("base64"),
-						})
-						.where(($) => [$.id.eq(created.id)]),
-				),
-			)
-			const runsBefore = world.runs
-			const error = yield* service
-				.query(ORG, "shop-prod", { _tag: "sql", sql: "SELECT 1" }, window, { agent: false }, ENGINEER)
-				.pipe(Effect.flip)
-			expect(error._tag).toBe("@maple/data-sources/Persistence")
-			expect(world.runs).toBe(runsBefore)
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
+					const forAgents = yield* service.list(ORG, { agent: true })
+					expect(Arr.map(forAgents, (source) => source.name)).toEqual(["shop-prod"])
+					const hidden = yield* service.get(ORG, "clerk-dev", { agent: true }).pipe(Effect.flip)
+					expect(hidden._tag).toBe("@maple/data-sources/NotFound")
 
-	it.effect("keeps admin curation across a refresh and drops entries the source lost", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const created = yield* service.create(ORG, USER, shopProd)
-			yield* service.updateCatalogEntry(ORG, created.id, "shop.payments", {
-				exposed: false,
-				note: "Amounts in cents",
-				fieldNotes: { status: "paid, failed, refunded" },
-			})
-			world.sqlCatalog = { ...world.sqlCatalog, entries: [at(world.sqlCatalog.entries, 0)] }
-			const refreshed = yield* service.refreshCatalog(ORG, created.id)
-			expect(refreshed.catalogEntryCount).toBe(1)
+					const view = yield* service.catalog(ORG, "shop-prod", { agent: true })
+					expect(Arr.map(view.entries, (entry) => entry.name)).toEqual(["shop.payments"])
+					const email = Arr.findFirst(
+						view.entries[0]?.fields ?? [],
+						(field) => field.name === "email",
+					)
+					expect(Option.map(email, (field) => field.sampleValues)).toEqual(Option.some([]))
 
-			const view = yield* service.catalog(ORG, "shop-prod", { agent: false })
-			expect(view.entries).toHaveLength(1)
-			expect(view.entries[0]).toMatchObject({
-				name: "shop.payments",
-				exposed: false,
-				note: "Amounts in cents",
-			})
-			expect(
-				Arr.findFirst(view.entries[0]?.fields ?? [], (field) => field.name === "status").pipe(
-					Option.map((field) => field.note),
-					Option.getOrUndefined,
-				),
-			).toBe("paid, failed, refunded")
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
+					expect(yield* service.search(ORG, "orders", { agent: true })).toEqual([])
+					// People still see the hidden entry in the catalog, where they can expose it again.
+					const forPeople = yield* service.catalog(ORG, "shop-prod", { agent: false })
+					expect(Arr.map(forPeople.entries, (entry) => [entry.name, entry.exposed])).toEqual([
+						["shop.orders", false],
+						["shop.payments", true],
+					])
 
-	it.effect("shows agents only what the admin allowed", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const shop = yield* service.create(ORG, USER, shopProd)
-			yield* service.create(ORG, USER, {
-				name: "clerk-dev",
-				description: "Development user accounts",
-				environment: "development",
-				agentAccess: false,
-				connection: { _tag: "clerk", secretKey: SECRET },
-			})
-			yield* service.updateCatalogEntry(ORG, shop.id, "shop.orders", { exposed: false })
+					yield* service.query(
+						ORG,
+						"shop-prod",
+						{ _tag: "sql", sql: "SELECT 1" },
+						window,
+						{ agent: true },
+						ENGINEER,
+					)
+					expect(world.prepared.at(-1)?.request.redactPii).toBe(true)
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+		}),
+	)
 
-			const forAgents = yield* service.list(ORG, { agent: true })
-			expect(Arr.map(forAgents, (source) => source.name)).toEqual(["shop-prod"])
-			const hidden = yield* service.get(ORG, "clerk-dev", { agent: true }).pipe(Effect.flip)
-			expect(hidden._tag).toBe("@maple/data-sources/NotFound")
+	it.effect("names the right query form, suggests names, and explains without running", () =>
+		Effect.gen(function* () {
+			{
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					yield* service.create(ORG, USER, shopProd)
+					yield* service.create(ORG, USER, {
+						name: "clerk-prod",
+						description: "Production user accounts",
+						environment: "production",
+						connection: { _tag: "clerk", secretKey: SECRET },
+					})
 
-			const view = yield* service.catalog(ORG, "shop-prod", { agent: true })
-			expect(Arr.map(view.entries, (entry) => entry.name)).toEqual(["shop.payments"])
-			const email = Arr.findFirst(view.entries[0]?.fields ?? [], (field) => field.name === "email")
-			expect(Option.map(email, (field) => field.sampleValues)).toEqual(Option.some([]))
+					const sqlToApi = yield* service
+						.query(
+							ORG,
+							"clerk-prod",
+							{ _tag: "sql", sql: "SELECT count(*) FROM users" },
+							window,
+							{
+								agent: true,
+							},
+							ENGINEER,
+						)
+						.pipe(Effect.flip)
+					expect(sqlToApi.message).toContain("takes a resource query, not SQL")
 
-			expect(yield* service.search(ORG, "orders", { agent: true })).toEqual([])
-			// People still see the hidden entry in the catalog, where they can expose it again.
-			const forPeople = yield* service.catalog(ORG, "shop-prod", { agent: false })
-			expect(Arr.map(forPeople.entries, (entry) => [entry.name, entry.exposed])).toEqual([
-				["shop.orders", false],
-				["shop.payments", true],
-			])
+					const missing = yield* service
+						.query(
+							ORG,
+							"shop-prd",
+							{ _tag: "sql", sql: "SELECT 1" },
+							window,
+							{ agent: true },
+							ENGINEER,
+						)
+						.pipe(Effect.flip)
+					expect(
+						missing._tag === "@maple/data-sources/NotFound" ? missing.suggestions : [],
+					).toContain("shop-prod")
 
-			yield* service.query(
-				ORG,
-				"shop-prod",
-				{ _tag: "sql", sql: "SELECT 1" },
-				window,
-				{ agent: true },
-				ENGINEER,
-			)
-			expect(world.prepared.at(-1)?.request.redactPii).toBe(true)
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("names the right query form, suggests names, and explains without running", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			yield* service.create(ORG, USER, shopProd)
-			yield* service.create(ORG, USER, {
-				name: "clerk-prod",
-				description: "Production user accounts",
-				environment: "production",
-				connection: { _tag: "clerk", secretKey: SECRET },
-			})
-
-			const sqlToApi = yield* service
-				.query(
-					ORG,
-					"clerk-prod",
-					{ _tag: "sql", sql: "SELECT count(*) FROM users" },
-					window,
-					{
-						agent: true,
-					},
-					ENGINEER,
-				)
-				.pipe(Effect.flip)
-			expect(sqlToApi.message).toContain("takes a resource query, not SQL")
-
-			const missing = yield* service
-				.query(ORG, "shop-prd", { _tag: "sql", sql: "SELECT 1" }, window, { agent: true }, ENGINEER)
-				.pipe(Effect.flip)
-			expect(missing._tag === "@maple/data-sources/NotFound" ? missing.suggestions : []).toContain(
-				"shop-prod",
-			)
-
-			const explained = yield* service.query(
-				ORG,
-				"shop-prod",
-				{ _tag: "sql", sql: "SELECT 1" },
-				{ ...window, explain: true },
-				{ agent: true },
-				ENGINEER,
-			)
-			expect(explained).toMatchObject({ executed: false, plan: { _tag: "sql", sql: "SELECT 1" } })
-			expect(world.runs).toBe(0)
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("keeps a hidden entry hidden when it drops out of the source and comes back", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const created = yield* service.create(ORG, USER, shopProd)
-			yield* service.updateCatalogEntry(ORG, created.id, "shop.orders", { exposed: false })
-			const full = world.sqlCatalog
-			world.sqlCatalog = { ...full, entries: [] }
-			const emptied = yield* service.refreshCatalog(ORG, created.id)
-			expect(emptied.catalogEntryCount).toBe(0)
-			world.sqlCatalog = full
-			yield* service.refreshCatalog(ORG, created.id)
-			const view = yield* service.catalog(ORG, "shop-prod", { agent: false })
-			expect(Arr.map(view.entries, (entry) => [entry.name, entry.exposed])).toEqual([
-				["shop.orders", false],
-				["shop.payments", true],
-			])
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("hands agents' queries only the entries they may see", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const created = yield* service.create(ORG, USER, shopProd)
-			yield* service.updateCatalogEntry(ORG, created.id, "shop.orders", { exposed: false })
-			const sql = { _tag: "sql", sql: "SELECT 1" } as const
-			yield* service.query(ORG, "shop-prod", sql, window, { agent: true }, ENGINEER)
-			expect(world.prepared.at(-1)?.entries).toEqual(["shop.payments"])
-			yield* service.query(ORG, "shop-prod", sql, window, { agent: false }, ENGINEER)
-			expect(Arr.sort(world.prepared.at(-1)?.entries ?? [], Order.String)).toEqual([
-				"shop.orders",
-				"shop.payments",
-			])
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("shows no hint for a short password", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const created = yield* service.create(ORG, USER, {
-				...shopProd,
-				connection: { ...shopProd.connection, password: "hunter2" },
-			})
-			expect(created.secretHint).toBeNull()
-			expect(created.hasSecret).toBe(true)
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("refuses a time grid too fine to build, before reaching the driver", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			yield* service.create(ORG, USER, shopProd)
-			const error = yield* service
-				.query(
-					ORG,
-					"shop-prod",
-					{ _tag: "sql", sql: "SELECT 1" },
-					{ ...window, granularitySeconds: 1 },
-					{ agent: true },
-					ENGINEER,
-				)
-				.pipe(Effect.flip)
-			expect(error._tag).toBe("@maple/data-sources/Validation")
-			expect(world.prepared).toHaveLength(0)
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
+					const explained = yield* service.query(
+						ORG,
+						"shop-prod",
+						{ _tag: "sql", sql: "SELECT 1" },
+						{ ...window, explain: true },
+						{ agent: true },
+						ENGINEER,
+					)
+					expect(explained).toMatchObject({
+						executed: false,
+						plan: { _tag: "sql", sql: "SELECT 1" },
+					})
+					expect(world.runs).toBe(0)
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// keeps a hidden entry hidden when it drops out of the source and comes back
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const created = yield* service.create(ORG, USER, shopProd)
+					yield* service.updateCatalogEntry(ORG, created.id, "shop.orders", { exposed: false })
+					const full = world.sqlCatalog
+					world.sqlCatalog = { ...full, entries: [] }
+					const emptied = yield* service.refreshCatalog(ORG, created.id)
+					expect(emptied.catalogEntryCount).toBe(0)
+					world.sqlCatalog = full
+					yield* service.refreshCatalog(ORG, created.id)
+					const view = yield* service.catalog(ORG, "shop-prod", { agent: false })
+					expect(Arr.map(view.entries, (entry) => [entry.name, entry.exposed])).toEqual([
+						["shop.orders", false],
+						["shop.payments", true],
+					])
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// hands agents' queries only the entries they may see
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const created = yield* service.create(ORG, USER, shopProd)
+					yield* service.updateCatalogEntry(ORG, created.id, "shop.orders", { exposed: false })
+					const sql = { _tag: "sql", sql: "SELECT 1" } as const
+					yield* service.query(ORG, "shop-prod", sql, window, { agent: true }, ENGINEER)
+					expect(world.prepared.at(-1)?.entries).toEqual(["shop.payments"])
+					yield* service.query(ORG, "shop-prod", sql, window, { agent: false }, ENGINEER)
+					expect(Arr.sort(world.prepared.at(-1)?.entries ?? [], Order.String)).toEqual([
+						"shop.orders",
+						"shop.payments",
+					])
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// shows no hint for a short password
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const created = yield* service.create(ORG, USER, {
+						...shopProd,
+						connection: { ...shopProd.connection, password: "hunter2" },
+					})
+					expect(created.secretHint).toBeNull()
+					expect(created.hasSecret).toBe(true)
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// refuses a time grid too fine to build, before reaching the driver
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					yield* service.create(ORG, USER, shopProd)
+					const error = yield* service
+						.query(
+							ORG,
+							"shop-prod",
+							{ _tag: "sql", sql: "SELECT 1" },
+							{ ...window, granularitySeconds: 1 },
+							{ agent: true },
+							ENGINEER,
+						)
+						.pipe(Effect.flip)
+					expect(error._tag).toBe("@maple/data-sources/Validation")
+					expect(world.prepared).toHaveLength(0)
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+		}),
+	)
 
 	it.effect("stops calling a source that answered 429 until its Retry-After passes", () => {
 		const world = makeWorld()
@@ -619,154 +657,179 @@ describe("ExternalDataSourceService", () => {
 		}).pipe(Effect.provide(makeLayer(world)))
 	})
 
-	it.effect("starts no wait when Maple's own limit refuses a call, and says whose limit it was", () => {
-		const world = makeWorld()
-		const refusals = { left: 1 }
-		const budget = Layer.succeed(DataSourceCallBudget, {
-			spend: () =>
-				Effect.suspend(() => {
-					refusals.left -= 1
-					return refusals.left >= 0
-						? Effect.fail(
-								new DataSourceRateLimitedError({
-									message: "Maple's own limit for one data source is reached.",
-									retryAfterSeconds: 60,
-									limitedBy: "maple",
-								}),
-							)
-						: Effect.void
-				}),
-		})
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			yield* service.create(ORG, USER, clerkProd)
-			const ask = service.query(ORG, "clerk-prod", COUNT_USERS, window, { agent: true }, ENGINEER)
-			const refused = yield* Effect.flip(ask)
-			expect(refused.message).toBe("Maple's own limit for one data source is reached.")
-			// The very next call goes through: the refusal was Maple's, not the source's.
-			yield* ask
-			expect(world.apiCalls).toBe(1)
-		}).pipe(Effect.provide(makeLayer(world, freshDb(), budget)))
-	})
+	it.effect("starts no wait when Maple's own limit refuses a call, and says whose limit it was", () =>
+		Effect.gen(function* () {
+			{
+				const world = makeWorld()
+				const refusals = { left: 1 }
+				const budget = Layer.succeed(DataSourceCallBudget, {
+					spend: () =>
+						Effect.suspend(() => {
+							refusals.left -= 1
+							return refusals.left >= 0
+								? Effect.fail(
+										new DataSourceRateLimitedError({
+											message: "Maple's own limit for one data source is reached.",
+											retryAfterSeconds: 60,
+											limitedBy: "maple",
+										}),
+									)
+								: Effect.void
+						}),
+				})
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					yield* service.create(ORG, USER, clerkProd)
+					const ask = service.query(
+						ORG,
+						"clerk-prod",
+						COUNT_USERS,
+						window,
+						{ agent: true },
+						ENGINEER,
+					)
+					const refused = yield* Effect.flip(ask)
+					expect(refused.message).toBe("Maple's own limit for one data source is reached.")
+					// The very next call goes through: the refusal was Maple's, not the source's.
+					yield* ask
+					expect(world.apiCalls).toBe(1)
+				}).pipe(Effect.provide(makeLayer(world, freshDb(), budget)))
+			}
+			{
+				// keeps field notes on an entry that drops out of the source and comes back
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const created = yield* service.create(ORG, USER, shopProd)
+					yield* service.updateCatalogEntry(ORG, created.id, "shop.orders", {
+						fieldNotes: { id: "order id" },
+					})
+					const full = world.sqlCatalog
+					world.sqlCatalog = { ...full, entries: [] }
+					yield* service.refreshCatalog(ORG, created.id)
+					world.sqlCatalog = full
+					yield* service.refreshCatalog(ORG, created.id)
+					const view = yield* service.catalog(ORG, "shop-prod", { agent: false })
+					const orders = Arr.findFirst(view.entries, (entry) => entry.name === "shop.orders")
+					expect(Option.map(orders, (entry) => entry.fields[0]?.note)).toEqual(
+						Option.some("order id"),
+					)
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// never shows agents an example that names a hidden entry
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const created = yield* service.create(ORG, USER, shopProd)
+					yield* service.updateCatalogEntry(ORG, created.id, "shop.payments", { exposed: false })
+					expect((yield* service.catalog(ORG, "shop-prod", { agent: true })).examples).toEqual([])
+					expect(
+						(yield* service.catalog(ORG, "shop-prod", { agent: false })).examples,
+					).toHaveLength(1)
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// refuses a result over the byte cap
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					yield* service.create(ORG, USER, shopProd)
+					world.wideCell = Str.repeat(6_000_000)("x")
+					const error = yield* service
+						.query(
+							ORG,
+							"shop-prod",
+							{ _tag: "sql", sql: "SELECT s FROM t" },
+							window,
+							{ agent: false },
+							ENGINEER,
+						)
+						.pipe(Effect.flip)
+					expect(error._tag).toBe("@maple/data-sources/Limit")
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// lets an admin clear a detected note or time field, or go back to it
+				const world = makeWorld()
+				world.sqlCatalog = {
+					...world.sqlCatalog,
+					entries: [
+						{
+							...at(world.sqlCatalog.entries, 0),
+							note: "Card payments",
+							timeField: "created_at",
+						},
+					],
+				}
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const created = yield* service.create(ORG, USER, shopProd)
+					const cleared = yield* service.updateCatalogEntry(ORG, created.id, "shop.payments", {
+						note: "",
+						timeField: "",
+					})
+					expect([cleared.note, cleared.timeField]).toEqual([undefined, undefined])
+					const restored = yield* service.updateCatalogEntry(ORG, created.id, "shop.payments", {
+						note: null,
+						timeField: null,
+					})
+					expect([restored.note, restored.timeField]).toEqual(["Card payments", "created_at"])
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+		}),
+	)
 
-	it.effect("keeps field notes on an entry that drops out of the source and comes back", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const created = yield* service.create(ORG, USER, shopProd)
-			yield* service.updateCatalogEntry(ORG, created.id, "shop.orders", {
-				fieldNotes: { id: "order id" },
-			})
-			const full = world.sqlCatalog
-			world.sqlCatalog = { ...full, entries: [] }
-			yield* service.refreshCatalog(ORG, created.id)
-			world.sqlCatalog = full
-			yield* service.refreshCatalog(ORG, created.id)
-			const view = yield* service.catalog(ORG, "shop-prod", { agent: false })
-			const orders = Arr.findFirst(view.entries, (entry) => entry.name === "shop.orders")
-			expect(Option.map(orders, (entry) => entry.fields[0]?.note)).toEqual(Option.some("order id"))
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("never shows agents an example that names a hidden entry", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const created = yield* service.create(ORG, USER, shopProd)
-			yield* service.updateCatalogEntry(ORG, created.id, "shop.payments", { exposed: false })
-			expect((yield* service.catalog(ORG, "shop-prod", { agent: true })).examples).toEqual([])
-			expect((yield* service.catalog(ORG, "shop-prod", { agent: false })).examples).toHaveLength(1)
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("refuses a result over the byte cap", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			yield* service.create(ORG, USER, shopProd)
-			world.wideCell = Str.repeat(6_000_000)("x")
-			const error = yield* service
-				.query(
-					ORG,
-					"shop-prod",
-					{ _tag: "sql", sql: "SELECT s FROM t" },
-					window,
-					{ agent: false },
-					ENGINEER,
-				)
-				.pipe(Effect.flip)
-			expect(error._tag).toBe("@maple/data-sources/Limit")
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("lets an admin clear a detected note or time field, or go back to it", () => {
-		const world = makeWorld()
-		world.sqlCatalog = {
-			...world.sqlCatalog,
-			entries: [{ ...at(world.sqlCatalog.entries, 0), note: "Card payments", timeField: "created_at" }],
-		}
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const created = yield* service.create(ORG, USER, shopProd)
-			const cleared = yield* service.updateCatalogEntry(ORG, created.id, "shop.payments", {
-				note: "",
-				timeField: "",
-			})
-			expect([cleared.note, cleared.timeField]).toEqual([undefined, undefined])
-			const restored = yield* service.updateCatalogEntry(ORG, created.id, "shop.payments", {
-				note: null,
-				timeField: null,
-			})
-			expect([restored.note, restored.timeField]).toEqual(["Card payments", "created_at"])
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("keeps the stored password on an update without one, and refuses a change of kind", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const created = yield* service.create(ORG, USER, shopProd)
-			const { password: _password, ...withoutPassword } = shopProd.connection
-			yield* service.update(ORG, USER, created.id, {
-				description: "Storefront, read replica",
-				connection: { ...withoutPassword, user: "reader2" },
-			})
-			yield* service.query(
-				ORG,
-				"shop-prod",
-				{ _tag: "sql", sql: "SELECT 1" },
-				window,
-				{ agent: false },
-				ENGINEER,
-			)
-			expect(world.seenSecrets.at(-1)).toBe(SECRET)
-			const kindChange = yield* service
-				.update(ORG, USER, created.id, { connection: { _tag: "clerk", secretKey: SECRET } })
-				.pipe(Effect.flip)
-			expect(kindChange._tag).toBe("@maple/data-sources/Validation")
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("records a failed test on the source, and a delete stays inside the org", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const mine = yield* service.create(ORG, USER, shopProd)
-			yield* service.create(OTHER_ORG, USER, shopProd)
-			world.testFails = true
-			const result = yield* service.test(ORG, mine.id)
-			expect(result).toMatchObject({ ok: false, error: "connection refused" })
-			expect(yield* service.get(ORG, "shop-prod", { agent: false })).toMatchObject({
-				status: "error",
-				lastError: "connection refused",
-			})
-			yield* service.remove(ORG, mine.id)
-			expect(yield* service.list(ORG, { agent: false })).toEqual([])
-			expect(Arr.map(yield* service.list(OTHER_ORG, { agent: false }), (s) => s.name)).toEqual([
-				"shop-prod",
-			])
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
+	it.effect("keeps the stored password on an update without one, and refuses a change of kind", () =>
+		Effect.gen(function* () {
+			{
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const created = yield* service.create(ORG, USER, shopProd)
+					const { password: _password, ...withoutPassword } = shopProd.connection
+					yield* service.update(ORG, USER, created.id, {
+						description: "Storefront, read replica",
+						connection: { ...withoutPassword, user: "reader2" },
+					})
+					yield* service.query(
+						ORG,
+						"shop-prod",
+						{ _tag: "sql", sql: "SELECT 1" },
+						window,
+						{ agent: false },
+						ENGINEER,
+					)
+					expect(world.seenSecrets.at(-1)).toBe(SECRET)
+					const kindChange = yield* service
+						.update(ORG, USER, created.id, { connection: { _tag: "clerk", secretKey: SECRET } })
+						.pipe(Effect.flip)
+					expect(kindChange._tag).toBe("@maple/data-sources/Validation")
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// records a failed test on the source, and a delete stays inside the org
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const mine = yield* service.create(ORG, USER, shopProd)
+					yield* service.create(OTHER_ORG, USER, shopProd)
+					world.testFails = true
+					const result = yield* service.test(ORG, mine.id)
+					expect(result).toMatchObject({ ok: false, error: "connection refused" })
+					expect(yield* service.get(ORG, "shop-prod", { agent: false })).toMatchObject({
+						status: "error",
+						lastError: "connection refused",
+					})
+					yield* service.remove(ORG, mine.id)
+					expect(yield* service.list(ORG, { agent: false })).toEqual([])
+					expect(Arr.map(yield* service.list(OTHER_ORG, { agent: false }), (s) => s.name)).toEqual([
+						"shop-prod",
+					])
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+		}),
+	)
 
 	it.effect("drops a failed test of the old connection that finishes after an update", () => {
 		const world = makeWorld()
@@ -818,230 +881,252 @@ describe("ExternalDataSourceService", () => {
 		}).pipe(Effect.provide(makeLayer(world)))
 	})
 
-	it.effect("counts only the entries an agent can see when it gets a source", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const created = yield* service.create(ORG, USER, shopProd)
-			yield* service.updateCatalogEntry(ORG, created.id, "shop.orders", { exposed: false })
-			expect((yield* service.get(ORG, "shop-prod", { agent: true })).catalogEntryCount).toBe(1)
-			expect((yield* service.get(ORG, "shop-prod", { agent: false })).catalogEntryCount).toBe(2)
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("never sends a stored password to a new host", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const created = yield* service.create(ORG, USER, shopProd)
-			const { password: _password, ...withoutPassword } = shopProd.connection
-			const before = world.seenSecrets.length
-			const moved = yield* service
-				.update(ORG, USER, created.id, {
-					connection: { ...withoutPassword, url: "https://attacker.example.net:8443" },
-				})
-				.pipe(Effect.flip)
-			expect(moved).toMatchObject({ _tag: "@maple/data-sources/Validation", field: "connection" })
-			expect(world.seenSecrets.length).toBe(before)
-			// Same host, new user: the stored password stays on that server, so it is kept.
-			yield* service.update(ORG, USER, created.id, {
-				connection: { ...withoutPassword, user: "reader2" },
-			})
-			expect(world.seenSecrets.at(-1)).toBe(SECRET)
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("never hands a driver PII samples when planning for an agent without PII access", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			yield* service.create(ORG, USER, shopProd)
-			yield* service.query(
-				ORG,
-				"shop-prod",
-				{ _tag: "sql", sql: "SELECT 1" },
-				window,
-				{ agent: true },
-				ENGINEER,
-			)
-			expect(JSON.stringify(world.planned.at(-1))).not.toContain("ada@example.com")
-			yield* service.query(
-				ORG,
-				"shop-prod",
-				{ _tag: "sql", sql: "SELECT 1" },
-				window,
-				{ agent: false },
-				ENGINEER,
-			)
-			expect(JSON.stringify(world.planned.at(-1))).toContain("ada@example.com")
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("runs a query for engineers and admins, and refuses every role below them", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			yield* service.create(ORG, USER, shopProd)
-			const ask = (roles: ReadonlyArray<string>) =>
-				service
-					.query(
-						ORG,
-						"shop-prod",
-						{ _tag: "sql", sql: "SELECT 1" },
-						window,
-						{ agent: true },
-						{
-							kind: "principal",
-							permissions: Policy.grantsOf(roles),
-						},
-					)
-					.pipe(Effect.result)
-			const refused = yield* Effect.forEach([["org:analyst"], ["org:member"], []], ask)
-			expect(
-				Arr.map(refused, (result) => (result._tag === "Failure" ? result.failure._tag : "ran")),
-			).toEqual(Arr.replicate("@maple/data-sources/Forbidden", 3))
-			expect(world.runs).toBe(0)
-			const allowed = yield* Effect.forEach([["org:engineer"], ["org:admin"], ["root"]], ask)
-			expect(Arr.map(allowed, (result) => result._tag)).toEqual(Arr.replicate("Success", 3))
-			expect(world.runs).toBe(3)
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("admits an unattended pass by who started it, never by its missing roles", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			yield* service.create(ORG, USER, shopProd)
-			const ask = (tenant: Parameters<typeof queryCallerOf>[0]) =>
-				service
-					.query(
-						ORG,
-						"shop-prod",
-						{ _tag: "sql", sql: "SELECT 1" },
-						window,
-						{ agent: true },
-						queryCallerOf(tenant),
-					)
-					.pipe(
-						Effect.as("ran"),
-						Effect.catchTag("@maple/data-sources/Forbidden", () => Effect.succeed("refused")),
-					)
-			const pass = { permissions: [], turnOrigin: { kind: "autonomous" } } as const
-			const verdicts = {
-				producer: yield* ask({ ...pass, turnStarter: { kind: "producer" } }),
-				engineerStarted: yield* ask({
-					...pass,
-					turnStarter: { kind: "person", roles: ROLES.engineer },
-				}),
-				memberStarted: yield* ask({ ...pass, turnStarter: { kind: "person", roles: ROLES.member } }),
-				// Recorded before starters were, or by a caller that named none.
-				nobodyRecorded: yield* ask(pass),
-				withoutRoles: yield* ask({ permissions: [] }),
-				analystInApp: yield* ask({
-					permissions: Policy.grantsOf(ROLES.analyst),
-					turnOrigin: { kind: "app" },
-				}),
-				engineerInApp: yield* ask({
-					permissions: Policy.grantsOf(ROLES.engineer),
-					turnOrigin: { kind: "app" },
-				}),
+	it.effect("counts only the entries an agent can see when it gets a source", () =>
+		Effect.gen(function* () {
+			{
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const created = yield* service.create(ORG, USER, shopProd)
+					yield* service.updateCatalogEntry(ORG, created.id, "shop.orders", { exposed: false })
+					expect((yield* service.get(ORG, "shop-prod", { agent: true })).catalogEntryCount).toBe(1)
+					expect((yield* service.get(ORG, "shop-prod", { agent: false })).catalogEntryCount).toBe(2)
+				}).pipe(Effect.provide(makeLayer(world)))
 			}
-			expect(verdicts).toEqual({
-				producer: "ran",
-				engineerStarted: "ran",
-				memberStarted: "refused",
-				nobodyRecorded: "refused",
-				withoutRoles: "refused",
-				analystInApp: "refused",
-				engineerInApp: "ran",
-			})
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
+			{
+				// never sends a stored password to a new host
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const created = yield* service.create(ORG, USER, shopProd)
+					const { password: _password, ...withoutPassword } = shopProd.connection
+					const before = world.seenSecrets.length
+					const moved = yield* service
+						.update(ORG, USER, created.id, {
+							connection: { ...withoutPassword, url: "https://attacker.example.net:8443" },
+						})
+						.pipe(Effect.flip)
+					expect(moved).toMatchObject({
+						_tag: "@maple/data-sources/Validation",
+						field: "connection",
+					})
+					expect(world.seenSecrets.length).toBe(before)
+					// Same host, new user: the stored password stays on that server, so it is kept.
+					yield* service.update(ORG, USER, created.id, {
+						connection: { ...withoutPassword, user: "reader2" },
+					})
+					expect(world.seenSecrets.at(-1)).toBe(SECRET)
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// never hands a driver PII samples when planning for an agent without PII access
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					yield* service.create(ORG, USER, shopProd)
+					yield* service.query(
+						ORG,
+						"shop-prod",
+						{ _tag: "sql", sql: "SELECT 1" },
+						window,
+						{ agent: true },
+						ENGINEER,
+					)
+					expect(JSON.stringify(world.planned.at(-1))).not.toContain("ada@example.com")
+					yield* service.query(
+						ORG,
+						"shop-prod",
+						{ _tag: "sql", sql: "SELECT 1" },
+						window,
+						{ agent: false },
+						ENGINEER,
+					)
+					expect(JSON.stringify(world.planned.at(-1))).toContain("ada@example.com")
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// runs a query for engineers and admins, and refuses every role below them
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					yield* service.create(ORG, USER, shopProd)
+					const ask = (roles: ReadonlyArray<string>) =>
+						service
+							.query(
+								ORG,
+								"shop-prod",
+								{ _tag: "sql", sql: "SELECT 1" },
+								window,
+								{ agent: true },
+								{
+									kind: "principal",
+									permissions: Policy.grantsOf(roles),
+								},
+							)
+							.pipe(Effect.result)
+					const refused = yield* Effect.forEach([["org:analyst"], ["org:member"], []], ask)
+					expect(
+						Arr.map(refused, (result) =>
+							result._tag === "Failure" ? result.failure._tag : "ran",
+						),
+					).toEqual(Arr.replicate("@maple/data-sources/Forbidden", 3))
+					expect(world.runs).toBe(0)
+					const allowed = yield* Effect.forEach([["org:engineer"], ["org:admin"], ["root"]], ask)
+					expect(Arr.map(allowed, (result) => result._tag)).toEqual(Arr.replicate("Success", 3))
+					expect(world.runs).toBe(3)
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+		}),
+	)
 
-	it.effect("admits an unattended run only to a source whose agent access is on", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			yield* service.create(ORG, USER, { ...shopProd, agentAccess: false })
-			// Asked as a person: an unattended run still reads as an agent.
-			const error = yield* service
-				.query(
-					ORG,
-					"shop-prod",
-					{ _tag: "sql", sql: "SELECT 1" },
-					window,
-					{ agent: false },
-					{
-						kind: "unattended",
-					},
-				)
-				.pipe(Effect.flip)
-			expect(error._tag).toBe("@maple/data-sources/NotFound")
-			expect(world.runs).toBe(0)
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
+	it.effect("admits an unattended pass by who started it, never by its missing roles", () =>
+		Effect.gen(function* () {
+			{
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					yield* service.create(ORG, USER, shopProd)
+					const ask = (tenant: Parameters<typeof queryCallerOf>[0]) =>
+						service
+							.query(
+								ORG,
+								"shop-prod",
+								{ _tag: "sql", sql: "SELECT 1" },
+								window,
+								{ agent: true },
+								queryCallerOf(tenant),
+							)
+							.pipe(
+								Effect.as("ran"),
+								Effect.catchTag("@maple/data-sources/Forbidden", () =>
+									Effect.succeed("refused"),
+								),
+							)
+					const pass = { permissions: [], turnOrigin: { kind: "autonomous" } } as const
+					const verdicts = {
+						producer: yield* ask({ ...pass, turnStarter: { kind: "producer" } }),
+						engineerStarted: yield* ask({
+							...pass,
+							turnStarter: { kind: "person", roles: ROLES.engineer },
+						}),
+						memberStarted: yield* ask({
+							...pass,
+							turnStarter: { kind: "person", roles: ROLES.member },
+						}),
+						// Recorded before starters were, or by a caller that named none.
+						nobodyRecorded: yield* ask(pass),
+						withoutRoles: yield* ask({ permissions: [] }),
+						analystInApp: yield* ask({
+							permissions: Policy.grantsOf(ROLES.analyst),
+							turnOrigin: { kind: "app" },
+						}),
+						engineerInApp: yield* ask({
+							permissions: Policy.grantsOf(ROLES.engineer),
+							turnOrigin: { kind: "app" },
+						}),
+					}
+					expect(verdicts).toEqual({
+						producer: "ran",
+						engineerStarted: "ran",
+						memberStarted: "refused",
+						nobodyRecorded: "refused",
+						withoutRoles: "refused",
+						analystInApp: "refused",
+						engineerInApp: "ran",
+					})
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// admits an unattended run only to a source whose agent access is on
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					yield* service.create(ORG, USER, { ...shopProd, agentAccess: false })
+					// Asked as a person: an unattended run still reads as an agent.
+					const error = yield* service
+						.query(
+							ORG,
+							"shop-prod",
+							{ _tag: "sql", sql: "SELECT 1" },
+							window,
+							{ agent: false },
+							{
+								kind: "unattended",
+							},
+						)
+						.pipe(Effect.flip)
+					expect(error._tag).toBe("@maple/data-sources/NotFound")
+					expect(world.runs).toBe(0)
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// names the entries hidden from agents to the driver, and none for people
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const created = yield* service.create(ORG, USER, shopProd)
+					yield* service.updateCatalogEntry(ORG, created.id, "shop.orders", { exposed: false })
+					const sql = { _tag: "sql", sql: "SELECT 1" } as const
+					yield* service.query(ORG, "shop-prod", sql, window, { agent: true }, ENGINEER)
+					expect(world.prepared.at(-1)?.request.hiddenEntries).toEqual(["shop.orders"])
+					yield* service.query(ORG, "shop-prod", sql, window, { agent: false }, ENGINEER)
+					expect(world.prepared.at(-1)?.request.hiddenEntries).toEqual([])
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// says whether a source's kind can redact personal data at all
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					yield* service.create(ORG, USER, shopProd)
+					yield* service.create(ORG, USER, {
+						name: "clerk-prod",
+						description: "Production user accounts",
+						environment: "production",
+						connection: { _tag: "clerk", secretKey: SECRET },
+					})
+					const sources = yield* service.list(ORG, { agent: false })
+					expect(Arr.map(sources, (source) => [source.name, source.supportsPiiRedaction])).toEqual([
+						["clerk-prod", true],
+						["shop-prod", false],
+					])
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+		}),
+	)
 
-	it.effect("names the entries hidden from agents to the driver, and none for people", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const created = yield* service.create(ORG, USER, shopProd)
-			yield* service.updateCatalogEntry(ORG, created.id, "shop.orders", { exposed: false })
-			const sql = { _tag: "sql", sql: "SELECT 1" } as const
-			yield* service.query(ORG, "shop-prod", sql, window, { agent: true }, ENGINEER)
-			expect(world.prepared.at(-1)?.request.hiddenEntries).toEqual(["shop.orders"])
-			yield* service.query(ORG, "shop-prod", sql, window, { agent: false }, ENGINEER)
-			expect(world.prepared.at(-1)?.request.hiddenEntries).toEqual([])
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("says whether a source's kind can redact personal data at all", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			yield* service.create(ORG, USER, shopProd)
-			yield* service.create(ORG, USER, {
-				name: "clerk-prod",
-				description: "Production user accounts",
-				environment: "production",
-				connection: { _tag: "clerk", secretKey: SECRET },
-			})
-			const sources = yield* service.list(ORG, { agent: false })
-			expect(Arr.map(sources, (source) => [source.name, source.supportsPiiRedaction])).toEqual([
-				["clerk-prod", true],
-				["shop-prod", false],
-			])
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("reports a catalog cut at the cap as truncated even when an admin hid part of it", () => {
-		const world = makeWorld()
-		world.sqlCatalog = {
-			...world.sqlCatalog,
-			entries: Arr.makeBy(MAX_CATALOG_ENTRIES + 5, (i) =>
-				table(`shop.t${i}`, [{ name: "id", type: "string" }]),
-			),
-			truncated: true,
-		}
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			const created = yield* service.create(ORG, USER, shopProd)
-			yield* service.updateCatalogEntry(ORG, created.id, "shop.t0", { exposed: false })
-			const forAgents = yield* service.get(ORG, "shop-prod", { agent: true })
-			expect(forAgents).toMatchObject({
-				catalogEntryCount: MAX_CATALOG_ENTRIES - 1,
-				catalogTruncated: true,
-			})
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
-
-	it.effect("refuses a second source with the same name", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const service = yield* ExternalDataSourceService
-			yield* service.create(ORG, USER, shopProd)
-			const error = yield* service.create(ORG, USER, shopProd).pipe(Effect.flip)
-			expect(error._tag).toBe("@maple/data-sources/Validation")
-		}).pipe(Effect.provide(makeLayer(world)))
-	})
+	it.effect("reports a catalog cut at the cap as truncated even when an admin hid part of it", () =>
+		Effect.gen(function* () {
+			{
+				const world = makeWorld()
+				world.sqlCatalog = {
+					...world.sqlCatalog,
+					entries: Arr.makeBy(MAX_CATALOG_ENTRIES + 5, (i) =>
+						table(`shop.t${i}`, [{ name: "id", type: "string" }]),
+					),
+					truncated: true,
+				}
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const created = yield* service.create(ORG, USER, shopProd)
+					yield* service.updateCatalogEntry(ORG, created.id, "shop.t0", { exposed: false })
+					const forAgents = yield* service.get(ORG, "shop-prod", { agent: true })
+					expect(forAgents).toMatchObject({
+						catalogEntryCount: MAX_CATALOG_ENTRIES - 1,
+						catalogTruncated: true,
+					})
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				// refuses a second source with the same name
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					yield* service.create(ORG, USER, shopProd)
+					const error = yield* service.create(ORG, USER, shopProd).pipe(Effect.flip)
+					expect(error._tag).toBe("@maple/data-sources/Validation")
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+		}),
+	)
 })

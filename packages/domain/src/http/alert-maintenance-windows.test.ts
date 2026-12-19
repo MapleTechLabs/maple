@@ -56,23 +56,25 @@ describe("AlertMaintenanceSchedule", () => {
 		).toBe("Success")
 	})
 
-	it.each([
-		["an unknown time zone", { ...valid, timeZone: "Mars/Olympus" }],
-		["no days", { ...valid, days: [] }],
-		["a repeated day", { ...valid, days: ["sat", "sat"] }],
-		["a malformed start time", { ...valid, startTime: "24:00" }],
-		["a duration under 5 minutes", { ...valid, durationMinutes: 4 }],
-		["a duration over a week", { ...valid, durationMinutes: 7 * 24 * 60 + 1 }],
-		[
-			"a one-off window that ends before it starts",
-			{ _tag: "once", startsAt: "2026-11-07T10:00:00Z", endsAt: "2026-11-07T09:00:00Z" },
-		],
-		[
-			"a one-off window over 30 days",
-			{ _tag: "once", startsAt: "2026-11-01T00:00:00Z", endsAt: "2026-12-02T00:00:00Z" },
-		],
-	])("rejects %s", (_label, input) => {
-		expect(decode(input)._tag).toBe("Failure")
+	it("rejects invalid maintenance schedules", () => {
+		for (const [_label, input] of [
+			["an unknown time zone", { ...valid, timeZone: "Mars/Olympus" }],
+			["no days", { ...valid, days: [] }],
+			["a repeated day", { ...valid, days: ["sat", "sat"] }],
+			["a malformed start time", { ...valid, startTime: "24:00" }],
+			["a duration under 5 minutes", { ...valid, durationMinutes: 4 }],
+			["a duration over a week", { ...valid, durationMinutes: 7 * 24 * 60 + 1 }],
+			[
+				"a one-off window that ends before it starts",
+				{ _tag: "once", startsAt: "2026-11-07T10:00:00Z", endsAt: "2026-11-07T09:00:00Z" },
+			],
+			[
+				"a one-off window over 30 days",
+				{ _tag: "once", startsAt: "2026-11-01T00:00:00Z", endsAt: "2026-12-02T00:00:00Z" },
+			],
+		] as const) {
+			expect.soft(decode(input)._tag, String(_label)).toBe("Failure")
+		}
 	})
 })
 

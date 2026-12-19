@@ -20,59 +20,56 @@ const livenessParams = {
 const decodeRows = <T>(compiled: CompiledQuery<T>, rows: ReadonlyArray<Record<string, unknown>>) =>
 	Effect.runSync(compiled.decodeRows(rows))
 
-describe("serviceLivenessQuery", () => {
-	it("scopes to one org and service over a bounded minute window", () => {
-		const { sql } = compileUnsafe(serviceLivenessQuery(), livenessParams)
+it("serviceLivenessQuery", () => {
+	// scopes to one org and service over a bounded minute window
+	const { sql } = compileUnsafe(serviceLivenessQuery(), livenessParams)
 
-		expect(sql).toContain("FROM service_operations_minutely")
-		expect(sql).toContain("OrgId = 'org_123'")
-		expect(sql).toContain("ServiceName = 'checkout'")
-		expect(sql).toContain("Minute >= '2024-01-01 00:00:00'")
-		expect(sql).toContain("Minute <= '2024-01-01 00:30:00'")
-	})
+	expect.soft(sql).toContain("FROM service_operations_minutely")
+	expect.soft(sql).toContain("OrgId = 'org_123'")
+	expect.soft(sql).toContain("ServiceName = 'checkout'")
+	expect.soft(sql).toContain("Minute >= '2024-01-01 00:00:00'")
+	expect.soft(sql).toContain("Minute <= '2024-01-01 00:30:00'")
 
-	it("omits the environment predicate unless asked to scope to one", () => {
-		const unscoped = compileUnsafe(serviceLivenessQuery(), livenessParams).sql
-		expect(unscoped).not.toContain("DeploymentEnv")
+	// omits the environment predicate unless asked to scope to one
+	const unscoped = compileUnsafe(serviceLivenessQuery(), livenessParams).sql
+	expect.soft(unscoped).not.toContain("DeploymentEnv")
 
-		const scoped = compileUnsafe(serviceLivenessQuery({ scopeToEnvironment: true }), {
-			...livenessParams,
-			deploymentEnv: "production",
-		}).sql
-		expect(scoped).toContain("DeploymentEnv = 'production'")
-	})
+	const scoped = compileUnsafe(serviceLivenessQuery({ scopeToEnvironment: true }), {
+		...livenessParams,
+		deploymentEnv: "production",
+	}).sql
+	expect.soft(scoped).toContain("DeploymentEnv = 'production'")
 
-	it("decodes BYO-ClickHouse string counts to numbers", () => {
-		const compiled = compileUnsafe(serviceLivenessQuery(), livenessParams)
+	// decodes BYO-ClickHouse string counts to numbers
+	const compiled = compileUnsafe(serviceLivenessQuery(), livenessParams)
 
-		// BYO ClickHouse quotes 64-bit ints; managed Tinybird returns numbers.
-		const [byo] = decodeRows(compiled, [
-			{
-				minutesWithData: "28",
-				spanCount: "14203",
-				estimatedSpanCount: "14203",
-				errorCount: "0",
-				estimatedErrorCount: "0",
-				lastSeen: "2024-01-01 00:29:00",
-			},
-		])
-		assert.isDefined(byo)
-		expect(byo?.spanCount).toBe(14203)
-		expect(byo?.errorCount).toBe(0)
-		expect(DateTime.formatIso(byo.lastSeen)).toBe("2024-01-01T00:29:00.000Z")
+	// BYO ClickHouse quotes 64-bit ints; managed Tinybird returns numbers.
+	const [byo] = decodeRows(compiled, [
+		{
+			minutesWithData: "28",
+			spanCount: "14203",
+			estimatedSpanCount: "14203",
+			errorCount: "0",
+			estimatedErrorCount: "0",
+			lastSeen: "2024-01-01 00:29:00",
+		},
+	])
+	assert.isDefined(byo)
+	expect(byo?.spanCount).toBe(14203)
+	expect(byo?.errorCount).toBe(0)
+	expect(DateTime.formatIso(byo.lastSeen)).toBe("2024-01-01T00:29:00.000Z")
 
-		const [managed] = decodeRows(compiled, [
-			{
-				minutesWithData: 28,
-				spanCount: 14203,
-				estimatedSpanCount: 14203,
-				errorCount: 0,
-				estimatedErrorCount: 0,
-				lastSeen: "2024-01-01 00:29:00",
-			},
-		])
-		expect(managed?.spanCount).toBe(14203)
-	})
+	const [managed] = decodeRows(compiled, [
+		{
+			minutesWithData: 28,
+			spanCount: 14203,
+			estimatedSpanCount: 14203,
+			errorCount: 0,
+			estimatedErrorCount: 0,
+			lastSeen: "2024-01-01 00:29:00",
+		},
+	])
+	expect(managed?.spanCount).toBe(14203)
 })
 
 describe("orgTelemetryPulseQuery", () => {

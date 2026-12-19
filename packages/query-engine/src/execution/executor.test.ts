@@ -80,9 +80,10 @@ describe("makeWarehouseExecutor route scope", () => {
 	)
 })
 
-describe("makeWarehouseExecutor span instrumentation", () => {
-	it.effect("emits the canonical SQL attributes on the Client span", () =>
-		Effect.gen(function* () {
+it.effect("makeWarehouseExecutor span instrumentation", () =>
+	Effect.gen(function* () {
+		{
+			// emits the canonical SQL attributes on the Client span
 			const { spans, tracer } = makeRecordingTracer()
 			const executor = makeWarehouseExecutor(makeDeps([]))
 
@@ -115,11 +116,9 @@ describe("makeWarehouseExecutor span instrumentation", () => {
 			assert.isFalse(span.attributes.has("error.type"))
 			assert.isNumber(span.attributes.get("db.duration_ms"))
 			assert.match(span.attributes.get("db.query.fingerprint") as string, /^[0-9a-f]{8}$/)
-		}),
-	)
-
-	it.effect("records the statement with its literals replaced, and the real statement's length", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// records the statement with its literals replaced, and the real statement's length
 			const { spans, tracer } = makeRecordingTracer()
 			const executor = makeWarehouseExecutor(makeDeps([]))
 			const sql =
@@ -137,11 +136,9 @@ describe("makeWarehouseExecutor span instrumentation", () => {
 			assert.notInclude(text, "alice@example.com")
 			assert.notInclude(text, "4242")
 			assert.isAbove(Number(span.attributes.get("db.query.length")), text.length)
-		}),
-	)
-
-	it.effect("names the table and records the database's own failure code on the span", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// names the table and records the database's own failure code on the span
 			const { spans, tracer } = makeRecordingTracer()
 			const executor = makeWarehouseExecutor({
 				...makeDeps([]),
@@ -179,11 +176,9 @@ describe("makeWarehouseExecutor span instrumentation", () => {
 			assert.strictEqual(span.attributes.get("error.type"), "UNKNOWN_TABLE")
 			assert.strictEqual(span.attributes.get("db.response.status_code"), "60")
 			assert.isFalse(span.attributes.has("db.response.returned_rows"))
-		}),
-	)
-
-	it.effect("wraps capability metadata probes in an attributed Client span", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// wraps capability metadata probes in an attributed Client span
 			const { spans, tracer } = makeRecordingTracer()
 			const executor = makeWarehouseExecutor(
 				makeRecordingDeps({ config: clickhouseConfig, clientCacheKey: "read:org_test" }, []),
@@ -218,9 +213,9 @@ describe("makeWarehouseExecutor span instrumentation", () => {
 			assert.strictEqual(span.attributes.get("warehouse.backend"), "clickhouse")
 			assert.strictEqual(span.attributes.get("warehouse.route"), "read")
 			assert.strictEqual(span.attributes.get("maple.query.capabilities.cache"), "miss")
-		}),
-	)
-})
+		}
+	}),
+)
 
 describe("makeWarehouseExecutor client cache partitions", () => {
 	it.effect("keeps standard reads, raw org reads, and managed writes in stable separate entries", () =>

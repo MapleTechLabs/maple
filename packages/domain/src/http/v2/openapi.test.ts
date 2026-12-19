@@ -1,3 +1,4 @@
+import assert from "node:assert/strict"
 import { describe, expect, it } from "@effect/vitest"
 import { Option, Schema, Struct, Array as Arr, Record as Rec, String as Str } from "effect"
 import { OpenApi } from "effect/http-api"
@@ -46,15 +47,16 @@ const schemaBranches = (schema: GeneratedOpenApiObject): ReadonlyArray<Generated
 		| undefined
 	return alternatives === undefined ? [resolved] : Arr.flatMap(alternatives, schemaBranches)
 }
+const errorTag = (branch: GeneratedOpenApiObject): string => {
+	const tag = branch.properties.error.properties._tag
+	assert.equal(tag.type, "string")
+	assert.equal(tag.enum.length, 1)
+	return tag.enum[0] as string
+}
+
 const responseErrorTags = (method: string, path: string, status: string): ReadonlyArray<string> => {
 	const response = operation(method, path).responses[status] as GeneratedOpenApiObject
-	const responseSchema = response.content["application/json"].schema as GeneratedOpenApiObject
-	return Arr.map(schemaBranches(responseSchema), (branch) => {
-		const tag = resolveSchema(branch).properties.error.properties._tag
-		expect(tag.type).toBe("string")
-		expect(tag.enum).toHaveLength(1)
-		return tag.enum[0] as string
-	})
+	return Arr.map(schemaBranches(response.content["application/json"].schema), errorTag)
 }
 
 const OpenApiOperationMetadata = Schema.Struct({
@@ -635,6 +637,9 @@ describe("MapleApiV2 OpenAPI", () => {
 	})
 
 	it("gives every error response an exhaustive literal-tag union", () => {
+		// Many operations reference the same component. Verify each union and status
+		// on every operation, and each component's field declarations once.
+		const checked = new WeakSet<GeneratedOpenApiObject>()
 		for (const [path, item] of Rec.toEntries(spec.paths ?? {})) {
 			// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.toEntries would need a cast
 			for (const [method, candidate] of Object.entries(item ?? {})) {
@@ -642,62 +647,32 @@ describe("MapleApiV2 OpenAPI", () => {
 				const op = candidate as GeneratedOpenApiObject
 				for (const status of Rec.keys(op.responses)) {
 					if (Number(status) < 400) continue
-					const response = (candidate as GeneratedOpenApiObject).responses[
-						status
-					] as GeneratedOpenApiObject
-					const responseSchema = response.content["application/json"]
-						.schema as GeneratedOpenApiObject
-					const branches = schemaBranches(responseSchema)
-					const tags = responseErrorTags(method, path, status)
-					expect(
-						tags.length,
-						`${Str.toUpperCase(method)} ${path} ${status} has tags`,
-					).toBeGreaterThan(0)
-					expect(
-						new Set(tags).size,
-						`${Str.toUpperCase(method)} ${path} ${status} tags are unique`,
-					).toBe(tags.length)
-					for (const tag of tags) {
-						expect(tag, `${Str.toUpperCase(method)} ${path} ${status} tag`).toMatch(
-							/^@maple\/http\//,
-						)
-					}
-					for (const branch of branches) {
-						const envelope = resolveSchema(branch)
+					const label = `${Str.toUpperCase(method)} ${path} ${status}`
+					const branches = schemaBranches(op.responses[status].content["application/json"].schema)
+					const tags = Arr.map(branches, errorTag)
+					assert.ok(tags.length > 0, `${label} has tags`)
+					assert.equal(new Set(tags).size, tags.length, `${label} tags are unique`)
+					const category = errorTypeForStatus(
+						Number(status) as Parameters<typeof errorTypeForStatus>[0],
+					)
+					for (const envelope of branches) {
 						const body = envelope.properties.error as GeneratedOpenApiObject
-						const label = `${Str.toUpperCase(method)} ${path} ${status}`
-						expect(envelope.required, `${label} envelope fields`).toEqual(["error"])
-						expect(envelope.additionalProperties, `${label} envelope is closed`).toBe(false)
-						expect(body.required, `${label} body fields`).toEqual([
-							"_tag",
-							"type",
-							"code",
-							"title",
-							"message",
-							"retryable",
-							"recovery",
-						])
-						expect(body.additionalProperties, `${label} body is closed`).toBe(false)
-						for (const field of ["_tag", "type", "code", "title", "retryable", "recovery"]) {
-							expect(body.properties[field].enum, `${label} ${field} is exact`).toHaveLength(1)
+						assert.deepEqual(body.properties.type.enum, [category], `${label} status category`)
+						if (checked.has(envelope)) continue
+						checked.add(envelope)
+						assert.match(errorTag(envelope), /^@maple\/http\//, `${label} tag`)
+						assert.deepEqual(envelope.required, ["error"], `${label} envelope fields`)
+						assert.equal(envelope.additionalProperties, false, `${label} envelope is closed`)
+						assert.deepEqual(
+							body.required,
+							["_tag", "type", "code", "title", "message", "retryable", "recovery"],
+							`${label} body fields`,
+						)
+						assert.equal(body.additionalProperties, false, `${label} body is closed`)
+						for (const field of ["code", "title", "retryable", "recovery"]) {
+							assert.equal(body.properties[field].enum.length, 1, `${label} ${field} is exact`)
 						}
-						expect(body.properties.message.type, `${label} message`).toBe("string")
-						expect(body.properties.type.enum, `${label} status category`).toEqual([
-							errorTypeForStatus(
-								Number(status) as
-									| 400
-									| 401
-									| 403
-									| 404
-									| 409
-									| 413
-									| 429
-									| 500
-									| 502
-									| 503
-									| 504,
-							),
-						])
+						assert.equal(body.properties.message.type, "string", `${label} message`)
 					}
 				}
 			}

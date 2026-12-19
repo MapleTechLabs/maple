@@ -72,77 +72,73 @@ describe("sources list", () => {
 	})
 })
 
-describe("the list's groups", () => {
-	it("a source to fix says why, under the label that groups it", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* givenList({ list: ROWS })
-					s.expect(exactText("Needs attention · 2")).toExist()
-					s.expect(text("1 of 3 unhealthy · Token revoked")).toExist()
-					s.expect(text("No recent data · last data 3h ago")).toExist()
-					s.expect(exactText("Receiving · 2")).toExist()
-					s.expect(exactText("Not sending · 3")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("the list's groups", async () => {
+	// a source to fix says why, under the label that groups it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* givenList({ list: ROWS })
+				s.expect(exactText("Needs attention · 2")).toExist()
+				s.expect(text("1 of 3 unhealthy · Token revoked")).toExist()
+				s.expect(text("No recent data · last data 3h ago")).toExist()
+				s.expect(exactText("Receiving · 2")).toExist()
+				s.expect(exactText("Not sending · 3")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("each sending source shows what it stored, and the org total leaves out deleted sources", async () => {
-		const deleted = fixtureSource(9, { name: "Deleted" })
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* givenList({
-						list: ROWS,
-						usage: summary([
-							{ source: checkout, bytes: 2_000_000 },
-							{ source: storefront, bytes: 600_000 },
-							{ source: deleted, bytes: 9_000_000 },
-						]),
-					})
-					s.expect(text("2.0 MB")).toExist()
-					s.expect(text("600 KB")).toExist()
-					s.expect(text("2.6 MB")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// each sending source shows what it stored, and the org total leaves out deleted sources
+	const deleted = fixtureSource(9, { name: "Deleted" })
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* givenList({
+					list: ROWS,
+					usage: summary([
+						{ source: checkout, bytes: 2_000_000 },
+						{ source: storefront, bytes: 600_000 },
+						{ source: deleted, bytes: 9_000_000 },
+					]),
+				})
+				s.expect(text("2.0 MB")).toExist()
+				s.expect(text("600 KB")).toExist()
+				s.expect(text("2.6 MB")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("search narrows every group by name or platform, and says when nothing matches", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* givenList({ list: ROWS })
-					s.type(searchBox, "kubernetes")
-					s.expect(link("prod-eu")).toExist()
-					s.expect(link("Checkout")).toBeAbsent()
-					s.expect(text("Receiving ·")).toBeAbsent()
-					s.type(searchBox, "nothing like this")
-					s.expect(text("No sources match")).toExist()
-					// The empty state's, beside the search field's own clear button.
-					s.click(Locator.inside(Locator.attr("data-slot", "empty"), button("Clear search")))
-					s.expect(link("Checkout")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// search narrows every group by name or platform, and says when nothing matches
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* givenList({ list: ROWS })
+				s.type(searchBox, "kubernetes")
+				s.expect(link("prod-eu")).toExist()
+				s.expect(link("Checkout")).toBeAbsent()
+				s.expect(text("Receiving ·")).toBeAbsent()
+				s.type(searchBox, "nothing like this")
+				s.expect(text("No sources match")).toExist()
+				// The empty state's, beside the search field's own clear button.
+				s.click(Locator.inside(Locator.attr("data-slot", "empty"), button("Clear search")))
+				s.expect(link("Checkout")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a source the gateway refuses says why on its row", async () => {
-		const expired = fixtureSource(8, {
-			name: "Expired",
-			status: "expired",
-			expires_at: "2026-11-05T12:00:00.000Z",
-			health: sourceHealth("disconnected", null, { problem: "The token expired; senders get 401" }),
-		})
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* givenList({ list: [DEFAULT_SOURCE, expired] })
-					s.expect(exactText("Needs attention · 1")).toExist()
-					s.expect(text("The token expired; senders get 401")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
+	// a source the gateway refuses says why on its row
+	const expired = fixtureSource(8, {
+		name: "Expired",
+		status: "expired",
+		expires_at: "2026-11-05T12:00:00.000Z",
+		health: sourceHealth("disconnected", null, { problem: "The token expired; senders get 401" }),
 	})
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* givenList({ list: [DEFAULT_SOURCE, expired] })
+				s.expect(exactText("Needs attention · 1")).toExist()
+				s.expect(text("The token expired; senders get 401")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 })

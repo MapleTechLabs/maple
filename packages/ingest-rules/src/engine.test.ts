@@ -32,24 +32,22 @@ const keptRecord = (record: RuleRecord): RuleRecord => {
 }
 const Attributes = Schema.Record(Schema.String, Schema.String)
 
-describe("sha256", () => {
-	it("matches the FIPS 180-2 vectors", () => {
-		expect(toHex(sha256(utf8("")))).toBe(
-			"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-		)
-		expect(toHex(sha256(utf8("abc")))).toBe(
-			"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-		)
-		expect(toHex(sha256(utf8(Str.repeat(1000)("a"))))).toBe(
-			"41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3",
-		)
-	})
+it("sha256", () => {
+	// matches the FIPS 180-2 vectors
+	expect
+		.soft(toHex(sha256(utf8(""))))
+		.toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+	expect
+		.soft(toHex(sha256(utf8("abc"))))
+		.toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+	expect
+		.soft(toHex(sha256(utf8(Str.repeat(1000)("a")))))
+		.toBe("41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3")
 
-	it("matches RFC 4231 HMAC test case 2", () => {
-		expect(toHex(hmacSha256(utf8("Jefe"), utf8("what do ya want for nothing?")))).toBe(
-			"5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
-		)
-	})
+	// matches RFC 4231 HMAC test case 2
+	expect
+		.soft(toHex(hmacSha256(utf8("Jefe"), utf8("what do ya want for nothing?"))))
+		.toBe("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843")
 })
 
 describe("sampling", () => {

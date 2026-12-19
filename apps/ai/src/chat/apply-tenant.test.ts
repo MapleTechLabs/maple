@@ -181,13 +181,8 @@ describe("whose authority an approval runs under", () => {
 				assert.strictEqual(analyst.userId, ADA)
 				assert.strictEqual(actsWithoutDashboards.reason, "not_permitted")
 				assert.strictEqual(actsWithoutDashboards.message, Policy.denialFor("dashboards:edit").message)
-			}),
-	)
 
-	it.effect(
-		"runs an app approval with the approver's own permissions, and an old record with its roles'",
-		() =>
-			Effect.gen(function* () {
+				// runs an app approval with the approver's own permissions, and an old record with its roles'
 				const custom = yield* appApproval([CUSTOM], ["ai:act", "alerts:manage"])
 				const recordedBefore = yield* appApproval([MEMBER])
 

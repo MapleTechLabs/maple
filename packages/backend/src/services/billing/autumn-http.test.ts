@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Layer, Array as Arr, String as Str } from "effect"
+import { ConfigProvider, Effect, Layer, Array as Arr } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { BillingCustomer, BillingCustomerId, BillingUsage } from "@maple/domain/http"
 import { Env } from "@maple/backend/platform/Env"
@@ -97,189 +97,198 @@ const withFetch = async (
 
 describe("AutumnClient request construction", () => {
 	it("getOrCreateCustomer posts to customers.get_or_create and always appends balances.feature", async () => {
-		const { captured } = await withFetch({}, (autumn) =>
-			autumn.getOrCreateCustomer(ORG, { expand: ["subscriptions.plan"] }),
-		)
+		{
+			const { captured } = await withFetch({}, (autumn) =>
+				autumn.getOrCreateCustomer(ORG, { expand: ["subscriptions.plan"] }),
+			)
 
-		assert.strictEqual(captured?.url, "https://api.useautumn.com/v1/customers.get_or_create")
-		assert.strictEqual(captured?.method, "POST")
-		assert.strictEqual(captured?.headers.get("authorization"), `Bearer ${KEY}`)
-		assert.strictEqual(captured?.headers.get("content-type"), "application/json")
-		assert.strictEqual(captured?.headers.get("accept"), "application/json")
-		assert.deepStrictEqual(captured?.body, {
-			customer_id: ORG,
-			expand: ["subscriptions.plan", "balances.feature"],
-		})
-	})
-
-	it("getOrCreateCustomer keeps the invoices expand alongside the appended one", async () => {
-		const { captured } = await withFetch({}, (autumn) =>
-			autumn.getOrCreateCustomer(ORG, { expand: ["invoices"] }),
-		)
-		assert.deepStrictEqual(captured?.body, {
-			customer_id: ORG,
-			expand: ["invoices", "balances.feature"],
-		})
-	})
-
-	it("getOrCreateCustomer forwards customer identity fields when supplied", async () => {
-		const { captured } = await withFetch({}, (autumn) =>
-			autumn.getOrCreateCustomer(ORG, {
-				expand: [],
-				customerData: {
-					email: "dev@maple.dev",
-					name: "Maple",
-					fingerprint: ORG,
-					metadata: { maple_user_id: "user_1" },
-				},
-			}),
-		)
-		assert.deepStrictEqual(captured?.body, {
-			customer_id: ORG,
-			email: "dev@maple.dev",
-			name: "Maple",
-			fingerprint: ORG,
-			metadata: { maple_user_id: "user_1" },
-			expand: ["balances.feature"],
-		})
-	})
-
-	it("aggregateEvents sends an explicit custom_range (never a named range) plus the SDK's bin_size default", async () => {
-		const { captured } = await withFetch({ body: JSON.stringify({ total: {} }) }, (autumn) =>
-			autumn.aggregateEvents(ORG, {
-				featureId: ["logs", "traces"],
-				customRange: { start: 1_755_129_600_000, end: 1_757_808_000_000 },
-			}),
-		)
-		assert.strictEqual(captured?.url, "https://api.useautumn.com/v1/events.aggregate")
-		assert.deepStrictEqual(captured?.body, {
-			customer_id: ORG,
-			feature_id: ["logs", "traces"],
-			custom_range: { start: 1_755_129_600_000, end: 1_757_808_000_000 },
-			bin_size: "day",
-		})
-	})
-
-	it("attach sends the SDK's redirect_mode default and NO customer_data", async () => {
-		const { captured } = await withFetch({}, (autumn) => autumn.attach(ORG, { planId: "startup" }))
-		assert.strictEqual(captured?.url, "https://api.useautumn.com/v1/billing.attach")
-		assert.deepStrictEqual(captured?.body, {
-			customer_id: ORG,
-			plan_id: "startup",
-			redirect_mode: "if_required",
-		})
+			assert.strictEqual(captured?.url, "https://api.useautumn.com/v1/customers.get_or_create")
+			assert.strictEqual(captured?.method, "POST")
+			assert.strictEqual(captured?.headers.get("authorization"), `Bearer ${KEY}`)
+			assert.strictEqual(captured?.headers.get("content-type"), "application/json")
+			assert.strictEqual(captured?.headers.get("accept"), "application/json")
+			assert.deepStrictEqual(captured?.body, {
+				customer_id: ORG,
+				expand: ["subscriptions.plan", "balances.feature"],
+			})
+		}
+		{
+			// getOrCreateCustomer keeps the invoices expand alongside the appended one
+			const { captured } = await withFetch({}, (autumn) =>
+				autumn.getOrCreateCustomer(ORG, { expand: ["invoices"] }),
+			)
+			assert.deepStrictEqual(captured?.body, {
+				customer_id: ORG,
+				expand: ["invoices", "balances.feature"],
+			})
+		}
+		{
+			// getOrCreateCustomer forwards customer identity fields when supplied
+			const { captured } = await withFetch({}, (autumn) =>
+				autumn.getOrCreateCustomer(ORG, {
+					expand: [],
+					customerData: {
+						email: "dev@maple.dev",
+						name: "Maple",
+						fingerprint: ORG,
+						metadata: { maple_user_id: "user_1" },
+					},
+				}),
+			)
+			assert.deepStrictEqual(captured?.body, {
+				customer_id: ORG,
+				email: "dev@maple.dev",
+				name: "Maple",
+				fingerprint: ORG,
+				metadata: { maple_user_id: "user_1" },
+				expand: ["balances.feature"],
+			})
+		}
+		{
+			// aggregateEvents sends an explicit custom_range (never a named range) plus the SDK's bin_size default
+			const { captured } = await withFetch({ body: JSON.stringify({ total: {} }) }, (autumn) =>
+				autumn.aggregateEvents(ORG, {
+					featureId: ["logs", "traces"],
+					customRange: { start: 1_755_129_600_000, end: 1_757_808_000_000 },
+				}),
+			)
+			assert.strictEqual(captured?.url, "https://api.useautumn.com/v1/events.aggregate")
+			assert.deepStrictEqual(captured?.body, {
+				customer_id: ORG,
+				feature_id: ["logs", "traces"],
+				custom_range: { start: 1_755_129_600_000, end: 1_757_808_000_000 },
+				bin_size: "day",
+			})
+		}
+		{
+			// attach sends the SDK's redirect_mode default and NO customer_data
+			const { captured } = await withFetch({}, (autumn) => autumn.attach(ORG, { planId: "startup" }))
+			assert.strictEqual(captured?.url, "https://api.useautumn.com/v1/billing.attach")
+			assert.deepStrictEqual(captured?.body, {
+				customer_id: ORG,
+				plan_id: "startup",
+				redirect_mode: "if_required",
+			})
+		}
 	})
 
 	it("attach forwards success_url only when the caller supplies one", async () => {
-		const { captured } = await withFetch({}, (autumn) =>
-			autumn.attach(ORG, {
-				planId: "startup",
-				successUrl: "https://app.maple.dev/quick-start?checkout=complete",
-			}),
-		)
-		assert.deepStrictEqual(captured?.body, {
-			customer_id: ORG,
-			plan_id: "startup",
-			redirect_mode: "if_required",
-			success_url: "https://app.maple.dev/quick-start?checkout=complete",
-		})
-		const { captured: absent } = await withFetch({}, (autumn) =>
-			autumn.attach(ORG, { planId: "startup", successUrl: undefined }),
-		)
-		assert.deepStrictEqual(absent?.body, {
-			customer_id: ORG,
-			plan_id: "startup",
-			redirect_mode: "if_required",
-		})
-	})
+		{
+			const { captured } = await withFetch({}, (autumn) =>
+				autumn.attach(ORG, {
+					planId: "startup",
+					successUrl: "https://app.maple.dev/quick-start?checkout=complete",
+				}),
+			)
+			assert.deepStrictEqual(captured?.body, {
+				customer_id: ORG,
+				plan_id: "startup",
+				redirect_mode: "if_required",
+				success_url: "https://app.maple.dev/quick-start?checkout=complete",
+			})
+			const { captured: absent } = await withFetch({}, (autumn) =>
+				autumn.attach(ORG, { planId: "startup", successUrl: undefined }),
+			)
+			assert.deepStrictEqual(absent?.body, {
+				customer_id: ORG,
+				plan_id: "startup",
+				redirect_mode: "if_required",
+			})
+		}
+		{
+			// attach overrides the plan's trial only when the caller sets one
+			const { captured: carried } = await withFetch({}, (autumn) =>
+				autumn.attach(ORG, { planId: "startup", trialDays: 9 }),
+			)
+			assert.deepStrictEqual(carried?.body, {
+				customer_id: ORG,
+				plan_id: "startup",
+				redirect_mode: "if_required",
+				free_trial: { duration_length: 9, duration_type: "day", card_required: true },
+			})
+			const { captured: billNow } = await withFetch({}, (autumn) =>
+				autumn.attach(ORG, { planId: "startup", trialDays: null }),
+			)
+			assert.deepStrictEqual(billNow?.body, {
+				customer_id: ORG,
+				plan_id: "startup",
+				redirect_mode: "if_required",
+				free_trial: null,
+			})
+		}
+		{
+			// previewAttach hits preview_attach with the same defaults
+			const { captured } = await withFetch({}, (autumn) =>
+				autumn.previewAttach(ORG, { planId: "startup" }),
+			)
+			assert.strictEqual(captured?.url, "https://api.useautumn.com/v1/billing.preview_attach")
+			assert.deepStrictEqual(captured?.body, {
+				customer_id: ORG,
+				plan_id: "startup",
+				redirect_mode: "if_required",
+			})
+		}
+		{
+			// openCustomerPortal omits return_url entirely when there is none
+			const withUrl = await withFetch({}, (autumn) =>
+				autumn.openCustomerPortal(ORG, { returnUrl: "https://web.maple.dev/settings/billing" }),
+			)
+			assert.strictEqual(
+				withUrl.captured?.url,
+				"https://api.useautumn.com/v1/billing.open_customer_portal",
+			)
+			assert.deepStrictEqual(withUrl.captured?.body, {
+				customer_id: ORG,
+				return_url: "https://web.maple.dev/settings/billing",
+			})
 
-	it("attach overrides the plan's trial only when the caller sets one", async () => {
-		const { captured: carried } = await withFetch({}, (autumn) =>
-			autumn.attach(ORG, { planId: "startup", trialDays: 9 }),
-		)
-		assert.deepStrictEqual(carried?.body, {
-			customer_id: ORG,
-			plan_id: "startup",
-			redirect_mode: "if_required",
-			free_trial: { duration_length: 9, duration_type: "day", card_required: true },
-		})
-		const { captured: billNow } = await withFetch({}, (autumn) =>
-			autumn.attach(ORG, { planId: "startup", trialDays: null }),
-		)
-		assert.deepStrictEqual(billNow?.body, {
-			customer_id: ORG,
-			plan_id: "startup",
-			redirect_mode: "if_required",
-			free_trial: null,
-		})
-	})
+			const without = await withFetch({}, (autumn) =>
+				autumn.openCustomerPortal(ORG, { returnUrl: undefined }),
+			)
+			assert.deepStrictEqual(without.captured?.body, { customer_id: ORG })
+		}
+		{
+			// listPlans omits customer_id for an unauthenticated caller
+			const authed = await withFetch({ body: JSON.stringify({ list: [] }) }, (autumn) =>
+				autumn.listPlans(ORG),
+			)
+			assert.strictEqual(authed.captured?.url, "https://api.useautumn.com/v1/plans.list")
+			assert.deepStrictEqual(authed.captured?.body, { customer_id: ORG })
 
-	it("previewAttach hits preview_attach with the same defaults", async () => {
-		const { captured } = await withFetch({}, (autumn) => autumn.previewAttach(ORG, { planId: "startup" }))
-		assert.strictEqual(captured?.url, "https://api.useautumn.com/v1/billing.preview_attach")
-		assert.deepStrictEqual(captured?.body, {
-			customer_id: ORG,
-			plan_id: "startup",
-			redirect_mode: "if_required",
-		})
-	})
-
-	it("openCustomerPortal omits return_url entirely when there is none", async () => {
-		const withUrl = await withFetch({}, (autumn) =>
-			autumn.openCustomerPortal(ORG, { returnUrl: "https://web.maple.dev/settings/billing" }),
-		)
-		assert.strictEqual(withUrl.captured?.url, "https://api.useautumn.com/v1/billing.open_customer_portal")
-		assert.deepStrictEqual(withUrl.captured?.body, {
-			customer_id: ORG,
-			return_url: "https://web.maple.dev/settings/billing",
-		})
-
-		const without = await withFetch({}, (autumn) =>
-			autumn.openCustomerPortal(ORG, { returnUrl: undefined }),
-		)
-		assert.deepStrictEqual(without.captured?.body, { customer_id: ORG })
-	})
-
-	it("listPlans omits customer_id for an unauthenticated caller", async () => {
-		const authed = await withFetch({ body: JSON.stringify({ list: [] }) }, (autumn) =>
-			autumn.listPlans(ORG),
-		)
-		assert.strictEqual(authed.captured?.url, "https://api.useautumn.com/v1/plans.list")
-		assert.deepStrictEqual(authed.captured?.body, { customer_id: ORG })
-
-		const anonymous = await withFetch({ body: JSON.stringify({ list: [] }) }, (autumn) =>
-			autumn.listPlans(undefined),
-		)
-		assert.deepStrictEqual(anonymous.captured?.body, {})
-	})
-
-	it("applyReward adds the reward as a discount on the customer's subscription", async () => {
-		const { captured } = await withFetch({ body: JSON.stringify({}) }, (autumn) =>
-			autumn.applyReward(ORG, { planId: "startup", rewardId: "onboarding_checklist" }),
-		)
-		assert.strictEqual(captured?.url, "https://api.useautumn.com/v1/billing.update")
-		assert.deepStrictEqual(captured?.body, {
-			customer_id: ORG,
-			plan_id: "startup",
-			discounts: [{ reward_id: "onboarding_checklist" }],
-		})
-	})
-
-	it("cancelPlans cancels every plan in one multi-update request", async () => {
-		const { captured } = await withFetch({ body: JSON.stringify({}) }, (autumn) =>
-			autumn.cancelPlans(ORG, [
-				{ planId: "startup", action: "cancel_end_of_cycle" },
-				{ planId: "hobby", action: "cancel_immediately" },
-			]),
-		)
-		assert.strictEqual(captured?.url, "https://api.useautumn.com/v1/billing.multi_update")
-		assert.deepStrictEqual(captured?.body, {
-			customer_id: ORG,
-			updates: [
-				{ plan_id: "startup", cancel_action: "cancel_end_of_cycle" },
-				{ plan_id: "hobby", cancel_action: "cancel_immediately" },
-			],
-		})
+			const anonymous = await withFetch({ body: JSON.stringify({ list: [] }) }, (autumn) =>
+				autumn.listPlans(undefined),
+			)
+			assert.deepStrictEqual(anonymous.captured?.body, {})
+		}
+		{
+			// applyReward adds the reward as a discount on the customer's subscription
+			const { captured } = await withFetch({ body: JSON.stringify({}) }, (autumn) =>
+				autumn.applyReward(ORG, { planId: "startup", rewardId: "onboarding_checklist" }),
+			)
+			assert.strictEqual(captured?.url, "https://api.useautumn.com/v1/billing.update")
+			assert.deepStrictEqual(captured?.body, {
+				customer_id: ORG,
+				plan_id: "startup",
+				discounts: [{ reward_id: "onboarding_checklist" }],
+			})
+		}
+		{
+			// cancelPlans cancels every plan in one multi-update request
+			const { captured } = await withFetch({ body: JSON.stringify({}) }, (autumn) =>
+				autumn.cancelPlans(ORG, [
+					{ planId: "startup", action: "cancel_end_of_cycle" },
+					{ planId: "hobby", action: "cancel_immediately" },
+				]),
+			)
+			assert.strictEqual(captured?.url, "https://api.useautumn.com/v1/billing.multi_update")
+			assert.deepStrictEqual(captured?.body, {
+				customer_id: ORG,
+				updates: [
+					{ plan_id: "startup", cancel_action: "cancel_end_of_cycle" },
+					{ plan_id: "hobby", cancel_action: "cancel_immediately" },
+				],
+			})
+		}
 	})
 
 	it("strips trailing slashes from the configured API url", async () => {
@@ -443,77 +452,79 @@ describe("AutumnClient response handling", () => {
 	})
 
 	it("keeps aggregateEvents' feature-keyed totals verbatim", async () => {
-		const { result } = await withFetch(
-			{
-				body: JSON.stringify({
-					list: [{ period: 1_750_000_000_000, values: { ai_input_tokens: 12 } }],
-					total: { ai_input_tokens: { count: 120, sum: 4.2 } },
-				}),
-			},
-			(autumn) =>
-				autumn.aggregateEvents(ORG, {
-					featureId: ["ai_input_tokens"],
-					customRange: { start: 1_755_129_600_000, end: 1_757_808_000_000 },
-				}),
-		)
-		assert.deepStrictEqual(result.response, {
-			list: [{ period: 1_750_000_000_000, values: { ai_input_tokens: 12 } }],
-			total: { ai_input_tokens: { count: 120, sum: 4.2 } },
-		})
+		{
+			const { result } = await withFetch(
+				{
+					body: JSON.stringify({
+						list: [{ period: 1_750_000_000_000, values: { ai_input_tokens: 12 } }],
+						total: { ai_input_tokens: { count: 120, sum: 4.2 } },
+					}),
+				},
+				(autumn) =>
+					autumn.aggregateEvents(ORG, {
+						featureId: ["ai_input_tokens"],
+						customRange: { start: 1_755_129_600_000, end: 1_757_808_000_000 },
+					}),
+			)
+			assert.deepStrictEqual(result.response, {
+				list: [{ period: 1_750_000_000_000, values: { ai_input_tokens: 12 } }],
+				total: { ai_input_tokens: { count: 120, sum: 4.2 } },
+			})
 
-		const usage = await Effect.runPromise(
-			ensureOk(result).pipe(Effect.flatMap((body) => decodeUpstream(BillingUsage, body))),
-		)
-		assert.strictEqual(usage.total?.ai_input_tokens?.sum, 4.2)
-	})
+			const usage = await Effect.runPromise(
+				ensureOk(result).pipe(Effect.flatMap((body) => decodeUpstream(BillingUsage, body))),
+			)
+			assert.strictEqual(usage.total?.ai_input_tokens?.sum, 4.2)
+		}
+		{
+			// passes a non-2xx through as a result carrying Autumn's own message
+			const { result } = await withFetch(
+				{ status: 402, body: JSON.stringify({ message: "Card declined", code: "card_declined" }) },
+				(autumn) => autumn.attach(ORG, { planId: "startup" }),
+			)
+			assert.deepStrictEqual(result, {
+				statusCode: 402,
+				response: { message: "Card declined", code: "card_declined", statusCode: 402 },
+			})
 
-	it("passes a non-2xx through as a result carrying Autumn's own message", async () => {
-		const { result } = await withFetch(
-			{ status: 402, body: JSON.stringify({ message: "Card declined", code: "card_declined" }) },
-			(autumn) => autumn.attach(ORG, { planId: "startup" }),
-		)
-		assert.deepStrictEqual(result, {
-			statusCode: 402,
-			response: { message: "Card declined", code: "card_declined", statusCode: 402 },
-		})
+			// Asserting only "it failed" is what let 402/409/429 collapse into one
+			// opaque 502 unnoticed. Pin the classification itself.
+			const classified = await Effect.runPromise(Effect.flip(classifyAutumn(result)))
+			if (classified._tag !== "@maple/http/errors/BillingPaymentRequiredError")
+				assert.fail(`expected a payment-required error, got ${classified._tag}`)
+			assert.strictEqual(classified.code, "card_declined")
+			assert.strictEqual(classified.upstreamStatus, 402)
+			assert.strictEqual(classified.message, "Card declined")
 
-		// Asserting only "it failed" is what let 402/409/429 collapse into one
-		// opaque 502 unnoticed. Pin the classification itself.
-		const classified = await Effect.runPromise(Effect.flip(classifyAutumn(result)))
-		if (classified._tag !== "@maple/http/errors/BillingPaymentRequiredError")
-			assert.fail(`expected a payment-required error, got ${classified._tag}`)
-		assert.strictEqual(classified.code, "card_declined")
-		assert.strictEqual(classified.upstreamStatus, 402)
-		assert.strictEqual(classified.message, "Card declined")
+			// …and that a pure READ still reports 502, because there the same upstream
+			// 4xx means we built a bad request, not that the caller did.
+			const collapsed = await Effect.runPromise(Effect.flip(ensureOk(result)))
+			assert.strictEqual(collapsed._tag, "@maple/http/errors/BillingUpstreamError")
+			assert.include(collapsed.message, "card_declined")
+		}
+		{
+			// does NOT fail open on a 5xx — the status survives so the cache refuses it
+			const { result } = await withFetch(
+				{ status: 503, body: JSON.stringify({ message: "upstream unavailable" }) },
+				(autumn) => autumn.getOrCreateCustomer(ORG, { expand: ["subscriptions.plan"] }),
+			)
+			assert.strictEqual(result.statusCode, 503)
+			assert.deepStrictEqual(result.response, {
+				message: "upstream unavailable",
+				code: "autumn_api_error",
+				statusCode: 503,
+			})
+		}
+		{
+			// leaves the message off a non-JSON error body so the caller's generic fallback wins
+			const { result } = await withFetch({ status: 502, body: "<html>bad gateway</html>" }, (autumn) =>
+				autumn.listPlans(ORG),
+			)
+			assert.deepStrictEqual(result.response, { code: "autumn_api_error", statusCode: 502 })
 
-		// …and that a pure READ still reports 502, because there the same upstream
-		// 4xx means we built a bad request, not that the caller did.
-		const collapsed = await Effect.runPromise(Effect.flip(ensureOk(result)))
-		assert.strictEqual(collapsed._tag, "@maple/http/errors/BillingUpstreamError")
-		assert.include(collapsed.message, "card_declined")
-	})
-
-	it("does NOT fail open on a 5xx — the status survives so the cache refuses it", async () => {
-		const { result } = await withFetch(
-			{ status: 503, body: JSON.stringify({ message: "upstream unavailable" }) },
-			(autumn) => autumn.getOrCreateCustomer(ORG, { expand: ["subscriptions.plan"] }),
-		)
-		assert.strictEqual(result.statusCode, 503)
-		assert.deepStrictEqual(result.response, {
-			message: "upstream unavailable",
-			code: "autumn_api_error",
-			statusCode: 503,
-		})
-	})
-
-	it("leaves the message off a non-JSON error body so the caller's generic fallback wins", async () => {
-		const { result } = await withFetch({ status: 502, body: "<html>bad gateway</html>" }, (autumn) =>
-			autumn.listPlans(ORG),
-		)
-		assert.deepStrictEqual(result.response, { code: "autumn_api_error", statusCode: 502 })
-
-		const error = await Effect.runPromise(Effect.flip(ensureOk(result)))
-		assert.strictEqual(error.message, "Billing request failed (502)")
+			const error = await Effect.runPromise(Effect.flip(ensureOk(result)))
+			assert.strictEqual(error.message, "Billing request failed (502)")
+		}
 	})
 
 	it("fails an empty 2xx body rather than reporting a hollow success", async () => {
@@ -554,60 +565,53 @@ describe("AutumnClient response handling", () => {
 	})
 })
 
-describe("camelizeKeys", () => {
-	it("renames nested keys through arrays", () => {
-		assert.deepStrictEqual(
-			camelizeKeys({ line_items: [{ display_name: "x", next_cycle: { starts_at: 1 } }] }),
-			{ lineItems: [{ displayName: "x", nextCycle: { startsAt: 1 } }] },
-		)
+it("camelizeKeys", () => {
+	// renames nested keys through arrays
+	assert.deepStrictEqual(
+		camelizeKeys({ line_items: [{ display_name: "x", next_cycle: { starts_at: 1 } }] }),
+		{ lineItems: [{ displayName: "x", nextCycle: { startsAt: 1 } }] },
+	)
+
+	// leaves scalars, nulls and already-camel keys alone
+	assert.deepStrictEqual(camelizeKeys({ paymentUrl: null, total: 5, currency: "usd" }), {
+		paymentUrl: null,
+		total: 5,
+		currency: "usd",
+	})
+	assert.strictEqual(camelizeKeys(null), null)
+	assert.strictEqual(camelizeKeys(7), 7)
+
+	// protects a model record's own keys, then camelizes the model under them
+	assert.deepStrictEqual(
+		camelizeKeys({ balances: { browser_sessions: { next_reset_at: 1, breakdown: [] } } }),
+		{ balances: { browser_sessions: { nextResetAt: 1, breakdown: [] } } },
+	)
+
+	// camelizes model arrays nested under a model record (the SDK remapped them)
+	assert.deepStrictEqual(
+		camelizeKeys({
+			balances: { ai_input_tokens: { breakdown: [{ plan_id: "startup", included_grant: 5 }] } },
+		}),
+		{ balances: { ai_input_tokens: { breakdown: [{ planId: "startup", includedGrant: 5 }] } } },
+	)
+
+	// passes free-form metadata through verbatim at every depth
+	// `metadata` is `record(string, any)` in the SDK — it never descended, so
+	// renaming a user's own keys here would corrupt their data.
+	assert.deepStrictEqual(camelizeKeys({ metadata: { user_prefs: { some_flag: true } } }), {
+		metadata: { user_prefs: { some_flag: true } },
 	})
 
-	it("leaves scalars, nulls and already-camel keys alone", () => {
-		assert.deepStrictEqual(camelizeKeys({ paymentUrl: null, total: 5, currency: "usd" }), {
-			paymentUrl: null,
-			total: 5,
-			currency: "usd",
-		})
-		assert.strictEqual(camelizeKeys(null), null)
-		assert.strictEqual(camelizeKeys(7), 7)
+	// renames grouped_values itself but leaves both levels of keys under it
+	// `record(string, record(string, number))`: feature id outside, group label
+	// inside. Both are data; only the field's own key is schema.
+	assert.deepStrictEqual(camelizeKeys({ grouped_values: { ai_input_tokens: { some_group: 3 } } }), {
+		groupedValues: { ai_input_tokens: { some_group: 3 } },
 	})
 
-	it("protects a model record's own keys, then camelizes the model under them", () => {
-		assert.deepStrictEqual(
-			camelizeKeys({ balances: { browser_sessions: { next_reset_at: 1, breakdown: [] } } }),
-			{ balances: { browser_sessions: { nextResetAt: 1, breakdown: [] } } },
-		)
-	})
-
-	it("camelizes model arrays nested under a model record (the SDK remapped them)", () => {
-		assert.deepStrictEqual(
-			camelizeKeys({
-				balances: { ai_input_tokens: { breakdown: [{ plan_id: "startup", included_grant: 5 }] } },
-			}),
-			{ balances: { ai_input_tokens: { breakdown: [{ planId: "startup", includedGrant: 5 }] } } },
-		)
-	})
-
-	it("passes free-form metadata through verbatim at every depth", () => {
-		// `metadata` is `record(string, any)` in the SDK — it never descended, so
-		// renaming a user's own keys here would corrupt their data.
-		assert.deepStrictEqual(camelizeKeys({ metadata: { user_prefs: { some_flag: true } } }), {
-			metadata: { user_prefs: { some_flag: true } },
-		})
-	})
-
-	it("renames grouped_values itself but leaves both levels of keys under it", () => {
-		// `record(string, record(string, number))`: feature id outside, group label
-		// inside. Both are data; only the field's own key is schema.
-		assert.deepStrictEqual(camelizeKeys({ grouped_values: { ai_input_tokens: { some_group: 3 } } }), {
-			groupedValues: { ai_input_tokens: { some_group: 3 } },
-		})
-	})
-
-	it("leaves anything under values verbatim", () => {
-		assert.deepStrictEqual(camelizeKeys({ values: { ai_input_tokens: 12, some_group: [{ a_b: 1 }] } }), {
-			values: { ai_input_tokens: 12, some_group: [{ a_b: 1 }] },
-		})
+	// leaves anything under values verbatim
+	assert.deepStrictEqual(camelizeKeys({ values: { ai_input_tokens: 12, some_group: [{ a_b: 1 }] } }), {
+		values: { ai_input_tokens: 12, some_group: [{ a_b: 1 }] },
 	})
 })
 
@@ -637,29 +641,30 @@ describe("classifyAutumn", () => {
 		[503, "@maple/http/errors/BillingUpstreamError"],
 	] as const
 
-	for (const [status, tag] of cases) {
-		it(`maps HTTP ${status} to ${Str.split("/")(tag).pop()}`, async () => {
+	it("maps HTTP error statuses to billing errors", async () => {
+		for (const [status, tag] of cases) {
 			const error = await Effect.runPromise(Effect.flip(classifyAutumn(rejection(status))))
 			assert.strictEqual(error._tag, tag)
-		})
-	}
+		}
+	})
 
 	it("carries Autumn's own code verbatim, including one we've never seen", async () => {
-		const error = await Effect.runPromise(
-			Effect.flip(classifyAutumn(rejection(409, "a_code_autumn_invented_yesterday"))),
-		)
-		assert.strictEqual(error._tag, "@maple/http/errors/BillingConflictError")
-		assert.strictEqual("code" in error ? error.code : undefined, "a_code_autumn_invented_yesterday")
-	})
+		{
+			const error = await Effect.runPromise(
+				Effect.flip(classifyAutumn(rejection(409, "a_code_autumn_invented_yesterday"))),
+			)
+			assert.strictEqual(error._tag, "@maple/http/errors/BillingConflictError")
+			assert.strictEqual("code" in error ? error.code : undefined, "a_code_autumn_invented_yesterday")
+		}
+		{
+			// keeps an auth rejection out of the caller-blaming 400 bucket on reads too
+			// `ensureOk` collapses caller-input 4xx into 502; a credentials fault must
+			// pass through untouched so it stays distinguishable from "Autumn is down".
+			const error = await Effect.runPromise(Effect.flip(ensureOk(rejection(401, "unauthorized"))))
+			assert.strictEqual(error._tag, "@maple/http/errors/BillingNotConfiguredError")
+		}
 
-	it("keeps an auth rejection out of the caller-blaming 400 bucket on reads too", async () => {
-		// `ensureOk` collapses caller-input 4xx into 502; a credentials fault must
-		// pass through untouched so it stays distinguishable from "Autumn is down".
-		const error = await Effect.runPromise(Effect.flip(ensureOk(rejection(401, "unauthorized"))))
-		assert.strictEqual(error._tag, "@maple/http/errors/BillingNotConfiguredError")
-	})
-
-	it("collapses every classified 4xx back to 502 under ensureOk, keeping the status in the message", async () => {
+		// collapses every classified 4xx back to 502 under ensureOk, keeping the status in the message
 		for (const [status] of Arr.filter(cases, ([code]) => code < 500 && code !== 401 && code !== 403)) {
 			const error = await Effect.runPromise(Effect.flip(ensureOk(rejection(status))))
 			assert.strictEqual(error._tag, "@maple/http/errors/BillingUpstreamError")

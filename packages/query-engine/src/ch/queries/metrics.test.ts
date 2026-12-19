@@ -42,27 +42,30 @@ describe("no-recorded-value points are skipped", () => {
 	const STALE_SKIPPED = "bitAnd(Flags, 1) = 0"
 	const occurrences = (sql: string) => Str.split(STALE_SKIPPED)(sql).length - 1
 
-	it.each(["sum", "gauge", "histogram", "exponential_histogram"] as const)(
-		"%s value timeseries",
-		(metricType) => {
+	it("reads value timeseries across metric types", () => {
+		for (const metricType of ["sum", "gauge", "histogram", "exponential_histogram"] as const) {
 			const { sql } = compileUnsafe(metricsTimeseriesQuery({ metricType }), baseParams)
-			expect(occurrences(sql)).toBe(1)
-		},
-	)
+			expect.soft(occurrences(sql), String(metricType)).toBe(1)
+		}
+	})
 
 	it.each(["sum", "gauge"] as const)("%s rate timeseries", (metricType) => {
 		const { sql } = compileUnsafe(metricsTimeseriesRateQuery({ metricType }), baseParams)
 		expect(occurrences(sql)).toBe(1)
 	})
 
-	it.each(["sum", "gauge", "histogram"] as const)("%s sparklines", (metricType) => {
-		const q = metricsSparklinesQuery({ metricType, metricNames: ["cpu.utilization"] })
-		expect(occurrences(compileUnsafe(q, baseParams).sql)).toBe(1)
+	it("reads sparklines across metric types", () => {
+		for (const metricType of ["sum", "gauge", "histogram"] as const) {
+			const q = metricsSparklinesQuery({ metricType, metricNames: ["cpu.utilization"] })
+			expect.soft(occurrences(compileUnsafe(q, baseParams).sql), String(metricType)).toBe(1)
+		}
 	})
 
-	it.each(["sum", "gauge", "histogram"] as const)("%s breakdown", (metricType) => {
-		const { sql } = compileUnsafe(metricsBreakdownQuery({ metricType }), baseParams)
-		expect(occurrences(sql)).toBe(1)
+	it("reads breakdowns across metric types", () => {
+		for (const metricType of ["sum", "gauge", "histogram"] as const) {
+			const { sql } = compileUnsafe(metricsBreakdownQuery({ metricType }), baseParams)
+			expect.soft(occurrences(sql), String(metricType)).toBe(1)
+		}
 	})
 })
 
@@ -82,34 +85,37 @@ describe("metricsBreakdownQuery", () => {
 	})
 })
 
-describe("a metric's temporalities", () => {
-	it("merges the catalog mask per metric, and flags rows that name none", () => {
+it("a metric's temporalities", () => {
+	{
+		// merges the catalog mask per metric, and flags rows that name none
 		const { sql } = compileUnsafe(listMetricsWithTemporalityQuery({ exactName: "jobs" }), baseParams)
-		expect(sql).toContain("groupBitOr(Temporalities) AS temporalities")
-		expect(sql).toContain("toUInt8(countIf(Temporalities = 0) > 0) AS temporalityUnknown")
-		expect(sql).toContain("toUnixTimestamp(minIf(Hour, Temporalities = 0)) AS unknownFromSec")
-		expect(sql).toContain("toUnixTimestamp(maxIf(Hour, Temporalities = 0)) AS unknownToSec")
+		expect.soft(sql).toContain("groupBitOr(Temporalities) AS temporalities")
+		expect.soft(sql).toContain("toUInt8(countIf(Temporalities = 0) > 0) AS temporalityUnknown")
+		expect.soft(sql).toContain("toUnixTimestamp(minIf(Hour, Temporalities = 0)) AS unknownFromSec")
+		expect.soft(sql).toContain("toUnixTimestamp(maxIf(Hour, Temporalities = 0)) AS unknownToSec")
 		// Otherwise the same read as listMetricsQuery.
-		expect(Str.replace(/,\s+groupBitOr[\s\S]*?AS unknownToSec/, "")(sql)).toBe(
-			compileUnsafe(listMetricsQuery({ exactName: "jobs" }), baseParams).sql,
-		)
-	})
-
-	it("reads one metric's raw points as the same mask", () => {
+		expect
+			.soft(Str.replace(/,\s+groupBitOr[\s\S]*?AS unknownToSec/, "")(sql))
+			.toBe(compileUnsafe(listMetricsQuery({ exactName: "jobs" }), baseParams).sql)
+	}
+	{
+		// reads one metric's raw points as the same mask
 		const { sql } = compileUnsafe(
 			metricTemporalityRawQuery({ metricType: "histogram", serviceName: "api" }),
 			baseParams,
 		)
-		expect(sql).toContain("FROM metrics_histogram")
-		expect(sql).toContain(
-			"groupBitOr(toUInt8(multiIf(AggregationTemporality = 1, 1, AggregationTemporality = 2, 2, 0)))",
-		)
-		expect(sql).toContain("MetricName = 'cpu.utilization'")
-		expect(sql).toContain("ServiceName = 'api'")
-		expect(sql).toContain("OrgId = 'org_1'")
+		expect.soft(sql).toContain("FROM metrics_histogram")
+		expect
+			.soft(sql)
+			.toContain(
+				"groupBitOr(toUInt8(multiIf(AggregationTemporality = 1, 1, AggregationTemporality = 2, 2, 0)))",
+			)
+		expect.soft(sql).toContain("MetricName = 'cpu.utilization'")
+		expect.soft(sql).toContain("ServiceName = 'api'")
+		expect.soft(sql).toContain("OrgId = 'org_1'")
 		// No catalog answer to go by: the whole window.
-		expect(sql).not.toContain("fromUnixTimestamp(")
-	})
+		expect.soft(sql).not.toContain("fromUnixTimestamp(")
+	}
 })
 
 // Rows reach callers through `decodeRows`; an underived row schema would leave

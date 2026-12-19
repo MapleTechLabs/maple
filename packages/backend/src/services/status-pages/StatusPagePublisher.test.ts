@@ -83,85 +83,88 @@ describe("StatusPagePublisher.publish", () => {
 		),
 	)
 
-	it.effect("clears the hash when a concurrent publish advanced first, so the next one rewrites", () => {
-		const pageId = newPageId()
-		const race = { armed: false }
-		return withPublisher(
-			({ testDb, publisher }) =>
-				Effect.gen(function* () {
-					yield* seedPage(testDb, { id: pageId, slug: "acme-race", revision: 3 })
-					yield* publisher.publish(pageId)
-					yield* seedComponent(testDb, {
-						id: SecureRandom.uuidV4Unsafe(),
-						pageId,
-						name: "API",
-						position: 0,
-					})
-					yield* bumpRevision(testDb, pageId)
-					race.armed = true
-					yield* publisher.publish(pageId)
-					const row = yield* readPage(testDb, pageId)
-					assert.isNull(row?.published_hash)
-					// Bumped, so the next sweep publishes it again.
-					assert.strictEqual(row?.revision, "5")
-				}),
-			(api, testDb) => ({
-				...api,
-				// The other publish lands its revision between our edge write and our compare-and-set.
-				putSnapshot: (id, json) =>
-					(race.armed
-						? Effect.promise(() =>
-								executeSql(
-									testDb,
-									"UPDATE status_pages SET published_revision = 9 WHERE id = $1",
-									[id],
-								),
-							)
-						: Effect.void
-					).pipe(Effect.andThen(api.putSnapshot(id, json))),
-			}),
-		)
-	})
+	it.effect("clears the hash when a concurrent publish advanced first, so the next one rewrites", () =>
+		Effect.gen(function* () {
+			{
+				const pageId = newPageId()
+				const race = { armed: false }
+				yield* withPublisher(
+					({ testDb, publisher }) =>
+						Effect.gen(function* () {
+							yield* seedPage(testDb, { id: pageId, slug: "acme-race", revision: 3 })
+							yield* publisher.publish(pageId)
+							yield* seedComponent(testDb, {
+								id: SecureRandom.uuidV4Unsafe(),
+								pageId,
+								name: "API",
+								position: 0,
+							})
+							yield* bumpRevision(testDb, pageId)
+							race.armed = true
+							yield* publisher.publish(pageId)
+							const row = yield* readPage(testDb, pageId)
+							assert.isNull(row?.published_hash)
+							// Bumped, so the next sweep publishes it again.
+							assert.strictEqual(row?.revision, "5")
+						}),
+					(api, testDb) => ({
+						...api,
+						// The other publish lands its revision between our edge write and our compare-and-set.
+						putSnapshot: (id, json) =>
+							(race.armed
+								? Effect.promise(() =>
+										executeSql(
+											testDb,
+											"UPDATE status_pages SET published_revision = 9 WHERE id = $1",
+											[id],
+										),
+									)
+								: Effect.void
+							).pipe(Effect.andThen(api.putSnapshot(id, json))),
+					}),
+				)
+			}
+			{
+				// takes back its edge writes when the page is deleted mid-publish
+				const pageId = newPageId()
+				yield* withPublisher(
+					({ testDb, store, publisher }) =>
+						Effect.gen(function* () {
+							yield* seedPage(testDb, { id: pageId, slug: "acme-gone" })
+							const exit = yield* Effect.exit(publisher.publish(pageId))
+							assert.isTrue(Exit.isFailure(exit))
+							const { kv } = yield* store.contents
+							assert.isFalse(kv.has(StatusPageKeys.snapshot(pageId)))
+							assert.isFalse(kv.has(StatusPageKeys.slug(route("acme-gone"))))
+						}),
+					(api, testDb) => ({
+						...api,
+						putSnapshot: (id, json) =>
+							Effect.promise(() =>
+								executeSql(testDb, "DELETE FROM status_pages WHERE id = $1", [id]),
+							).pipe(Effect.andThen(api.putSnapshot(id, json))),
+					}),
+				)
+			}
 
-	it.effect("takes back its edge writes when the page is deleted mid-publish", () => {
-		const pageId = newPageId()
-		return withPublisher(
-			({ testDb, store, publisher }) =>
+			// records the store failure and leaves published_revision behind
+			yield* withPublisher(({ testDb, store, publisher }) =>
 				Effect.gen(function* () {
-					yield* seedPage(testDb, { id: pageId, slug: "acme-gone" })
+					const pageId = newPageId()
+					yield* seedPage(testDb, { id: pageId, slug: "acme-down", revision: 2 })
+					yield* store.setFailing(true)
 					const exit = yield* Effect.exit(publisher.publish(pageId))
 					assert.isTrue(Exit.isFailure(exit))
-					const { kv } = yield* store.contents
-					assert.isFalse(kv.has(StatusPageKeys.snapshot(pageId)))
-					assert.isFalse(kv.has(StatusPageKeys.slug(route("acme-gone"))))
+					const row = yield* readPage(testDb, pageId)
+					assert.strictEqual(row?.published_revision, "0")
+					assert.include(row?.last_publish_error ?? "", "kv.put")
+
+					yield* store.setFailing(false)
+					yield* publisher.publish(pageId)
+					assert.isNull((yield* readPage(testDb, pageId))?.last_publish_error)
 				}),
-			(api, testDb) => ({
-				...api,
-				putSnapshot: (id, json) =>
-					Effect.promise(() =>
-						executeSql(testDb, "DELETE FROM status_pages WHERE id = $1", [id]),
-					).pipe(Effect.andThen(api.putSnapshot(id, json))),
-			}),
-		)
-	})
-
-	it.effect("records the store failure and leaves published_revision behind", () =>
-		withPublisher(({ testDb, store, publisher }) =>
-			Effect.gen(function* () {
-				const pageId = newPageId()
-				yield* seedPage(testDb, { id: pageId, slug: "acme-down", revision: 2 })
-				yield* store.setFailing(true)
-				const exit = yield* Effect.exit(publisher.publish(pageId))
-				assert.isTrue(Exit.isFailure(exit))
-				const row = yield* readPage(testDb, pageId)
-				assert.strictEqual(row?.published_revision, "0")
-				assert.include(row?.last_publish_error ?? "", "kv.put")
-
-				yield* store.setFailing(false)
-				yield* publisher.publish(pageId)
-				assert.isNull((yield* readPage(testDb, pageId))?.last_publish_error)
-			}),
-		),
+			)
+		}),
 	)
 })
 
@@ -217,9 +220,10 @@ describe("StatusPagePublisher.sweep", () => {
 	)
 })
 
-describe("StatusPagePublisher.sweep edge cleanups", () => {
-	it.effect("gives the same slug in two orgs a route each", () =>
-		withPublisher(({ testDb, store, publisher }) =>
+it.effect("StatusPagePublisher.sweep edge cleanups", () =>
+	Effect.gen(function* () {
+		// gives the same slug in two orgs a route each
+		yield* withPublisher(({ testDb, store, publisher }) =>
 			Effect.gen(function* () {
 				const mine = newPageId()
 				const theirs = newPageId()
@@ -233,11 +237,10 @@ describe("StatusPagePublisher.sweep edge cleanups", () => {
 					theirs,
 				)
 			}),
-		),
-	)
+		)
 
-	it.effect("drops the bare-slug route a page kept from before slugs were per org", () =>
-		withPublisher(({ testDb, store, publisher }) =>
+		// drops the bare-slug route a page kept from before slugs were per org
+		yield* withPublisher(({ testDb, store, publisher }) =>
 			Effect.gen(function* () {
 				const pageId = newPageId()
 				const other = newPageId()
@@ -257,13 +260,14 @@ describe("StatusPagePublisher.sweep edge cleanups", () => {
 				assert.isFalse(objects.has(StatusPageKeys.slugObject("old-name")))
 				assert.strictEqual(kv.get(StatusPageKeys.slug("kept-name")), other)
 			}),
-		),
-	)
-})
+		)
+	}),
+)
 
-describe("StatusPagePublisher custom domains", () => {
-	it.effect("restores a host route lost at the edge on an unchanged republish", () =>
-		withPublisher(({ testDb, store, publisher }) =>
+it.effect("StatusPagePublisher custom domains", () =>
+	Effect.gen(function* () {
+		// restores a host route lost at the edge on an unchanged republish
+		yield* withPublisher(({ testDb, store, publisher }) =>
 			Effect.gen(function* () {
 				const pageId = newPageId()
 				yield* seedPage(testDb, { id: pageId, slug: "acme" })
@@ -276,11 +280,10 @@ describe("StatusPagePublisher custom domains", () => {
 				const { kv } = yield* store.contents
 				assert.strictEqual(kv.get(StatusPageKeys.host("status.acme.com")), pageId)
 			}),
-		),
-	)
+		)
 
-	it.effect("takes a removed domain down at Cloudflare and at the edge, keeping the page", () =>
-		withPublisher(({ testDb, store, cloudflare, publisher }) =>
+		// takes a removed domain down at Cloudflare and at the edge, keeping the page
+		yield* withPublisher(({ testDb, store, cloudflare, publisher }) =>
 			Effect.gen(function* () {
 				const pageId = newPageId()
 				yield* seedPage(testDb, { id: pageId, slug: "acme" })
@@ -318,6 +321,6 @@ describe("StatusPagePublisher custom domains", () => {
 				assert.isTrue(kv.has(StatusPageKeys.snapshot(pageId)))
 				assert.deepStrictEqual(yield* cleanupRows(testDb), [])
 			}),
-		),
-	)
-})
+		)
+	}),
+)

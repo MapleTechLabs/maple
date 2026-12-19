@@ -541,9 +541,8 @@ describe("local migration registry", () => {
 		expect(chain[4]?.to).toEqual(localSchemaIdentity(5))
 		expect(chain[5]?.to).toEqual(localSchemaIdentity(6))
 		expect(typeof chain[0]?.apply).toBe("function")
-	})
 
-	it("recognizes legacy and current markers without treating the fingerprint as physical proof", () => {
+		// recognizes legacy and current markers without treating the fingerprint as physical proof
 		expect(
 			identityFromMarker({
 				formatVersion: 1,
@@ -567,9 +566,8 @@ describe("local migration registry", () => {
 				activation: "active",
 			}),
 		).toMatchObject({ version: 4, fingerprint: SCHEMA_FINGERPRINT, digest: SCHEMA_DIGEST })
-	})
 
-	it("rejects unknown, future, downgrade, and ambiguous paths", () => {
+		// rejects unknown, future, downgrade, and ambiguous paths
 		expect(() =>
 			resolveMigrationChain({ ...LEGACY_LOCAL_SCHEMA, fingerprint: "not-known" }, CURRENT_LOCAL_SCHEMA),
 		).toThrow(/no registered/)
@@ -863,88 +861,93 @@ describe("marker v2 durability", () => {
 
 describe("durable migration recovery", () => {
 	it("treats a PID file naming this process as stale, but refuses for a live server", async () => {
-		const root = await mkdtemp(join(tmpdir(), "maple-migration-own-pid-"))
-		const dataDir = join(root, "data")
-		try {
-			await mkdir(dataDir, { recursive: true })
-			// In a container every `maple` run is PID 1, so a dead server's file names us.
-			await writeFile(serverPidPath(dataDir), String(process.pid))
-			expect(await abandonLocalStoreMigrationPreservingSource(dataDir)).toBeNull()
-			await writeFile(serverPidPath(dataDir), String(process.ppid))
-			await expect(abandonLocalStoreMigrationPreservingSource(dataDir)).rejects.toThrow(
-				`maple is running (PID ${process.ppid})`,
-			)
-		} finally {
-			await rm(root, { recursive: true, force: true })
+		{
+			const root = await mkdtemp(join(tmpdir(), "maple-migration-own-pid-"))
+			const dataDir = join(root, "data")
+			try {
+				await mkdir(dataDir, { recursive: true })
+				// In a container every `maple` run is PID 1, so a dead server's file names us.
+				await writeFile(serverPidPath(dataDir), String(process.pid))
+				expect(await abandonLocalStoreMigrationPreservingSource(dataDir)).toBeNull()
+				await writeFile(serverPidPath(dataDir), String(process.ppid))
+				await expect(abandonLocalStoreMigrationPreservingSource(dataDir)).rejects.toThrow(
+					`maple is running (PID ${process.ppid})`,
+				)
+			} finally {
+				await rm(root, { recursive: true, force: true })
+			}
 		}
-	})
-
-	it("fails closed on malformed journal topology and typed progress", async () => {
-		const root = await mkdtemp(join(tmpdir(), "maple-migration-journal-invariants-"))
-		const dataDir = join(root, "data")
-		const base: MigrationJournal = {
-			formatVersion: 2,
-			migrationId: "journal-invariant",
-			phase: "copying",
-			chain: [
-				{
-					id: legacyToCurrentModule.id,
-					moduleVersion: legacyToCurrentModule.moduleVersion,
-					from: LEGACY_LOCAL_SCHEMA,
-					to: LOCAL_SCHEMA_V1,
-					status: "running",
-					state: { module: legacyToCurrentModule.id, version: 1 },
-					progress: { sourceInventory: {}, copied: {} },
-				},
-			],
-			currentStepIndex: 0,
-			sourceDataDir: dataDir,
-			sourceStoreId: "source",
-			sourceChdb: LEGACY_LOCAL_SCHEMA.chdb,
-			sourceFingerprint: LEGACY_LOCAL_SCHEMA.fingerprint,
-			sourceDigest: LEGACY_LOCAL_SCHEMA.digest,
-			sourceVersion: LEGACY_LOCAL_SCHEMA.version,
-			targetDataDir: join(root, ".maple-migrations", "journal-invariant", "target", "data"),
-			targetStoreId: "target",
-			targetChdb: LOCAL_SCHEMA_V1.chdb,
-			targetFingerprint: LOCAL_SCHEMA_V1.fingerprint,
-			targetDigest: LOCAL_SCHEMA_V1.digest,
-			targetVersion: LOCAL_SCHEMA_V1.version,
-			cutoffAt: "2026-01-01T00:00:00.000Z",
-			createdAt: "2026-01-01T00:00:00.000Z",
-		}
-		try {
-			const {
-				state: _verifiedState,
-				progress: _verifiedProgress,
-				...verifiedWithoutStateAndProgress
-			} = Arr.getUnsafe(base.chain, 0)
-			const { progress: _missingProgress, ...verifiedWithoutProgress } = Arr.getUnsafe(base.chain, 0)
-			await Effect.runPromise(
-				durableJson(migrationJournalPath(dataDir), {
-					...base,
-					chain: [{ ...verifiedWithoutStateAndProgress, status: "verified" }],
-				}),
-			)
-			await expect(readMigrationJournal(dataDir)).rejects.toThrow(/no persisted state/)
-			await Effect.runPromise(
-				durableJson(migrationJournalPath(dataDir), {
-					...base,
-					chain: [{ ...verifiedWithoutProgress, status: "verified" }],
-				}),
-			)
-			await expect(readMigrationJournal(dataDir)).rejects.toThrow(/no persisted progress/)
-			await Effect.runPromise(
-				durableJson(migrationJournalPath(dataDir), {
-					...base,
-					chain: [{ ...base.chain[0], progress: { sourceInventory: [], copied: {} } }],
-				}),
-			)
-			// The message is the schema's, so this asserts the failing field rather
-			// than the phrasing: an array where the inventory map belongs.
-			await expect(readMigrationJournal(dataDir)).rejects.toThrow(/sourceInventory/)
-		} finally {
-			await rm(root, { recursive: true, force: true })
+		{
+			// fails closed on malformed journal topology and typed progress
+			const root = await mkdtemp(join(tmpdir(), "maple-migration-journal-invariants-"))
+			const dataDir = join(root, "data")
+			const base: MigrationJournal = {
+				formatVersion: 2,
+				migrationId: "journal-invariant",
+				phase: "copying",
+				chain: [
+					{
+						id: legacyToCurrentModule.id,
+						moduleVersion: legacyToCurrentModule.moduleVersion,
+						from: LEGACY_LOCAL_SCHEMA,
+						to: LOCAL_SCHEMA_V1,
+						status: "running",
+						state: { module: legacyToCurrentModule.id, version: 1 },
+						progress: { sourceInventory: {}, copied: {} },
+					},
+				],
+				currentStepIndex: 0,
+				sourceDataDir: dataDir,
+				sourceStoreId: "source",
+				sourceChdb: LEGACY_LOCAL_SCHEMA.chdb,
+				sourceFingerprint: LEGACY_LOCAL_SCHEMA.fingerprint,
+				sourceDigest: LEGACY_LOCAL_SCHEMA.digest,
+				sourceVersion: LEGACY_LOCAL_SCHEMA.version,
+				targetDataDir: join(root, ".maple-migrations", "journal-invariant", "target", "data"),
+				targetStoreId: "target",
+				targetChdb: LOCAL_SCHEMA_V1.chdb,
+				targetFingerprint: LOCAL_SCHEMA_V1.fingerprint,
+				targetDigest: LOCAL_SCHEMA_V1.digest,
+				targetVersion: LOCAL_SCHEMA_V1.version,
+				cutoffAt: "2026-01-01T00:00:00.000Z",
+				createdAt: "2026-01-01T00:00:00.000Z",
+			}
+			try {
+				const {
+					state: _verifiedState,
+					progress: _verifiedProgress,
+					...verifiedWithoutStateAndProgress
+				} = Arr.getUnsafe(base.chain, 0)
+				const { progress: _missingProgress, ...verifiedWithoutProgress } = Arr.getUnsafe(
+					base.chain,
+					0,
+				)
+				await Effect.runPromise(
+					durableJson(migrationJournalPath(dataDir), {
+						...base,
+						chain: [{ ...verifiedWithoutStateAndProgress, status: "verified" }],
+					}),
+				)
+				await expect(readMigrationJournal(dataDir)).rejects.toThrow(/no persisted state/)
+				await Effect.runPromise(
+					durableJson(migrationJournalPath(dataDir), {
+						...base,
+						chain: [{ ...verifiedWithoutProgress, status: "verified" }],
+					}),
+				)
+				await expect(readMigrationJournal(dataDir)).rejects.toThrow(/no persisted progress/)
+				await Effect.runPromise(
+					durableJson(migrationJournalPath(dataDir), {
+						...base,
+						chain: [{ ...base.chain[0], progress: { sourceInventory: [], copied: {} } }],
+					}),
+				)
+				// The message is the schema's, so this asserts the failing field rather
+				// than the phrasing: an array where the inventory map belongs.
+				await expect(readMigrationJournal(dataDir)).rejects.toThrow(/sourceInventory/)
+			} finally {
+				await rm(root, { recursive: true, force: true })
+			}
 		}
 	})
 
@@ -1478,9 +1481,8 @@ describe("durable migration recovery", () => {
 		} finally {
 			await rm(root, { recursive: true, force: true })
 		}
-	})
 
-	it("says a store with the current schema is up to date instead of printing an empty plan", () => {
+		// says a store with the current schema is up to date instead of printing an empty plan
 		expect(formatMigrationPlan(planMigration(CURRENT_LOCAL_SCHEMA))).toBe(
 			`schema is up to date (v${CURRENT_LOCAL_SCHEMA.version})\n`,
 		)
@@ -1525,61 +1527,40 @@ describe("physical-schema comparison", () => {
 		)
 	})
 
-	it("expects the raised TTL once a retention floor is configured", () => {
-		const bundled: LocalSchemaManifest = {
-			objects: [
-				{
-					name: "logs",
-					kind: "table",
-					columns: [],
-					engine: "MergeTree",
-					ttl: "toDate(TimestampTime) + INTERVAL 30 DAY",
-					indexes: [],
-					definition: "CREATE TABLE logs",
-				},
-				{
-					name: "logs_aggregates_hourly",
-					kind: "table",
-					columns: [],
-					engine: "AggregatingMergeTree",
-					ttl: "toDate(Hour) + INTERVAL 30 DAY",
-					indexes: [],
-					definition: "CREATE TABLE logs_aggregates_hourly",
-				},
-			],
-			digest: "test",
-		}
-		const floored = withRawTelemetryRetentionFloor(bundled, ["logs"], 120)
-		// The floor only moves the raw-telemetry tables; a rollup keeps its own TTL.
-		expect(Arr.map(floored.objects, (object) => object.ttl)).toEqual([
-			"toDate(TimestampTime) + INTERVAL 120 DAY",
-			"toDate(Hour) + INTERVAL 30 DAY",
-		])
-		// chDB reports the TTL as `toIntervalDay(n)`; the physical comparison
-		// already normalizes that form, so the floored day count is what matters.
-		expect(
-			comparePhysicalSchema(floored, {
+	it("expects the raised TTL once a retention floor is configured and leaves a longer bundled TTL alone", () => {
+		{
+			const bundled: LocalSchemaManifest = {
 				objects: [
 					{
 						name: "logs",
 						kind: "table",
 						columns: [],
 						engine: "MergeTree",
-						ttl: "toDate(TimestampTime) + toIntervalDay(120)",
+						ttl: "toDate(TimestampTime) + INTERVAL 30 DAY",
+						indexes: [],
+						definition: "CREATE TABLE logs",
 					},
 					{
 						name: "logs_aggregates_hourly",
 						kind: "table",
 						columns: [],
 						engine: "AggregatingMergeTree",
-						ttl: "toDate(Hour) + toIntervalDay(30)",
+						ttl: "toDate(Hour) + INTERVAL 30 DAY",
+						indexes: [],
+						definition: "CREATE TABLE logs_aggregates_hourly",
 					},
 				],
-			}),
-		).toEqual([])
-		// Anything other than the floored value still fails closed.
-		expect(
-			Arr.map(
+				digest: "test",
+			}
+			const floored = withRawTelemetryRetentionFloor(bundled, ["logs"], 120)
+			// The floor only moves the raw-telemetry tables; a rollup keeps its own TTL.
+			expect(Arr.map(floored.objects, (object) => object.ttl)).toEqual([
+				"toDate(TimestampTime) + INTERVAL 120 DAY",
+				"toDate(Hour) + INTERVAL 30 DAY",
+			])
+			// chDB reports the TTL as `toIntervalDay(n)`; the physical comparison
+			// already normalizes that form, so the floored day count is what matters.
+			expect(
 				comparePhysicalSchema(floored, {
 					objects: [
 						{
@@ -1587,7 +1568,7 @@ describe("physical-schema comparison", () => {
 							kind: "table",
 							columns: [],
 							engine: "MergeTree",
-							ttl: "toDate(TimestampTime) + toIntervalDay(30)",
+							ttl: "toDate(TimestampTime) + toIntervalDay(120)",
 						},
 						{
 							name: "logs_aggregates_hourly",
@@ -1598,89 +1579,110 @@ describe("physical-schema comparison", () => {
 						},
 					],
 				}),
-				(mismatch) => mismatch.reason,
-			),
-		).toEqual([
-			"TTL differs (toDate(TimestampTime) + toIntervalDay(30) vs toDate(TimestampTime) + INTERVAL 120 DAY)",
-		])
-	})
-
-	it("leaves a longer bundled TTL alone", () => {
-		const bundled: LocalSchemaManifest = {
-			objects: [
-				{
-					name: "metrics_gauge",
-					kind: "table",
-					columns: [],
-					engine: "MergeTree",
-					ttl: "toDate(TimeUnix) + INTERVAL 365 DAY",
-					indexes: [],
-					definition: "CREATE TABLE metrics_gauge",
-				},
-			],
-			digest: "test",
+			).toEqual([])
+			// Anything other than the floored value still fails closed.
+			expect(
+				Arr.map(
+					comparePhysicalSchema(floored, {
+						objects: [
+							{
+								name: "logs",
+								kind: "table",
+								columns: [],
+								engine: "MergeTree",
+								ttl: "toDate(TimestampTime) + toIntervalDay(30)",
+							},
+							{
+								name: "logs_aggregates_hourly",
+								kind: "table",
+								columns: [],
+								engine: "AggregatingMergeTree",
+								ttl: "toDate(Hour) + toIntervalDay(30)",
+							},
+						],
+					}),
+					(mismatch) => mismatch.reason,
+				),
+			).toEqual([
+				"TTL differs (toDate(TimestampTime) + toIntervalDay(30) vs toDate(TimestampTime) + INTERVAL 120 DAY)",
+			])
 		}
-		expect(withRawTelemetryRetentionFloor(bundled, ["metrics_gauge"], 120).objects[0]?.ttl).toBe(
-			"toDate(TimeUnix) + INTERVAL 365 DAY",
-		)
+
+		{
+			const bundled: LocalSchemaManifest = {
+				objects: [
+					{
+						name: "metrics_gauge",
+						kind: "table",
+						columns: [],
+						engine: "MergeTree",
+						ttl: "toDate(TimeUnix) + INTERVAL 365 DAY",
+						indexes: [],
+						definition: "CREATE TABLE metrics_gauge",
+					},
+				],
+				digest: "test",
+			}
+			expect(withRawTelemetryRetentionFloor(bundled, ["metrics_gauge"], 120).objects[0]?.ttl).toBe(
+				"toDate(TimeUnix) + INTERVAL 365 DAY",
+			)
+		}
 	})
 })
 
-describe("legacy raw replay cursor", () => {
-	it("keeps a cumulative ordinal across row- and byte-bounded equal-key batches", () => {
-		const initial: CopyProgress = {
-			rows: 0,
-			bytes: 0,
-			lastTimestamp: null,
-			lastHash: null,
-			lastTieBreak: null,
-			duplicateCount: 0,
-			duplicateGroupExhausted: false,
-		}
-		const first = advanceDuplicateKeyProgress(initial, null, "same-key", 2)
-		const second = advanceDuplicateKeyProgress({ ...initial, ...first }, "same-key", "same-key", 2)
-		expect(first.duplicateCount).toBe(2)
-		expect(second.duplicateCount).toBe(4)
-		const nextKey = advanceDuplicateKeyProgress({ ...initial, ...second }, "same-key", "next-key", 1)
-		expect(nextKey.duplicateCount).toBe(1)
-		expect(
-			duplicateCursorContinuation({
-				...initial,
-				lastTimestamp: "2026-01-01T00:00:00.000Z",
-				lastHash: "42",
-				lastTieBreak: "84",
-				duplicateCount: 25,
-			}),
-		).toEqual({ comparison: ">=", offset: 25 })
-		expect(
-			duplicateCursorContinuation({
-				...initial,
-				lastTimestamp: "2026-01-01T00:00:00.000Z",
-				lastHash: "42",
-				lastTieBreak: "84",
-				duplicateCount: 25,
-				duplicateGroupExhausted: true,
-			}),
-		).toEqual({ comparison: ">", offset: 0 })
-	})
+it("legacy raw replay cursor", () => {
+	// keeps a cumulative ordinal across row- and byte-bounded equal-key batches
+	const initial: CopyProgress = {
+		rows: 0,
+		bytes: 0,
+		lastTimestamp: null,
+		lastHash: null,
+		lastTieBreak: null,
+		duplicateCount: 0,
+		duplicateGroupExhausted: false,
+	}
+	const first = advanceDuplicateKeyProgress(initial, null, "same-key", 2)
+	const second = advanceDuplicateKeyProgress({ ...initial, ...first }, "same-key", "same-key", 2)
+	expect(first.duplicateCount).toBe(2)
+	expect(second.duplicateCount).toBe(4)
+	const nextKey = advanceDuplicateKeyProgress({ ...initial, ...second }, "same-key", "next-key", 1)
+	expect(nextKey.duplicateCount).toBe(1)
+	expect(
+		duplicateCursorContinuation({
+			...initial,
+			lastTimestamp: "2026-01-01T00:00:00.000Z",
+			lastHash: "42",
+			lastTieBreak: "84",
+			duplicateCount: 25,
+		}),
+	).toEqual({ comparison: ">=", offset: 25 })
+	expect(
+		duplicateCursorContinuation({
+			...initial,
+			lastTimestamp: "2026-01-01T00:00:00.000Z",
+			lastHash: "42",
+			lastTieBreak: "84",
+			duplicateCount: 25,
+			duplicateGroupExhausted: true,
+		}),
+	).toEqual({ comparison: ">", offset: 0 })
 
-	it("rejects non-numeric persisted cursor values", () => {
-		const progress = {
-			sourceInventory: {},
-			copied: {
-				logs: {
-					rows: 0,
-					bytes: 0,
-					lastTimestamp: null,
-					lastHash: "1 OR 1=1",
-					lastTieBreak: "2",
-					duplicateCount: 0,
-					duplicateGroupExhausted: false,
-				},
+	// rejects non-numeric persisted cursor values
+	const progress = {
+		sourceInventory: {},
+		copied: {
+			logs: {
+				rows: 0,
+				bytes: 0,
+				lastTimestamp: null,
+				lastHash: "1 OR 1=1",
+				lastTieBreak: "2",
+				duplicateCount: 0,
+				duplicateGroupExhausted: false,
 			},
-		}
-		expect(() => legacyToCurrentModule.decodeProgress(progress)).toThrow(/lastHash/)
-	})
+		},
+	}
+	expect(() => legacyToCurrentModule.decodeProgress(progress)).toThrow(/lastHash/)
 })
 
 describe("v7 -> v8 journal state decoding", () => {
@@ -1695,7 +1697,7 @@ describe("v7 -> v8 journal state decoding", () => {
 	const rawRows = Rec.fromEntries(Arr.map(RAW_TABLES, (table) => [table, "12"]))
 	const state = { module: "local-0007-to-0008-apple-crash-frames", version: 1, rawRows }
 
-	it("rejects row counts that are not unsigned decimal strings", () => {
+	it("rejects row counts that are not unsigned decimal strings and rejects a missing or unknown raw table", () => {
 		// They are strings precisely because a count can exceed
 		// Number.MAX_SAFE_INTEGER, so anything lossy has to fail loudly.
 		for (const bad of [12, "-1", "1.5", "1e3", ""]) {
@@ -1703,9 +1705,7 @@ describe("v7 -> v8 journal state decoding", () => {
 				v7ToV8AppleCrashFramesModule.decodeState({ ...state, rawRows: { ...rawRows, logs: bad } }),
 			).toThrow()
 		}
-	})
 
-	it("rejects a missing or unknown raw table", () => {
 		const { logs: _dropped, ...missing } = rawRows
 		expect(() => v7ToV8AppleCrashFramesModule.decodeState({ ...state, rawRows: missing })).toThrow()
 		expect(() =>
@@ -1763,28 +1763,24 @@ describe("legacy raw replay progress decoding", () => {
 		expect(decode({ ...progress, pendingBatch })).toEqual({ ...progress, pendingBatch })
 		// Absent progress is "not started", which is not the same as invalid.
 		expect(decode(undefined)).toBeUndefined()
-	})
 
-	it("rejects a non-object, and unknown top-level fields", () => {
+		// rejects a non-object, and unknown top-level fields
 		for (const bad of [null, [], "x", 1]) expect(() => decode(bad)).toThrow()
 		expect(() => decode({ ...progress, somethingElse: 1 })).toThrow()
-	})
 
-	it("rejects tables that are not registered raw tables", () => {
+		// rejects tables that are not registered raw tables
 		expect(() => decode({ ...progress, sourceInventory: { not_a_table: inventory } })).toThrow()
 		expect(() => decode({ ...progress, copied: { not_a_table: copied } })).toThrow()
 		expect(() =>
 			decode({ ...progress, pendingBatch: { ...pendingBatch, table: "not_a_table" } }),
 		).toThrow()
-	})
 
-	it("rejects an inventory whose table disagrees with its key", () => {
+		// rejects an inventory whose table disagrees with its key
 		expect(() =>
 			decode({ ...progress, sourceInventory: { logs: { ...inventory, table: "traces" } } }),
 		).toThrow()
-	})
 
-	it("rejects cursors that are not unsigned decimal strings", () => {
+		// rejects cursors that are not unsigned decimal strings
 		// These are interpolated into numeric SQL comparisons, so anything that
 		// could change their meaning has to fail here rather than there.
 		for (const bad of ["-1", "1.5", "0x10", "", 12]) {
@@ -1793,29 +1789,25 @@ describe("legacy raw replay progress decoding", () => {
 		// null is a legitimate "no cursor yet".
 		const noCursor = { ...progress, copied: { logs: { ...copied, lastHash: null } } }
 		expect(decode(noCursor)).toEqual(noCursor)
-	})
 
-	it("rejects counters that are not non-negative safe integers", () => {
+		// rejects counters that are not non-negative safe integers
 		for (const bad of [-1, 1.5, Number.MAX_SAFE_INTEGER + 2, "1", null]) {
 			expect(() => decode({ ...progress, copied: { logs: { ...copied, rows: bad } } })).toThrow()
 		}
-	})
 
-	it("rejects a non-boolean exhaustion flag", () => {
+		// rejects a non-boolean exhaustion flag
 		expect(() =>
 			decode({ ...progress, copied: { logs: { ...copied, duplicateGroupExhausted: "no" } } }),
 		).toThrow()
 	})
 
-	it("rejects a pending batch that is empty or wrongly signed", () => {
+	it("rejects a pending batch that is empty or wrongly signed and rejects missing fields anywhere in the tree", () => {
 		// An empty batch would commit nothing while advancing the cursor past it.
 		expect(() => decode({ ...progress, pendingBatch: { ...pendingBatch, rowCount: 0 } })).toThrow()
 		for (const bad of [Str.repeat(63)("a"), Str.repeat(64)("z"), ""]) {
 			expect(() => decode({ ...progress, pendingBatch: { ...pendingBatch, signature: bad } })).toThrow()
 		}
-	})
 
-	it("rejects missing fields anywhere in the tree", () => {
 		const { hashSum: _h, ...shortInventory } = inventory
 		expect(() => decode({ ...progress, sourceInventory: { logs: shortInventory } })).toThrow()
 		const { rows: _r, ...shortCopied } = copied
@@ -1839,7 +1831,7 @@ describe("v10 -> v11 product events module", () => {
 		sourceRows: { browserEvents: "3", identityPairs: "2" },
 	}
 
-	it("binds the frozen v10 and v11 identities and never the current constant", () => {
+	it("binds the frozen v10 and v11 identities and never the current constant", async () => {
 		expect(v10ToV11ProductEventsModule.from).toEqual(localSchemaIdentity(10))
 		expect(v10ToV11ProductEventsModule.to).toEqual(localSchemaIdentity(11))
 		expect(v10ToV11ProductEventsModule.from).not.toBe(CURRENT_LOCAL_SCHEMA)
@@ -1862,9 +1854,8 @@ describe("v10 -> v11 product events module", () => {
 		expect(dispositions.get("product_events")).toBe("rebuild-complete")
 		expect(dispositions.get("identity_links")).toBe("rebuild-complete")
 		expect(dispositions.get("session_events")).toBe("preserve-exact")
-	})
 
-	it("decodes only its own well-formed persisted state", () => {
+		// decodes only its own well-formed persisted state
 		expect(v10ToV11ProductEventsModule.decodeState(state)).toEqual(state)
 		expect(v10ToV11ProductEventsModule.decodeState({ ...state, retentionDays: 120 })).toEqual({
 			...state,
@@ -1912,18 +1903,16 @@ describe("v10 -> v11 product events module", () => {
 				sourceRows: { browserEvents: "3", identityPairs: "2", webEvents: "0" },
 			}),
 		).toThrow(/unknown field/)
-	})
 
-	it("decodes progress as the single installed marker", () => {
+		// decodes progress as the single installed marker
 		expect(v10ToV11ProductEventsModule.decodeProgress(undefined)).toBeUndefined()
 		expect(v10ToV11ProductEventsModule.decodeProgress({ installed: true })).toEqual({ installed: true })
 		expect(() => v10ToV11ProductEventsModule.decodeProgress({ installed: false })).toThrow(/invalid/)
 		expect(() => v10ToV11ProductEventsModule.decodeProgress({ installed: true, rows: 1 })).toThrow(
 			/invalid/,
 		)
-	})
 
-	it("recovers by keeping whatever state and progress were persisted", async () => {
+		// recovers by keeping whatever state and progress were persisted
 		const progress = { installed: true } as const
 		await expect(
 			Effect.runPromise(
@@ -1938,9 +1927,8 @@ describe("legacy raw replay fetch bounds", () => {
 
 	it("seeds the first fetch small instead of materializing batchRows full rows", () => {
 		expect(nextFetchRowLimit(tracesTable, 0, 0)).toBe(128)
-	})
 
-	it("grows toward batchRows for small rows and shrinks for huge rows", () => {
+		// grows toward batchRows for small rows and shrinks for huge rows
 		// 128 rows of ~200 bytes: the budget allows far more — clamp to batchRows.
 		expect(nextFetchRowLimit(tracesTable, 128, 128 * 200)).toBe(tracesTable.batchRows)
 		// 4 rows of ~8 MiB: even one row overshoots the budget — floor at 1.

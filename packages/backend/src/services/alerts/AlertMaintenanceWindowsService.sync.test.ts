@@ -3,7 +3,7 @@
  * occurrence keeps its own row, an edit ends or reopens running rows, a pass holding a stale
  * read writes nothing, and window-owned silences are managed only through the window.
  */
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Effect, Exit, Layer, Option, Order, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import {
@@ -13,7 +13,7 @@ import {
 	type AlertMaintenanceWindowId,
 } from "@maple/domain/http"
 
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql } from "@maple/backend/testing/test-pglite"
 import { AlertMaintenanceWindowsService } from "./AlertMaintenanceWindowsService"
 import { AlertSilencesService } from "./AlertSilencesService"
 
@@ -27,8 +27,7 @@ import {
 	makeWarehouseStub,
 } from "./alerts-service-test-support"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgId = asOrgId("org_maintenance_sync")
 const userId = asUserId("user_maintenance_sync")
@@ -39,7 +38,7 @@ const NOW = DEFAULT_CLOCK_EPOCH_MS
 const TUE_2330 = Date.parse("2023-11-14T23:30:00Z")
 
 const setup = () => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const layer = Layer.mergeAll(
 		makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: [] })),
 		testDb.layer,

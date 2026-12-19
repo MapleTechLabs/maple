@@ -172,124 +172,122 @@ describe("StatusPageCustomDomainsService", () => {
 	)
 
 	it.effect("rejects hostnames that cannot be a custom domain", () =>
-		withDomains(({ testDb, domains }) =>
-			Effect.gen(function* () {
-				const pageId = newPageId()
-				yield* seedPage(testDb, { id: pageId, slug: "acme" })
-				for (const hostname of [
-					"acme.com",
-					"status.maple.dev",
-					"10.0.0.1",
-					"https://status.acme.com",
-					"a_b.acme.com",
-				]) {
-					const exit = yield* Effect.exit(domains.set(ORG, pageId, hostname))
-					assert.isTrue(Exit.isFailure(exit), hostname)
-					if (Exit.isFailure(exit)) {
-						const error = exit.cause.reasons[0]
-						assert.strictEqual(
-							error?._tag === "Fail" ? error.error._tag : null,
-							"@maple/http/errors/StatusPageValidationError",
-							hostname,
-						)
-					}
-				}
-			}),
-		),
-	)
-
-	it.effect("refuses a hostname another org's page has proved it owns", () =>
-		withDomains(({ testDb, dns, domains }) =>
-			Effect.gen(function* () {
-				const pageId = newPageId()
-				const otherPage = newPageId()
-				yield* seedPage(testDb, { id: pageId, slug: "acme" })
-				yield* seedPage(testDb, { id: otherPage, slug: "other" })
-				yield* moveToOtherOrg(testDb, otherPage)
-				yield* publishOwnership(dns, otherPage, "status.acme.com", OTHER_ORG)
-				const held = yield* domains.set(OTHER_ORG, otherPage, "status.acme.com")
-				// Even with its own record published, a page cannot take a hostname another has proved.
-				yield* publishOwnership(dns, pageId, "status.acme.com")
-
-				const exit = yield* Effect.exit(domains.set(ORG, pageId, "status.acme.com"))
-				const reason = Exit.isFailure(exit) ? exit.cause.reasons[0] : undefined
-				assert.strictEqual(
-					reason?._tag === "Fail" ? reason.error._tag : null,
-					"@maple/http/errors/StatusPageCustomDomainTakenError",
-				)
-				assert.deepStrictEqual((yield* domains.get(OTHER_ORG, otherPage)).domain, held.domain)
-				assert.isNull((yield* domains.get(ORG, pageId)).domain)
-			}),
-		),
-	)
-
-	it.effect("never touches another org's page", () =>
-		withDomains(({ testDb, domains }) =>
-			Effect.gen(function* () {
-				const pageId = newPageId()
-				yield* seedPage(testDb, { id: pageId, slug: "acme" })
-				const exit = yield* Effect.exit(domains.set(OTHER_ORG, pageId, "status.acme.com"))
-				const reason = Exit.isFailure(exit) ? exit.cause.reasons[0] : undefined
-				assert.strictEqual(
-					reason?._tag === "Fail" ? reason.error._tag : null,
-					"@maple/http/errors/StatusPageNotFoundError",
-				)
-			}),
-		),
-	)
-
-	it.effect("says custom domains are unavailable where Cloudflare is not configured", () =>
-		withDomains(
-			({ testDb, domains }) =>
+		Effect.gen(function* () {
+			yield* withDomains(({ testDb, domains }) =>
 				Effect.gen(function* () {
 					const pageId = newPageId()
 					yield* seedPage(testDb, { id: pageId, slug: "acme" })
-					const view = yield* domains.get(ORG, pageId)
-					assert.isFalse(view.available)
+					for (const hostname of [
+						"acme.com",
+						"status.maple.dev",
+						"10.0.0.1",
+						"https://status.acme.com",
+						"a_b.acme.com",
+					]) {
+						const exit = yield* Effect.exit(domains.set(ORG, pageId, hostname))
+						assert.isTrue(Exit.isFailure(exit), hostname)
+						if (Exit.isFailure(exit)) {
+							const error = exit.cause.reasons[0]
+							assert.strictEqual(
+								error?._tag === "Fail" ? error.error._tag : null,
+								"@maple/http/errors/StatusPageValidationError",
+								hostname,
+							)
+						}
+					}
+				}),
+			)
+
+			// refuses a hostname another org's page has proved it owns
+			yield* withDomains(({ testDb, dns, domains }) =>
+				Effect.gen(function* () {
+					const pageId = newPageId()
+					const otherPage = newPageId()
+					yield* seedPage(testDb, { id: pageId, slug: "acme" })
+					yield* seedPage(testDb, { id: otherPage, slug: "other" })
+					yield* moveToOtherOrg(testDb, otherPage)
+					yield* publishOwnership(dns, otherPage, "status.acme.com", OTHER_ORG)
+					const held = yield* domains.set(OTHER_ORG, otherPage, "status.acme.com")
+					// Even with its own record published, a page cannot take a hostname another has proved.
+					yield* publishOwnership(dns, pageId, "status.acme.com")
+
 					const exit = yield* Effect.exit(domains.set(ORG, pageId, "status.acme.com"))
 					const reason = Exit.isFailure(exit) ? exit.cause.reasons[0] : undefined
 					assert.strictEqual(
 						reason?._tag === "Fail" ? reason.error._tag : null,
-						"@maple/http/errors/StatusPageCustomDomainsUnavailableError",
+						"@maple/http/errors/StatusPageCustomDomainTakenError",
 					)
-					assert.deepStrictEqual(yield* domains.poll(NOW), {
-						checked: 0,
-						activated: 0,
-						failed: 0,
-						errored: 0,
-						expired: 0,
-					})
+					assert.deepStrictEqual((yield* domains.get(OTHER_ORG, otherPage)).domain, held.domain)
+					assert.isNull((yield* domains.get(ORG, pageId)).domain)
 				}),
-			{ cnameTarget: null },
-		),
-	)
+			)
 
-	it.effect("never reads, checks or removes another org's domain", () =>
-		withDomains(({ testDb, domains }) =>
-			Effect.gen(function* () {
-				const pageId = newPageId()
-				yield* seedPage(testDb, { id: pageId, slug: "acme" })
-				yield* seedCustomDomain(testDb, {
-					pageId,
-					hostname: "status.acme.com",
-					status: "active",
-					cloudflareHostnameId: "cfh-acme",
-					cloudflareRouteId: "route-acme",
-				})
-				const before = yield* domainRows(testDb)
+			// never touches another org's page
+			yield* withDomains(({ testDb, domains }) =>
+				Effect.gen(function* () {
+					const pageId = newPageId()
+					yield* seedPage(testDb, { id: pageId, slug: "acme" })
+					const exit = yield* Effect.exit(domains.set(OTHER_ORG, pageId, "status.acme.com"))
+					const reason = Exit.isFailure(exit) ? exit.cause.reasons[0] : undefined
+					assert.strictEqual(
+						reason?._tag === "Fail" ? reason.error._tag : null,
+						"@maple/http/errors/StatusPageNotFoundError",
+					)
+				}),
+			)
 
-				for (const attempt of [
-					domains.get(OTHER_ORG, pageId),
-					domains.check(OTHER_ORG, pageId),
-					domains.remove(OTHER_ORG, pageId),
-				]) {
-					const refused = yield* Effect.flip(attempt)
-					assert.strictEqual(refused._tag, "@maple/http/errors/StatusPageNotFoundError")
-				}
-				assert.deepStrictEqual(yield* domainRows(testDb), before)
-				assert.deepStrictEqual(yield* cleanupRows(testDb), [])
-			}),
-		),
+			// says custom domains are unavailable where Cloudflare is not configured
+			yield* withDomains(
+				({ testDb, domains }) =>
+					Effect.gen(function* () {
+						const pageId = newPageId()
+						yield* seedPage(testDb, { id: pageId, slug: "acme" })
+						const view = yield* domains.get(ORG, pageId)
+						assert.isFalse(view.available)
+						const exit = yield* Effect.exit(domains.set(ORG, pageId, "status.acme.com"))
+						const reason = Exit.isFailure(exit) ? exit.cause.reasons[0] : undefined
+						assert.strictEqual(
+							reason?._tag === "Fail" ? reason.error._tag : null,
+							"@maple/http/errors/StatusPageCustomDomainsUnavailableError",
+						)
+						assert.deepStrictEqual(yield* domains.poll(NOW), {
+							checked: 0,
+							activated: 0,
+							failed: 0,
+							errored: 0,
+							expired: 0,
+						})
+					}),
+				{ cnameTarget: null },
+			)
+
+			// never reads, checks or removes another org's domain
+			yield* withDomains(({ testDb, domains }) =>
+				Effect.gen(function* () {
+					const pageId = newPageId()
+					yield* seedPage(testDb, { id: pageId, slug: "acme" })
+					yield* seedCustomDomain(testDb, {
+						pageId,
+						hostname: "status.acme.com",
+						status: "active",
+						cloudflareHostnameId: "cfh-acme",
+						cloudflareRouteId: "route-acme",
+					})
+					const before = yield* domainRows(testDb)
+
+					for (const attempt of [
+						domains.get(OTHER_ORG, pageId),
+						domains.check(OTHER_ORG, pageId),
+						domains.remove(OTHER_ORG, pageId),
+					]) {
+						const refused = yield* Effect.flip(attempt)
+						assert.strictEqual(refused._tag, "@maple/http/errors/StatusPageNotFoundError")
+					}
+					assert.deepStrictEqual(yield* domainRows(testDb), before)
+					assert.deepStrictEqual(yield* cleanupRows(testDb), [])
+				}),
+			)
+		}),
 	)
 
 	it.effect("a check racing another keeps the hostname the other created", () =>
@@ -319,32 +317,31 @@ describe("StatusPageCustomDomainsService", () => {
 					}),
 				},
 			)
+
+			// does not take over a hostname another organization's removal still has queued
+			yield* withDomains(({ testDb, cloudflare, dns, domains }) =>
+				Effect.gen(function* () {
+					const pageId = newPageId()
+					const otherPage = newPageId()
+					yield* seedPage(testDb, { id: pageId, slug: "acme" })
+					yield* seedPage(testDb, { id: otherPage, slug: "other" })
+					yield* moveToOtherOrg(testDb, otherPage)
+					yield* publishOwnership(dns, otherPage, "status.acme.com", OTHER_ORG)
+					yield* domains.set(OTHER_ORG, otherPage, "status.acme.com")
+					const id = yield* onlyHostnameId(cloudflare)
+					yield* domains.remove(OTHER_ORG, otherPage)
+
+					const result = yield* domains.set(ORG, pageId, "status.acme.com")
+					assert.strictEqual(result.domain?.status, "pending_dns")
+					assert.isNull(result.domain?.cloudflareHostnameId ?? null)
+					assert.isNull(result.domain?.cloudflareRouteId ?? null)
+					// The other organization's teardown keeps what it has to remove.
+					assert.deepStrictEqual(
+						Arr.map(yield* queuedCloudflareRemovals(testDb), (row) => row.cloudflare_hostname_id),
+						[id],
+					)
+				}),
+			)
 		}),
-	)
-
-	it.effect("does not take over a hostname another organization's removal still has queued", () =>
-		withDomains(({ testDb, cloudflare, dns, domains }) =>
-			Effect.gen(function* () {
-				const pageId = newPageId()
-				const otherPage = newPageId()
-				yield* seedPage(testDb, { id: pageId, slug: "acme" })
-				yield* seedPage(testDb, { id: otherPage, slug: "other" })
-				yield* moveToOtherOrg(testDb, otherPage)
-				yield* publishOwnership(dns, otherPage, "status.acme.com", OTHER_ORG)
-				yield* domains.set(OTHER_ORG, otherPage, "status.acme.com")
-				const id = yield* onlyHostnameId(cloudflare)
-				yield* domains.remove(OTHER_ORG, otherPage)
-
-				const result = yield* domains.set(ORG, pageId, "status.acme.com")
-				assert.strictEqual(result.domain?.status, "pending_dns")
-				assert.isNull(result.domain?.cloudflareHostnameId ?? null)
-				assert.isNull(result.domain?.cloudflareRouteId ?? null)
-				// The other organization's teardown keeps what it has to remove.
-				assert.deepStrictEqual(
-					Arr.map(yield* queuedCloudflareRemovals(testDb), (row) => row.cloudflare_hostname_id),
-					[id],
-				)
-			}),
-		),
 	)
 })

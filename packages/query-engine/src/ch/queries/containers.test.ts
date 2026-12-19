@@ -19,24 +19,25 @@ const baseParams = {
 	bucketSeconds: 60,
 }
 
-describe("listContainersQuery", () => {
+it("listContainersQuery", () => {
 	// Scopes filter on aggregates, which a WHERE over raw rows cannot express.
-	it("filters the saturated scope outside the grouping", () => {
+	{
+		// filters the saturated scope outside the grouping
 		const { sql } = compileUnsafe(listContainersQuery({ scope: "saturated" }), baseParams)
-		expect(sql).toContain("GROUP BY containerName, hostName) AS containers")
-		expect(sql).toContain("WHERE containers.saturation >= 0.9")
-	})
-
-	it("scopes stale containers relative to the window end, not wall-clock now", () => {
+		expect.soft(sql).toContain("GROUP BY containerName, hostName) AS containers")
+		expect.soft(sql).toContain("WHERE containers.saturation >= 0.9")
+	}
+	{
+		// scopes stale containers relative to the window end, not wall-clock now
 		const { sql } = compileUnsafe(listContainersQuery({ scope: "stale" }), baseParams)
-		expect(sql).toContain("WHERE containers.lastSeen < '2024-01-02 00:00:00' - INTERVAL 300 SECOND")
-		expect(sql).not.toMatch(/__PARAM_\w+__/)
-	})
-
-	it("emits no scope predicate when none is asked for", () => {
+		expect.soft(sql).toContain("WHERE containers.lastSeen < '2024-01-02 00:00:00' - INTERVAL 300 SECOND")
+		expect.soft(sql).not.toMatch(/__PARAM_\w+__/)
+	}
+	{
+		// emits no scope predicate when none is asked for
 		const { sql } = compileUnsafe(listContainersQuery({}), baseParams)
-		expect(sql).not.toContain("saturation >= 0.9")
-	})
+		expect.soft(sql).not.toContain("saturation >= 0.9")
+	}
 })
 
 describe("listContainersSummaryQuery", () => {
@@ -103,13 +104,15 @@ describe("conditional aggregates are NaN-guarded", () => {
 		],
 	]
 
-	for (const [name, sql] of queries) {
-		it(`${name} wraps every avgIf/maxIf in ifNotFinite`, () => {
+	it("wraps every avgIf/maxIf in ifNotFinite", () => {
+		for (const [name, sql] of queries) {
 			const unguarded = Arr.fromIterable(Str.matchAll(/(?:^|[^(])\b(avgIf|maxIf)\(/g)(sql))
 			expect(unguarded, `unguarded conditional aggregate in ${name}`).toEqual([])
-			expect(sql).toMatch(/ifNotFinite\((?:avgIf|maxIf)\(/)
-		})
-	}
+			expect
+				.soft(sql, `${name} wraps every avgIf/maxIf in ifNotFinite`)
+				.toMatch(/ifNotFinite\((?:avgIf|maxIf)\(/)
+		}
+	})
 })
 
 describe("container rows decode timestamps to DateTime.Utc", () => {

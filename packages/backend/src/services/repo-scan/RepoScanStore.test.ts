@@ -1,15 +1,14 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { GitCommitSha, VcsRepositoryId } from "@maple/domain/http/vcs"
 import { OrgId, UserId } from "@maple/primitives"
 import { Effect, Layer, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import type { MisconfigurationResult, SecretResult } from "@maple/domain/repo-scan-reports"
 import type { RepoScanSecretStatus } from "@maple/domain/repo-scan"
 import { RepoScanStore, type RepoScanStoreApi } from "./RepoScanStore"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgA = Schema.decodeSync(OrgId)("org_a")
 const orgB = Schema.decodeSync(OrgId)("org_b")
@@ -21,7 +20,7 @@ const withStore = <A, E>(body: (store: RepoScanStoreApi) => Effect.Effect<A, E>)
 	Effect.gen(function* () {
 		const store = yield* RepoScanStore
 		return yield* body(store)
-	}).pipe(Effect.provide(RepoScanStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer))))
+	}).pipe(Effect.provide(RepoScanStore.layer.pipe(Layer.provide(freshDb().layer))))
 
 const secret = (file: string, overrides: Partial<SecretResult> = {}): SecretResult => ({
 	ruleId: "aws-access-token",

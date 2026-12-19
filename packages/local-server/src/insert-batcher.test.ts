@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { Effect, Exit } from "effect"
 import { ChdbClosedError } from "./chdb"
 import { InsertBatcher } from "./insert-batcher"
@@ -21,8 +21,9 @@ const fakeDb = () => {
 
 const row = JSON.stringify({ TraceId: "t1", SpanId: "s1" })
 
-describe("InsertBatcher.close", () => {
-	it("commits an export queued just before shutdown instead of failing it on a closed connection", async () => {
+it("InsertBatcher.close", async () => {
+	{
+		// commits an export queued just before shutdown instead of failing it on a closed connection
 		const db = fakeDb()
 		const batcher = new InsertBatcher(db)
 		const pending = Effect.runPromiseExit(batcher.insert([{ datasource: "traces", ndjson: row }]))
@@ -33,9 +34,9 @@ describe("InsertBatcher.close", () => {
 
 		expect(await pending).toEqual(Exit.succeed(1))
 		expect(db.executed).toHaveLength(1)
-	})
-
-	it("refuses exports that arrive after close without touching the connection", async () => {
+	}
+	{
+		// refuses exports that arrive after close without touching the connection
 		const db = fakeDb()
 		const batcher = new InsertBatcher(db)
 		batcher.close()
@@ -44,5 +45,5 @@ describe("InsertBatcher.close", () => {
 
 		expect(Exit.isFailure(exit)).toBe(true)
 		expect(db.executed).toEqual([])
-	})
+	}
 })

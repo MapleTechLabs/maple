@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
@@ -9,7 +9,7 @@ import {
 	V2OnboardingAgentRunLookup,
 	V2OnboardingAgentRun,
 } from "@maple/domain/http/v2"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, queryFirstRow } from "@maple/backend/testing/test-pglite"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
@@ -29,8 +29,7 @@ import { ApiV2RateLimiterAllowAllLayer, makeWarehouseServiceStub } from "./v2-te
  * CLI in through the device-login poll, and that CLI credential reports to the person's run.
  */
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const testConfig = () =>
 	ConfigProvider.layer(
@@ -50,7 +49,7 @@ const testConfig = () =>
 	)
 
 const makeHarness = () => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
@@ -148,8 +147,9 @@ const makeHarness = () => {
 	}
 }
 
-describe("/v2/onboarding/agent_run", () => {
-	it("latest answers run: null before a run exists, then the run, where the plain read answers 404", async () => {
+it("/v2/onboarding/agent_run", async () => {
+	{
+		// latest answers run: null before a run exists, then the run, where the plain read answers 404
 		const harness = makeHarness()
 		try {
 			const token = await harness.session()
@@ -167,9 +167,9 @@ describe("/v2/onboarding/agent_run", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("a replaced agent's key reaches only its own closed run, never the new one", async () => {
+	}
+	{
+		// a replaced agent's key reaches only its own closed run, never the new one
 		const harness = makeHarness()
 		try {
 			const token = await harness.session()
@@ -199,9 +199,9 @@ describe("/v2/onboarding/agent_run", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("a key the person made by hand cannot read or report to their run", async () => {
+	}
+	{
+		// a key the person made by hand cannot read or report to their run
 		const harness = makeHarness()
 		try {
 			const token = await harness.session()
@@ -221,9 +221,9 @@ describe("/v2/onboarding/agent_run", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("refuses to mint a handoff for an API key", async () => {
+	}
+	{
+		// refuses to mint a handoff for an API key
 		const harness = makeHarness()
 		try {
 			const started = await harness.request("POST", "/v2/onboarding/agent_run", await harness.session())
@@ -235,5 +235,5 @@ describe("/v2/onboarding/agent_run", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
+	}
 })

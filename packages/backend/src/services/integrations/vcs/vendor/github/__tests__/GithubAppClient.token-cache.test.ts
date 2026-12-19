@@ -100,24 +100,28 @@ const mints = (paths: ReadonlyArray<string>) =>
 	Arr.filter(paths, (path) => Str.endsWith("/access_tokens")(path))
 
 describe("GitHub installation tokens across queue batches", () => {
-	it.effect("two batches in one isolate mint one token", () => {
-		const paths: Array<string> = []
-		return Effect.gen(function* () {
-			const caches = yield* makeVcsSyncIsolateCaches
-			yield* readAnnotations.pipe(Effect.provide(batchLayer(paths).pipe(Layer.provide(caches))))
-			yield* readAnnotations.pipe(Effect.provide(batchLayer(paths).pipe(Layer.provide(caches))))
-			assert.lengthOf(mints(paths), 1)
-		})
-	})
+	it.effect(
+		"two batches in one isolate mint one token and without the isolate caches each batch mints its own",
+		() =>
+			Effect.gen(function* () {
+				{
+					const paths: Array<string> = []
 
-	it.effect("without the isolate caches each batch mints its own", () => {
-		const paths: Array<string> = []
-		return Effect.gen(function* () {
-			yield* readAnnotations.pipe(Effect.provide(batchLayer(paths)))
-			yield* readAnnotations.pipe(Effect.provide(batchLayer(paths)))
-			assert.lengthOf(mints(paths), 2)
-		})
-	})
+					const caches = yield* makeVcsSyncIsolateCaches
+					yield* readAnnotations.pipe(Effect.provide(batchLayer(paths).pipe(Layer.provide(caches))))
+					yield* readAnnotations.pipe(Effect.provide(batchLayer(paths).pipe(Layer.provide(caches))))
+					assert.lengthOf(mints(paths), 1)
+				}
+
+				{
+					const paths: Array<string> = []
+
+					yield* readAnnotations.pipe(Effect.provide(batchLayer(paths)))
+					yield* readAnnotations.pipe(Effect.provide(batchLayer(paths)))
+					assert.lengthOf(mints(paths), 2)
+				}
+			}),
+	)
 
 	const rejections = [
 		["401", new Response(JSON.stringify({ message: "Bad credentials" }), { status: 401 })],

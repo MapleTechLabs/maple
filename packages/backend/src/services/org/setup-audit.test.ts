@@ -181,66 +181,66 @@ const check = (report: ReturnType<typeof runSetupAudit>, id: string): AuditCheck
 	return found
 }
 
-describe("runSetupAudit — baseline", () => {
-	it("passes every check for a healthy org", () => {
-		const report = runSetupAudit(inputs())
-		const failures = Arr.filter(report.checks, (row) => row.status !== "pass")
-		expect(failures).toEqual([])
-		expect(report.summary.pass).toBe(SETUP_AUDIT_CHECKS.length)
-		expect(report.dataStatus).toBe("ok")
-	})
+it("runSetupAudit — baseline", () => {
+	// passes every check for a healthy org
+	const report = runSetupAudit(inputs())
+	const failures = Arr.filter(report.checks, (row) => row.status !== "pass")
+	expect.soft(failures).toEqual([])
+	expect.soft(report.summary.pass).toBe(SETUP_AUDIT_CHECKS.length)
+	expect.soft(report.dataStatus).toBe("ok")
 
-	it("uses unique check ids", () => {
-		const ids = Arr.map(SETUP_AUDIT_CHECKS, (row) => row.id)
-		expect(new Set(ids).size).toBe(ids.length)
-	})
+	// uses unique check ids
+	const ids = Arr.map(SETUP_AUDIT_CHECKS, (row) => row.id)
+	expect.soft(new Set(ids).size).toBe(ids.length)
 })
 
-describe("CFG-ALERT-05 — rules are evaluating", () => {
-	it("flags a rule that has never been scheduled once past the grace period", () => {
+it("CFG-ALERT-05 — rules are evaluating", () => {
+	{
+		// flags a rule that has never been scheduled once past the grace period
 		const report = runSetupAudit(
 			inputs({
 				alertRules: [{ ...healthyRule, lastScheduledAt: null, createdAt: NOW - 3 * HOUR }],
 				alertRuleStates: [],
 			}),
 		)
-		expect(check(report, "CFG-ALERT-05").affected[0]?.note).toBe("never evaluated")
-	})
-
-	it("gives a freshly created rule its grace period", () => {
+		expect.soft(check(report, "CFG-ALERT-05").affected[0]?.note).toBe("never evaluated")
+	}
+	{
+		// gives a freshly created rule its grace period
 		const report = runSetupAudit(
 			inputs({
 				alertRules: [{ ...healthyRule, lastScheduledAt: null, createdAt: NOW - 10 * 60_000 }],
 				alertRuleStates: [],
 			}),
 		)
-		expect(check(report, "CFG-ALERT-05").status).toBe("pass")
-	})
-
-	it("flags a rule whose scheduler claim has gone stale", () => {
+		expect.soft(check(report, "CFG-ALERT-05").status).toBe("pass")
+	}
+	{
+		// flags a rule whose scheduler claim has gone stale
 		const report = runSetupAudit(
 			inputs({ alertRules: [{ ...healthyRule, lastScheduledAt: NOW - 4 * HOUR }] }),
 		)
-		expect(check(report, "CFG-ALERT-05").affected[0]?.note).toBe("last evaluated 4 hours ago")
-	})
+		expect.soft(check(report, "CFG-ALERT-05").affected[0]?.note).toBe("last evaluated 4 hours ago")
+	}
 })
 
-describe("CFG-NOTIF-01 — error notifications reach someone", () => {
-	it("fails when the policy is explicitly disabled", () => {
+it("CFG-NOTIF-01 — error notifications reach someone", () => {
+	{
+		// fails when the policy is explicitly disabled
 		const report = runSetupAudit(
 			inputs({ errorNotificationPolicy: { enabled: false, destinationIds: ["dest-1"] } }),
 		)
 		const result = check(report, "CFG-NOTIF-01")
-		expect(result.detail).toContain("turned off")
-		expect(result.severity).toBe("critical")
-	})
-
-	it("treats a missing policy row as enabled-but-unrouted", () => {
+		expect.soft(result.detail).toContain("turned off")
+		expect.soft(result.severity).toBe("critical")
+	}
+	{
+		// treats a missing policy row as enabled-but-unrouted
 		// The table defaults to enabled with an empty destination list, so an org that never opened
 		// the settings page has error notifications on that deliver nowhere.
 		const report = runSetupAudit(inputs({ errorNotificationPolicy: null }))
-		expect(check(report, "CFG-NOTIF-01").detail).toContain("no destination is selected")
-	})
+		expect.soft(check(report, "CFG-NOTIF-01").detail).toContain("no destination is selected")
+	}
 })
 
 describe("CFG-SAMP-01 — sampling is understood", () => {
@@ -283,18 +283,20 @@ describe("CFG-BYOC-01 / CFG-BYOC-02 — bring-your-own ClickHouse", () => {
 	}
 
 	it("passes both checks for a managed (non-BYO) org", () => {
-		const report = runSetupAudit(inputs({ clickhouse: null }))
-		expect(check(report, "CFG-BYOC-01").status).toBe("pass")
-		expect(check(report, "CFG-BYOC-02").status).toBe("pass")
-	})
-
-	it("abbreviates a project-revision hash left behind by older code", () => {
-		const report = runSetupAudit(
-			inputs({ clickhouse: { ...settings, schemaVersion: "4d5d918315933608d316aa8d6e6b5794" } }),
-		)
-		const detail = check(report, "CFG-BYOC-02").detail ?? ""
-		expect(detail).toContain("an unrecognized version (4d5d9183…)")
-		expect(detail).not.toContain("d316aa8d")
+		{
+			const report = runSetupAudit(inputs({ clickhouse: null }))
+			expect.soft(check(report, "CFG-BYOC-01").status).toBe("pass")
+			expect.soft(check(report, "CFG-BYOC-02").status).toBe("pass")
+		}
+		{
+			// abbreviates a project-revision hash left behind by older code
+			const report = runSetupAudit(
+				inputs({ clickhouse: { ...settings, schemaVersion: "4d5d918315933608d316aa8d6e6b5794" } }),
+			)
+			const detail = check(report, "CFG-BYOC-02").detail ?? ""
+			expect.soft(detail).toContain("an unrecognized version (4d5d9183…)")
+			expect.soft(detail).not.toContain("d316aa8d")
+		}
 	})
 })
 
@@ -356,11 +358,10 @@ describe("integration checks", () => {
 				}),
 			)
 			const result = check(report, "CFG-INTEG-04")
-			expect(result.status).toBe("fail")
-			expect(result.affected[0]?.note).toContain("Railway rejected the API token")
-		})
+			expect.soft(result.status).toBe("fail")
+			expect.soft(result.affected[0]?.note).toContain("Railway rejected the API token")
 
-		it("CFG-INTEG-05 flags a PlanetScale grant waiting for an organization, but not a revoked one", () => {
+			// CFG-INTEG-05 flags a PlanetScale grant waiting for an organization, but not a revoked one
 			const grant = {
 				provider: "planetscale",
 				externalAccountName: "acme",
@@ -371,9 +372,9 @@ describe("integration checks", () => {
 			const pending = runSetupAudit(
 				inputs({ integrationInventory: inventoryOf({ oauthConnections: [grant] }) }),
 			)
-			expect(check(pending, "CFG-INTEG-05").affected[0]?.note).toContain(
-				"no PlanetScale organization is selected",
-			)
+			expect
+				.soft(check(pending, "CFG-INTEG-05").affected[0]?.note)
+				.toContain("no PlanetScale organization is selected")
 
 			// A revoked grant is CFG-INTEG-01's finding; reporting it twice would double-count one problem.
 			const revoked = runSetupAudit(
@@ -383,7 +384,7 @@ describe("integration checks", () => {
 					}),
 				}),
 			)
-			expect(check(revoked, "CFG-INTEG-05").status).toBe("pass")
+			expect.soft(check(revoked, "CFG-INTEG-05").status).toBe("pass")
 		})
 
 		const planetscaleConnection = {
@@ -411,95 +412,100 @@ describe("integration checks", () => {
 		}
 
 		it("CFG-INTEG-05 reports a missing permission alongside failing databases, with a reconnect fix", () => {
-			const report = runSetupAudit(
-				inputs({
-					integrationInventory: inventoryOf({
-						planetscaleConnection: {
-							...planetscaleConnection,
-							detectedPermissions: { readDatabases: false, readOrganization: true },
-						},
-						planetscaleDatabases: [planetscaleDatabase],
-						planetscalePollStates: [
-							{ ...neverPolled, lastErrorAt: NOW - 60_000, lastError: "401 unauthorized" },
-						],
-					}),
-				}),
-			)
-			const result = check(report, "CFG-INTEG-05")
-			expect(Arr.map(result.affected, (entity) => entity.note)).toEqual([
-				expect.stringContaining("The grant lacks readDatabases"),
-				"401 unauthorized",
-			])
-			expect(result.fixHint).toContain("reconnect PlanetScale")
-		})
-
-		it("CFG-INTEG-05 tells an org with no PlanetScale organization selected to pick one", () => {
-			const report = runSetupAudit(
-				inputs({
-					integrationInventory: inventoryOf({
-						oauthConnections: [
-							{
-								provider: "planetscale",
-								externalAccountName: "acme",
-								externalUserEmail: null,
-								revokedAt: null,
-								createdAt: NOW - 2 * HOUR,
-							},
-						],
-					}),
-				}),
-			)
-			expect(check(report, "CFG-INTEG-05").fixHint).toContain("pick the PlanetScale organization")
-		})
-
-		it("CFG-INTEG-07 reports a rejected Vercel token and an errored drain", () => {
-			const vercelConnection = {
-				teamName: "acme",
-				authFailedAt: null,
-				logsEnabled: true,
-				tracesEnabled: true,
-				aiGatewayEnabled: true,
-				speedInsightsEnabled: false,
-				webAnalyticsEnabled: false,
-				auditLogEnabled: false,
-				logDrainState: { status: "enabled", lastError: null },
-				traceDrainState: { status: "errored", lastError: "limits-exceeded" },
-				aiGatewayDrainState: { status: "enabled", lastError: null },
-				speedInsightsDrainState: null,
-				webAnalyticsDrainState: null,
-				auditLogDrainState: null,
-				lastSuccessAt: NOW - 60_000,
-				lastErrorAt: null,
-				lastError: null,
-				createdAt: NOW - 30 * 24 * HOUR,
-			}
-			const errored = check(
-				runSetupAudit(inputs({ integrationInventory: inventoryOf({ vercelConnection }) })),
-				"CFG-INTEG-07",
-			)
-			expect(errored.status).toBe("fail")
-			expect(errored.affected).toEqual([
-				{ kind: "integration", name: "drain traces", note: "limits-exceeded" },
-			])
-			const rejected = check(
-				runSetupAudit(
+			{
+				const report = runSetupAudit(
 					inputs({
 						integrationInventory: inventoryOf({
-							vercelConnection: {
-								...vercelConnection,
-								authFailedAt: NOW - HOUR,
-								traceDrainState: { status: "enabled", lastError: null },
+							planetscaleConnection: {
+								...planetscaleConnection,
+								detectedPermissions: { readDatabases: false, readOrganization: true },
 							},
+							planetscaleDatabases: [planetscaleDatabase],
+							planetscalePollStates: [
+								{ ...neverPolled, lastErrorAt: NOW - 60_000, lastError: "401 unauthorized" },
+							],
 						}),
 					}),
-				),
-				"CFG-INTEG-07",
-			)
-			expect(
-				Arr.some(rejected.affected, (entity) =>
-					Str.includes("Vercel rejected the access token")(entity.note ?? ""),
-				),
-			).toBe(true)
+				)
+				const result = check(report, "CFG-INTEG-05")
+				expect
+					.soft(Arr.map(result.affected, (entity) => entity.note))
+					.toEqual([expect.stringContaining("The grant lacks readDatabases"), "401 unauthorized"])
+				expect.soft(result.fixHint).toContain("reconnect PlanetScale")
+			}
+			{
+				// CFG-INTEG-05 tells an org with no PlanetScale organization selected to pick one
+				const report = runSetupAudit(
+					inputs({
+						integrationInventory: inventoryOf({
+							oauthConnections: [
+								{
+									provider: "planetscale",
+									externalAccountName: "acme",
+									externalUserEmail: null,
+									revokedAt: null,
+									createdAt: NOW - 2 * HOUR,
+								},
+							],
+						}),
+					}),
+				)
+				expect
+					.soft(check(report, "CFG-INTEG-05").fixHint)
+					.toContain("pick the PlanetScale organization")
+			}
+			{
+				// CFG-INTEG-07 reports a rejected Vercel token and an errored drain
+				const vercelConnection = {
+					teamName: "acme",
+					authFailedAt: null,
+					logsEnabled: true,
+					tracesEnabled: true,
+					aiGatewayEnabled: true,
+					speedInsightsEnabled: false,
+					webAnalyticsEnabled: false,
+					auditLogEnabled: false,
+					logDrainState: { status: "enabled", lastError: null },
+					traceDrainState: { status: "errored", lastError: "limits-exceeded" },
+					aiGatewayDrainState: { status: "enabled", lastError: null },
+					speedInsightsDrainState: null,
+					webAnalyticsDrainState: null,
+					auditLogDrainState: null,
+					lastSuccessAt: NOW - 60_000,
+					lastErrorAt: null,
+					lastError: null,
+					createdAt: NOW - 30 * 24 * HOUR,
+				}
+				const errored = check(
+					runSetupAudit(inputs({ integrationInventory: inventoryOf({ vercelConnection }) })),
+					"CFG-INTEG-07",
+				)
+				expect.soft(errored.status).toBe("fail")
+				expect
+					.soft(errored.affected)
+					.toEqual([{ kind: "integration", name: "drain traces", note: "limits-exceeded" }])
+				const rejected = check(
+					runSetupAudit(
+						inputs({
+							integrationInventory: inventoryOf({
+								vercelConnection: {
+									...vercelConnection,
+									authFailedAt: NOW - HOUR,
+									traceDrainState: { status: "enabled", lastError: null },
+								},
+							}),
+						}),
+					),
+					"CFG-INTEG-07",
+				)
+				expect
+					.soft(
+						Arr.some(rejected.affected, (entity) =>
+							Str.includes("Vercel rejected the access token")(entity.note ?? ""),
+						),
+					)
+					.toBe(true)
+			}
 		})
 	})
 
@@ -547,9 +553,14 @@ describe("integration checks", () => {
 		},
 	)
 
-	it.each([null, "invalid json", "{}", '{"enabled":"false"}', '{"maxDuration":null}'])(
-		"CFG-INTEG-02 does not suppress an error for unknown settings %s",
-		(settingsJson) => {
+	it("CFG-INTEG-02 does not suppress an error for unknown settings", () => {
+		for (const settingsJson of [
+			null,
+			"invalid json",
+			"{}",
+			'{"enabled":"false"}',
+			'{"maxDuration":null}',
+		] as const) {
 			const result = check(
 				runSetupAudit(
 					inputs({
@@ -567,17 +578,18 @@ describe("integration checks", () => {
 				),
 				"CFG-INTEG-02",
 			)
-			expect(result.status).toBe("fail")
-		},
-	)
+			expect.soft(result.status, String(settingsJson)).toBe("fail")
+		}
+	})
 })
 
 /** Runs the audit against a perturbed telemetry snapshot, with configuration left healthy. */
 const telemetry = (overrides: Partial<WarehouseAuditInputs>) =>
 	runSetupAudit(inputsWith(warehouse(overrides)))
 
-describe("ING-01 — service names agree across signals", () => {
-	it("flags a name that appears in logs but never in traces", () => {
+it("ING-01 — service names agree across signals", () => {
+	{
+		// flags a name that appears in logs but never in traces
 		const report = telemetry({
 			serviceUsage: [
 				{ serviceName: "api", logCount: 500, traceCount: 900, metricCount: 40 },
@@ -585,14 +597,14 @@ describe("ING-01 — service names agree across signals", () => {
 			],
 		})
 		const result = check(report, "ING-01")
-		expect(result.status).toBe("fail")
-		expect(result.affected[0]).toMatchObject({
+		expect.soft(result.status).toBe("fail")
+		expect.soft(result.affected[0]).toMatchObject({
 			name: "api-server",
 			note: 'logs only; traces arrive as "api"',
 		})
-	})
-
-	it("ignores a logs-only service with no traced twin: it logs without a tracer", () => {
+	}
+	{
+		// ignores a logs-only service with no traced twin: it logs without a tracer
 		const report = telemetry({
 			serviceUsage: [
 				{ serviceName: "maple-api", logCount: 500, traceCount: 900, metricCount: 40 },
@@ -600,10 +612,10 @@ describe("ING-01 — service names agree across signals", () => {
 				{ serviceName: "maple-api-pr-2408", logCount: 30, traceCount: 0, metricCount: 0 },
 			],
 		})
-		expect(check(report, "ING-01").status).toBe("pass")
-	})
-
-	it("ignores metrics-only names — scraped exporters legitimately never trace", () => {
+		expect.soft(check(report, "ING-01").status).toBe("pass")
+	}
+	{
+		// ignores metrics-only names — scraped exporters legitimately never trace
 		const report = telemetry({
 			serviceUsage: [
 				{ serviceName: "api", logCount: 500, traceCount: 900, metricCount: 40 },
@@ -611,20 +623,21 @@ describe("ING-01 — service names agree across signals", () => {
 				{ serviceName: "node-cadvisor", logCount: 0, traceCount: 0, metricCount: 900 },
 			],
 		})
-		expect(check(report, "ING-01").status).toBe("pass")
-	})
+		expect.soft(check(report, "ING-01").status).toBe("pass")
+	}
 })
 
-describe("LOG-01 — traced services also log", () => {
-	it("stays quiet for an org that sends no logs at all", () => {
+it("LOG-01 — traced services also log", () => {
+	{
+		// stays quiet for an org that sends no logs at all
 		const report = telemetry({
 			serviceUsage: [{ serviceName: "api", logCount: 0, traceCount: 900, metricCount: 0 }],
 			logCorrelation: [],
 		})
-		expect(check(report, "LOG-01").status).toBe("pass")
-	})
-
-	it("flags the inconsistent service once the org logs elsewhere", () => {
+		expect.soft(check(report, "LOG-01").status).toBe("pass")
+	}
+	{
+		// flags the inconsistent service once the org logs elsewhere
 		const report = telemetry({
 			serviceUsage: [
 				{ serviceName: "api", logCount: 500, traceCount: 900, metricCount: 0 },
@@ -632,9 +645,9 @@ describe("LOG-01 — traced services also log", () => {
 			],
 		})
 		const result = check(report, "LOG-01")
-		expect(result.status).toBe("fail")
-		expect(result.affected[0]?.name).toBe("worker")
-	})
+		expect.soft(result.status).toBe("fail")
+		expect.soft(result.affected[0]?.name).toBe("worker")
+	}
 })
 
 describe("LOG-02 — logs carry trace context", () => {
@@ -649,37 +662,39 @@ describe("LOG-02 — logs carry trace context", () => {
 	]
 
 	it("flags a traced service whose logs have no trace_id", () => {
-		const result = check(telemetry({ logCorrelation: broken }), "LOG-02")
-		expect(result.status).toBe("fail")
-		expect(result.severity).toBe("warn")
-		expect(result.affected[0]?.note).toContain("100% of logs have no trace_id")
-		expect(result.affected[0]?.note).toContain("20 error-level")
-	})
-
-	it("ignores an untraced service — there is no trace context to attach", () => {
-		const report = telemetry({
-			serviceUsage: [{ serviceName: "api", logCount: 500, traceCount: 0, metricCount: 0 }],
-			logCorrelation: broken,
-		})
-		expect(check(report, "LOG-02").status).toBe("pass")
-	})
-
-	it("never quotes a secret from the sampled message", () => {
-		const report = telemetry({
-			logCorrelation: [
-				{
-					serviceName: "api",
-					logCount: 461,
-					uncorrelatedCount: 444,
-					errorLogCount: 0,
-					uncorrelatedErrorCount: 0,
-					topUncorrelatedMessage: "booting with token=ghp_9f8e7d6c5b4a3210fedcba9876543210abcd",
-				},
-			],
-		})
-		const note = check(report, "LOG-02").affected[0]?.note ?? ""
-		expect(note).toContain("token=[redacted]")
-		expect(note).not.toContain("ghp_")
+		{
+			const result = check(telemetry({ logCorrelation: broken }), "LOG-02")
+			expect.soft(result.status).toBe("fail")
+			expect.soft(result.severity).toBe("warn")
+			expect.soft(result.affected[0]?.note).toContain("100% of logs have no trace_id")
+			expect.soft(result.affected[0]?.note).toContain("20 error-level")
+		}
+		{
+			// ignores an untraced service — there is no trace context to attach
+			const report = telemetry({
+				serviceUsage: [{ serviceName: "api", logCount: 500, traceCount: 0, metricCount: 0 }],
+				logCorrelation: broken,
+			})
+			expect.soft(check(report, "LOG-02").status).toBe("pass")
+		}
+		{
+			// never quotes a secret from the sampled message
+			const report = telemetry({
+				logCorrelation: [
+					{
+						serviceName: "api",
+						logCount: 461,
+						uncorrelatedCount: 444,
+						errorLogCount: 0,
+						uncorrelatedErrorCount: 0,
+						topUncorrelatedMessage: "booting with token=ghp_9f8e7d6c5b4a3210fedcba9876543210abcd",
+					},
+				],
+			})
+			const note = check(report, "LOG-02").affected[0]?.note ?? ""
+			expect.soft(note).toContain("token=[redacted]")
+			expect.soft(note).not.toContain("ghp_")
+		}
 	})
 })
 
@@ -694,24 +709,25 @@ describe("resource-attribute coverage", () => {
 	})
 })
 
-describe("NAME-03 — reserved namespace", () => {
-	it("flags customer attributes in the maple_ namespace", () => {
+it("NAME-03 — reserved namespace", () => {
+	{
+		// flags customer attributes in the maple_ namespace
 		const report = telemetry({
 			attributeKeys: [...healthyWarehouse.attributeKeys, spanKey("maple_tenant")],
 		})
 		const result = check(report, "NAME-03")
-		expect(result.status).toBe("fail")
-		expect(result.affected[0]?.name).toBe("maple_tenant")
-	})
-
-	it("does not flag ordinary namespaced keys", () => {
+		expect.soft(result.status).toBe("fail")
+		expect.soft(result.affected[0]?.name).toBe("maple_tenant")
+	}
+	{
+		// does not flag ordinary namespaced keys
 		const report = telemetry({
 			attributeKeys: [...healthyWarehouse.attributeKeys, spanKey("maplesyrup.batch")],
 		})
-		expect(check(report, "NAME-03").status).toBe("pass")
-	})
-
-	it("does not flag the maple_ai.* keys Maple's ingest stamps on agent spans", () => {
+		expect.soft(check(report, "NAME-03").status).toBe("pass")
+	}
+	{
+		// does not flag the maple_ai.* keys Maple's ingest stamps on agent spans
 		const report = telemetry({
 			attributeKeys: [
 				...healthyWarehouse.attributeKeys,
@@ -719,68 +735,65 @@ describe("NAME-03 — reserved namespace", () => {
 				spanKey("maple_ai.usage.input_tokens"),
 			],
 		})
-		expect(check(report, "NAME-03").status).toBe("pass")
-	})
+		expect.soft(check(report, "NAME-03").status).toBe("pass")
+	}
 })
 
-describe("PII-01 — secrets in attribute names", () => {
-	it("names the service and span that emit a flagged key", () => {
-		const key = "http.request.header.x-maple-maintenance-token"
-		const report = telemetry({
-			attributeKeys: [...healthyWarehouse.attributeKeys, spanKey(key)],
-			sensitiveKeyEmitters: [{ key, serviceName: "cli", spanName: "http.client POST" }],
-		})
-		expect(check(report, "PII-01").affected[0]?.note).toBe('span; sent by cli on "http.client POST"')
+it("PII-01 — secrets in attribute names", () => {
+	// names the service and span that emit a flagged key
+	const key = "http.request.header.x-maple-maintenance-token"
+	const report = telemetry({
+		attributeKeys: [...healthyWarehouse.attributeKeys, spanKey(key)],
+		sensitiveKeyEmitters: [{ key, serviceName: "cli", spanName: "http.client POST" }],
 	})
+	expect.soft(check(report, "PII-01").affected[0]?.note).toBe('span; sent by cli on "http.client POST"')
 
-	it("flags attribute keys that can expose sensitive values", () => {
-		for (const key of [
-			"user.password",
-			"http.request.header.authorization",
-			"api_key",
-			"auth.accessToken",
-			"payment.credit_card",
-			"http.request.header.x-maple-maintenance-token",
-			"cookie",
-			"session.cookie",
-			"http.request.header.cookie",
-			"oauth.client_secret",
-			"credit.card.number",
-			"creditcard_number",
-			"db.password.hash",
-			"user.ssn_last4",
-		]) {
-			const report = telemetry({ attributeKeys: [...healthyWarehouse.attributeKeys, spanKey(key)] })
-			expect.soft(check(report, "PII-01").status, key).toBe("fail")
-		}
-	})
+	// flags attribute keys that can expose sensitive values
+	for (const key of [
+		"user.password",
+		"http.request.header.authorization",
+		"api_key",
+		"auth.accessToken",
+		"payment.credit_card",
+		"http.request.header.x-maple-maintenance-token",
+		"cookie",
+		"session.cookie",
+		"http.request.header.cookie",
+		"oauth.client_secret",
+		"credit.card.number",
+		"creditcard_number",
+		"db.password.hash",
+		"user.ssn_last4",
+	]) {
+		const report = telemetry({ attributeKeys: [...healthyWarehouse.attributeKeys, spanKey(key)] })
+		expect.soft(check(report, "PII-01").status, key).toBe("fail")
+	}
 
-	it("allows usage counters, metadata and other non-sensitive attribute keys", () => {
-		for (const key of [
-			"gen_ai.usage.output_tokens",
-			"gen_ai.usage.input_tokens",
-			"db.query.text",
-			"http.route",
-			"user.id",
-			// Keys that describe a credential rather than hold one.
-			"maple.api_key.id",
-			"cookie_consent",
-			"has_cookie",
-			"maple.api_key.kind",
-			"maple.api_key.last_used_memo_hit",
-			"maple.app.auth.has_token",
-			"maple.device.credential_id",
-			"maple.tinybird.token.scope",
-			"vcs.provider.token_cache",
-			"maple.app.widget.fetch.credential_rejected",
-			"user.password_changed",
-			"auth.password.policy",
-			"maple.app.auth.has_password",
-		]) {
-			const report = telemetry({ attributeKeys: [...healthyWarehouse.attributeKeys, spanKey(key)] })
-			expect.soft(check(report, "PII-01").status, key).toBe("pass")
-		}
-	})
+	// allows usage counters, metadata and other non-sensitive attribute keys
+	for (const key of [
+		"gen_ai.usage.output_tokens",
+		"gen_ai.usage.input_tokens",
+		"db.query.text",
+		"http.route",
+		"user.id",
+		// Keys that describe a credential rather than hold one.
+		"maple.api_key.id",
+		"cookie_consent",
+		"has_cookie",
+		"maple.api_key.kind",
+		"maple.api_key.last_used_memo_hit",
+		"maple.app.auth.has_token",
+		"maple.device.credential_id",
+		"maple.tinybird.token.scope",
+		"vcs.provider.token_cache",
+		"maple.app.widget.fetch.credential_rejected",
+		"user.password_changed",
+		"auth.password.policy",
+		"maple.app.auth.has_password",
+	]) {
+		const report = telemetry({ attributeKeys: [...healthyWarehouse.attributeKeys, spanKey(key)] })
+		expect.soft(check(report, "PII-01").status, key).toBe("pass")
+	}
 })
 
 describe("MAP-02 — database identity", () => {
@@ -797,30 +810,34 @@ describe("MAP-02 — database identity", () => {
 		})
 
 	it("flags a dependency whose calls carry no namespace", () => {
-		const result = check(edges(["api", "postgresql", "", 100]), "MAP-02")
-		expect(result.status).toBe("fail")
-		expect(result.affected[0]?.name).toBe("api")
-		expect(result.affected[0]?.note).toBe("postgresql calls carry no `db.namespace`")
-		expect(result.detail).toContain("1 database dependency arrives with no database name")
-	})
-
-	it("leads with both causes and keeps a split service in view beside many Hyperdrive ones", () => {
-		const result = check(
-			edges(
-				["a", "postgresql", "hyperdrive", 900],
-				["b", "postgresql", "hyperdrive", 800],
-				["c", "postgresql", "hyperdrive", 700],
-				["d", "postgresql", "hyperdrive", 600],
-				["cli", "clickhouse", "", 446],
-				["cli", "clickhouse", "default", 28],
-			),
-			"MAP-02",
-		)
-		expect(result.detail).toMatch(
-			/^5 database dependencies lack a usable name \(4 behind Cloudflare Hyperdrive, 1 split across nodes\)\./,
-		)
-		expect(Arr.map(Arr.take(result.affected, 2), (entity) => entity.name)).toEqual(["a", "cli"])
-		expect(result.affectedCount).toBe(5)
+		{
+			const result = check(edges(["api", "postgresql", "", 100]), "MAP-02")
+			expect.soft(result.status).toBe("fail")
+			expect.soft(result.affected[0]?.name).toBe("api")
+			expect.soft(result.affected[0]?.note).toBe("postgresql calls carry no `db.namespace`")
+			expect.soft(result.detail).toContain("1 database dependency arrives with no database name")
+		}
+		{
+			// leads with both causes and keeps a split service in view beside many Hyperdrive ones
+			const result = check(
+				edges(
+					["a", "postgresql", "hyperdrive", 900],
+					["b", "postgresql", "hyperdrive", 800],
+					["c", "postgresql", "hyperdrive", 700],
+					["d", "postgresql", "hyperdrive", 600],
+					["cli", "clickhouse", "", 446],
+					["cli", "clickhouse", "default", 28],
+				),
+				"MAP-02",
+			)
+			expect
+				.soft(result.detail)
+				.toMatch(
+					/^5 database dependencies lack a usable name \(4 behind Cloudflare Hyperdrive, 1 split across nodes\)\./,
+				)
+			expect.soft(Arr.map(Arr.take(result.affected, 2), (entity) => entity.name)).toEqual(["a", "cli"])
+			expect.soft(result.affectedCount).toBe(5)
+		}
 	})
 })
 
@@ -858,71 +875,76 @@ describe("trace completeness", () => {
 		})
 
 		it("keeps them out of TRC-01 and TRC-02", () => {
-			expect(check(external, "TRC-01").status).toBe("pass")
-			expect(check(external, "TRC-02").status).toBe("pass")
-		})
+			expect.soft(check(external, "TRC-01").status).toBe("pass")
+			expect.soft(check(external, "TRC-02").status).toBe("pass")
 
-		it("reports them as info, naming the routes they arrive on", () => {
-			const result = check(external, "TRC-04")
-			expect(result.status).toBe("fail")
-			expect(result.severity).toBe("info")
-			expect(result.affected).toEqual([
-				{
-					kind: "service",
-					name: "api",
-					note: "44 traces started by an outside caller, mostly via `/mcp`, `/oauth/token`; your instrumented services call it too, so the missing caller may be one of yours",
-				},
-			])
-			expect(result.detail).toContain("an upstream service of yours that is not exporting spans")
-		})
-
-		it("never quotes a query string, and omits the in-org hint when no instrumented service calls it", () => {
-			const report = traces({
-				rootless: withOrgTotals([
+			{
+				// reports them as info, naming the routes they arrive on
+				const result = check(external, "TRC-04")
+				expect.soft(result.status).toBe("fail")
+				expect.soft(result.severity).toBe("info")
+				expect.soft(result.affected).toEqual([
 					{
-						entryService: "auth",
-						traceCount: 100,
-						rootlessCount: 5,
-						sampledRootlessCount: 0,
-						externalParentCount: 5,
+						kind: "service",
+						name: "api",
+						note: "44 traces started by an outside caller, mostly via `/mcp`, `/oauth/token`; your instrumented services call it too, so the missing caller may be one of yours",
 					},
-				]),
-				inboundRoutes: [{ serviceName: "auth", route: "/cb?code=s3cr3t&state=xyz", traceCount: 5 }],
-			})
-			expect(check(report, "TRC-04").affected[0]?.note).toBe(
-				"5 traces started by an outside caller, mostly via `/cb`",
-			)
-		})
-
-		it("names only services with at least three such traces and counts the rest", () => {
-			const row = (entryService: string, externalParentCount: number) => ({
-				entryService,
-				traceCount: 1_000,
-				rootlessCount: externalParentCount,
-				sampledRootlessCount: 0,
-				externalParentCount,
-			})
-			// One rootless trace stays one, however many of its spans continue the caller.
-			const sparse = traces({
-				rootless: withOrgTotals([row("web", 1), row("alerting", 1)]),
-				orphans: [
-					{
-						serviceName: "web",
-						childCount: 19,
-						orphanCount: 9,
-						sampledOrphanCount: 0,
-						externalParentCount: 9,
-						sampleTraceIds: [],
-					},
-				],
-			})
-			expect(check(sparse, "TRC-04").status).toBe("pass")
-			const result = check(
-				traces({ rootless: withOrgTotals([row("api", 69), row("web", 1), row("alerting", 1)]) }),
-				"TRC-04",
-			)
-			expect(Arr.map(result.affected, (entity) => entity.name)).toEqual(["api"])
-			expect(result.detail).toContain("2 other services see fewer than 3 such traces each.")
+				])
+				expect
+					.soft(result.detail)
+					.toContain("an upstream service of yours that is not exporting spans")
+			}
+			{
+				// never quotes a query string, and omits the in-org hint when no instrumented service calls it
+				const report = traces({
+					rootless: withOrgTotals([
+						{
+							entryService: "auth",
+							traceCount: 100,
+							rootlessCount: 5,
+							sampledRootlessCount: 0,
+							externalParentCount: 5,
+						},
+					]),
+					inboundRoutes: [
+						{ serviceName: "auth", route: "/cb?code=s3cr3t&state=xyz", traceCount: 5 },
+					],
+				})
+				expect
+					.soft(check(report, "TRC-04").affected[0]?.note)
+					.toBe("5 traces started by an outside caller, mostly via `/cb`")
+			}
+			{
+				// names only services with at least three such traces and counts the rest
+				const row = (entryService: string, externalParentCount: number) => ({
+					entryService,
+					traceCount: 1_000,
+					rootlessCount: externalParentCount,
+					sampledRootlessCount: 0,
+					externalParentCount,
+				})
+				// One rootless trace stays one, however many of its spans continue the caller.
+				const sparse = traces({
+					rootless: withOrgTotals([row("web", 1), row("alerting", 1)]),
+					orphans: [
+						{
+							serviceName: "web",
+							childCount: 19,
+							orphanCount: 9,
+							sampledOrphanCount: 0,
+							externalParentCount: 9,
+							sampleTraceIds: [],
+						},
+					],
+				})
+				expect.soft(check(sparse, "TRC-04").status).toBe("pass")
+				const result = check(
+					traces({ rootless: withOrgTotals([row("api", 69), row("web", 1), row("alerting", 1)]) }),
+					"TRC-04",
+				)
+				expect.soft(Arr.map(result.affected, (entity) => entity.name)).toEqual(["api"])
+				expect.soft(result.detail).toContain("2 other services see fewer than 3 such traces each.")
+			}
 		})
 	})
 
@@ -944,107 +966,121 @@ describe("trace completeness", () => {
 			})
 
 		it("names a service only on three or more sampled rootless traces", () => {
-			const result = check(rootless(["api", 9_000, 30], ["web", 7, 1]), "TRC-02")
-			expect(Arr.map(result.affected, (entity) => entity.name)).toEqual(["api"])
-			expect(result.detail).toContain("1 other service loses a root on too few sampled traces to name.")
-		})
+			{
+				const result = check(rootless(["api", 9_000, 30], ["web", 7, 1]), "TRC-02")
+				expect.soft(Arr.map(result.affected, (entity) => entity.name)).toEqual(["api"])
+				expect
+					.soft(result.detail)
+					.toContain("1 other service loses a root on too few sampled traces to name.")
+			}
 
-		it("passes with a single trace that lacks a root", () => {
-			expect(check(rootless(["api", 9_000, 1]), "TRC-02").status).toBe("pass")
-		})
+			// passes with a single trace that lacks a root
+			expect.soft(check(rootless(["api", 9_000, 1]), "TRC-02").status).toBe("pass")
 
-		it("is info for two or more rootless traces at or below 0.1%", () => {
-			const report = rootless(["api", 9_000, 10], ["web", 1_000, 0])
-			const result = check(report, "TRC-02")
-			expect(result.status).toBe("fail")
-			expect(result.severity).toBe("info")
-			expect(result.detail).toContain("0.1% of traces have no root span: 10 of 10000 traces")
-			expect(report.summary.info).toBe(1)
-		})
-
-		it("warns above 0.1% of traces, measured across the whole org", () => {
-			// 0.5% of api's own traces, but 0.25% of the org's: the org-wide rate picks the tier.
-			const report = rootless(["api", 4_000, 20], ["web", 4_000, 0])
-			const result = check(report, "TRC-02")
-			expect(result.status).toBe("fail")
-			expect(result.severity).toBe("warn")
-			expect(result.detail).toContain("0.25% of traces have no root span: 20 of 8000 traces")
-			expect(Arr.map(result.affected, (entity) => entity.name)).toEqual(["api"])
-			expect(result.affected[0]?.note).toBe("0.5% of traces starting here have no root (20 of 4000)")
-			expect(report.summary.warn).toBe(1)
-		})
-
-		it("stays at warn above 1% of traces", () => {
-			const report = rootless(["worker", 500, 500], ["api", 5_000, 30], ["cli", 40_000, 3])
-			const result = check(report, "TRC-02")
-			expect(result.severity).toBe("warn")
-			expect(result.detail).toContain("1.2% of traces")
-			expect(Arr.map(result.affected, (entity) => entity.name)).toEqual(["worker", "api", "cli"])
-			expect(report.summary.critical).toBe(0)
-			expect(report.summary.warn).toBe(1)
-		})
-
-		it("does not fail or name a service on fewer than 50 sampled traces", () => {
-			// A thin sample (3 of 15) flips between runs, so it is no evidence on its own.
-			const result = check(rootless(["ingest", 2_000, 0], ["electric-sync", 15, 3]), "TRC-02")
-			expect(result.status).toBe("pass")
-		})
-
-		it("still counts an under-sampled service toward the org-wide rate", () => {
-			const result = check(rootless(["api", 9_000, 4], ["web", 30, 5]), "TRC-02")
-			expect(result.status).toBe("fail")
-			expect(result.detail).toContain("9 of 9030 traces")
-			expect(Arr.map(result.affected, (entity) => entity.name)).toEqual(["api"])
-			expect(result.detail).toContain("1 other service loses a root on too few sampled traces to name.")
+			{
+				// is info for two or more rootless traces at or below 0.1%
+				const report = rootless(["api", 9_000, 10], ["web", 1_000, 0])
+				const result = check(report, "TRC-02")
+				expect.soft(result.status).toBe("fail")
+				expect.soft(result.severity).toBe("info")
+				expect.soft(result.detail).toContain("0.1% of traces have no root span: 10 of 10000 traces")
+				expect.soft(report.summary.info).toBe(1)
+			}
+			{
+				// warns above 0.1% of traces, measured across the whole org
+				// 0.5% of api's own traces, but 0.25% of the org's: the org-wide rate picks the tier.
+				const report = rootless(["api", 4_000, 20], ["web", 4_000, 0])
+				const result = check(report, "TRC-02")
+				expect.soft(result.status).toBe("fail")
+				expect.soft(result.severity).toBe("warn")
+				expect.soft(result.detail).toContain("0.25% of traces have no root span: 20 of 8000 traces")
+				expect.soft(Arr.map(result.affected, (entity) => entity.name)).toEqual(["api"])
+				expect
+					.soft(result.affected[0]?.note)
+					.toBe("0.5% of traces starting here have no root (20 of 4000)")
+				expect.soft(report.summary.warn).toBe(1)
+			}
+			{
+				// stays at warn above 1% of traces
+				const report = rootless(["worker", 500, 500], ["api", 5_000, 30], ["cli", 40_000, 3])
+				const result = check(report, "TRC-02")
+				expect.soft(result.severity).toBe("warn")
+				expect.soft(result.detail).toContain("1.2% of traces")
+				expect
+					.soft(Arr.map(result.affected, (entity) => entity.name))
+					.toEqual(["worker", "api", "cli"])
+				expect.soft(report.summary.critical).toBe(0)
+				expect.soft(report.summary.warn).toBe(1)
+			}
+			{
+				// does not fail or name a service on fewer than 50 sampled traces
+				// A thin sample (3 of 15) flips between runs, so it is no evidence on its own.
+				const result = check(rootless(["ingest", 2_000, 0], ["electric-sync", 15, 3]), "TRC-02")
+				expect.soft(result.status).toBe("pass")
+			}
+			{
+				// still counts an under-sampled service toward the org-wide rate
+				const result = check(rootless(["api", 9_000, 4], ["web", 30, 5]), "TRC-02")
+				expect.soft(result.status).toBe("fail")
+				expect.soft(result.detail).toContain("9 of 9030 traces")
+				expect.soft(Arr.map(result.affected, (entity) => entity.name)).toEqual(["api"])
+				expect
+					.soft(result.detail)
+					.toContain("1 other service loses a root on too few sampled traces to name.")
+			}
 		})
 
 		it("rates the whole org, including services past the row cap", () => {
-			// The query returned only api; the org totals also count 90,000 healthy traces it cut.
-			const api = {
-				entryService: "api",
-				traceCount: 10_000,
-				rootlessCount: 200,
-				sampledRootlessCount: 0,
-				orgTraceCount: 100_000,
-				orgRootlessCount: 200,
-				orgSampledRootlessCount: 0,
-				externalParentCount: 0,
-				orgExternalParentCount: 0,
+			{
+				// The query returned only api; the org totals also count 90,000 healthy traces it cut.
+				const api = {
+					entryService: "api",
+					traceCount: 10_000,
+					rootlessCount: 200,
+					sampledRootlessCount: 0,
+					orgTraceCount: 100_000,
+					orgRootlessCount: 200,
+					orgSampledRootlessCount: 0,
+					externalParentCount: 0,
+					orgExternalParentCount: 0,
+				}
+				const report = traces({ rootless: [api] })
+				const result = check(report, "TRC-02")
+				expect.soft(result.severity).toBe("warn")
+				expect.soft(result.detail).toContain("0.2% of traces have no root span: 200 of 100000 traces")
 			}
-			const report = traces({ rootless: [api] })
-			const result = check(report, "TRC-02")
-			expect(result.severity).toBe("warn")
-			expect(result.detail).toContain("0.2% of traces have no root span: 200 of 100000 traces")
-		})
 
-		it("does not count traces whose root the sampler dropped", () => {
-			expect(check(rootless(["api", 1_000, 50, 50]), "TRC-02").status).toBe("pass")
-		})
+			// does not count traces whose root the sampler dropped
+			expect.soft(check(rootless(["api", 1_000, 50, 50]), "TRC-02").status).toBe("pass")
 
-		it("scales sampled counts and says they come from a trace sample", () => {
-			const report = traces({
-				traceSampleModulus: 4,
-				rootless: withOrgTotals([
-					{ entryService: "api", traceCount: 1_000, rootlessCount: 5, sampledRootlessCount: 0 },
-				]),
-			})
-			const result = check(report, "TRC-02")
-			// Leads with the rate; counts are scaled up and labelled as an estimate, never exact.
-			expect(result.detail).toContain(
-				"0.5% of traces have no root span: about 20 traces an hour, estimated from a 1-in-4 trace sample",
-			)
-			expect(result.affected[0]?.note).toContain("(5 of 1000 in a 1-in-4 sample)")
-		})
+			{
+				// scales sampled counts and says they come from a trace sample
+				const report = traces({
+					traceSampleModulus: 4,
+					rootless: withOrgTotals([
+						{ entryService: "api", traceCount: 1_000, rootlessCount: 5, sampledRootlessCount: 0 },
+					]),
+				})
+				const result = check(report, "TRC-02")
+				// Leads with the rate; counts are scaled up and labelled as an estimate, never exact.
+				expect
+					.soft(result.detail)
+					.toContain(
+						"0.5% of traces have no root span: about 20 traces an hour, estimated from a 1-in-4 trace sample",
+					)
+				expect.soft(result.affected[0]?.note).toContain("(5 of 1000 in a 1-in-4 sample)")
+			}
 
-		it("warns, not escalates, at exactly 1% of traces", () => {
-			expect(check(rootless(["api", 1_000, 10]), "TRC-02").severity).toBe("warn")
-		})
+			// warns, not escalates, at exactly 1% of traces
+			expect.soft(check(rootless(["api", 1_000, 10]), "TRC-02").severity).toBe("warn")
 
-		it("blames upstream when every service's traces arrive without a root", () => {
-			const result = check(rootless(["api", 800, 800], ["checkout", 800, 796]), "TRC-02")
-			expect(result.severity).toBe("warn")
-			expect(result.detail).toContain("created upstream of your instrumented services")
-			expect(Arr.map(result.affected, (entity) => entity.name)).toEqual(["api", "checkout"])
+			{
+				// blames upstream when every service's traces arrive without a root
+				const result = check(rootless(["api", 800, 800], ["checkout", 800, 796]), "TRC-02")
+				expect.soft(result.severity).toBe("warn")
+				expect.soft(result.detail).toContain("created upstream of your instrumented services")
+				expect.soft(Arr.map(result.affected, (entity) => entity.name)).toEqual(["api", "checkout"])
+			}
 		})
 	})
 })
@@ -1070,112 +1106,114 @@ describe("services Maple writes itself", () => {
 	})
 
 	it("never blames the user for uptime checks, CI traces or pulled integration data", () => {
-		const report = telemetry({
-			services: [
-				...healthyWarehouse.services,
-				identity("maple-uptime", { namespaces: ["maple-services"] }),
-				identity("github-actions"),
-				identity("synthetic-probe", { namespaces: ["maple-services"] }),
-			],
-			serviceUsage: [
-				...healthyWarehouse.serviceUsage,
-				{ serviceName: "maple-uptime", logCount: 0, traceCount: 1_500, metricCount: 0 },
-				{ serviceName: "github-actions", logCount: 0, traceCount: 600, metricCount: 0 },
-			],
-			spanShape: [
-				healthyServiceSpans,
-				noEntrySpans("maple-uptime"),
-				noEntrySpans("github-actions"),
-				noEntrySpans("synthetic-probe"),
-			],
-			logSeverity: [
-				...healthyWarehouse.logSeverity,
-				{ serviceName: "cloudflare-worker/api", severityText: "log", logCount: 50 },
-			],
-		})
-		for (const id of ["LOG-01", "RES-03", "NAME-02", "STAT-04", "LOG-04"]) {
-			expect(check(report, id).status).toBe("pass")
+		{
+			const report = telemetry({
+				services: [
+					...healthyWarehouse.services,
+					identity("maple-uptime", { namespaces: ["maple-services"] }),
+					identity("github-actions"),
+					identity("synthetic-probe", { namespaces: ["maple-services"] }),
+				],
+				serviceUsage: [
+					...healthyWarehouse.serviceUsage,
+					{ serviceName: "maple-uptime", logCount: 0, traceCount: 1_500, metricCount: 0 },
+					{ serviceName: "github-actions", logCount: 0, traceCount: 600, metricCount: 0 },
+				],
+				spanShape: [
+					healthyServiceSpans,
+					noEntrySpans("maple-uptime"),
+					noEntrySpans("github-actions"),
+					noEntrySpans("synthetic-probe"),
+				],
+				logSeverity: [
+					...healthyWarehouse.logSeverity,
+					{ serviceName: "cloudflare-worker/api", severityText: "log", logCount: 50 },
+				],
+			})
+			for (const id of ["LOG-01", "RES-03", "NAME-02", "STAT-04", "LOG-04"]) {
+				expect.soft(check(report, id).status).toBe("pass")
+			}
 		}
-	})
+		{
+			// rates rootless traces without Maple's services in the org totals
+			const report = telemetry({
+				traceCompleteness: {
+					...healthyWarehouse.traceCompleteness!,
+					rootless: withOrgTotals([
+						{ entryService: "api", traceCount: 1_000, rootlessCount: 1, sampledRootlessCount: 0 },
+						{
+							entryService: "maple-uptime",
+							traceCount: 1_000,
+							rootlessCount: 900,
+							sampledRootlessCount: 0,
+						},
+					]),
+				},
+			})
+			expect.soft(check(report, "TRC-02").status).toBe("pass")
+		}
 
-	it("rates rootless traces without Maple's services in the org totals", () => {
-		const report = telemetry({
-			traceCompleteness: {
-				...healthyWarehouse.traceCompleteness!,
-				rootless: withOrgTotals([
-					{ entryService: "api", traceCount: 1_000, rootlessCount: 1, sampledRootlessCount: 0 },
-					{
-						entryService: "maple-uptime",
-						traceCount: 1_000,
-						rootlessCount: 900,
-						sampledRootlessCount: 0,
-					},
-				]),
-			},
-		})
-		expect(check(report, "TRC-02").status).toBe("pass")
-	})
-
-	it("classifies by namespace, name, integration prefix, SDK language and environment", () => {
-		expect(classifyService("maple-uptime", undefined)).toBe("maple")
-		expect(classifyService("probe", identity("probe", { namespaces: ["maple-services"] }))).toBe("maple")
-		expect(classifyService("cloudflare-queue/abc", undefined)).toBe("maple")
-		expect(classifyService("web", identity("web", { sdkLanguages: ["webjs"] }))).toBe("client")
-		expect(classifyService("ios", identity("ios", { sdkLanguages: ["swift"] }))).toBe("client")
-		expect(classifyService("cli", identity("cli", { environments: ["cli"] }))).toBe("client")
-		expect(classifyService("status", identity("status", { environments: ["pr-2404", "pr-2419"] }))).toBe(
-			"preview",
-		)
-		expect(
-			classifyService(
-				"api",
-				identity("api", { environments: ["production", "pr-2419"], sdkLanguages: ["nodejs"] }),
-			),
-		).toBe("app")
-		expect(classifyService("node-cadvisor", undefined)).toBe("app")
+		// classifies by namespace, name, integration prefix, SDK language and environment
+		expect.soft(classifyService("maple-uptime", undefined)).toBe("maple")
+		expect
+			.soft(classifyService("probe", identity("probe", { namespaces: ["maple-services"] })))
+			.toBe("maple")
+		expect.soft(classifyService("cloudflare-queue/abc", undefined)).toBe("maple")
+		expect.soft(classifyService("web", identity("web", { sdkLanguages: ["webjs"] }))).toBe("client")
+		expect.soft(classifyService("ios", identity("ios", { sdkLanguages: ["swift"] }))).toBe("client")
+		expect.soft(classifyService("cli", identity("cli", { environments: ["cli"] }))).toBe("client")
+		expect
+			.soft(classifyService("status", identity("status", { environments: ["pr-2404", "pr-2419"] })))
+			.toBe("preview")
+		expect
+			.soft(
+				classifyService(
+					"api",
+					identity("api", { environments: ["production", "pr-2419"], sdkLanguages: ["nodejs"] }),
+				),
+			)
+			.toBe("app")
+		expect.soft(classifyService("node-cadvisor", undefined)).toBe("app")
 	})
 })
 
-describe("quoteSafely", () => {
-	it("masks credentials and opaque tokens but keeps ordinary words", () => {
-		expect(quoteSafely("login failed password=hunter2 for user")).toBe(
-			"login failed password=[redacted] for user",
-		)
-		expect(quoteSafely("Authorization: Bearer abc.def")).toContain("[redacted]")
-		expect(quoteSafely("connecting to postgres://admin:s3cret@db:5432")).toBe(
-			"connecting to postgres://[redacted]@db:5432",
-		)
-		expect(quoteSafely("key sk_live_51HxQ2abcdEFGH12345678 loaded")).toBe("key [redacted] loaded")
-		expect(quoteSafely("CancellationReviewQueue.processMessage started")).toBe(
-			"CancellationReviewQueue.processMessage started",
-		)
-	})
+it("quoteSafely", () => {
+	// masks credentials and opaque tokens but keeps ordinary words
+	expect
+		.soft(quoteSafely("login failed password=hunter2 for user"))
+		.toBe("login failed password=[redacted] for user")
+	expect.soft(quoteSafely("Authorization: Bearer abc.def")).toContain("[redacted]")
+	expect
+		.soft(quoteSafely("connecting to postgres://admin:s3cret@db:5432"))
+		.toBe("connecting to postgres://[redacted]@db:5432")
+	expect.soft(quoteSafely("key sk_live_51HxQ2abcdEFGH12345678 loaded")).toBe("key [redacted] loaded")
+	expect
+		.soft(quoteSafely("CancellationReviewQueue.processMessage started"))
+		.toBe("CancellationReviewQueue.processMessage started")
 
-	it("redacts credentials in log messages", () => {
-		for (const [raw, expected] of [
-			["refresh_token=abc123def", "refresh_token=[redacted]"],
-			["auth_token=zz9 ok", "auth_token=[redacted] ok"],
-			["client_secret: hunter2x", "client_secret: [redacted]"],
-			["GET /cb?access_token=ab12cd&x=1", "GET /cb?access_token=[redacted]&x=1"],
-			["Authorization: Basic dXNlcjpw", "Authorization: [redacted]"],
-			["proxy-authorization=Bearer abc", "proxy-authorization=[redacted]"],
-			['{"password":"hunter2"}', '{"password":"[redacted]"}'],
-			["x-api-key: k1 sent", "x-api-key: [redacted] sent"],
-			["db_credentials=u:p", "db_credentials=[redacted]"],
-		] as const) {
-			expect.soft(quoteSafely(raw), raw).toBe(expected)
-		}
-	})
+	// redacts credentials in log messages
+	for (const [raw, expected] of [
+		["refresh_token=abc123def", "refresh_token=[redacted]"],
+		["auth_token=zz9 ok", "auth_token=[redacted] ok"],
+		["client_secret: hunter2x", "client_secret: [redacted]"],
+		["GET /cb?access_token=ab12cd&x=1", "GET /cb?access_token=[redacted]&x=1"],
+		["Authorization: Basic dXNlcjpw", "Authorization: [redacted]"],
+		["proxy-authorization=Bearer abc", "proxy-authorization=[redacted]"],
+		['{"password":"hunter2"}', '{"password":"[redacted]"}'],
+		["x-api-key: k1 sent", "x-api-key: [redacted] sent"],
+		["db_credentials=u:p", "db_credentials=[redacted]"],
+	] as const) {
+		expect.soft(quoteSafely(raw), raw).toBe(expected)
+	}
 
-	it("preserves text that resembles a credential without containing one", () => {
-		for (const raw of [
-			// Plural `tokens` is a usage count, not a credential.
-			"usage output_tokens=40 input_tokens=12",
-			"tokens used: 40",
-			"secret santa draw finished",
-			"basic auth disabled for /health",
-		]) {
-			expect.soft(quoteSafely(raw), raw).toBe(raw)
-		}
-	})
+	// preserves text that resembles a credential without containing one
+	for (const raw of [
+		// Plural `tokens` is a usage count, not a credential.
+		"usage output_tokens=40 input_tokens=12",
+		"tokens used: 40",
+		"secret santa draw finished",
+		"basic auth disabled for /health",
+	]) {
+		expect.soft(quoteSafely(raw), raw).toBe(raw)
+	}
 })

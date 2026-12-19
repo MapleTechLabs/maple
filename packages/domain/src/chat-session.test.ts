@@ -67,43 +67,42 @@ const orgId = Schema.decodeSync(OrgId)
 const connectorId = Schema.decodeSync(ChatConnectorId)("testchat")
 const conversationKey = Schema.decodeSync(ChatConversationKey)("c1")
 
-describe("chat session ids", () => {
-	it("round-trips org and tab", () => {
+it("chat session ids", () => {
+	{
+		// round-trips org and tab
 		const id = makeChatSessionId("org_abc", "tab-1")
-		expect(id).toBe("org_abc:tab-1")
-		expect(orgIdFromChatSessionId(id)).toBe("org_abc")
-		expect(tabIdFromChatSessionId(id)).toBe("tab-1")
-	})
+		expect.soft(id).toBe("org_abc:tab-1")
+		expect.soft(orgIdFromChatSessionId(id)).toBe("org_abc")
+		expect.soft(tabIdFromChatSessionId(id)).toBe("tab-1")
+	}
 
-	it("keeps colons inside the tab id", () => {
-		// The org is everything before the FIRST colon; a tab id is free to contain more.
-		expect(orgIdFromChatSessionId("org_abc:pr-d1:w2")).toBe("org_abc")
-		expect(tabIdFromChatSessionId("org_abc:pr-d1:w2")).toBe("pr-d1:w2")
-	})
+	// keeps colons inside the tab id
+	// The org is everything before the FIRST colon; a tab id is free to contain more.
+	expect.soft(orgIdFromChatSessionId("org_abc:pr-d1:w2")).toBe("org_abc")
+	expect.soft(tabIdFromChatSessionId("org_abc:pr-d1:w2")).toBe("pr-d1:w2")
 
-	it("denies ids that carry no resolvable org", () => {
-		// Deny-by-default: neither of these may be treated as "the whole string is the org".
-		expect(orgIdFromChatSessionId("no-colon")).toBeUndefined()
-		expect(orgIdFromChatSessionId(":leading")).toBeUndefined()
-	})
+	// denies ids that carry no resolvable org
+	// Deny-by-default: neither of these may be treated as "the whole string is the org".
+	expect.soft(orgIdFromChatSessionId("no-colon")).toBeUndefined()
+	expect.soft(orgIdFromChatSessionId(":leading")).toBeUndefined()
 
-	it("derives the mode and the raw id from the tab prefix", () => {
-		expect(chatSessionKind("o:tab-1")).toEqual({ mode: "default" })
-		expect(chatSessionKind("o:inv-123")).toEqual({ mode: "investigate", rawId: "123" })
-		expect(chatSessionKind("o:pr-r1")).toEqual({ mode: "pr-review", rawId: "r1" })
-		expect(chatSessionKind("o:prr-r1")).toEqual({ mode: "pr-reply", rawId: "r1" })
-		// A connector thread is an ordinary chat conversation someone is answering in from
-		// elsewhere; what differs is the turn's origin, not the mode.
-		expect(chatSessionKind("o:bot-testchat-c1")).toEqual({ mode: "default" })
-	})
+	// derives the mode and the raw id from the tab prefix
+	expect.soft(chatSessionKind("o:tab-1")).toEqual({ mode: "default" })
+	expect.soft(chatSessionKind("o:inv-123")).toEqual({ mode: "investigate", rawId: "123" })
+	expect.soft(chatSessionKind("o:pr-r1")).toEqual({ mode: "pr-review", rawId: "r1" })
+	expect.soft(chatSessionKind("o:prr-r1")).toEqual({ mode: "pr-reply", rawId: "r1" })
+	// A connector thread is an ordinary chat conversation someone is answering in from
+	// elsewhere; what differs is the turn's origin, not the mode.
+	expect.soft(chatSessionKind("o:bot-testchat-c1")).toEqual({ mode: "default" })
 
-	it("builds a connector conversation's session id, org and prefix intact", () => {
+	{
+		// builds a connector conversation's session id, org and prefix intact
 		const id = connectorSessionId(orgId("org_abc"), connectorId, conversationKey)
-		expect(id).toBe("org_abc:bot-testchat-c1")
-		expect(orgIdFromChatSessionId(id)).toBe("org_abc")
-	})
-
-	it("refuses an id or key that would blur the tab", () => {
+		expect.soft(id).toBe("org_abc:bot-testchat-c1")
+		expect.soft(orgIdFromChatSessionId(id)).toBe("org_abc")
+	}
+	{
+		// refuses an id or key that would blur the tab
 		// `-` is what the tab splits on, and nothing else escapes it — so both segments' charsets
 		// are what keeps `bot-<connectorId>-<conversationKey>` unambiguous.
 		const key = Schema.decodeUnknownSync(ChatConversationKey)
@@ -117,7 +116,7 @@ describe("chat session ids", () => {
 			expect(() => id(bad), bad).toThrow()
 		}
 		expect(id("testchat2")).toBe("testchat2")
-	})
+	}
 })
 
 describe("chat events", () => {
@@ -132,8 +131,9 @@ describe("chat event storage codec", () => {
 	})
 })
 
-describe("ChatTurnTenant", () => {
-	it("crosses the Durable Object boundary as a structured-cloneable plain object", () => {
+it("ChatTurnTenant", () => {
+	{
+		// crosses the Durable Object boundary as a structured-cloneable plain object
 		// Load-bearing, not pedantry: Durable Object RPC serializes with structured clone, which
 		// refuses class instances outright. As a `Schema.Class` this failed every `beginTurn` with
 		// `DataCloneError: Could not serialize object of type "ChatTurnTenant"` — while `history()`
@@ -153,12 +153,12 @@ describe("ChatTurnTenant", () => {
 		const decoded = decodeChatTurnTenant(structuredClone(encoded))
 		expect(decoded.orgId).toBe("org_1")
 		expect(decoded.authMode).toBe("self_hosted")
-	})
-
-	it("runs a connector turn as an org-level tenant, with no roles and only telemetry:read", () => {
+	}
+	{
+		// runs a connector turn as an org-level tenant, with no roles and only telemetry:read
 		const encoded = connectorTurnTenant(orgId("org_1"))
 
-		expect(encoded).toStrictEqual({
+		expect.soft(encoded).toStrictEqual({
 			orgId: "org_1",
 			userId: CONNECTOR_TENANT_USER_ID,
 			roles: [],
@@ -168,8 +168,8 @@ describe("ChatTurnTenant", () => {
 		// The prototype, not `structuredClone`: Node clones a class instance happily and only
 		// workerd raises `DataCloneError`, so the throw check above is the one that catches this
 		// and a green `structuredClone` here would prove nothing.
-		expect(Object.getPrototypeOf(encoded)).toBe(Object.prototype)
-	})
+		expect.soft(Object.getPrototypeOf(encoded)).toBe(Object.prototype)
+	}
 })
 
 describe("originForTenant", () => {

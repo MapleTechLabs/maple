@@ -31,17 +31,15 @@ describe("clusterVercelErrorLogs", () => {
 		row(55, "quote failed Error: upstream parse failed at handler (file:///var/task/api/quote.js:7:37)"),
 	]
 
-	it("keeps the newest line of each pattern, in full, with its trace", () => {
+	it("keeps the newest line of each pattern, in full, with its trace and treats an all-zero trace id as none", () => {
 		const [invocations, quote] = clusterVercelErrorLogs(rows)
-		expect(invocations?.sample).toBe("[GET] /api/hello?page=blog status=500")
-		expect(invocations?.lastSeen).toBe("2026-11-10T13:59:00.000Z")
-		expect(invocations?.traceId).toBe("4bf92f3577b34da6a3ce929d0e0e4736")
-		expect(quote?.traceId).toBeNull()
-	})
+		expect.soft(invocations?.sample).toBe("[GET] /api/hello?page=blog status=500")
+		expect.soft(invocations?.lastSeen).toBe("2026-11-10T13:59:00.000Z")
+		expect.soft(invocations?.traceId).toBe("4bf92f3577b34da6a3ce929d0e0e4736")
+		expect.soft(quote?.traceId).toBeNull()
 
-	it("treats an all-zero trace id as none", () => {
 		const [only] = clusterVercelErrorLogs([row(1, "boom", "00000000000000000000000000000000")])
-		expect(only?.traceId).toBeNull()
+		expect.soft(only?.traceId).toBeNull()
 	})
 })
 

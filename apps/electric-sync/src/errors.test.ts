@@ -66,15 +66,15 @@ const cases: ReadonlyArray<{
 ]
 
 describe("errorResponse", () => {
-	for (const testCase of cases) {
-		it(`maps ${testCase.name} to ${testCase.status}`, () => {
+	it("maps synchronization errors to HTTP statuses", () => {
+		for (const testCase of cases) {
 			const response = errorResponse(testCase.error)
 			assert.strictEqual(response.status, testCase.status)
 			assert.strictEqual(response.body, testCase.body)
 			assert.strictEqual(response.errorType, testCase.errorType)
 			assert.strictEqual(response.headers["content-type"], "text/plain; charset=utf-8")
-		})
-	}
+		}
+	})
 
 	/**
 	 * A 5xx is still an org-scoped response sitting on a URL that is byte-identical

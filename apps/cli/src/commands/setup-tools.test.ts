@@ -15,33 +15,30 @@ const withTempDir = (run: (dir: string) => void) => {
 	}
 }
 
-describe("inferServiceName", () => {
-	test("strips npm scope from package.json name", () => {
-		withTempDir((dir) => {
-			writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "@acme/payments-api" }))
-			expect(inferServiceName(dir)).toBe("payments-api")
-		})
+test("inferServiceName", () => {
+	// strips npm scope from package.json name
+	withTempDir((dir) => {
+		writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "@acme/payments-api" }))
+		expect(inferServiceName(dir)).toBe("payments-api")
 	})
 
-	test("reads pyproject.toml, Cargo.toml, and go.mod", () => {
-		withTempDir((dir) => {
-			writeFileSync(path.join(dir, "pyproject.toml"), '[project]\nname = "billing-worker"\n')
-			expect(inferServiceName(dir)).toBe("billing-worker")
-		})
-		withTempDir((dir) => {
-			writeFileSync(path.join(dir, "Cargo.toml"), '[package]\nname = "ingest-gateway"\n')
-			expect(inferServiceName(dir)).toBe("ingest-gateway")
-		})
-		withTempDir((dir) => {
-			writeFileSync(path.join(dir, "go.mod"), "module github.com/acme/orders-svc\n")
-			expect(inferServiceName(dir)).toBe("orders-svc")
-		})
+	// reads pyproject.toml, Cargo.toml, and go.mod
+	withTempDir((dir) => {
+		writeFileSync(path.join(dir, "pyproject.toml"), '[project]\nname = "billing-worker"\n')
+		expect(inferServiceName(dir)).toBe("billing-worker")
+	})
+	withTempDir((dir) => {
+		writeFileSync(path.join(dir, "Cargo.toml"), '[package]\nname = "ingest-gateway"\n')
+		expect(inferServiceName(dir)).toBe("ingest-gateway")
+	})
+	withTempDir((dir) => {
+		writeFileSync(path.join(dir, "go.mod"), "module github.com/acme/orders-svc\n")
+		expect(inferServiceName(dir)).toBe("orders-svc")
 	})
 
-	test("falls back to directory basename", () => {
-		withTempDir((dir) => {
-			expect(inferServiceName(dir)).toBe(path.basename(dir))
-		})
+	// falls back to directory basename
+	withTempDir((dir) => {
+		expect(inferServiceName(dir)).toBe(path.basename(dir))
 	})
 })
 
@@ -119,40 +116,38 @@ describe("buildRunChildEnv", () => {
 	})
 })
 
-describe("resolveIngestTarget", () => {
-	test("uses MAPLE_LOCAL_INGEST_KEY for local targets without switching to cloud", () => {
-		expect(
-			resolveIngestTarget({
-				flagEndpoint: undefined,
-				flagKey: undefined,
-				envIngestKey: undefined,
-				envLocalIngestKey: "local-secret",
-				localUrl: "http://127.0.0.1:4318",
-			}),
-		).toEqual({ endpoint: "http://127.0.0.1:4318", key: "local-secret" })
-	})
+test("resolveIngestTarget", () => {
+	// uses MAPLE_LOCAL_INGEST_KEY for local targets without switching to cloud
+	expect(
+		resolveIngestTarget({
+			flagEndpoint: undefined,
+			flagKey: undefined,
+			envIngestKey: undefined,
+			envLocalIngestKey: "local-secret",
+			localUrl: "http://127.0.0.1:4318",
+		}),
+	).toEqual({ endpoint: "http://127.0.0.1:4318", key: "local-secret" })
 
-	test("prefers explicit --key over MAPLE_LOCAL_INGEST_KEY and never sends local key to remote endpoint", () => {
-		expect(
-			resolveIngestTarget({
-				flagEndpoint: "http://127.0.0.1:4318",
-				flagKey: "explicit-key",
-				envIngestKey: undefined,
-				envLocalIngestKey: "local-secret",
-				localUrl: "http://127.0.0.1:4318",
-			}),
-		).toEqual({ endpoint: "http://127.0.0.1:4318", key: "explicit-key" })
+	// prefers explicit --key over MAPLE_LOCAL_INGEST_KEY and never sends local key to remote endpoint
+	expect(
+		resolveIngestTarget({
+			flagEndpoint: "http://127.0.0.1:4318",
+			flagKey: "explicit-key",
+			envIngestKey: undefined,
+			envLocalIngestKey: "local-secret",
+			localUrl: "http://127.0.0.1:4318",
+		}),
+	).toEqual({ endpoint: "http://127.0.0.1:4318", key: "explicit-key" })
 
-		expect(
-			resolveIngestTarget({
-				flagEndpoint: "https://ingest.eu.maple.dev",
-				flagKey: undefined,
-				envIngestKey: undefined,
-				envLocalIngestKey: "local-secret",
-				localUrl: "http://127.0.0.1:4318",
-			}),
-		).toEqual({ endpoint: "https://ingest.eu.maple.dev", key: undefined })
-	})
+	expect(
+		resolveIngestTarget({
+			flagEndpoint: "https://ingest.eu.maple.dev",
+			flagKey: undefined,
+			envIngestKey: undefined,
+			envLocalIngestKey: "local-secret",
+			localUrl: "http://127.0.0.1:4318",
+		}),
+	).toEqual({ endpoint: "https://ingest.eu.maple.dev", key: undefined })
 })
 
 describe("resolveEnvToken", () => {

@@ -50,63 +50,65 @@ describe("createTinybirdSqlClient.insert wire framing (the production insert pat
 	}
 
 	it("POSTs raw ndjson rows to the Tinybird Events API (/v0/events?name=<datasource>)", async () => {
-		const captured: Array<{
-			url: string
-			method: string | undefined
-			contentType: string | undefined
-			auth: string | undefined
-			body: string
-		}> = []
-		const requestFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-			const headers = new Headers(init?.headers)
-			captured.push({
-				url: String(input instanceof Request ? input.url : input),
-				method: init?.method,
-				contentType: headers.get("content-type") ?? undefined,
-				auth: headers.get("authorization") ?? undefined,
-				body: requestBodyText(init?.body),
-			})
-			return new Response("", { status: 202 })
-		}) as typeof fetch
+		{
+			const captured: Array<{
+				url: string
+				method: string | undefined
+				contentType: string | undefined
+				auth: string | undefined
+				body: string
+			}> = []
+			const requestFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+				const headers = new Headers(init?.headers)
+				captured.push({
+					url: String(input instanceof Request ? input.url : input),
+					method: init?.method,
+					contentType: headers.get("content-type") ?? undefined,
+					auth: headers.get("authorization") ?? undefined,
+					body: requestBodyText(init?.body),
+				})
+				return new Response("", { status: 202 })
+			}) as typeof fetch
 
-		const client = makeTinybirdTestClient(tbConfig, requestFetch)
-		await Effect.runPromise(client.insert("traces", [{ trace_id: "a" }, { trace_id: "b" }]))
+			const client = makeTinybirdTestClient(tbConfig, requestFetch)
+			await Effect.runPromise(client.insert("traces", [{ trace_id: "a" }, { trace_id: "b" }]))
 
-		assert.strictEqual(captured.length, 1)
-		const req = captured[0]
-		assert.isDefined(req)
-		assert.strictEqual(req.method, "POST")
-		assert.isTrue(Str.startsWith("https://api.tinybird.co/v0/events?name=traces")(req.url))
-		assert.strictEqual(req.contentType, "application/x-ndjson")
-		assert.strictEqual(req.auth, "Bearer tok_123")
-		assert.strictEqual(req.body, '{"trace_id":"a"}\n{"trace_id":"b"}')
-		// Tinybird ingests raw rows — never an `INSERT … FORMAT` statement (CH only).
-		assert.isFalse(Str.includes("INSERT INTO")(req.body))
-		assert.include(req.url, "wait=false")
-	})
+			assert.strictEqual(captured.length, 1)
+			const req = captured[0]
+			assert.isDefined(req)
+			assert.strictEqual(req.method, "POST")
+			assert.isTrue(Str.startsWith("https://api.tinybird.co/v0/events?name=traces")(req.url))
+			assert.strictEqual(req.contentType, "application/x-ndjson")
+			assert.strictEqual(req.auth, "Bearer tok_123")
+			assert.strictEqual(req.body, '{"trace_id":"a"}\n{"trace_id":"b"}')
+			// Tinybird ingests raw rows — never an `INSERT … FORMAT` statement (CH only).
+			assert.isFalse(Str.includes("INSERT INTO")(req.body))
+			assert.include(req.url, "wait=false")
+		}
+		{
+			// waits for the rows to be stored when the insert is durable
+			const urls: Array<string> = []
+			const requestFetch = (async (input: RequestInfo | URL) => {
+				urls.push(String(input instanceof Request ? input.url : input))
+				return new Response("", { status: 200 })
+			}) as typeof fetch
+			const client = makeTinybirdTestClient(tbConfig, requestFetch)
+			await Effect.runPromise(client.insert("traces", [{ trace_id: "a" }], { durable: true }))
+			assert.deepStrictEqual(urls, ["https://api.tinybird.co/v0/events?name=traces&wait=true"])
+		}
+		{
+			// no-ops on an empty row set (no request issued)
+			let calls = 0
+			const requestFetch = (async () => {
+				calls++
+				return new Response("", { status: 202 })
+			}) as typeof fetch
 
-	it("waits for the rows to be stored when the insert is durable", async () => {
-		const urls: Array<string> = []
-		const requestFetch = (async (input: RequestInfo | URL) => {
-			urls.push(String(input instanceof Request ? input.url : input))
-			return new Response("", { status: 200 })
-		}) as typeof fetch
-		const client = makeTinybirdTestClient(tbConfig, requestFetch)
-		await Effect.runPromise(client.insert("traces", [{ trace_id: "a" }], { durable: true }))
-		assert.deepStrictEqual(urls, ["https://api.tinybird.co/v0/events?name=traces&wait=true"])
-	})
+			const client = makeTinybirdTestClient(tbConfig, requestFetch)
+			await Effect.runPromise(client.insert("traces", []))
 
-	it("no-ops on an empty row set (no request issued)", async () => {
-		let calls = 0
-		const requestFetch = (async () => {
-			calls++
-			return new Response("", { status: 202 })
-		}) as typeof fetch
-
-		const client = makeTinybirdTestClient(tbConfig, requestFetch)
-		await Effect.runPromise(client.insert("traces", []))
-
-		assert.strictEqual(calls, 0)
+			assert.strictEqual(calls, 0)
+		}
 	})
 })
 
@@ -144,23 +146,27 @@ describe("createTinybirdSqlClient.sql wire format", () => {
 	}
 
 	it("sends the statement as the executor rendered it", async () => {
-		const sent = await captureSql(parseStatement("SELECT 1\nFORMAT JSON"))
-		assert.strictEqual(sent, "SELECT 1\nFORMAT JSON")
-	})
-
-	it("keeps SETTINGS ahead of FORMAT", async () => {
-		const sent = await captureSql(parseStatement("SELECT 1 SETTINGS max_execution_time=15\nFORMAT JSON"))
-		assert.strictEqual(sent, "SELECT 1\nSETTINGS max_execution_time=15\nFORMAT JSON")
-	})
-
-	it("does not add a format the executor left off", async () => {
-		const sent = await captureSql(parseStatement("SELECT 1"))
-		assert.strictEqual(sent, "SELECT 1")
-	})
-
-	it("leaves a nested FORMAT alone", async () => {
-		const sent = await captureSql(parseStatement("SELECT * FROM (SELECT 1 FORMAT JSON) AS x"))
-		assert.strictEqual(sent, "SELECT * FROM (SELECT 1 FORMAT JSON) AS x")
+		{
+			const sent = await captureSql(parseStatement("SELECT 1\nFORMAT JSON"))
+			assert.strictEqual(sent, "SELECT 1\nFORMAT JSON")
+		}
+		{
+			// keeps SETTINGS ahead of FORMAT
+			const sent = await captureSql(
+				parseStatement("SELECT 1 SETTINGS max_execution_time=15\nFORMAT JSON"),
+			)
+			assert.strictEqual(sent, "SELECT 1\nSETTINGS max_execution_time=15\nFORMAT JSON")
+		}
+		{
+			// does not add a format the executor left off
+			const sent = await captureSql(parseStatement("SELECT 1"))
+			assert.strictEqual(sent, "SELECT 1")
+		}
+		{
+			// leaves a nested FORMAT alone
+			const sent = await captureSql(parseStatement("SELECT * FROM (SELECT 1 FORMAT JSON) AS x"))
+			assert.strictEqual(sent, "SELECT * FROM (SELECT 1 FORMAT JSON) AS x")
+		}
 	})
 })
 
@@ -173,65 +179,61 @@ describe("Tinybird response decoding", () => {
 	// the no-data path instead of surfacing a spurious WarehouseClientError.
 	it.effect("treats an empty 2xx body as zero rows", () =>
 		Effect.gen(function* () {
-			const client = makeTinybirdTestClient(tbConfig, async () => new Response("", { status: 200 }))
-			assert.deepStrictEqual((yield* client.sql(statement)).data, [])
-		}),
-	)
-
-	it.effect("reports an HTML error page as a protocol failure, not zero rows", () =>
-		Effect.gen(function* () {
-			const client = makeTinybirdTestClient(
-				tbConfig,
-				async () => new Response("<html>upstream</html>", { status: 200 }),
-			)
-			const error = yield* Effect.flip(client.sql(statement))
-			assert.instanceOf(error, WarehouseDriverError)
-			assert.strictEqual(error.reason, "protocol")
-		}),
-	)
-
-	it.effect("lifts the JSON error field and the HTTP status off a rejected query", () =>
-		Effect.gen(function* () {
-			const client = makeTinybirdTestClient(
-				tbConfig,
-				async () =>
-					new Response(JSON.stringify({ error: "invalid authentication token" }), { status: 403 }),
-			)
-			const error = yield* Effect.flip(client.sql(statement))
-			assert.instanceOf(error, WarehouseDriverError)
-			const driver = error
-			assert.strictEqual(driver.reason, "server")
-			assert.strictEqual(driver.status, 403)
-			assert.strictEqual(driver.message, "invalid authentication token")
-		}),
-	)
-
-	it.effect("keeps a non-JSON error body with its status", () =>
-		Effect.gen(function* () {
-			const client = makeTinybirdTestClient(
-				tbConfig,
-				async () => new Response("<html>502 Bad Gateway</html>", { status: 502 }),
-			)
-			const error = yield* Effect.flip(client.sql(statement))
-			assert.instanceOf(error, WarehouseDriverError)
-			const driver = error
-			assert.strictEqual(driver.status, 502)
-			assert.match(driver.message, /^Request failed with status 502: /)
-		}),
-	)
-
-	it.effect("keeps the first 16 KiB of an oversized error body instead of dropping it", () =>
-		Effect.gen(function* () {
-			const client = makeTinybirdTestClient(
-				tbConfig,
-				async () => new Response(`access denied ${Str.repeat(32 * 1024)("x")}`, { status: 403 }),
-			)
-			const error = yield* Effect.flip(client.sql(statement))
-			assert.instanceOf(error, WarehouseDriverError)
-			const driver = error
-			assert.strictEqual(driver.status, 403)
-			assert.match(driver.message, /^Request failed with status 403: access denied/)
-			assert.strictEqual(String(driver.cause).length, 16 * 1024)
+			{
+				const client = makeTinybirdTestClient(tbConfig, async () => new Response("", { status: 200 }))
+				assert.deepStrictEqual((yield* client.sql(statement)).data, [])
+			}
+			{
+				// reports an HTML error page as a protocol failure, not zero rows
+				const client = makeTinybirdTestClient(
+					tbConfig,
+					async () => new Response("<html>upstream</html>", { status: 200 }),
+				)
+				const error = yield* Effect.flip(client.sql(statement))
+				assert.instanceOf(error, WarehouseDriverError)
+				assert.strictEqual(error.reason, "protocol")
+			}
+			{
+				// lifts the JSON error field and the HTTP status off a rejected query
+				const client = makeTinybirdTestClient(
+					tbConfig,
+					async () =>
+						new Response(JSON.stringify({ error: "invalid authentication token" }), {
+							status: 403,
+						}),
+				)
+				const error = yield* Effect.flip(client.sql(statement))
+				assert.instanceOf(error, WarehouseDriverError)
+				const driver = error
+				assert.strictEqual(driver.reason, "server")
+				assert.strictEqual(driver.status, 403)
+				assert.strictEqual(driver.message, "invalid authentication token")
+			}
+			{
+				// keeps a non-JSON error body with its status
+				const client = makeTinybirdTestClient(
+					tbConfig,
+					async () => new Response("<html>502 Bad Gateway</html>", { status: 502 }),
+				)
+				const error = yield* Effect.flip(client.sql(statement))
+				assert.instanceOf(error, WarehouseDriverError)
+				const driver = error
+				assert.strictEqual(driver.status, 502)
+				assert.match(driver.message, /^Request failed with status 502: /)
+			}
+			{
+				// keeps the first 16 KiB of an oversized error body instead of dropping it
+				const client = makeTinybirdTestClient(
+					tbConfig,
+					async () => new Response(`access denied ${Str.repeat(32 * 1024)("x")}`, { status: 403 }),
+				)
+				const error = yield* Effect.flip(client.sql(statement))
+				assert.instanceOf(error, WarehouseDriverError)
+				const driver = error
+				assert.strictEqual(driver.status, 403)
+				assert.match(driver.message, /^Request failed with status 403: access denied/)
+				assert.strictEqual(String(driver.cause).length, 16 * 1024)
+			}
 		}),
 	)
 })

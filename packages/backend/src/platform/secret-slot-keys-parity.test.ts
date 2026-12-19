@@ -35,44 +35,52 @@ describe("infra's slot key derivation", () => {
 	})
 
 	it.effect("gives each master the key id SecretBox stamps on its envelopes", () =>
-		Effect.forEach(masters, (master) =>
-			Effect.map(keyringOf(master), (keyring) => expect(secretKeyId(master)).toBe(keyring.primary.id)),
-		),
-	)
-
-	it.effect("opens a password SecretBox sealed, with only the derived slot subkey", () =>
-		Effect.forEach(masters, (master) =>
-			Effect.gen(function* () {
-				const keyring = yield* keyringOf(master)
-				const ref = { orgId: "org_parity", chUrl: "https://ch.example.com:8443" }
-				const sealed = yield* sealSecret(keyring, clickHousePasswordSlot, ref, "ch-secret", (m) => m)
-				const body = Str.split(sealed.ciphertext, ".")[2] ?? ""
-				const opened = yield* decryptAes256Gcm(
-					{ ...sealed, ciphertext: body },
-					secretSlotSubkey(master, CLICKHOUSE_PASSWORD_SLOT),
-					(m) => m,
-					v3Aad(ref.orgId, ref.chUrl),
-				)
-				expect(opened).toBe("ch-secret")
-				const otherSlot = yield* decryptAes256Gcm(
-					{ ...sealed, ciphertext: body },
-					secretSlotSubkey(master, "org_ingest_keys.private_key"),
-					(m) => m,
-					v3Aad(ref.orgId, ref.chUrl),
-				).pipe(Effect.flip)
-				expect(otherSlot).toBe("Decryption failed")
-			}),
-		),
-	)
-
-	it.effect("derives the slot keys string pinned in the gateway's tests for the fixture master", () =>
 		Effect.gen(function* () {
+			yield* Effect.forEach(masters, (master) =>
+				Effect.map(keyringOf(master), (keyring) =>
+					expect(secretKeyId(master)).toBe(keyring.primary.id),
+				),
+			)
+
+			// opens a password SecretBox sealed, with only the derived slot subkey
+			yield* Effect.forEach(masters, (master) =>
+				Effect.gen(function* () {
+					const keyring = yield* keyringOf(master)
+					const ref = { orgId: "org_parity", chUrl: "https://ch.example.com:8443" }
+					const sealed = yield* sealSecret(
+						keyring,
+						clickHousePasswordSlot,
+						ref,
+						"ch-secret",
+						(m) => m,
+					)
+					const body = Str.split(sealed.ciphertext, ".")[2] ?? ""
+					const opened = yield* decryptAes256Gcm(
+						{ ...sealed, ciphertext: body },
+						secretSlotSubkey(master, CLICKHOUSE_PASSWORD_SLOT),
+						(m) => m,
+						v3Aad(ref.orgId, ref.chUrl),
+					)
+					expect(opened).toBe("ch-secret")
+					const otherSlot = yield* decryptAes256Gcm(
+						{ ...sealed, ciphertext: body },
+						secretSlotSubkey(master, "org_ingest_keys.private_key"),
+						(m) => m,
+						v3Aad(ref.orgId, ref.chUrl),
+					).pipe(Effect.flip)
+					expect(otherSlot).toBe("Decryption failed")
+				}),
+			)
+
+			// derives the slot keys string pinned in the gateway's tests for the fixture master
 			const slotKeys = yield* clickHousePasswordSlotKeys({
 				primary: Redacted.make(Buffer.alloc(32, 5).toString("base64")),
 				decryptOnly: Option.none(),
 			})
 			// FIXTURE_SLOT_KEYS in apps/ingest/src/main.rs, which opens secret-slots.test.ts's fixtures.
-			expect(Redacted.value(slotKeys.value)).toBe("IGjfnBNl:DxboU6BYcIHPRlnXrZyrpik+g9IlCixfjGcrpISh4AU=")
+			expect(Redacted.value(slotKeys.value)).toBe(
+				"IGjfnBNl:DxboU6BYcIHPRlnXrZyrpik+g9IlCixfjGcrpISh4AU=",
+			)
 		}),
 	)
 })

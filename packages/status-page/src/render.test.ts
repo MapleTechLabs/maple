@@ -96,24 +96,25 @@ const barsOf = (html: string, componentId: string) => {
 	)
 }
 
-describe("renderPage", () => {
-	it("escapes every piece of customer text and drops unsafe URLs and colours", () => {
+it("renderPage", () => {
+	{
+		// escapes every piece of customer text and drops unsafe URLs and colours
 		const html = renderPage(hostileSnapshot, live, FIXTURE_NOW)
-		expect(html).not.toContain(`<script>alert`)
+		expect.soft(html).not.toContain(`<script>alert`)
 		// The nonce'd page script and the inert JSON data block; no customer text opens one.
-		expect(allMatches(html, /<script/gu)).toHaveLength(2)
-		expect(html).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;&amp;&#39;")
-		expect(html).not.toContain("javascript:")
-		expect(html).not.toContain("insecure.example")
-		expect(html).not.toContain("body{display:none")
-	})
-
-	it("leaves the delayed banner out of a dashboard frame, where the page script would show it once the tab is 5 minutes old", () => {
+		expect.soft(allMatches(html, /<script/gu)).toHaveLength(2)
+		expect.soft(html).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;&amp;&#39;")
+		expect.soft(html).not.toContain("javascript:")
+		expect.soft(html).not.toContain("insecure.example")
+		expect.soft(html).not.toContain("body{display:none")
+	}
+	{
+		// leaves the delayed banner out of a dashboard frame, where the page script would show it once the tab is 5 minutes old
 		const html = renderPage(makeSnapshot(), live, FIXTURE_NOW, { inDashboard: true })
-		expect(html).not.toContain('id="delayed"')
-	})
-
-	it("tags each target and status group with its kind for the form's script to match", () => {
+		expect.soft(html).not.toContain('id="delayed"')
+	}
+	{
+		// tags each target and status group with its kind for the form's script to match
 		const html = renderManagePage(
 			makeSnapshot({
 				incidents: [
@@ -121,12 +122,14 @@ describe("renderPage", () => {
 				],
 			}),
 		)
-		expect(html).toContain(`<option value="new" data-kind="incident">New incident</option>`)
-		expect(html).toContain(`<option value="db" data-kind="maintenance">Maintenance: DB upgrade</option>`)
-		expect(html).toContain(`<optgroup label="For maintenance" data-kind="maintenance">`)
-	})
-
-	it("lists active incidents with updates, upcoming maintenance and past incidents in their sections", () => {
+		expect.soft(html).toContain(`<option value="new" data-kind="incident">New incident</option>`)
+		expect
+			.soft(html)
+			.toContain(`<option value="db" data-kind="maintenance">Maintenance: DB upgrade</option>`)
+		expect.soft(html).toContain(`<optgroup label="For maintenance" data-kind="maintenance">`)
+	}
+	{
+		// lists active incidents with updates, upcoming maintenance and past incidents in their sections
 		const snapshot = makeSnapshot({
 			components: [makeComponent(0, { status: "partial_outage" })],
 			incidents: [
@@ -150,14 +153,14 @@ describe("renderPage", () => {
 		})
 		const html = renderPage(snapshot, live, FIXTURE_NOW)
 		const section = (id: string) => between(html, `id="h-${id}"`, "</section>")
-		expect(html).toContain("We're experiencing a partial outage")
-		expect(section("active")).toContain("Elevated errors")
-		expect(section("active")).toContain("We found the cause")
-		expect(section("upcoming")).toContain("Database upgrade")
-		expect(section("past")).toContain("Login outage")
-		expect(section("past")).not.toContain("Elevated errors")
-		expect(html).toContain("Updated 2 min ago")
-	})
+		expect.soft(html).toContain("We're experiencing a partial outage")
+		expect.soft(section("active")).toContain("Elevated errors")
+		expect.soft(section("active")).toContain("We found the cause")
+		expect.soft(section("upcoming")).toContain("Database upgrade")
+		expect.soft(section("past")).toContain("Login outage")
+		expect.soft(section("past")).not.toContain("Elevated errors")
+		expect.soft(html).toContain("Updated 2 min ago")
+	}
 })
 
 /** The rendered body of the one update on a page whose incident says `body`. */
@@ -219,45 +222,42 @@ describe("bar states", () => {
 	const api = barsOf(html, fixtureComponentId(0))
 
 	it("keeps a day with a few scattered failed checks operational, and says how many failed", () => {
-		expect(api[80]).toEqual({
+		expect.soft(api[80]).toEqual({
 			state: "ok",
 			day: "2026-10-19",
 			title: "Oct 19, 2026: 3 of 1431 checks failed",
 		})
-	})
 
-	it("marks a day with a minute of downtime degraded, not an outage", () => {
-		expect(api[81]).toEqual({
+		// marks a day with a minute of downtime degraded, not an outage
+		expect.soft(api[81]).toEqual({
 			state: "degraded",
 			day: "2026-10-20",
 			title: "Oct 20, 2026: Down during 1 of 1424 checks",
 		})
-	})
 
-	it("colours the days an incident or maintenance touched on the components it names, and only those", () => {
-		expect(api[85]).toEqual({
+		// colours the days an incident or maintenance touched on the components it names, and only those
+		expect.soft(api[85]).toEqual({
 			state: "down",
 			day: "2026-10-24",
 			title: "Oct 24, 2026: 2 of 1440 checks failed \u00b7 Incident: Elevated API errors",
 		})
-		expect(api[87]?.state).toBe("maintenance")
-		expect(api[87]?.title).toBe(
-			"Oct 26, 2026: 2 of 1440 checks failed \u00b7 Maintenance: Database upgrade",
-		)
-		expect(Arr.map(barsOf(html, fixtureComponentId(1)), (bar) => bar.state)).toEqual(
-			Arr.replicate("ok", 90),
-		)
-	})
+		expect.soft(api[87]?.state).toBe("maintenance")
+		expect
+			.soft(api[87]?.title)
+			.toBe("Oct 26, 2026: 2 of 1440 checks failed \u00b7 Maintenance: Database upgrade")
+		expect
+			.soft(Arr.map(barsOf(html, fixtureComponentId(1)), (bar) => bar.state))
+			.toEqual(Arr.replicate("ok", 90))
 
-	it("hands the script the same states and marks the server drew, so paging redraws them alike", () => {
+		// hands the script the same states and marks the server drew, so paging redraws them alike
 		const data = pageDataOf(html)
 		const stateOf = Rec.fromEntries(
 			Arr.map(Rec.toEntries(DAY_STATE_LETTER), ([state, letter]) => [letter, state] as const),
 		)
 		const letters = Arr.takeRight(Str.split("")(data.states[fixtureComponentId(0)] ?? ""), 90)
-		expect(Arr.map(letters, (letter) => stateOf[letter])).toEqual(Arr.map(api, (bar) => bar.state))
+		expect.soft(Arr.map(letters, (letter) => stateOf[letter])).toEqual(Arr.map(api, (bar) => bar.state))
 		const marks = data.marks[fixtureComponentId(0)] ?? {}
-		expect(Rec.map(marks, (index) => data.entries[index]?.title)).toEqual({
+		expect.soft(Rec.map(marks, (index) => data.entries[index]?.title)).toEqual({
 			[String(data.len - 90 + 85)]: "Elevated API errors",
 			[String(data.len - 90 + 87)]: "Database upgrade",
 		})
@@ -310,58 +310,62 @@ describe("renderPage layout", () => {
 		["major_outage", "We're experiencing a major outage"],
 		["maintenance", "Scheduled maintenance in progress"],
 	]
-	it.each(sentences)("heads the page with the sentence for %s", (status, sentence) => {
-		const html = renderPage(
-			makeSnapshot({ components: [makeComponent(0), makeComponent(1, { status })] }),
-			live,
-			FIXTURE_NOW,
-		)
-		expect(html).toContain(`<h1 id="h-hero">${sentence}</h1>`)
+	it("heads the page with the sentence for each status", () => {
+		for (const [status, sentence] of sentences) {
+			const html = renderPage(
+				makeSnapshot({ components: [makeComponent(0), makeComponent(1, { status })] }),
+				live,
+				FIXTURE_NOW,
+			)
+			expect.soft(html, String(status)).toContain(`<h1 id="h-hero">${sentence}</h1>`)
+		}
 	})
 
 	it("renders only the latest window without script, with the arrows hidden until the script shows them", () => {
-		const snapshot = makeSnapshot({
-			components: [makeComponent(0, { days: makeDays(FIXTURE_NOW, {}, 365) })],
-		})
-		const html = renderPage(snapshot, live, FIXTURE_NOW)
-		const bars = barsOf(html, fixtureComponentId(0))
-		expect(bars).toHaveLength(90)
-		expect(bars[0]?.day).toBe("2026-07-31")
-		expect(bars.at(-1)?.day).toBe("2026-10-28")
-		const arrows = Arr.map(
-			allMatches(html, /<button type="button" data-nav="[a-z]+"[^>]*>/gu),
-			(found) => found[0],
-		)
-		expect(arrows).toHaveLength(4)
-		expect(Arr.every(arrows, (arrow) => Str.includes(" hidden")(arrow))).toBe(true)
-		const data = pageDataOf(html)
-		expect(data.windows).toBe(5)
-		expect(data.len).toBe(365)
-		expect(data.end).toBe("2026-10-28")
-		expect(data.bars[fixtureComponentId(0)]).toHaveLength(365)
-	})
-
-	it("keeps a title that closes the script element inside the embedded data", () => {
-		const title = `</script><script>alert(1)</script><!--`
-		const html = renderPage(
-			makeSnapshot({
-				incidentHistory: [
-					{
-						id: "x",
-						title,
-						kind: "incident",
-						impact: "major",
-						startedAt: FIXTURE_NOW - DAY_MS,
-						resolvedAt: FIXTURE_NOW - DAY_MS + 60_000,
-					},
-				],
-			}),
-			live,
-			FIXTURE_NOW,
-		)
-		expect(html).not.toContain("<script>alert(1)")
-		expect(allMatches(html, /<script/gu)).toHaveLength(2)
-		expect(pageDataOf(html).entries[0]?.title).toBe(title)
+		{
+			const snapshot = makeSnapshot({
+				components: [makeComponent(0, { days: makeDays(FIXTURE_NOW, {}, 365) })],
+			})
+			const html = renderPage(snapshot, live, FIXTURE_NOW)
+			const bars = barsOf(html, fixtureComponentId(0))
+			expect.soft(bars).toHaveLength(90)
+			expect.soft(bars[0]?.day).toBe("2026-07-31")
+			expect.soft(bars.at(-1)?.day).toBe("2026-10-28")
+			const arrows = Arr.map(
+				allMatches(html, /<button type="button" data-nav="[a-z]+"[^>]*>/gu),
+				(found) => found[0],
+			)
+			expect.soft(arrows).toHaveLength(4)
+			expect.soft(Arr.every(arrows, (arrow) => Str.includes(" hidden")(arrow))).toBe(true)
+			const data = pageDataOf(html)
+			expect.soft(data.windows).toBe(5)
+			expect.soft(data.len).toBe(365)
+			expect.soft(data.end).toBe("2026-10-28")
+			expect.soft(data.bars[fixtureComponentId(0)]).toHaveLength(365)
+		}
+		{
+			// keeps a title that closes the script element inside the embedded data
+			const title = `</script><script>alert(1)</script><!--`
+			const html = renderPage(
+				makeSnapshot({
+					incidentHistory: [
+						{
+							id: "x",
+							title,
+							kind: "incident",
+							impact: "major",
+							startedAt: FIXTURE_NOW - DAY_MS,
+							resolvedAt: FIXTURE_NOW - DAY_MS + 60_000,
+						},
+					],
+				}),
+				live,
+				FIXTURE_NOW,
+			)
+			expect.soft(html).not.toContain("<script>alert(1)")
+			expect.soft(allMatches(html, /<script/gu)).toHaveLength(2)
+			expect.soft(pageDataOf(html).entries[0]?.title).toBe(title)
+		}
 	})
 })
 
@@ -373,9 +377,16 @@ describe("renderStatusJson", () => {
 		["major_outage", "critical"],
 		["maintenance", "maintenance"],
 	]
-	it.each(cases)("maps a worst component of %s to indicator %s", (status, indicator) => {
-		const snapshot = makeSnapshot({ components: [makeComponent(0), makeComponent(1, { status })] })
-		expect(renderStatusJson(snapshot, live, "https://status.acme.com").status.indicator).toBe(indicator)
+	it("maps the worst component to the status indicator", () => {
+		for (const [status, indicator] of cases) {
+			const snapshot = makeSnapshot({ components: [makeComponent(0), makeComponent(1, { status })] })
+			expect
+				.soft(
+					renderStatusJson(snapshot, live, "https://status.acme.com").status.indicator,
+					String(status),
+				)
+				.toBe(indicator)
+		}
 	})
 
 	it("lists only unresolved incidents and reports a delayed page", () => {
@@ -508,14 +519,15 @@ const themed = (theme: StatusPageTheme): StatusPageSnapshot => {
 
 const styleOf = (html: string): string => captured(html, /<style[^>]*>([\s\S]*?)<\/style>/u, 1)
 
-describe("page theme", () => {
-	it("follows the visitor's scheme in auto, with both token sets", () => {
+it("page theme", () => {
+	{
+		// follows the visitor's scheme in auto, with both token sets
 		const css = styleOf(renderPage(themed(DEFAULT_STATUS_PAGE_THEME), live, FIXTURE_NOW))
-		expect(css).toContain("color-scheme:light dark")
-		expect(css).toContain("@media (prefers-color-scheme:dark)")
-	})
-
-	it("forces dark with one token set, its background and no media query", () => {
+		expect.soft(css).toContain("color-scheme:light dark")
+		expect.soft(css).toContain("@media (prefers-color-scheme:dark)")
+	}
+	{
+		// forces dark with one token set, its background and no media query
 		const css = styleOf(
 			renderPage(
 				themed({ ...DEFAULT_STATUS_PAGE_THEME, appearance: "dark", background: "#101820" }),
@@ -523,13 +535,13 @@ describe("page theme", () => {
 				FIXTURE_NOW,
 			),
 		)
-		expect(css).toContain("color-scheme:dark;")
-		expect(css).not.toContain("prefers-color-scheme")
-		expect(css).toContain("--bg:#101820")
-		expect(allMatches(css, /--bg:/gu)).toHaveLength(1)
-	})
-
-	it("ignores the colour overrides in auto but keeps the accent", () => {
+		expect.soft(css).toContain("color-scheme:dark;")
+		expect.soft(css).not.toContain("prefers-color-scheme")
+		expect.soft(css).toContain("--bg:#101820")
+		expect.soft(allMatches(css, /--bg:/gu)).toHaveLength(1)
+	}
+	{
+		// ignores the colour overrides in auto but keeps the accent
 		const css = styleOf(
 			renderPage(
 				themed({
@@ -542,13 +554,13 @@ describe("page theme", () => {
 				FIXTURE_NOW,
 			),
 		)
-		expect(css).not.toContain("#101820")
-		expect(css).not.toContain("#fedcba")
+		expect.soft(css).not.toContain("#101820")
+		expect.soft(css).not.toContain("#fedcba")
 		// Readable on the light background only, so one mode carries it.
-		expect(allMatches(css, /--link:#1d4ed8/gu)).toHaveLength(1)
-	})
-
-	it("drops a hostile value in any theme field instead of letting it reach CSS", () => {
+		expect.soft(allMatches(css, /--link:#1d4ed8/gu)).toHaveLength(1)
+	}
+	{
+		// drops a hostile value in any theme field instead of letting it reach CSS
 		const hostile = "red;}html{opacity:0}"
 		const theme = {
 			preset: hostile,
@@ -567,13 +579,13 @@ describe("page theme", () => {
 		)
 		const html = renderPage(snapshot, live, FIXTURE_NOW)
 		const css = styleOf(html)
-		expect(html).not.toContain("opacity:0")
-		expect(html).not.toContain("alert(1)")
-		expect(css).toContain("--bg:#000000")
-		expect(css).toContain("--radius:8px")
-		expect(css).toMatch(/--font:ui-sans-serif/u)
-		expect(styleOf(html)).toContain(":root{--shadow:0px 1px 2px 0px rgba(0,0,0,0.18)}")
-	})
+		expect.soft(html).not.toContain("opacity:0")
+		expect.soft(html).not.toContain("alert(1)")
+		expect.soft(css).toContain("--bg:#000000")
+		expect.soft(css).toContain("--radius:8px")
+		expect.soft(css).toMatch(/--font:ui-sans-serif/u)
+		expect.soft(styleOf(html)).toContain(":root{--shadow:0px 1px 2px 0px rgba(0,0,0,0.18)}")
+	}
 })
 
 describe("previewSnapshot", () => {

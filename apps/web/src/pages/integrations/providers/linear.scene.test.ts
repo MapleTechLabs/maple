@@ -51,47 +51,44 @@ describe("Linear card", () => {
 	})
 })
 
-describe("Linear card grants", () => {
-	it("a member sees every switch locked, with the permission it needs", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: LINEAR_CONNECTED }, grants: MEMBER })
-					s.expect(toggle("Reopen closed issues")).toHaveAttribute("aria-disabled", "true")
-					s.expect(toggle("Open issues")).toHaveAttribute("aria-disabled", "true")
-					s.expect(
-						HtmlLocator.role("group", { name: Policy.denialFor("integrations:manage").message }),
-					).toExist()
-					s.expect(button("Disconnect")).toHaveAttribute("disabled")
-					s.expect(button("Reconnect")).toHaveAttribute("disabled")
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("Linear card grants", async () => {
+	// a member sees every switch locked, with the permission it needs
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: { ok: LINEAR_CONNECTED }, grants: MEMBER })
+				s.expect(toggle("Reopen closed issues")).toHaveAttribute("aria-disabled", "true")
+				s.expect(toggle("Open issues")).toHaveAttribute("aria-disabled", "true")
+				s.expect(
+					HtmlLocator.role("group", { name: Policy.denialFor("integrations:manage").message }),
+				).toExist()
+				s.expect(button("Disconnect")).toHaveAttribute("disabled")
+				s.expect(button("Reconnect")).toHaveAttribute("disabled")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a member cannot start a Linear connect from the card", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: ABSENT.linear }, grants: MEMBER })
-					s.expect(button(/Connect Linear/)).toHaveAttribute("disabled")
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a member cannot start a Linear connect from the card
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: { ok: ABSENT.linear }, grants: MEMBER })
+				s.expect(button(/Connect Linear/)).toHaveAttribute("disabled")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an admin's switches and buttons are live", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: LINEAR_CONNECTED } })
-					s.expect(toggle("Open issues")).toHaveAttribute("aria-disabled", false)
-					s.expect(button("Disconnect")).toHaveAttribute("disabled", false)
-					s.click(toggle("Open issues")).expectExact(SaveLinearFeatures)
-					s.resolve(SaveLinearFeatures, Component.noop)
-					s.loaded("status", LINEAR_CONNECTED)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// an admin's switches and buttons are live
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: { ok: LINEAR_CONNECTED } })
+				s.expect(toggle("Open issues")).toHaveAttribute("aria-disabled", false)
+				s.expect(button("Disconnect")).toHaveAttribute("disabled", false)
+				s.click(toggle("Open issues")).expectExact(SaveLinearFeatures)
+				s.resolve(SaveLinearFeatures, Component.noop)
+				s.loaded("status", LINEAR_CONNECTED)
+			}),
+		),
+	).resolves.toBeUndefined()
 })

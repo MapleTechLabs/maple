@@ -1,5 +1,5 @@
 import * as Policy from "@maple/domain/policy"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Context, Effect, Exit, Layer, Schema, String as Str } from "effect"
 import type { CloudSecurityFindingRow } from "@maple/db/tables"
 import {
@@ -30,7 +30,7 @@ import {
 import { TestClock } from "effect/testing"
 import { compiledQueryOf } from "@maple/query-engine/execution"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { CloudSecurityStore } from "../cloud-security/CloudSecurityStore"
 import { DependencyScanReader } from "../dependency-scan/DependencyScanService"
 import { DeviceSecurityService } from "../device-security/DeviceSecurityService"
@@ -45,8 +45,7 @@ import { RuntimeReleaseCatalog } from "./RuntimeReleaseCatalog"
 import { SecurityFindingsService } from "./SecurityFindingsService"
 import { SecurityFindingTrackingStore } from "./SecurityFindingTrackingStore"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgId = Schema.decodeSync(OrgId)("org_findings")
 const tenant: TenantContext = {
@@ -241,7 +240,7 @@ const serviceOf = (world: World) =>
 					devices: () => Effect.succeed(devices(world.failingDevices ?? 6)),
 				}),
 				Layer.mergeAll(SecurityFindingTrackingStore.layer, ErrorActorsService.layer).pipe(
-					Layer.provide(createTestDb(trackedDbs).layer),
+					Layer.provide(freshDb().layer),
 				),
 				Layer.mock(OrgMembersService)({
 					resolveMembers: (_orgId, userIds) => {
@@ -278,19 +277,18 @@ const list = (world: World, request: SecurityFindingsListRequest) =>
 
 const STORED = { sources: ["cloud", "devices"] } as const
 
-describe("SecurityFindingsService.list", () => {
-	it.effect("refuses an org outside the securityPosture rollout", () =>
-		Effect.gen(function* () {
+it.effect("SecurityFindingsService.list", () =>
+	Effect.gen(function* () {
+		{
+			// refuses an org outside the securityPosture rollout
 			const exit = yield* Effect.exit(
 				list({ flags: { ...ENABLED_ORGANIZATION_FEATURE_FLAGS, securityPosture: false } }, {}),
 			)
 			assert.isTrue(Exit.isFailure(exit))
 			assert.include(JSON.stringify(exit), "SecurityPostureDisabledError")
-		}),
-	)
-
-	it.effect("serves an org outside the rollout that holds a security product plan", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// serves an org outside the rollout that holds a security product plan
 			const read = yield* list(
 				{
 					flags: { ...ENABLED_ORGANIZATION_FEATURE_FLAGS, securityPosture: false },
@@ -303,11 +301,9 @@ describe("SecurityFindingsService.list", () => {
 				Arr.map(read.findings, (row) => row.source),
 				"cloud",
 			)
-		}),
-	)
-
-	it.effect("ranks cloud and device findings on one scale, with keys, first sightings and links", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// ranks cloud and device findings on one scale, with keys, first sightings and links
 			const read = yield* list(
 				{
 					cloud: [
@@ -348,11 +344,9 @@ describe("SecurityFindingsService.list", () => {
 					["devices", "findings", 3],
 				],
 			)
-		}),
-	)
-
-	it.effect("keeps every key when a re-sync changes counts and sightings", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// keeps every key when a re-sync changes counts and sightings
 			const before = yield* list({ cloud: [cloudRow()], failingDevices: 6 }, STORED)
 			const after = yield* list(
 				{
@@ -368,11 +362,9 @@ describe("SecurityFindingsService.list", () => {
 				)
 			assert.deepStrictEqual(keys(after), keys(before))
 			assert.strictEqual(new Set(keys(before)).size, before.findings.length)
-		}),
-	)
-
-	it.effect("maps cloud statuses onto the triage scale and reads only what the filter asks for", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// maps cloud statuses onto the triage scale and reads only what the filter asks for
 			const world = {
 				cloud: [
 					cloudRow(),
@@ -398,11 +390,9 @@ describe("SecurityFindingsService.list", () => {
 				),
 				["dismissed", "fixed", "open"],
 			)
-		}),
-	)
-
-	it.effect("filters by severity floor and search, and pages", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// filters by severity floor and search, and pages
 			const world = { cloud: [cloudRow()] }
 			const high = yield* list(world, { ...STORED, severity: "high" })
 			assert.deepStrictEqual(
@@ -418,19 +408,17 @@ describe("SecurityFindingsService.list", () => {
 			assert.strictEqual(page.findings.length, 2)
 			assert.strictEqual(page.total, 4)
 			assert.strictEqual(page.nextOffset, 2)
-		}),
-	)
-
-	it.effect("reads a source that fails as unavailable and keeps the others", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// reads a source that fails as unavailable and keeps the others
 			const read = yield* list({ cloudFails: true }, STORED)
 			assert.deepStrictEqual(
 				Arr.map(read.sources, (source) => source.state),
 				["unavailable", "findings"],
 			)
-		}),
-	)
-})
+		}
+	}),
+)
 
 const DAY = 24 * 60 * 60 * 1000
 const CVE_KEY = "cve:fleet:fleet-1:CVE-2024-1111"
@@ -523,75 +511,84 @@ describe("SecurityFindingsService triage", () => {
 	)
 
 	it.effect("refuses a policy naming another org's destination", () =>
-		withService(
-			{},
-			Effect.gen(function* () {
-				const service = yield* SecurityFindingsService
-				const exit = yield* Effect.exit(
-					service.updatePolicy(tenant, {
-						dueDays: { critical: 7, high: 30, medium: 90, low: 180 },
-						overdueDestinationIds: [
-							Schema.decodeSync(AlertDestinationId)("00000000-0000-4000-8000-000000000001"),
-						],
-					}),
-				)
-				assert.include(JSON.stringify(exit), "SecurityFindingPolicyInvalidError")
-				assert.deepStrictEqual((yield* service.policy(tenant)).overdueDestinationIds, [])
-			}),
-		),
-	)
+		Effect.gen(function* () {
+			yield* withService(
+				{},
+				Effect.gen(function* () {
+					const service = yield* SecurityFindingsService
+					const exit = yield* Effect.exit(
+						service.updatePolicy(tenant, {
+							dueDays: { critical: 7, high: 30, medium: 90, low: 180 },
+							overdueDestinationIds: [
+								Schema.decodeSync(AlertDestinationId)("00000000-0000-4000-8000-000000000001"),
+							],
+						}),
+					)
+					assert.include(JSON.stringify(exit), "SecurityFindingPolicyInvalidError")
+					assert.deepStrictEqual((yield* service.policy(tenant)).overdueDestinationIds, [])
+				}),
+			)
 
-	it.effect("finds a finding by its exact key, never by a key that only contains it", () =>
-		withService(
-			{
-				cloud: [cloudRow({ findingId: "f-10" }), cloudRow({ findingId: "f-1", status: "resolved" })],
-			},
-			Effect.gen(function* () {
-				const service = yield* SecurityFindingsService
-				const found = yield* service.findingOf(tenant, { source: "cloud", findingKey: cloudKey })
-				assert.strictEqual(found.findingKey, cloudKey)
-				assert.strictEqual(found.status, "fixed")
-				const missing = yield* Effect.exit(
-					service.findingOf(tenant, { source: "cloud", findingKey: `${connectionId}:us-east-1` }),
-				)
-				assert.include(JSON.stringify(missing), "SecurityFindingNotFoundError")
-			}),
-		),
-	)
+			// finds a finding by its exact key, never by a key that only contains it
+			yield* withService(
+				{
+					cloud: [
+						cloudRow({ findingId: "f-10" }),
+						cloudRow({ findingId: "f-1", status: "resolved" }),
+					],
+				},
+				Effect.gen(function* () {
+					const service = yield* SecurityFindingsService
+					const found = yield* service.findingOf(tenant, { source: "cloud", findingKey: cloudKey })
+					assert.strictEqual(found.findingKey, cloudKey)
+					assert.strictEqual(found.status, "fixed")
+					const missing = yield* Effect.exit(
+						service.findingOf(tenant, {
+							source: "cloud",
+							findingKey: `${connectionId}:us-east-1`,
+						}),
+					)
+					assert.include(JSON.stringify(missing), "SecurityFindingNotFoundError")
+				}),
+			)
 
-	it.effect("refuses to track a finding that does not exist", () =>
-		withService(
-			{ cloud: [cloudRow()] },
-			Effect.gen(function* () {
-				const service = yield* SecurityFindingsService
-				const exit = yield* Effect.exit(
-					service.setTracking(tenant, { source: "cloud", findingKey: "junk", dueAt: 5 * DAY }),
-				)
-				assert.include(JSON.stringify(exit), "SecurityFindingNotFoundError")
-				const store = yield* SecurityFindingTrackingStore
-				assert.strictEqual((yield* store.listTracked(orgId)).size, 0)
-			}),
-		),
-	)
+			// refuses to track a finding that does not exist
+			yield* withService(
+				{ cloud: [cloudRow()] },
+				Effect.gen(function* () {
+					const service = yield* SecurityFindingsService
+					const exit = yield* Effect.exit(
+						service.setTracking(tenant, { source: "cloud", findingKey: "junk", dueAt: 5 * DAY }),
+					)
+					assert.include(JSON.stringify(exit), "SecurityFindingNotFoundError")
+					const store = yield* SecurityFindingTrackingStore
+					assert.strictEqual((yield* store.listTracked(orgId)).size, 0)
+				}),
+			)
 
-	it.effect("without a member directory, only the caller or a known actor can own a finding", () =>
-		withService(
-			{ cloud: [cloudRow()], noDirectory: true },
-			Effect.gen(function* () {
-				const service = yield* SecurityFindingsService
-				const stranger = Schema.decodeSync(UserId)("user_outside")
-				const exit = yield* Effect.exit(
-					service.setTracking(tenant, { source: "cloud", findingKey: cloudKey, owner: stranger }),
-				)
-				assert.include(JSON.stringify(exit), "SecurityFindingOwnerInvalidError")
-				const mine = yield* service.setTracking(tenant, {
-					source: "cloud",
-					findingKey: cloudKey,
-					owner: tenant.userId,
-				})
-				assert.strictEqual(mine.owner?.userId, tenant.userId)
-			}),
-		),
+			// without a member directory, only the caller or a known actor can own a finding
+			yield* withService(
+				{ cloud: [cloudRow()], noDirectory: true },
+				Effect.gen(function* () {
+					const service = yield* SecurityFindingsService
+					const stranger = Schema.decodeSync(UserId)("user_outside")
+					const exit = yield* Effect.exit(
+						service.setTracking(tenant, {
+							source: "cloud",
+							findingKey: cloudKey,
+							owner: stranger,
+						}),
+					)
+					assert.include(JSON.stringify(exit), "SecurityFindingOwnerInvalidError")
+					const mine = yield* service.setTracking(tenant, {
+						source: "cloud",
+						findingKey: cloudKey,
+						owner: tenant.userId,
+					})
+					assert.strictEqual(mine.owner?.userId, tenant.userId)
+				}),
+			)
+		}),
 	)
 
 	it.effect("leaves findings already noticed for their due date out of the overdue read", () =>

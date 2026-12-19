@@ -9,21 +9,21 @@ const row = (serviceName: string, serviceNamespace: string, spanCount: number) =
 	spanCount,
 })
 
-describe("service namespaces", () => {
-	test("a service takes the namespace it sent the most spans under, summed across environments", () => {
-		expect(
+test("service namespaces", () => {
+	// a service takes the namespace it sent the most spans under, summed across environments
+	expect
+		.soft(
 			serviceNamespaces([
 				row("api", "shop", 400),
 				row("api", "billing", 300),
 				row("api", "billing", 300),
 				row("worker", "", 10),
 			]),
-		).toEqual({ api: "billing", worker: "" })
-	})
+		)
+		.toEqual({ api: "billing", worker: "" })
 
-	test("Maple's own check service is not a namespace source", () => {
-		expect(serviceNamespaces([row("maple-uptime", "maple-services", 900)])).toEqual({})
-	})
+	// Maple's own check service is not a namespace source
+	expect.soft(serviceNamespaces([row("maple-uptime", "maple-services", 900)])).toEqual({})
 })
 
 describe("monitor groups", () => {
@@ -34,27 +34,26 @@ describe("monitor groups", () => {
 	const namespaces = { "checkout-api": "shop", "payments-api": "billing" }
 
 	test("named groups run A to Z, with unlinked and unseen services under No namespace last", () => {
-		expect(
-			Arr.map(groupMonitors([unlinked, shop, unseen, billing], namespaces), ([namespace, monitors]) => [
-				namespace,
-				Arr.map(monitors, (monitor) => monitor.name),
-			]),
-		).toEqual([
-			["billing", ["payments-api"]],
-			["shop", ["shop"]],
-			[NO_NAMESPACE, ["cron", "legacy"]],
-		])
-	})
+		expect
+			.soft(
+				Arr.map(
+					groupMonitors([unlinked, shop, unseen, billing], namespaces),
+					([namespace, monitors]) => [namespace, Arr.map(monitors, (monitor) => monitor.name)],
+				),
+			)
+			.toEqual([
+				["billing", ["payments-api"]],
+				["shop", ["shop"]],
+				[NO_NAMESPACE, ["cron", "legacy"]],
+			])
 
-	test("a service named like an object built-in groups under No namespace", () => {
+		// a service named like an object built-in groups under No namespace
 		const builtIn = httpMonitor({ id: monitorId(6), name: "ctor", service_name: "constructor" })
-		expect(Arr.map(groupMonitors([builtIn, shop], namespaces), ([namespace]) => namespace)).toEqual([
-			"shop",
-			NO_NAMESPACE,
-		])
-	})
+		expect
+			.soft(Arr.map(groupMonitors([builtIn, shop], namespaces), ([namespace]) => namespace))
+			.toEqual(["shop", NO_NAMESPACE])
 
-	test("without any namespace the list stays one group in its own order", () => {
-		expect(groupMonitors([unseen, unlinked], {})).toEqual([[NO_NAMESPACE, [unseen, unlinked]]])
+		// without any namespace the list stays one group in its own order
+		expect.soft(groupMonitors([unseen, unlinked], {})).toEqual([[NO_NAMESPACE, [unseen, unlinked]]])
 	})
 })

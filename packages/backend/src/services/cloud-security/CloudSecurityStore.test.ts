@@ -3,7 +3,7 @@ import { DateTime, Array as Arr, ConfigProvider, Effect, Layer, Option, Order, R
 import { HttpClient } from "effect/http"
 import { AwsAccountId, AwsRegion, GcpLocation, GcpProjectId, OrgId, UserId } from "@maple/primitives"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { cleanupTestDbs, createTestDb, useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AwsConnectionService } from "../integrations/AwsConnectionService"
 import { GcpConnectorService } from "../integrations/GcpConnectorService"
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws } from "../integrations/aws/fake-aws"
@@ -15,6 +15,8 @@ import {
 	CloudSecurityStore,
 } from "./CloudSecurityStore"
 
+const freshDb = useFreshTestDb()
+// The test that changes the schema needs a separate database.
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
 
@@ -40,8 +42,7 @@ const region = Schema.decodeSync(AwsRegion)("us-east-1")
 
 const queryRows = <T>(db: TestDb, sql: string) => db.pglite.query<T>(sql).then((result) => result.rows)
 
-const makeWorld = () => {
-	const testDb = createTestDb(trackedDbs)
+const makeWorld = (testDb = freshDb()) => {
 	const layer = Layer.mergeAll(
 		CloudSecurityStore.layer,
 		Layer.effect(AwsConnectionService, AwsConnectionService.make),
@@ -243,7 +244,7 @@ describe("CloudSecurityStore", () => {
 	})
 
 	it.effect("drops a GCP connector's findings and states with the connector, and keeps AWS rows", () => {
-		const world = makeWorld()
+		const world = makeWorld(createTestDb(trackedDbs))
 		return Effect.gen(function* () {
 			const store = yield* CloudSecurityStore
 			const gcp = yield* GcpConnectorService

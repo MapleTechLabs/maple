@@ -4,7 +4,7 @@ import {
 	type OAuthCompleteRequest,
 } from "@maple/domain/http"
 import { Effect, Option, Array as Arr } from "effect"
-import { describe, expect, test } from "vitest"
+import { expect, test } from "vitest"
 import { completeOAuthReturnWith } from "../pages/integrations/model/oauth-return"
 import { captureOAuthReturn, peekOAuthReturn, type ReturnStorage } from "./oauth-return-stash"
 
@@ -51,24 +51,24 @@ const finish = (storage: ReturnStorage, now: number) => {
 	return { posted, outcome }
 }
 
-describe("an OAuth return captured at boot", () => {
-	test("takes the fragment off the URL before routing or telemetry can read it", () => {
-		expect(boot(memoryStorage())).toBe(true)
-	})
+test("an OAuth return captured at boot", () => {
+	// takes the fragment off the URL before routing or telemetry can read it
+	expect.soft(boot(memoryStorage())).toBe(true)
 
-	test("completes on the page the data-integration redirect lands on", () => {
+	{
+		// completes on the page the data-integration redirect lands on
 		const storage = memoryStorage()
 		boot(storage)
 		// `/integrations?integration=cloudflare` is replaced by `/sources/new?...`, which drops the
 		// fragment; the Sources step embeds the integrations module, which finishes the return.
 		const { posted, outcome } = finish(storage, BOOT_AT + 500)
-		expect(Arr.map(posted, (request) => [request.flow, request.query])).toEqual([
-			["cloudflare", "code=c-1&state=s-1"],
-		])
-		expect(outcome?.provider).toBe("cloudflare")
-	})
-
-	test("an existing GitHub installation's account choices reach the opener and the full-page return", () => {
+		expect
+			.soft(Arr.map(posted, (request) => [request.flow, request.query]))
+			.toEqual([["cloudflare", "code=c-1&state=s-1"]])
+		expect.soft(outcome?.provider).toBe("cloudflare")
+	}
+	{
+		// an existing GitHub installation's account choices reach the opener and the full-page return
 		const github = new GithubInstallationSelection({
 			state: "verified-choice",
 			needsApproval: [],
@@ -106,13 +106,13 @@ describe("an OAuth return captured at boot", () => {
 					redirect: () => Effect.die("an account choice is not redirected"),
 				}),
 			)
-			expect(outcome?.github).toEqual(github)
-			expect(outcome?.isHandedOff).toBe(hasOpener)
+			expect.soft(outcome?.github).toEqual(github)
+			expect.soft(outcome?.isHandedOff).toBe(hasOpener)
 		}
-		expect(forwarded).toEqual([github, github])
-	})
-
-	test("a GitHub authorization with nothing to choose sends the window on to install", () => {
+		expect.soft(forwarded).toEqual([github, github])
+	}
+	{
+		// a GitHub authorization with nothing to choose sends the window on to install
 		const github = new GithubInstallationSelection({
 			state: "empty-choice",
 			needsApproval: [],
@@ -133,12 +133,12 @@ describe("an OAuth return captured at boot", () => {
 				redirect: (url) => Effect.sync(() => void redirected.push(url)),
 			}),
 		)
-		expect(redirected).toEqual([github.installUrl])
-		expect(handedOff).toEqual([])
-		expect(outcome?.isHandedOff).toBe(true)
-	})
-
-	test("installations it could not connect stay on the page instead of redirecting to install", () => {
+		expect.soft(redirected).toEqual([github.installUrl])
+		expect.soft(handedOff).toEqual([])
+		expect.soft(outcome?.isHandedOff).toBe(true)
+	}
+	{
+		// installations it could not connect stay on the page instead of redirecting to install
 		const github = new GithubInstallationSelection({
 			state: "unavailable-choice",
 			needsApproval: [],
@@ -157,41 +157,41 @@ describe("an OAuth return captured at boot", () => {
 				redirect: () => Effect.die("an account it could not connect is not redirected"),
 			}),
 		)
-		expect(outcome?.github).toEqual(github)
-	})
-
-	test("completes after a sign-in round trip, and only once", () => {
+		expect.soft(outcome?.github).toEqual(github)
+	}
+	{
+		// completes after a sign-in round trip, and only once
 		const storage = memoryStorage()
 		boot(storage)
 		// Signed out: `/sign-in?redirect_url=/integrations?...` carries no fragment either.
-		expect(finish(storage, BOOT_AT + 90_000).posted).toHaveLength(1)
-		expect(finish(storage, BOOT_AT + 91_000).posted).toHaveLength(0)
-	})
-
-	test("drops a return older than its state could be", () => {
+		expect.soft(finish(storage, BOOT_AT + 90_000).posted).toHaveLength(1)
+		expect.soft(finish(storage, BOOT_AT + 91_000).posted).toHaveLength(0)
+	}
+	{
+		// drops a return older than its state could be
 		const storage = memoryStorage()
 		boot(storage)
-		expect(finish(storage, BOOT_AT + 11 * 60_000).posted).toHaveLength(0)
-	})
-
-	test("leaves an ordinary fragment alone", () => {
+		expect.soft(finish(storage, BOOT_AT + 11 * 60_000).posted).toHaveLength(0)
+	}
+	{
+		// leaves an ordinary fragment alone
 		const storage = memoryStorage()
-		expect(boot(storage, "#section-2")).toBe(false)
-		expect(finish(storage, BOOT_AT).posted).toHaveLength(0)
-	})
-
-	test("onboarding sees which provider returned without taking it from the flow that finishes it", () => {
+		expect.soft(boot(storage, "#section-2")).toBe(false)
+		expect.soft(finish(storage, BOOT_AT).posted).toHaveLength(0)
+	}
+	{
+		// onboarding sees which provider returned without taking it from the flow that finishes it
 		const storage = memoryStorage()
 		boot(storage)
 		const peeked = Effect.runSync(peekOAuthReturn(storage, BOOT_AT + 500))
-		expect(Option.map(peeked, (request) => request.flow)).toEqual(Option.some("cloudflare"))
-		expect(finish(storage, BOOT_AT + 600).posted).toHaveLength(1)
-		expect(Effect.runSync(peekOAuthReturn(storage, BOOT_AT + 700))).toEqual(Option.none())
-	})
-
-	test("a return older than its state reads as none to onboarding too", () => {
+		expect.soft(Option.map(peeked, (request) => request.flow)).toEqual(Option.some("cloudflare"))
+		expect.soft(finish(storage, BOOT_AT + 600).posted).toHaveLength(1)
+		expect.soft(Effect.runSync(peekOAuthReturn(storage, BOOT_AT + 700))).toEqual(Option.none())
+	}
+	{
+		// a return older than its state reads as none to onboarding too
 		const storage = memoryStorage()
 		boot(storage)
-		expect(Effect.runSync(peekOAuthReturn(storage, BOOT_AT + 11 * 60_000))).toEqual(Option.none())
-	})
+		expect.soft(Effect.runSync(peekOAuthReturn(storage, BOOT_AT + 11 * 60_000))).toEqual(Option.none())
+	}
 })

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { expect, test } from "bun:test"
 import {
 	argvAttribute,
 	sanitizeArgv,
@@ -10,8 +10,9 @@ import { Array as Arr } from "effect"
 
 const str = (key: string, value: string) => ({ key, value: { stringValue: value } })
 
-describe("CLI telemetry scrubber", () => {
-	test("drops SQL, query text, filter values and error messages", () => {
+test("CLI telemetry scrubber", () => {
+	{
+		// drops SQL, query text, filter values and error messages
 		const scrubbed = scrubAttributes([
 			str("db.query.text", "SELECT * FROM logs WHERE Body = 'secret'"),
 			str("db.statement", "SELECT 1"),
@@ -35,27 +36,27 @@ describe("CLI telemetry scrubber", () => {
 			"error.type",
 			"db.query.length",
 		])
-	})
+	}
 
-	test("keeps command words and flag names from argv, not values", () => {
-		expect(sanitizeArgv("query SELECT * FROM logs WHERE x = 'secret'")).toBe("query")
-		expect(sanitizeArgv("query select body from logs where email = 'a@b.c'")).toBe("query select")
-		expect(sanitizeArgv("traces --service checkout --since=1h")).toBe("traces --service --since")
-		expect(sanitizeArgv("auth login")).toBe("auth login")
-	})
+	// keeps command words and flag names from argv, not values
+	expect(sanitizeArgv("query SELECT * FROM logs WHERE x = 'secret'")).toBe("query")
+	expect(sanitizeArgv("query select body from logs where email = 'a@b.c'")).toBe("query select")
+	expect(sanitizeArgv("traces --service checkout --since=1h")).toBe("traces --service --since")
+	expect(sanitizeArgv("auth login")).toBe("auth login")
 
-	test("a value with spaces cannot smuggle a dash-prefixed word out as a flag", () => {
+	{
+		// a value with spaces cannot smuggle a dash-prefixed word out as a flag
 		const argv = ["post", "/v2/x", "-d", "note=rotate -hunter2", "-H", "X-Key: -s3cret"]
 		expect(sanitizeArgv(argvAttribute(argv))).toBe("post -d -H")
-	})
-
-	test("keeps stack frames without messages or directories", () => {
+	}
+	{
+		// keeps stack frames without messages or directories
 		const stack =
 			"Error: row 'alice@example.com' failed\n    at run (/Users/alice/app/serve.ts:10:3)\n  [cause]: x"
 		expect(sanitizeStack(stack)).toBe("    at run (serve.ts:10:3)")
-	})
-
-	test("scrubs whole spans: attributes, exception and log events, status", () => {
+	}
+	{
+		// scrubs whole spans: attributes, exception and log events, status
 		const span = {
 			traceId: "t",
 			spanId: "s",
@@ -112,5 +113,5 @@ describe("CLI telemetry scrubber", () => {
 			name: "log",
 			attributes: [str("effect.logLevel", "ERROR")],
 		})
-	})
+	}
 })

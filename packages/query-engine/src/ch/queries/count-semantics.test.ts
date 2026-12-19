@@ -126,13 +126,15 @@ const TIMESERIES_ROUTES: ReadonlyArray<{
 ]
 
 describe("traces count is sample-weighted on every route", () => {
-	for (const route of TIMESERIES_ROUTES) {
-		it(`weights count on the ${route.name} timeseries path`, () => {
+	it("weights counts on every timeseries path", () => {
+		for (const route of TIMESERIES_ROUTES) {
 			const { sql } = compileUnsafe(tracesTimeseriesQuery(route.opts), baseParams)
-			expect(sourceTable(sql)).toBe(route.table)
+			expect
+				.soft(sourceTable(sql), `weights count on the ${route.name} timeseries path`)
+				.toBe(route.table)
 			expectWeighted(sql)
-		})
-	}
+		}
+	})
 })
 
 // The dimensions the query builder offers for traces. Grouping is a projection
@@ -211,15 +213,22 @@ describe("timeseries and breakdown agree for the same query", () => {
 
 	// Sub-hour buckets keep the timeseries on a row-level table, so both sides
 	// compile to literally the same count over literally the same table.
-	for (const { groupBy, opts } of cases) {
-		it(`matches definition and population for groupBy=${groupBy} (5m buckets)`, () => {
+	it("matches definition and population across groupings in five-minute buckets", () => {
+		for (const { groupBy, opts } of cases) {
 			const ts = timeseriesSql(groupBy, opts, 300)
 			const bd = breakdownSql(groupBy, opts)
 
-			expect(countExpr(ts)).toBe(countExpr(bd))
-			expect(sourceTable(ts)).toBe(sourceTable(bd))
-		})
-	}
+			expect
+				.soft(countExpr(ts), `matches definition and population for groupBy=${groupBy} (5m buckets)`)
+				.toBe(countExpr(bd))
+			expect
+				.soft(
+					sourceTable(ts),
+					`matches definition and population for groupBy=${groupBy} (5m buckets)`,
+				)
+				.toBe(sourceTable(bd))
+		}
+	})
 
 	// At >= 1h an eligible timeseries reads the hourly rollup. It stays comparable
 	// because the rollup covers only whole hours and raw `traces` covers the two

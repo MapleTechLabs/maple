@@ -195,187 +195,186 @@ describe("AlertsService", () => {
 	const VALID_PD_KEY = "e93facc04764012d7bfb002500d5d1a6" // 32 hex chars
 	const REST_API_TOKEN = "u+0123456789abcdefgh" // 20 chars, '+' — the common wrong paste
 
-	it.effect("rejects a PagerDuty key of the wrong shape without calling PagerDuty", () => {
-		const testDb = freshDb()
-		const requests: string[] = []
-		const fetchImpl = (async (input: RequestInfo | URL) => {
-			requests.push(String(input instanceof Request ? input.url : input))
-			return new Response("", { status: 202 })
-		}) as typeof fetch
+	it.effect("rejects a PagerDuty key of the wrong shape without calling PagerDuty", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				const requests: string[] = []
+				const fetchImpl = (async (input: RequestInfo | URL) => {
+					requests.push(String(input instanceof Request ? input.url : input))
+					return new Response("", { status: 202 })
+				}) as typeof fetch
 
-		return Effect.gen(function* () {
-			const exit = yield* Effect.gen(function* () {
-				const alerts = yield* alertServices
-				return yield* alerts.createDestination(
-					asOrgId("org_pd_shape"),
-					asUserId("user_pd_shape"),
-					adminGrants,
-					new PagerDutyAlertDestinationConfig({
-						type: "pagerduty",
-						name: "Paging",
-						enabled: true,
-						integrationKey: REST_API_TOKEN,
-					}),
+				const exit = yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					return yield* alerts.createDestination(
+						asOrgId("org_pd_shape"),
+						asUserId("user_pd_shape"),
+						adminGrants,
+						new PagerDutyAlertDestinationConfig({
+							type: "pagerduty",
+							name: "Paging",
+							enabled: true,
+							integrationKey: REST_API_TOKEN,
+						}),
+					)
+				}).pipe(
+					Effect.provide(
+						makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }), {
+							fetch: fetchImpl,
+						}),
+					),
+					Effect.exit,
 				)
-			}).pipe(
-				Effect.provide(
-					makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }), {
-						fetch: fetchImpl,
-					}),
-				),
-				Effect.exit,
-			)
 
-			assert.isTrue(Exit.isFailure(exit))
-			const failure = getError(exit)
-			assert.instanceOf(failure, AlertValidationError)
-			assert.include(failure.message, "32-character Events API v2 routing key")
-			// Format check short-circuits before any network call.
-			assert.lengthOf(requests, 0)
-		})
-	})
+				assert.isTrue(Exit.isFailure(exit))
+				const failure = getError(exit)
+				assert.instanceOf(failure, AlertValidationError)
+				assert.include(failure.message, "32-character Events API v2 routing key")
+				// Format check short-circuits before any network call.
+				assert.lengthOf(requests, 0)
+			}
+			{
+				// rejects a well-formed PagerDuty key that PagerDuty reports invalid
+				const testDb = freshDb()
+				const requests: Array<{ url: string; body: string }> = []
+				const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+					requests.push({
+						url: String(input instanceof Request ? input.url : input),
+						body: requestBodyText(init?.body),
+					})
+					return new Response(
+						JSON.stringify({
+							status: "invalid event",
+							message: "Event object is invalid",
+							errors: ["Invalid routing key"],
+						}),
+						{ status: 400 },
+					)
+				}) as typeof fetch
 
-	it.effect("rejects a well-formed PagerDuty key that PagerDuty reports invalid", () => {
-		const testDb = freshDb()
-		const requests: Array<{ url: string; body: string }> = []
-		const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
-			requests.push({
-				url: String(input instanceof Request ? input.url : input),
-				body: requestBodyText(init?.body),
-			})
-			return new Response(
-				JSON.stringify({
-					status: "invalid event",
-					message: "Event object is invalid",
-					errors: ["Invalid routing key"],
-				}),
-				{ status: 400 },
-			)
-		}) as typeof fetch
-
-		return Effect.gen(function* () {
-			const exit = yield* Effect.gen(function* () {
-				const alerts = yield* alertServices
-				return yield* alerts.createDestination(
-					asOrgId("org_pd_invalid"),
-					asUserId("user_pd_invalid"),
-					adminGrants,
-					new PagerDutyAlertDestinationConfig({
-						type: "pagerduty",
-						name: "Paging",
-						enabled: true,
-						integrationKey: VALID_PD_KEY,
-					}),
+				const exit = yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					return yield* alerts.createDestination(
+						asOrgId("org_pd_invalid"),
+						asUserId("user_pd_invalid"),
+						adminGrants,
+						new PagerDutyAlertDestinationConfig({
+							type: "pagerduty",
+							name: "Paging",
+							enabled: true,
+							integrationKey: VALID_PD_KEY,
+						}),
+					)
+				}).pipe(
+					Effect.provide(
+						makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }), {
+							fetch: fetchImpl,
+						}),
+					),
+					Effect.exit,
 				)
-			}).pipe(
-				Effect.provide(
-					makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }), {
-						fetch: fetchImpl,
-					}),
-				),
-				Effect.exit,
-			)
 
-			assert.isTrue(Exit.isFailure(exit))
-			const failure = getError(exit)
-			assert.instanceOf(failure, AlertValidationError)
-			assert.include(failure.message, "Invalid routing key")
-			assert.lengthOf(requests, 1)
-			assert.strictEqual(requests[0]?.url, "https://events.pagerduty.com/v2/enqueue")
-			// Validation uses a no-op resolve so it never creates an incident.
-			assert.include(requests[0]?.body ?? "", '"event_action":"resolve"')
-		})
-	})
+				assert.isTrue(Exit.isFailure(exit))
+				const failure = getError(exit)
+				assert.instanceOf(failure, AlertValidationError)
+				assert.include(failure.message, "Invalid routing key")
+				assert.lengthOf(requests, 1)
+				assert.strictEqual(requests[0]?.url, "https://events.pagerduty.com/v2/enqueue")
+				// Validation uses a no-op resolve so it never creates an incident.
+				assert.include(requests[0]?.body ?? "", '"event_action":"resolve"')
+			}
+		}),
+	)
 
-	it.effect("rejects email destinations targeting users outside the workspace", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const exit = yield* Effect.gen(function* () {
-				const alerts = yield* alertServices
-				return yield* alerts.createDestination(
-					asOrgId("org_email_invalid"),
-					asUserId("user_email_invalid"),
-					adminGrants,
-					new EmailAlertDestinationConfig({
-						type: "email",
-						name: "Bad",
-						enabled: true,
-						memberUserIds: [asUserId("user_stranger")],
-					}),
+	it.effect("rejects email destinations targeting users outside the workspace", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+
+				const exit = yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					return yield* alerts.createDestination(
+						asOrgId("org_email_invalid"),
+						asUserId("user_email_invalid"),
+						adminGrants,
+						new EmailAlertDestinationConfig({
+							type: "email",
+							name: "Bad",
+							enabled: true,
+							memberUserIds: [asUserId("user_stranger")],
+						}),
+					)
+				}).pipe(
+					Effect.provide(
+						makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows })),
+					),
+					Effect.exit,
 				)
-			}).pipe(
-				Effect.provide(
-					makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows })),
-				),
-				Effect.exit,
-			)
 
-			assert.isTrue(Exit.isFailure(exit))
-			const failure = getError(exit)
-			assert.instanceOf(failure, AlertRecipientSelectionError)
-			assert.include(failure.message, "not members")
-			assert.deepStrictEqual(failure.unknownUserIds, [asUserId("user_stranger")])
-		})
-	})
+				assert.isTrue(Exit.isFailure(exit))
+				const failure = getError(exit)
+				assert.instanceOf(failure, AlertRecipientSelectionError)
+				assert.include(failure.message, "not members")
+				assert.deepStrictEqual(failure.unknownUserIds, [asUserId("user_stranger")])
+			}
+			{
+				// blocks destination deletion when rules still reference it
+				const testDb = freshDb()
 
-	it.effect("blocks destination deletion when rules still reference it", () => {
-		const testDb = freshDb()
-
-		return Effect.gen(function* () {
-			const exit = yield* Effect.gen(function* () {
-				const alerts = yield* alertServices
-				const orgId = asOrgId("org_delete_guard")
-				const userId = asUserId("user_delete_guard")
-				const destination = yield* createWebhookDestination(alerts, orgId, userId)
-				yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-				return yield* alerts.deleteDestination(orgId, adminGrants, destination.id)
-			}).pipe(
-				Effect.provide(
-					makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows })),
-				),
-				Effect.exit,
-			)
-
-			const failure = getError(exit)
-			assert.isTrue(Exit.isFailure(exit))
-			assert.instanceOf(failure, AlertDestinationInUseError)
-			assert.isString((failure as { destinationId: unknown }).destinationId)
-			assert.deepStrictEqual((failure as { ruleNames: ReadonlyArray<string> }).ruleNames, [
-				"Checkout error rate",
-			])
-		})
-	})
-
-	it.effect("rejects destination creation for non-admin members", () => {
-		const testDb = freshDb()
-
-		return Effect.gen(function* () {
-			const exit = yield* Effect.gen(function* () {
-				const alerts = yield* alertServices
-				return yield* alerts.createDestination(
-					asOrgId("org_forbidden"),
-					asUserId("user_forbidden"),
-					memberGrants,
-					new WebhookAlertDestinationConfig({
-						type: "webhook",
-						name: "Member webhook",
-						enabled: true,
-						url: "https://example.com/member",
-					}),
+				const exit = yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					const orgId = asOrgId("org_delete_guard")
+					const userId = asUserId("user_delete_guard")
+					const destination = yield* createWebhookDestination(alerts, orgId, userId)
+					yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+					return yield* alerts.deleteDestination(orgId, adminGrants, destination.id)
+				}).pipe(
+					Effect.provide(
+						makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows })),
+					),
+					Effect.exit,
 				)
-			}).pipe(
-				Effect.provide(
-					makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows })),
-				),
-				Effect.exit,
-			)
 
-			const failure = getError(exit)
+				const failure = getError(exit)
+				assert.isTrue(Exit.isFailure(exit))
+				assert.instanceOf(failure, AlertDestinationInUseError)
+				assert.isString((failure as { destinationId: unknown }).destinationId)
+				assert.deepStrictEqual((failure as { ruleNames: ReadonlyArray<string> }).ruleNames, [
+					"Checkout error rate",
+				])
+			}
+			{
+				// rejects destination creation for non-admin members
+				const testDb = freshDb()
 
-			assert.isTrue(Exit.isFailure(exit))
-			assert.instanceOf(failure, AlertForbiddenError)
-		})
-	})
+				const exit = yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					return yield* alerts.createDestination(
+						asOrgId("org_forbidden"),
+						asUserId("user_forbidden"),
+						memberGrants,
+						new WebhookAlertDestinationConfig({
+							type: "webhook",
+							name: "Member webhook",
+							enabled: true,
+							url: "https://example.com/member",
+						}),
+					)
+				}).pipe(
+					Effect.provide(
+						makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows })),
+					),
+					Effect.exit,
+				)
+
+				const failure = getError(exit)
+
+				assert.isTrue(Exit.isFailure(exit))
+				assert.instanceOf(failure, AlertForbiddenError)
+			}
+		}),
+	)
 
 	it.effect("dedupes destinationIds on create and update, preserving selection order", () => {
 		const testDb = freshDb()

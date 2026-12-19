@@ -19,22 +19,20 @@ const logSql = (filter: AttributeFilter) =>
 
 const equals = (key: string): AttributeFilter => ({ key, value: "x", mode: "equals" })
 
-describe("semconv aliases on attribute filters", () => {
-	it("keeps the trace list's pre-extraction order for HTTP method and status", () => {
-		const legacyFirst =
-			"if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']) = 'x'"
-		expect(spanSql(equals("http.method"))).toContain(legacyFirst)
-		expect(spanSql(equals("http.request.method"))).toContain(legacyFirst)
-		const legacyStatusFirst =
-			"if(SpanAttributes['http.status_code'] != '', SpanAttributes['http.status_code'], SpanAttributes['http.response.status_code']) = 'x'"
-		expect(spanSql(equals("http.status_code"))).toContain(legacyStatusFirst)
-		expect(spanSql(equals("http.response.status_code"))).toContain(legacyStatusFirst)
-	})
+it("semconv aliases on attribute filters", () => {
+	// keeps the trace list's pre-extraction order for HTTP method and status
+	const legacyFirst =
+		"if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']) = 'x'"
+	expect.soft(spanSql(equals("http.method"))).toContain(legacyFirst)
+	expect.soft(spanSql(equals("http.request.method"))).toContain(legacyFirst)
+	const legacyStatusFirst =
+		"if(SpanAttributes['http.status_code'] != '', SpanAttributes['http.status_code'], SpanAttributes['http.response.status_code']) = 'x'"
+	expect.soft(spanSql(equals("http.status_code"))).toContain(legacyStatusFirst)
+	expect.soft(spanSql(equals("http.response.status_code"))).toContain(legacyStatusFirst)
 
-	it("does not alias a camelCase mistake or an unrelated key", () => {
-		expect(spanSql(equals("url.full"))).not.toContain("httpUrl")
-		expect(spanSql(equals("tenant.id"))).toContain("SpanAttributes['tenant.id'] = 'x'")
-	})
+	// does not alias a camelCase mistake or an unrelated key
+	expect.soft(spanSql(equals("url.full"))).not.toContain("httpUrl")
+	expect.soft(spanSql(equals("tenant.id"))).toContain("SpanAttributes['tenant.id'] = 'x'")
 })
 
 describe("an attribute named like a span field", () => {
@@ -47,15 +45,17 @@ describe("an attribute named like a span field", () => {
 })
 
 describe("span fields as filter keys", () => {
-	it.each([
-		["span.kind", "client", "SpanKind = 'Client'"],
-		["span.kind", "SERVER", "SpanKind = 'Server'"],
-		["span.kind", "SPAN_KIND_PRODUCER", "SpanKind = 'Producer'"],
-		["status.code", "error", "StatusCode = 'Error'"],
-		["status.code", "OK", "StatusCode = 'Ok'"],
-		["status.code", "STATUS_CODE_UNSET", "StatusCode = 'Unset'"],
-	])("accepts %s = %s in any casing", (key, value, expected) => {
-		expect(spanSql({ key, value, mode: "equals" })).toContain(expected)
+	it("accepts trace filters in any casing", () => {
+		for (const [key, value, expected] of [
+			["span.kind", "client", "SpanKind = 'Client'"],
+			["span.kind", "SERVER", "SpanKind = 'Server'"],
+			["span.kind", "SPAN_KIND_PRODUCER", "SpanKind = 'Producer'"],
+			["status.code", "error", "StatusCode = 'Error'"],
+			["status.code", "OK", "StatusCode = 'Ok'"],
+			["status.code", "STATUS_CODE_UNSET", "StatusCode = 'Unset'"],
+		] as const) {
+			expect.soft(spanSql({ key, value, mode: "equals" }), String(key)).toContain(expected)
+		}
 	})
 })
 

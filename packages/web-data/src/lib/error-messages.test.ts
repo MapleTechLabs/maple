@@ -8,36 +8,37 @@ import {
 } from "@maple/domain/http"
 import { UnexpectedErrorTag, displayError, isUnexpectedError } from "./error-messages"
 
-describe("displayError", () => {
-	it("lets the tagged error redact its internal details", () => {
+it("displayError", () => {
+	{
+		// lets the tagged error redact its internal details
 		const error = new QueryEngineExecutionError({
 			message: "errorsByType query failed",
 			causeMessage: "Code: 226. DB::Exception: Syntax error",
 		})
 
-		expect(displayError(error)).toMatchObject({
+		expect.soft(displayError(error)).toMatchObject({
 			title: "Query failed",
 			message: "The aggregation query could not be completed.",
 		})
-	})
-
-	it("keeps the reason a cost credential was refused, and hides what a failed save answered", () => {
+	}
+	{
+		// keeps the reason a cost credential was refused, and hides what a failed save answered
 		const refused = new CostConnectionValidationError({
 			message: "This token can read 3 accounts. Create one limited to a single account.",
 		})
-		expect(displayError(refused).message).toBe(
-			"This token can read 3 accounts. Create one limited to a single account.",
-		)
+		expect
+			.soft(displayError(refused).message)
+			.toBe("This token can read 3 accounts. Create one limited to a single account.")
 
 		const failed = new CostConnectionPersistenceError({
 			message: 'insert into "cost_connections" failed: connection reset',
 		})
-		expect(displayError(failed).message).toBe(
-			"The credential could not be checked or saved right now. Try again in a few seconds.",
-		)
-	})
-
-	it("automatically retries typed transport timeouts declared retryable", () => {
+		expect
+			.soft(displayError(failed).message)
+			.toBe("The credential could not be checked or saved right now. Try again in a few seconds.")
+	}
+	{
+		// automatically retries typed transport timeouts declared retryable
 		const error = new HttpClientError.HttpClientError({
 			reason: new HttpClientError.TransportError({
 				request: HttpClientRequest.get("https://api.maple.dev/v2/services"),
@@ -46,30 +47,29 @@ describe("displayError", () => {
 		})
 		const displayed = displayError(error)
 
-		expect(displayed).toMatchObject({
+		expect.soft(displayed).toMatchObject({
 			_tag: "@maple/web/errors/TimeoutError",
 			message: "The API did not respond in time. Try again when you're ready.",
 			retryable: true,
 			recovery: "retry",
 		})
-	})
+	}
 
-	it("does not interpret raw tags or human-readable messages", () => {
-		for (const error of [
-			{ _tag: "@maple/http/errors/DashboardNotFoundError", message: "No such dashboard." },
-			new Error("Failed to fetch"),
-			new Error("request timed out"),
-		]) {
-			expect(displayError(error)._tag).toBe(UnexpectedErrorTag)
-		}
-	})
-
-	it("keeps unknown text out of the public fallback", () => {
+	// does not interpret raw tags or human-readable messages
+	for (const error of [
+		{ _tag: "@maple/http/errors/DashboardNotFoundError", message: "No such dashboard." },
+		new Error("Failed to fetch"),
+		new Error("request timed out"),
+	]) {
+		expect.soft(displayError(error)._tag).toBe(UnexpectedErrorTag)
+	}
+	{
+		// keeps unknown text out of the public fallback
 		const displayed = displayError("postgres://secret@internal:5432 failed")
 
-		expect(isUnexpectedError(displayed)).toBe(true)
-		expect(displayed.message).not.toContain("postgres")
-	})
+		expect.soft(isUnexpectedError(displayed)).toBe(true)
+		expect.soft(displayed.message).not.toContain("postgres")
+	}
 })
 
 // Billing failures carry their public presentation on the error class, so the

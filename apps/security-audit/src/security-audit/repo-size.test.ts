@@ -43,28 +43,29 @@ describe("parseRepoSize", () => {
 	})
 })
 
-describe("repoLimitViolations", () => {
-	it("passes a repository within every limit", () => {
-		expect(repoLimitViolations(small, limits)).toEqual([])
-	})
+it("repoLimitViolations", () => {
+	// passes a repository within every limit
+	expect.soft(repoLimitViolations(small, limits)).toEqual([])
 
-	it("passes LFS media, which the audit skips, and refuses source kept in LFS", () => {
-		expect([
+	// passes LFS media, which the audit skips, and refuses source kept in LFS
+	expect
+		.soft([
 			repoLimitViolations({ ...small, lfsFiles: 22_389 }, limits),
 			repoLimitViolations(
 				{ ...small, lfsFiles: 22_389, lfsSourceFiles: 1, lfsSourceExamples: ["src/gen.ts"] },
 				limits,
 			),
-		]).toEqual([
+		])
+		.toEqual([
 			[],
 			[
 				"it stores 1 source files in Git LFS, whose content the checkout does not hold (limit 0; for example src/gen.ts)",
 			],
 		])
-	})
 
-	it("names each limit a repository is over", () => {
-		expect(
+	// names each limit a repository is over
+	expect
+		.soft(
 			repoLimitViolations(
 				{
 					commits: 2_000_000,
@@ -76,13 +77,13 @@ describe("repoLimitViolations", () => {
 				},
 				limits,
 			),
-		).toEqual([
+		)
+		.toEqual([
 			"its tracked files are 64 MiB, over the 10 MiB limit",
 			"it tracks 150000 files, over the 100000 limit",
 			"its history has 2000000 commits, over the 1000000 limit",
 			"it stores 2 source files in Git LFS, whose content the checkout does not hold (limit 0; for example a.go, b.go)",
 		])
-	})
 })
 
 describe("lfsSkippedNote", () => {

@@ -403,26 +403,28 @@ describeWithChdb("raw SQL gate against ClickHouse's parser", () => {
 	})
 
 	test("calibration: the reference passes every allowed corpus entry as the server receives it", () => {
-		const verdicts = Arr.map(
-			Arr.filter(corpus, (entry) => entry.verdict === "allow"),
-			(entry) => ({ sql: entry.sql, verdict: reference(preparedSql(entry.sql) ?? "") }),
-		)
-		expect(Arr.filter(verdicts, (v) => v.verdict._tag !== "Allowed")).toEqual([])
-	})
-
-	test("calibration: the reference forbids the construct of every rejected entry it models", () => {
-		const decided = Arr.filter(
-			corpus,
-			(entry) =>
-				entry.verdict === "reject" &&
-				MODELLED_RULES.has(entry.rule) &&
-				!NOT_REFERENCE_DECIDED.has(entry.why),
-		)
-		const verdicts = Arr.map(decided, (entry) => ({
-			why: entry.why,
-			verdict: reference(expandUnchecked(entry.sql)),
-		}))
-		expect(Arr.filter(verdicts, (v) => v.verdict._tag !== "Forbidden")).toEqual([])
+		{
+			const verdicts = Arr.map(
+				Arr.filter(corpus, (entry) => entry.verdict === "allow"),
+				(entry) => ({ sql: entry.sql, verdict: reference(preparedSql(entry.sql) ?? "") }),
+			)
+			expect(Arr.filter(verdicts, (v) => v.verdict._tag !== "Allowed")).toEqual([])
+		}
+		{
+			// calibration: the reference forbids the construct of every rejected entry it models
+			const decided = Arr.filter(
+				corpus,
+				(entry) =>
+					entry.verdict === "reject" &&
+					MODELLED_RULES.has(entry.rule) &&
+					!NOT_REFERENCE_DECIDED.has(entry.why),
+			)
+			const verdicts = Arr.map(decided, (entry) => ({
+				why: entry.why,
+				verdict: reference(expandUnchecked(entry.sql)),
+			}))
+			expect(Arr.filter(verdicts, (v) => v.verdict._tag !== "Forbidden")).toEqual([])
+		}
 	})
 
 	test("whatever the gate allows parses to nothing the policy forbids", async () => {

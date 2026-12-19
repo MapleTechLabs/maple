@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto"
-import { afterEach, assert, describe, expect, it } from "@effect/vitest"
+import { assert, describe, expect, it } from "@effect/vitest"
 import { ErrorIncidentId, ErrorIssueId, OrgId, TraceId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIncidents, ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
 import { Clock, Effect, Layer, Option, Schema, Array as Arr, DateTime, Order } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import {
 	WarehouseQueryService,
@@ -37,9 +37,7 @@ const SAMPLE_TRACE_ID = asTraceId("0af7651916cd43dd8448eb211c80319c")
 
 const ORG = asOrgId("org_error_read_models")
 const OTHER_ORG = asOrgId("org_error_read_models_other")
-const createdDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const BUNDLE_URL = "https://shop.example.com/assets/index-Bx81.js"
 const DEBUG_ID = "6c5e2b1a-1f2e-4d3c-8b7a-0123456789ab"
@@ -157,7 +155,7 @@ const makeLayer = (
 		rows?: ReadonlyMap<string, ReadonlyArray<Record<string, unknown>>>
 	} = {},
 ) => {
-	const database = createTestDb(createdDbs).layer
+	const database = freshDb().layer
 	const actors = ErrorActorsService.layer.pipe(Layer.provide(database))
 	const workflow = Layer.effect(ErrorIssueWorkflowService, ErrorIssueWorkflowService.make).pipe(
 		Layer.provide(AuditLogService.layerMemory),
@@ -205,217 +203,226 @@ const seedIssue = (
 describe("ErrorIssueReadModelsService", () => {
 	it.effect("serves org-scoped issue and incident projections from the narrow graph", () =>
 		Effect.gen(function* () {
-			const database = yield* Database
-			const readModels = yield* ErrorIssueReadModelsService
-			const now = yield* Clock.currentTimeMillis
-			const issueId = asIssueId(randomUUID())
-			const hiddenIssueId = asIssueId(randomUUID())
-			const incidentId = asIncidentId(randomUUID())
+			yield* Effect.gen(function* () {
+				const database = yield* Database
+				const readModels = yield* ErrorIssueReadModelsService
+				const now = yield* Clock.currentTimeMillis
+				const issueId = asIssueId(randomUUID())
+				const hiddenIssueId = asIssueId(randomUUID())
+				const incidentId = asIncidentId(randomUUID())
 
-			yield* seedIssue(ORG, issueId, now, { fingerprintHash: "fp-checkout" })
-			yield* seedIssue(OTHER_ORG, hiddenIssueId, now + 1_000, {
-				fingerprintHash: "fp-hidden",
-			})
-			yield* database.execute((db) =>
-				db.run(
-					PG.insertInto(ErrorIncidents).values({
-						id: incidentId,
-						orgId: ORG,
-						issueId,
-						status: "open",
-						reason: "first_seen",
-						firstTriggeredAt: now - 30_000,
-						lastTriggeredAt: now,
-						createdAt: now,
-						updatedAt: now,
-					}),
-				),
-			)
+				yield* seedIssue(ORG, issueId, now, { fingerprintHash: "fp-checkout" })
+				yield* seedIssue(OTHER_ORG, hiddenIssueId, now + 1_000, {
+					fingerprintHash: "fp-hidden",
+				})
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorIncidents).values({
+							id: incidentId,
+							orgId: ORG,
+							issueId,
+							status: "open",
+							reason: "first_seen",
+							firstTriggeredAt: now - 30_000,
+							lastTriggeredAt: now,
+							createdAt: now,
+							updatedAt: now,
+						}),
+					),
+				)
 
-			const listed = yield* readModels.listIssues(ORG, {
-				deploymentEnv: "production",
-			})
-			assert.deepStrictEqual(
-				Arr.map(listed.issues, (issue) => issue.id),
-				[issueId],
-			)
-			const counts = yield* readModels.countOpenIssuesByService(ORG)
-			expect(counts).toEqual([{ serviceName: "checkout-api", openCount: 1 }])
-			const detail = yield* readModels.getIssue(ORG, issueId, {})
-			assert.strictEqual(detail.issue.id, issueId)
-			assert.strictEqual(detail.issue.hasOpenIncident, true)
-			assert.lengthOf(detail.incidents, 1)
-			// The detail panel's warehouse sections carry what the warehouse holds for the issue.
-			assert.deepStrictEqual(
-				Arr.map(detail.timeseries, (point) => point.count),
-				[4],
-			)
-			assert.deepStrictEqual(
-				Arr.map(detail.sampleTraces, (trace) => [
-					Option.getOrNull(trace.traceId),
-					trace.durationMicros,
-				]),
-				[[SAMPLE_TRACE_ID, 1500]],
-			)
-			assert.deepStrictEqual(
-				Arr.map(detail.environments, (env) => [env.name, env.count]),
-				[["production", 4]],
-			)
+				const listed = yield* readModels.listIssues(ORG, {
+					deploymentEnv: "production",
+				})
+				assert.deepStrictEqual(
+					Arr.map(listed.issues, (issue) => issue.id),
+					[issueId],
+				)
+				const counts = yield* readModels.countOpenIssuesByService(ORG)
+				expect(counts).toEqual([{ serviceName: "checkout-api", openCount: 1 }])
+				const detail = yield* readModels.getIssue(ORG, issueId, {})
+				assert.strictEqual(detail.issue.id, issueId)
+				assert.strictEqual(detail.issue.hasOpenIncident, true)
+				assert.lengthOf(detail.incidents, 1)
+				// The detail panel's warehouse sections carry what the warehouse holds for the issue.
+				assert.deepStrictEqual(
+					Arr.map(detail.timeseries, (point) => point.count),
+					[4],
+				)
+				assert.deepStrictEqual(
+					Arr.map(detail.sampleTraces, (trace) => [
+						Option.getOrNull(trace.traceId),
+						trace.durationMicros,
+					]),
+					[[SAMPLE_TRACE_ID, 1500]],
+				)
+				assert.deepStrictEqual(
+					Arr.map(detail.environments, (env) => [env.name, env.count]),
+					[["production", 4]],
+				)
 
-			const issueIncidents = yield* readModels.listIssueIncidents(ORG, issueId)
-			const openIncidents = yield* readModels.listOpenIncidents(ORG)
-			assert.deepStrictEqual(
-				Arr.map(issueIncidents.incidents, (incident) => incident.id),
-				[incidentId],
-			)
-			assert.deepStrictEqual(
-				Arr.map(openIncidents.incidents, (incident) => incident.id),
-				[incidentId],
-			)
-			// A batch over several issue ids reads every one's incidents; an id with none adds nothing.
-			const batched = yield* readModels.listIncidentsOfIssues(
-				ORG,
-				[issueId, asIssueId("00000000-0000-4000-8000-000000000000")],
-				{ limit: 10 },
-			)
-			assert.deepStrictEqual(
-				Arr.map(batched.incidents, (incident) => incident.id),
-				[incidentId],
-			)
-		}).pipe(Effect.provide(makeLayer([]))),
+				const issueIncidents = yield* readModels.listIssueIncidents(ORG, issueId)
+				const openIncidents = yield* readModels.listOpenIncidents(ORG)
+				assert.deepStrictEqual(
+					Arr.map(issueIncidents.incidents, (incident) => incident.id),
+					[incidentId],
+				)
+				assert.deepStrictEqual(
+					Arr.map(openIncidents.incidents, (incident) => incident.id),
+					[incidentId],
+				)
+				// A batch over several issue ids reads every one's incidents; an id with none adds nothing.
+				const batched = yield* readModels.listIncidentsOfIssues(
+					ORG,
+					[issueId, asIssueId("00000000-0000-4000-8000-000000000000")],
+					{ limit: 10 },
+				)
+				assert.deepStrictEqual(
+					Arr.map(batched.incidents, (incident) => incident.id),
+					[incidentId],
+				)
+			}).pipe(Effect.provide(makeLayer([])))
+
+			{
+				// keeps only issues introduced or regressed after an instant
+				const contexts: Array<string> = []
+				yield* Effect.gen(function* () {
+					const readModels = yield* ErrorIssueReadModelsService
+					const now = yield* Clock.currentTimeMillis
+					const fresh = asIssueId(randomUUID())
+					const regressed = asIssueId(randomUUID())
+					const ongoing = asIssueId(randomUUID())
+
+					yield* seedIssue(ORG, fresh, now, { firstSeenAt: now - 60_000 })
+					yield* seedIssue(ORG, regressed, now, {
+						firstSeenAt: now - 86_400_000,
+						lastRegressedAt: now - 30_000,
+					})
+					yield* seedIssue(ORG, ongoing, now, { firstSeenAt: now - 86_400_000 })
+
+					const listed = yield* readModels.listIssues(ORG, {
+						introducedAfter: DateTime.formatIso(DateTime.makeUnsafe(now - 120_000)),
+					})
+					expect(
+						Arr.sort(
+							Arr.map(listed.issues, (issue) => issue.id),
+							Order.String,
+						),
+					).toEqual(Arr.sort([fresh, regressed], Order.String))
+				}).pipe(Effect.provide(makeLayer(contexts)))
+			}
+		}),
 	)
 
-	it.effect("keeps only issues introduced or regressed after an instant", () => {
-		const contexts: Array<string> = []
-		return Effect.gen(function* () {
-			const readModels = yield* ErrorIssueReadModelsService
-			const now = yield* Clock.currentTimeMillis
-			const fresh = asIssueId(randomUUID())
-			const regressed = asIssueId(randomUUID())
-			const ongoing = asIssueId(randomUUID())
+	it.effect("searches type, message and service case-insensitively", () =>
+		Effect.gen(function* () {
+			{
+				const contexts: Array<string> = []
+				yield* Effect.gen(function* () {
+					const readModels = yield* ErrorIssueReadModelsService
+					const now = yield* Clock.currentTimeMillis
+					const byMessage = asIssueId(randomUUID())
+					const byService = asIssueId(randomUUID())
+					const unrelated = asIssueId(randomUUID())
 
-			yield* seedIssue(ORG, fresh, now, { firstSeenAt: now - 60_000 })
-			yield* seedIssue(ORG, regressed, now, {
-				firstSeenAt: now - 86_400_000,
-				lastRegressedAt: now - 30_000,
-			})
-			yield* seedIssue(ORG, ongoing, now, { firstSeenAt: now - 86_400_000 })
+					yield* seedIssue(ORG, byMessage, now, {
+						exceptionMessage: "Stripe webhook signature mismatch",
+					})
+					yield* seedIssue(ORG, byService, now - 1_000, { serviceName: "stripe-sync" })
+					yield* seedIssue(ORG, unrelated, now - 2_000)
 
-			const listed = yield* readModels.listIssues(ORG, {
-				introducedAfter: DateTime.formatIso(DateTime.makeUnsafe(now - 120_000)),
-			})
-			expect(
-				Arr.sort(
-					Arr.map(listed.issues, (issue) => issue.id),
-					Order.String,
-				),
-			).toEqual(Arr.sort([fresh, regressed], Order.String))
-		}).pipe(Effect.provide(makeLayer(contexts)))
-	})
+					const found = yield* readModels.listIssues(ORG, { search: "STRIPE" })
+					expect(Arr.map(found.issues, (issue) => issue.id)).toEqual([byMessage, byService])
 
-	it.effect("searches type, message and service case-insensitively", () => {
-		const contexts: Array<string> = []
-		return Effect.gen(function* () {
-			const readModels = yield* ErrorIssueReadModelsService
-			const now = yield* Clock.currentTimeMillis
-			const byMessage = asIssueId(randomUUID())
-			const byService = asIssueId(randomUUID())
-			const unrelated = asIssueId(randomUUID())
-
-			yield* seedIssue(ORG, byMessage, now, { exceptionMessage: "Stripe webhook signature mismatch" })
-			yield* seedIssue(ORG, byService, now - 1_000, { serviceName: "stripe-sync" })
-			yield* seedIssue(ORG, unrelated, now - 2_000)
-
-			const found = yield* readModels.listIssues(ORG, { search: "STRIPE" })
-			expect(Arr.map(found.issues, (issue) => issue.id)).toEqual([byMessage, byService])
-
-			// LIKE wildcards in the term are literal, not "match everything".
-			const literal = yield* readModels.listIssues(ORG, { search: "%" })
-			assert.lengthOf(literal.issues, 0)
-		}).pipe(Effect.provide(makeLayer(contexts)))
-	})
-
-	it.effect("reads an issue's affected users over its aliases, and none for an alert issue", () => {
-		const contexts: Array<string> = []
-		const sqls: Array<string> = []
-		return Effect.gen(function* () {
-			const database = yield* Database
-			const readModels = yield* ErrorIssueReadModelsService
-			const now = yield* Clock.currentTimeMillis
-			const owner = asIssueId(randomUUID())
-			const alert = asIssueId(randomUUID())
-			yield* seedIssue(ORG, owner, now, { fingerprintHash: "5555555555555555555" })
-			yield* seedIssue(ORG, alert, now, { fingerprintHash: "alert:rule:group", kind: "alert" })
-			yield* database.execute((db) =>
-				db.run(
-					PG.insertInto(ErrorIssueFingerprints).values({
-						orgId: ORG,
-						fingerprintHash: "6666666666666666666",
-						issueId: owner,
-						source: "merge",
-						createdAt: now,
-					}),
-				),
-			)
-			const window = { startTime: "2026-11-05 00:00:00", endTime: "2026-11-06 00:00:00" }
-
-			const users = yield* readModels.listIssueAffectedUsers(ORG, owner, window)
-			assert.isTrue(users.attributed)
-			assert.deepStrictEqual(Arr.sort(contexts, Order.String), [
-				"issueAffectedUserCount",
-				"issueAffectedUsers",
-			])
-			for (const sql of sqls) {
-				expect(sql).toContain("5555555555555555555")
-				expect(sql).toContain("6666666666666666666")
+					// LIKE wildcards in the term are literal, not "match everything".
+					const literal = yield* readModels.listIssues(ORG, { search: "%" })
+					assert.lengthOf(literal.issues, 0)
+				}).pipe(Effect.provide(makeLayer(contexts)))
 			}
+			{
+				// reads an issue's affected users over its aliases, and none for an alert issue
+				const contexts: Array<string> = []
+				const sqls: Array<string> = []
+				yield* Effect.gen(function* () {
+					const database = yield* Database
+					const readModels = yield* ErrorIssueReadModelsService
+					const now = yield* Clock.currentTimeMillis
+					const owner = asIssueId(randomUUID())
+					const alert = asIssueId(randomUUID())
+					yield* seedIssue(ORG, owner, now, { fingerprintHash: "5555555555555555555" })
+					yield* seedIssue(ORG, alert, now, { fingerprintHash: "alert:rule:group", kind: "alert" })
+					yield* database.execute((db) =>
+						db.run(
+							PG.insertInto(ErrorIssueFingerprints).values({
+								orgId: ORG,
+								fingerprintHash: "6666666666666666666",
+								issueId: owner,
+								source: "merge",
+								createdAt: now,
+							}),
+						),
+					)
+					const window = { startTime: "2026-11-05 00:00:00", endTime: "2026-11-06 00:00:00" }
 
-			const none = yield* readModels.listIssueAffectedUsers(ORG, alert, window)
-			assert.isFalse(none.attributed)
-			assert.lengthOf(contexts, 2)
-		}).pipe(Effect.provide(makeLayer(contexts, sqls)))
-	})
+					const users = yield* readModels.listIssueAffectedUsers(ORG, owner, window)
+					assert.isTrue(users.attributed)
+					assert.deepStrictEqual(Arr.sort(contexts, Order.String), [
+						"issueAffectedUserCount",
+						"issueAffectedUsers",
+					])
+					for (const sql of sqls) {
+						expect(sql).toContain("5555555555555555555")
+						expect(sql).toContain("6666666666666666666")
+					}
 
-	it.effect("reads no span for a latest occurrence recorded without a trace or span", () => {
-		const contexts: Array<string> = []
-		const requests: Array<SymbolicateRequest> = []
-		const symbolicator = Layer.succeed(StackSymbolicator, {
-			symbolicate: (request) =>
-				Effect.sync(() => {
-					requests.push(request)
-					return { status: "missing_map" as const, frames: [], missing: [BUNDLE_URL] }
-				}),
-			symbolicateWithOutcome: () => Effect.die("symbolicateWithOutcome"),
-			hasSourceMaps: () => Effect.succeed(true),
-			sourceMapsKnown: () => Effect.succeedSome(true),
-		})
-		const rows = new Map([
-			[
-				"errorIssueLatestStacktrace",
-				[
-					{
-						timestamp: "2026-11-05 10:01:02",
-						stacktrace: `TypeError: boom\n    at a (${BUNDLE_URL}:1:1)`,
-						serviceName: "checkout-web",
-						serviceVersion: "2.4.0",
-						traceId: "",
-						spanId: "",
-					},
-				],
-			],
-		])
-		return Effect.gen(function* () {
-			const readModels = yield* ErrorIssueReadModelsService
-			const now = yield* Clock.currentTimeMillis
-			const issueId = asIssueId(randomUUID())
-			yield* seedIssue(ORG, issueId, now, { fingerprintHash: "fp-checkout" })
+					const none = yield* readModels.listIssueAffectedUsers(ORG, alert, window)
+					assert.isFalse(none.attributed)
+					assert.lengthOf(contexts, 2)
+				}).pipe(Effect.provide(makeLayer(contexts, sqls)))
+			}
+			{
+				// reads no span for a latest occurrence recorded without a trace or span
+				const contexts: Array<string> = []
+				const requests: Array<SymbolicateRequest> = []
+				const symbolicator = Layer.succeed(StackSymbolicator, {
+					symbolicate: (request) =>
+						Effect.sync(() => {
+							requests.push(request)
+							return { status: "missing_map" as const, frames: [], missing: [BUNDLE_URL] }
+						}),
+					symbolicateWithOutcome: () => Effect.die("symbolicateWithOutcome"),
+					hasSourceMaps: () => Effect.succeed(true),
+					sourceMapsKnown: () => Effect.succeedSome(true),
+				})
+				const rows = new Map([
+					[
+						"errorIssueLatestStacktrace",
+						[
+							{
+								timestamp: "2026-11-05 10:01:02",
+								stacktrace: `TypeError: boom\n    at a (${BUNDLE_URL}:1:1)`,
+								serviceName: "checkout-web",
+								serviceVersion: "2.4.0",
+								traceId: "",
+								spanId: "",
+							},
+						],
+					],
+				])
+				yield* Effect.gen(function* () {
+					const readModels = yield* ErrorIssueReadModelsService
+					const now = yield* Clock.currentTimeMillis
+					const issueId = asIssueId(randomUUID())
+					yield* seedIssue(ORG, issueId, now, { fingerprintHash: "fp-checkout" })
 
-			const detail = yield* readModels.getIssue(ORG, issueId, {})
-			assert.strictEqual(detail.latestStack?.status, "missing_map")
-			assert.notInclude(contexts, "errorIssueLatestStackSpan")
-			assert.deepStrictEqual(Array.from(requests[0]?.debugIds ?? []), [])
-		}).pipe(Effect.provide(makeLayer(contexts, [], { symbolicator, rows })))
-	})
+					const detail = yield* readModels.getIssue(ORG, issueId, {})
+					assert.strictEqual(detail.latestStack?.status, "missing_map")
+					assert.notInclude(contexts, "errorIssueLatestStackSpan")
+					assert.deepStrictEqual(Array.from(requests[0]?.debugIds ?? []), [])
+				}).pipe(Effect.provide(makeLayer(contexts, [], { symbolicator, rows })))
+			}
+		}),
+	)
 
 	it.effect("skips the span read for an org with no source maps, still returning the stack", () => {
 		const contexts: Array<string> = []

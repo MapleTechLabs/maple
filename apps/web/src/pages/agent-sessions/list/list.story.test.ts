@@ -5,7 +5,7 @@ import { Locator, Story } from "effect/ui/testing"
 import type { AiEvaluatorSummary } from "@maple/domain/http"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
-import { assert, describe, expect, it } from "vitest"
+import { assert, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"
 
 import { listFixtureProps } from "./fixture-answers"
@@ -66,88 +66,83 @@ const entered = (search: Search, isOutsideEvals = false) =>
 		return s
 	})
 
-describe("agent sessions list reads", () => {
-	it("the week's reads go out once the window resolves; the tab counts read the snapped week", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered({})
-					assert.deepInclude(argsOf(s, "list"), { orgId: "org_story", window: LIST_WINDOW })
-					assert.deepInclude(argsOf(s, "facets"), { orgId: "org_story", ...LIST_WINDOW })
-					assert.deepInclude(argsOf(s, "distributions"), { orgId: "org_story", ...LIST_WINDOW })
-					assert.deepInclude(argsOf(s, "evaluators"), { orgId: "org_story", ...LIST_WINDOW })
-					assert.deepInclude(argsOf(s, "tabTotals")?.["selection"], LIST_TAB_WINDOW)
-					assert.deepStrictEqual(argsOf(s, "tabTotals"), argsOf(s, "tabBreakdowns"))
-				}),
-			),
-		).resolves.toBeUndefined())
+it("agent sessions list reads", async () => {
+	// the week's reads go out once the window resolves; the tab counts read the snapped week
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered({})
+				assert.deepInclude(argsOf(s, "list"), { orgId: "org_story", window: LIST_WINDOW })
+				assert.deepInclude(argsOf(s, "facets"), { orgId: "org_story", ...LIST_WINDOW })
+				assert.deepInclude(argsOf(s, "distributions"), { orgId: "org_story", ...LIST_WINDOW })
+				assert.deepInclude(argsOf(s, "evaluators"), { orgId: "org_story", ...LIST_WINDOW })
+				assert.deepInclude(argsOf(s, "tabTotals")?.["selection"], LIST_TAB_WINDOW)
+				assert.deepStrictEqual(argsOf(s, "tabTotals"), argsOf(s, "tabBreakdowns"))
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an llmEvals org reads the window's evaluators, and only it filters the list by one", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const search = { evaluator: "Context window", evaluatorVerdict: "pass" } as const
-					const inside = yield* entered(search)
-					assert.deepInclude(argsOf(inside, "list")?.["search"], search)
-					const outside = yield* entered(search, true)
-					assert.isUndefined(argsOf(outside, "evaluators"))
-					assert.isUndefined(
-						Schema.decodeUnknownSync(QueryArgs)(argsOf(outside, "list")?.["search"])?.[
-							"evaluator"
-						],
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// an llmEvals org reads the window's evaluators, and only it filters the list by one
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const search = { evaluator: "Context window", evaluatorVerdict: "pass" } as const
+				const inside = yield* entered(search)
+				assert.deepInclude(argsOf(inside, "list")?.["search"], search)
+				const outside = yield* entered(search, true)
+				assert.isUndefined(argsOf(outside, "evaluators"))
+				assert.isUndefined(
+					Schema.decodeUnknownSync(QueryArgs)(argsOf(outside, "list")?.["search"])?.["evaluator"],
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("the painted rows ask for their details, a page at a time, once the table is on screen", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered({})
-					s.loaded("list", [page([ROW])])
-					s.keepPending("rowModels")
-					assert.isUndefined(argsOf(s, "details"))
-					s.send(Msg.PaintedTable())
-					assert.deepStrictEqual(argsOf(s, "details")?.["pages"], [
-						[{ sessionId: ROW.sessionId, startTime: ROW.startTime, endTime: ROW.endTime }],
-					])
-					s.keepPending("details")
-				}),
-			),
-		).resolves.toBeUndefined())
+	// the painted rows ask for their details, a page at a time, once the table is on screen
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered({})
+				s.loaded("list", [page([ROW])])
+				s.keepPending("rowModels")
+				assert.isUndefined(argsOf(s, "details"))
+				s.send(Msg.PaintedTable())
+				assert.deepStrictEqual(argsOf(s, "details")?.["pages"], [
+					[{ sessionId: ROW.sessionId, startTime: ROW.startTime, endTime: ROW.endTime }],
+				])
+				s.keepPending("details")
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
-describe("agent sessions list edits", () => {
-	it("the errors switch, a sort and a cleared filter write the URL", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered({ hasErrors: true, sortBy: "cost", sortDir: "asc" })
-					s.send(Msg.ToggledErrorsOnly())
-					assert.strictEqual(navigated(s), "/agent-sessions?sortBy=cost&sortDir=asc")
-					s.send(Msg.ClickedSort({ key: "cost" }))
-					assert.strictEqual(
-						navigated(s),
-						"/agent-sessions?hasErrors=true&sortBy=cost&sortDir=desc",
-					)
-					s.send(Msg.ClickedClearFilters())
-					assert.strictEqual(navigated(s), "/agent-sessions?sortBy=cost&sortDir=asc")
-				}),
-			),
-		).resolves.toBeUndefined())
+it("agent sessions list edits", async () => {
+	// the errors switch, a sort and a cleared filter write the URL
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered({ hasErrors: true, sortBy: "cost", sortDir: "asc" })
+				s.send(Msg.ToggledErrorsOnly())
+				assert.strictEqual(navigated(s), "/agent-sessions?sortBy=cost&sortDir=asc")
+				s.send(Msg.ClickedSort({ key: "cost" }))
+				assert.strictEqual(navigated(s), "/agent-sessions?hasErrors=true&sortBy=cost&sortDir=desc")
+				s.send(Msg.ClickedClearFilters())
+				assert.strictEqual(navigated(s), "/agent-sessions?sortBy=cost&sortDir=asc")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a range typed past its debounce commits, reversed bounds swapped", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered({})
-					s.send(Msg.ChangedRangeDraft({ range: "cost", min: "0.5", max: "0.1" }))
-					s.resolve(DebounceSessionsRange, Msg.ElapsedRangeDebounce({ range: "cost", version: 1 }))
-					assert.strictEqual(navigated(s), "/agent-sessions?costMin=0.1&costMax=0.5")
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a range typed past its debounce commits, reversed bounds swapped
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered({})
+				s.send(Msg.ChangedRangeDraft({ range: "cost", min: "0.5", max: "0.1" }))
+				s.resolve(DebounceSessionsRange, Msg.ElapsedRangeDebounce({ range: "cost", version: 1 }))
+				assert.strictEqual(navigated(s), "/agent-sessions?costMin=0.1&costMax=0.5")
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 const EVALUATOR: AiEvaluatorSummary = {
@@ -191,30 +186,30 @@ const shown = (search: Search, rows: typeof LIST_ROWS, presence = NO_TRACES, isO
 		return s
 	})
 
-describe("agent sessions list view", () => {
-	it("an agent ticked in the rail writes the agents filter", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* shown({}, [ROW])
-					s.click(HtmlLocator.role("checkbox", { name: "slack-triage" }))
-					assert.strictEqual(navigated(s), "/agent-sessions?agents=%5B%22slack-triage%22%5D")
-				}),
-			),
-		).resolves.toBeUndefined())
+it("agent sessions list view", async () => {
+	// an agent ticked in the rail writes the agents filter
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* shown({}, [ROW])
+				s.click(HtmlLocator.role("checkbox", { name: "slack-triage" }))
+				assert.strictEqual(navigated(s), "/agent-sessions?agents=%5B%22slack-triage%22%5D")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an org with no traces gets the on-ramp, never the 'No agent sessions found' copy", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* shown({}, [], TRACES_ABSENT)
-					s.expect(Locator.text("No agent sessions found")).toBeAbsent()
-					s.expect(Locator.text("No agent sessions yet")).toExist()
-					s.expect(HtmlLocator.role("link", { name: "Setup guide" })).toHaveAttribute(
-						"href",
-						"https://maple.dev/docs/agent-sessions/overview",
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// an org with no traces gets the on-ramp, never the 'No agent sessions found' copy
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* shown({}, [], TRACES_ABSENT)
+				s.expect(Locator.text("No agent sessions found")).toBeAbsent()
+				s.expect(Locator.text("No agent sessions yet")).toExist()
+				s.expect(HtmlLocator.role("link", { name: "Setup guide" })).toHaveAttribute(
+					"href",
+					"https://maple.dev/docs/agent-sessions/overview",
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
 })

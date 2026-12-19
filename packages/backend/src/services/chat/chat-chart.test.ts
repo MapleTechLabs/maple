@@ -80,22 +80,19 @@ describe("chatChartImageUrl", () => {
 	})
 })
 
-describe("chatChartSession", () => {
-	it("hands back the conversation to read when the id's two orgs agree", () => {
-		expect(chatChartSession(claims(0))).toBe(SESSION_ID)
-	})
+it("chatChartSession", () => {
+	// hands back the conversation to read when the id's two orgs agree
+	expect.soft(chatChartSession(claims(0))).toBe(SESSION_ID)
 
-	it("refuses an id whose session belongs to another org", () => {
-		// The signature proves this repo minted the payload; it does not make its
-		// two halves agree. A URL claiming one org while naming another org's
-		// conversation must not reach that conversation at all.
-		expect(chatChartSession(claims(0, { sessionId: "org_other:tab-8f21" }))).toBeNull()
-	})
+	// refuses an id whose session belongs to another org
+	// The signature proves this repo minted the payload; it does not make its
+	// two halves agree. A URL claiming one org while naming another org's
+	// conversation must not reach that conversation at all.
+	expect.soft(chatChartSession(claims(0, { sessionId: "org_other:tab-8f21" }))).toBeNull()
 
-	it("refuses a session id that names no org", () => {
-		expect(chatChartSession(claims(0, { sessionId: "tab-8f21" }))).toBeNull()
-		expect(chatChartSession(claims(0, { sessionId: ":tab-8f21" }))).toBeNull()
-	})
+	// refuses a session id that names no org
+	expect.soft(chatChartSession(claims(0, { sessionId: "tab-8f21" }))).toBeNull()
+	expect.soft(chatChartSession(claims(0, { sessionId: ":tab-8f21" }))).toBeNull()
 })
 
 describe("chatChartFrom", () => {

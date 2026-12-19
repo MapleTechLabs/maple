@@ -1,5 +1,5 @@
 import { Array as Arr, String as Str } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { ASSET_HEADER_RULES } from "./document-headers"
 
 interface Rule {
@@ -55,24 +55,21 @@ const assetHeadersFor = (pathname: string): Headers => {
 	return headers
 }
 
-describe("ASSET_HEADER_RULES", () => {
-	it("keeps a share page frameable although the app rule matches it too", () => {
-		expect(assetHeadersFor("/share/tok_123").get("x-frame-options")).toBeNull()
-		expect(assetHeadersFor("/traces").get("x-frame-options")).toBe("DENY")
-	})
+it("ASSET_HEADER_RULES", () => {
+	// keeps a share page frameable although the app rule matches it too
+	expect.soft(assetHeadersFor("/share/tok_123").get("x-frame-options")).toBeNull()
+	expect.soft(assetHeadersFor("/traces").get("x-frame-options")).toBe("DENY")
 
-	it("attaches a report-only script-src policy on app and share documents without tightening enforced CSP", () => {
-		const expected =
-			"script-src 'self' 'unsafe-inline' https://clerk.maple.dev https://*.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com"
-		expect(assetHeadersFor("/traces").get("content-security-policy-report-only")).toBe(expected)
-		expect(assetHeadersFor("/share/tok_123").get("content-security-policy-report-only")).toBe(expected)
-		expect(assetHeadersFor("/traces").get("content-security-policy")).not.toContain("script-src")
-	})
+	// attaches a report-only script-src policy on app and share documents without tightening enforced CSP
+	const expected =
+		"script-src 'self' 'unsafe-inline' https://clerk.maple.dev https://*.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com"
+	expect.soft(assetHeadersFor("/traces").get("content-security-policy-report-only")).toBe(expected)
+	expect.soft(assetHeadersFor("/share/tok_123").get("content-security-policy-report-only")).toBe(expected)
+	expect.soft(assetHeadersFor("/traces").get("content-security-policy")).not.toContain("script-src")
 
-	it("caches hashed assets forever and the version file never", () => {
-		expect(assetHeadersFor("/assets/index-abc123.js").get("cache-control")).toBe(
-			"public, max-age=31536000, immutable",
-		)
-		expect(assetHeadersFor("/version.json").get("cache-control")).toBe("no-store, must-revalidate")
-	})
+	// caches hashed assets forever and the version file never
+	expect
+		.soft(assetHeadersFor("/assets/index-abc123.js").get("cache-control"))
+		.toBe("public, max-age=31536000, immutable")
+	expect.soft(assetHeadersFor("/version.json").get("cache-control")).toBe("no-store, must-revalidate")
 })

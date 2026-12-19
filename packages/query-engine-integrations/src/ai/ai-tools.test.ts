@@ -66,8 +66,9 @@ const decodeRows = <T>(compiled: CompiledQuery<T>, rows: ReadonlyArray<Record<st
  *  nothing to the outer query's scope. */
 const orgPredicateCount = (sql: string) => Str.split("OrgId = 'org_1'")(sql).length - 1
 
-describe("tool call population", () => {
-	it("attributes a tool call's model to its parent span, then to its trace", () => {
+it("tool call population", () => {
+	{
+		// attributes a tool call's model to its parent span, then to its trace
 		// A tool picked and no model: the chart compares the models that tool ran
 		// under, which is the read the two-step attribution exists for.
 		const { sql } = compileUnsafe(aiToolsSeriesQuery({ tool: "search_traces" }), params)
@@ -75,57 +76,60 @@ describe("tool call population", () => {
 		// Step one: the index rows that DO carry a model, joined on the tool
 		// span's parent. Left, because a tool span under a workflow node has no
 		// model-bearing parent and must still be counted.
-		expect(sql).toContain(
-			"LEFT JOIN (SELECT\n          ai_trace_index.TraceId AS TraceId,\n          ai_trace_index.SpanId AS SpanId,\n          anyIf(ai_trace_index.Model, ai_trace_index.Model != '') AS parentModel",
-		)
+		expect
+			.soft(sql)
+			.toContain(
+				"LEFT JOIN (SELECT\n          ai_trace_index.TraceId AS TraceId,\n          ai_trace_index.SpanId AS SpanId,\n          anyIf(ai_trace_index.Model, ai_trace_index.Model != '') AS parentModel",
+			)
 		// One parent row per span, whatever models it was indexed under — a second
 		// row would double the tool call the join matches.
-		expect(sql).toContain("GROUP BY TraceId, SpanId) AS parent")
-		expect(sql).toContain(
-			"ON (ai_trace_index.TraceId = parent.TraceId AND ai_trace_index.ParentSpanId = parent.SpanId)",
-		)
+		expect.soft(sql).toContain("GROUP BY TraceId, SpanId) AS parent")
+		expect
+			.soft(sql)
+			.toContain(
+				"ON (ai_trace_index.TraceId = parent.TraceId AND ai_trace_index.ParentSpanId = parent.SpanId)",
+			)
 		// Step two: the trace's own model. Inner, because every tool call of the
 		// window belongs to a trace of the window.
-		expect(sql).toContain("anyIf(ai_trace_index.Model, ai_trace_index.Model != '') AS traceModel")
+		expect.soft(sql).toContain("anyIf(ai_trace_index.Model, ai_trace_index.Model != '') AS traceModel")
 		// oxlint-disable-next-line test-slop/no-sql-text-pin -- inner join, every tool call belongs to a trace of the window
-		expect(sql).toContain("INNER JOIN")
+		expect.soft(sql).toContain("INNER JOIN")
 		// oxlint-disable-next-line test-slop/no-sql-text-pin -- model attribution, parent model before the trace's own
-		expect(sql).toContain(`${MODEL_EXPR} AS modelName`)
-	})
-
-	it("resolves the session per trace, with the sessions list's own key", () => {
+		expect.soft(sql).toContain(`${MODEL_EXPR} AS modelName`)
+	}
+	{
+		// resolves the session per trace, with the sessions list's own key
 		const { sql } = compileUnsafe(aiToolsSeriesQuery(), params)
 
 		// `max(SessionId)` per trace, because the id sits on the turn-owning span
 		// and every other row of the trace reads ''. Keyed per tool ROW instead,
 		// nearly every tool call would become its own `trace:` session.
-		expect(sql).toContain("max(ai_trace_index.SessionId) AS rawSessionId")
+		expect.soft(sql).toContain("max(ai_trace_index.SessionId) AS rawSessionId")
 		// oxlint-disable-next-line test-slop/no-sql-text-pin -- the sessions list's own key, per trace
-		expect(sql).toContain(`${SESSION_KEY} AS sessionKey`)
-		expect(sql).toContain("uniqExact(tool_calls.sessionKey) AS sessions")
-	})
+		expect.soft(sql).toContain(`${SESSION_KEY} AS sessionKey`)
+		expect.soft(sql).toContain("uniqExact(tool_calls.sessionKey) AS sessions")
+	}
 
-	it("scopes every level that reads the table to the org", () => {
-		// Two reads of `ai_trace_index` per aggregation level without a model
-		// filter: the tool calls and the trace facts. A model filter adds the
-		// parent-model level, and the series a second copy for its top-N ranking.
-		expect(orgPredicateCount(compileUnsafe(aiToolsBreakdownsQuery(), params).sql)).toBe(2)
-		expect(orgPredicateCount(compileUnsafe(aiToolsBreakdownsQuery({ model: "gpt-5" }), params).sql)).toBe(
-			3,
-		)
-		expect(compileUnsafe(aiToolsBreakdownsQuery(), params).tenantScope).toBe("single-tenant")
-		expect(compileUnionUnsafe(aiToolsTotalsQuery(), totalsParams).tenantScope).toBe("single-tenant")
-		for (const compiled of [
-			compileUnsafe(aiToolErrorsQuery(errorSelection), params),
-			compileUnsafe(aiToolErrorSessionsQuery(errorSelection), params),
-			compileUnsafe(aiToolErrorOccurrencesQuery(errorSelection), params),
-		]) {
-			expect(compiled.tenantScope).toBe("single-tenant")
-			expect(compiled.sql).toContain("OrgId = 'org_1'")
-		}
-	})
-
-	it("searches tool names as a substring, with the needle's wildcards escaped", () => {
+	// scopes every level that reads the table to the org
+	// Two reads of `ai_trace_index` per aggregation level without a model
+	// filter: the tool calls and the trace facts. A model filter adds the
+	// parent-model level, and the series a second copy for its top-N ranking.
+	expect.soft(orgPredicateCount(compileUnsafe(aiToolsBreakdownsQuery(), params).sql)).toBe(2)
+	expect
+		.soft(orgPredicateCount(compileUnsafe(aiToolsBreakdownsQuery({ model: "gpt-5" }), params).sql))
+		.toBe(3)
+	expect.soft(compileUnsafe(aiToolsBreakdownsQuery(), params).tenantScope).toBe("single-tenant")
+	expect.soft(compileUnionUnsafe(aiToolsTotalsQuery(), totalsParams).tenantScope).toBe("single-tenant")
+	for (const compiled of [
+		compileUnsafe(aiToolErrorsQuery(errorSelection), params),
+		compileUnsafe(aiToolErrorSessionsQuery(errorSelection), params),
+		compileUnsafe(aiToolErrorOccurrencesQuery(errorSelection), params),
+	]) {
+		expect.soft(compiled.tenantScope).toBe("single-tenant")
+		expect.soft(compiled.sql).toContain("OrgId = 'org_1'")
+	}
+	{
+		// searches tool names as a substring, with the needle's wildcards escaped
 		const { sql } = compileUnsafe(aiToolsSeriesQuery({ search: "search_" }), params)
 
 		// A substring, not a prefix — the toolbar is a search box. `_` is a
@@ -133,25 +137,25 @@ describe("tool call population", () => {
 		// `searchX` and every reader would call that a bug.
 		// Doubled in the SQL because the literal encoder escapes the backslash —
 		// the same shape the errors namespace-prefix filter emits.
-		expect(sql).toContain("ai_trace_index.ToolName ILIKE '%search\\\\_%'")
-	})
-
-	it("re-scopes every read, and the series' own ranking subquery", () => {
+		expect.soft(sql).toContain("ai_trace_index.ToolName ILIKE '%search\\\\_%'")
+	}
+	{
+		// re-scopes every read, and the series' own ranking subquery
 		const scoped = { search: "run", failingOnly: true }
 		const series = compileUnsafe(aiToolsSeriesQuery(scoped), params).sql
 		// Twice in the series: once for the points, once for the top-N ranking —
 		// otherwise the legend ranks a population the chart is not drawing.
-		expect(Str.split("ILIKE '%run%'")(series).length - 1).toBe(2)
-		expect(Str.split("IsError = 1")(series).length - 1).toBe(2)
+		expect.soft(Str.split("ILIKE '%run%'")(series).length - 1).toBe(2)
+		expect.soft(Str.split("IsError = 1")(series).length - 1).toBe(2)
 
 		for (const sql of [
 			compileUnionUnsafe(aiToolsTotalsQuery(scoped), totalsParams).sql,
 			compileUnsafe(aiToolsBreakdownsQuery(scoped), params).sql,
 		]) {
-			expect(sql).toContain("ILIKE '%run%'")
-			expect(sql).toContain("IsError = 1")
+			expect.soft(sql).toContain("ILIKE '%run%'")
+			expect.soft(sql).toContain("IsError = 1")
 		}
-	})
+	}
 })
 
 describe("the tool detail reads", () => {
@@ -251,64 +255,69 @@ describe("aiToolErrorPayloadsQuery", () => {
 	)
 
 	it("seeks the named spans and nothing else", () => {
-		expect(compiled.tenantScope).toBe("single-tenant")
+		expect.soft(compiled.tenantScope).toBe("single-tenant")
 		// The occurrences the modal already has name both the trace_index seek and
 		// the span tuples, so the read cannot widen with the window the reader picked.
-		expect(compiled.sql).toContain("FROM traces")
-		expect(compiled.sql).toContain(
-			"(traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT",
-		)
-		expect(compiled.sql).toMatch(
-			/FROM trace_index\s+WHERE trace_index\.OrgId = 'org_1'\s+AND trace_index\.TraceId IN \('t2', 't1'\)\s+AND trace_index\.Bucket >= toStartOfFiveMinutes\(toDateTime64\(/,
-		)
-		expect(compiled.sql).toContain(
-			"(traces.TraceId, traces.SpanId) IN (tuple('t2', 's2'), tuple('t1', 's1'))",
-		)
+		expect.soft(compiled.sql).toContain("FROM traces")
+		expect
+			.soft(compiled.sql)
+			.toContain(
+				"(traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT",
+			)
+		expect
+			.soft(compiled.sql)
+			.toMatch(
+				/FROM trace_index\s+WHERE trace_index\.OrgId = 'org_1'\s+AND trace_index\.TraceId IN \('t2', 't1'\)\s+AND trace_index\.Bucket >= toStartOfFiveMinutes\(toDateTime64\(/,
+			)
+		expect
+			.soft(compiled.sql)
+			.toContain("(traces.TraceId, traces.SpanId) IN (tuple('t2', 's2'), tuple('t1', 's1'))")
 		// The seek is the only subquery, and it reads literals.
-		expect(Str.split("IN (SELECT")(compiled.sql).length - 1).toBe(1)
-	})
+		expect.soft(Str.split("IN (SELECT")(compiled.sql).length - 1).toBe(1)
 
-	it("bounds the read by the occurrences' own extent, unpadded", () => {
+		// bounds the read by the occurrences' own extent, unpadded
 		// The index copies `Timestamp` from the span verbatim, so a call is inside
 		// its own bounds by construction and a pad would only buy partitions.
-		expect(aiToolErrorPayloadSlice(calls)).toEqual({
+		expect.soft(aiToolErrorPayloadSlice(calls)).toEqual({
 			sliceStart: "2026-08-18 01:00:00.000000000",
 			sliceEnd: "2026-08-18 04:00:00.000000000",
 		})
-		expect(compiled.sql).toContain("Timestamp >= '2026-08-18 01:00:00.000000000'")
-		expect(compiled.sql).toContain("Timestamp <= '2026-08-18 04:00:00.000000000'")
+		expect.soft(compiled.sql).toContain("Timestamp >= '2026-08-18 01:00:00.000000000'")
+		expect.soft(compiled.sql).toContain("Timestamp <= '2026-08-18 04:00:00.000000000'")
 		// Never the caller's window, which is what the old shape read over.
-		expect(compiled.sql).not.toContain("2026-08-19 23:59:59")
-	})
+		expect.soft(compiled.sql).not.toContain("2026-08-19 23:59:59")
 
-	it("reads the attributes the session page decodes, not a payload of its own", () => {
+		// reads the attributes the session page decodes, not a payload of its own
 		// Which attribute holds the arguments is the integrations' call, so the
 		// read hands back the same projection the session span read does.
-		expect(compiled.sql).toContain("mapFilter((k, v) ->")
-		expect(compiled.sql).toContain("'input.value'")
-		expect(compiled.sql).toContain("'tool.parameters'")
-		expect(compiled.sql).not.toContain("coalesce(")
-	})
+		expect.soft(compiled.sql).toContain("mapFilter((k, v) ->")
+		expect.soft(compiled.sql).toContain("'input.value'")
+		expect.soft(compiled.sql).toContain("'tool.parameters'")
+		expect.soft(compiled.sql).not.toContain("coalesce(")
 
-	it("cuts every value in SQL and reports the true size of the ones it cut", () => {
-		expect(compiled.sql).toContain(
-			`mapApply((k, v) -> (k, leftUTF8(v, ${AI_TOOL_ERROR_ATTRIBUTE_MAX})), mapFilter(`,
-		)
-		expect(compiled.sql).toContain(
-			`mapApply((k, v) -> (k, length(v)), mapFilter((k, v) -> lengthUTF8(v) > ${AI_TOOL_ERROR_ATTRIBUTE_MAX}, mapFilter(`,
-		)
-		expect(
-			decodeRows(compiled, [
-				{
-					traceId: "t1",
-					spanId: "s1",
-					statusCode: "Error",
-					spanAttributes: { "input.value": "{}" },
-					// UInt64 arrives quoted under FORMAT JSON.
-					cutAttributeBytes: { "output.value": "40000" },
-				},
-			])[0]?.cutAttributeBytes,
-		).toEqual({ "output.value": 40_000 })
+		// cuts every value in SQL and reports the true size of the ones it cut
+		expect
+			.soft(compiled.sql)
+			.toContain(`mapApply((k, v) -> (k, leftUTF8(v, ${AI_TOOL_ERROR_ATTRIBUTE_MAX})), mapFilter(`)
+		expect
+			.soft(compiled.sql)
+			.toContain(
+				`mapApply((k, v) -> (k, length(v)), mapFilter((k, v) -> lengthUTF8(v) > ${AI_TOOL_ERROR_ATTRIBUTE_MAX}, mapFilter(`,
+			)
+		expect
+			.soft(
+				decodeRows(compiled, [
+					{
+						traceId: "t1",
+						spanId: "s1",
+						statusCode: "Error",
+						spanAttributes: { "input.value": "{}" },
+						// UInt64 arrives quoted under FORMAT JSON.
+						cutAttributeBytes: { "output.value": "40000" },
+					},
+				])[0]?.cutAttributeBytes,
+			)
+			.toEqual({ "output.value": 40_000 })
 	})
 })
 
@@ -363,26 +372,24 @@ describe("aiToolDescriptionQuery", () => {
 		rowSchema: aiToolDescriptionRowSchema,
 	})
 
-	it("answers off the index, from the tool's own rows", () => {
-		expect(compiled.tenantScope).toBe("single-tenant")
+	it("answers off the index, from the tool's own rows and keeps the latest description a call actually stamped", () => {
+		expect.soft(compiled.tenantScope).toBe("single-tenant")
 		// One level, one table. This read ranked a hundred calls and then seeked
 		// the span table for each, and it was what the page waited on.
-		expect(orgPredicateCount(compiled.sql)).toBe(1)
-		expect(compiled.sql).not.toContain("FROM traces")
-		expect(compiled.sql).toContain("FROM ai_trace_index")
-		expect(compiled.sql).toContain("IsToolCall = 1")
-		expect(compiled.sql).toContain("ToolName = 'search_traces'")
-	})
+		expect.soft(orgPredicateCount(compiled.sql)).toBe(1)
+		expect.soft(compiled.sql).not.toContain("FROM traces")
+		expect.soft(compiled.sql).toContain("FROM ai_trace_index")
+		expect.soft(compiled.sql).toContain("IsToolCall = 1")
+		expect.soft(compiled.sql).toContain("ToolName = 'search_traces'")
 
-	it("keeps the latest description a call actually stamped", () => {
-		expect(compiled.sql).toContain(
-			"argMax(ai_trace_index.ToolDescription, ai_trace_index.Timestamp) AS description",
-		)
+		expect
+			.soft(compiled.sql)
+			.toContain("argMax(ai_trace_index.ToolDescription, ai_trace_index.Timestamp) AS description")
 		// A call whose framework sends no description reads '' — without this the
 		// `argMax` would answer '' for a tool whose most recent call is one.
-		expect(compiled.sql).toContain("ToolDescription != ''")
-		expect(decodeRows(compiled, [{ description: "Search traces." }])).toEqual([
-			{ description: "Search traces." },
-		])
+		expect.soft(compiled.sql).toContain("ToolDescription != ''")
+		expect
+			.soft(decodeRows(compiled, [{ description: "Search traces." }]))
+			.toEqual([{ description: "Search traces." }])
 	})
 })
