@@ -343,13 +343,18 @@ describe("MCP HTTP authorization", () => {
 		}
 	})
 
-	it("negotiates a newer client protocol version down instead of rejecting it", async () => {
-		// Regression: some MCP clients advertise `2025-11-25` in the
-		// `Mcp-Protocol-Version` header on the very first `initialize` request —
-		// where per the MCP spec that header is only the client's preference and
-		// negotiation belongs in the body. McpServer rejected it with a bare 400
-		// before parsing the body, and a client that reads 400 as "wrong transport"
-		// retries over SSE and gets 405 from a POST-only route, so it never connects.
+	it("answers a newer client in the newest revision it implements, never with a 400", async () => {
+		// Regression: some MCP clients advertise a newer `Mcp-Protocol-Version`
+		// header on the very first `initialize` request — where per the MCP spec
+		// that header is only the client's preference and negotiation belongs in
+		// the body. McpServer rejected it with a bare 400 before parsing the
+		// body, and a client that reads 400 as "wrong transport" retries over SSE
+		// and gets 405 from a POST-only route, so it never connects.
+		//
+		// A revision we implement is answered as itself: Effect's client, and
+		// gateways built on it such as Executor's remote MCP proxy, refuses a
+		// server that answers an older revision than the one it asked for.
+		// Anything newer is negotiated down to the newest one we implement.
 		const db = createTestDb(createdDbs)
 		const base = Layer.mergeAll(
 			db.layer,
@@ -373,58 +378,58 @@ describe("MCP HTTP authorization", () => {
 		)
 		const routes = McpLive.pipe(Layer.provideMerge(services))
 		const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
-		const headers = (extra: Record<string, string> = {}) => ({
-			authorization: `Bearer ${key.secret}`,
-			accept: "application/json, text/event-stream",
-			"content-type": "application/json",
-			host: "api.example.com",
-			"x-forwarded-proto": "https",
-			"mcp-protocol-version": "2025-11-25",
-			...extra,
-		})
 		try {
-			const initialized = await handler(
-				new Request("https://api.example.com/mcp", {
-					method: "POST",
-					headers: headers(),
-					body: JSON.stringify({
-						jsonrpc: "2.0",
-						id: 1,
-						method: "initialize",
-						params: {
-							protocolVersion: "2025-11-25",
-							capabilities: {},
-							clientInfo: { name: "test", version: "1.0.0" },
-						},
+			for (const asked of ["2025-11-25", "2026-07-28"]) {
+				const headers = (extra: Record<string, string> = {}) => ({
+					authorization: `Bearer ${key.secret}`,
+					accept: "application/json, text/event-stream",
+					"content-type": "application/json",
+					host: "api.example.com",
+					"x-forwarded-proto": "https",
+					"mcp-protocol-version": asked,
+					...extra,
+				})
+				const initialized = await handler(
+					new Request("https://api.example.com/mcp", {
+						method: "POST",
+						headers: headers(),
+						body: JSON.stringify({
+							jsonrpc: "2.0",
+							id: 1,
+							method: "initialize",
+							params: {
+								protocolVersion: asked,
+								capabilities: {},
+								clientInfo: { name: "test", version: "1.0.0" },
+							},
+						}),
 					}),
-				}),
-				Context.empty(),
-			)
-			const initializedBody = await readBody(initialized)
-			expect({
-				status: initialized.status,
-				protocolVersion: initializedBody.result?.protocolVersion,
-			}).toEqual({
-				status: 200,
-				protocolVersion: "2025-06-18",
-			})
+					Context.empty(),
+				)
+				const initializedBody = await readBody(initialized)
+				expect({ asked, status: initialized.status, protocolVersion: initializedBody.result?.protocolVersion }).toEqual({
+					asked,
+					status: 200,
+					protocolVersion: "2025-11-25",
+				})
 
-			// The client keeps sending its own version on follow-ups, and the
-			// transport issues no session id to send back with it.
-			const called = await handler(
-				new Request("https://api.example.com/mcp", {
-					method: "POST",
-					headers: headers(),
-					body: JSON.stringify({
-						jsonrpc: "2.0",
-						id: 2,
-						method: "tools/call",
-						params: { name: "inspect_trace", arguments: {} },
+				// The client keeps sending its own version on follow-ups, and the
+				// transport issues no session id to send back with it.
+				const called = await handler(
+					new Request("https://api.example.com/mcp", {
+						method: "POST",
+						headers: headers(),
+						body: JSON.stringify({
+							jsonrpc: "2.0",
+							id: 2,
+							method: "tools/call",
+							params: { name: "inspect_trace", arguments: {} },
+						}),
 					}),
-				}),
-				Context.empty(),
-			)
-			expect(called.status).toBe(200)
+					Context.empty(),
+				)
+				expect({ asked, status: called.status }).toEqual({ asked, status: 200 })
+			}
 		} finally {
 			await dispose()
 		}

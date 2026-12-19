@@ -34,14 +34,17 @@ import { Env } from "@maple/backend/platform/Env"
 const MCP_PROTOCOL_VERSION_HEADER = "mcp-protocol-version"
 
 /**
- * The MCP protocol revisions this server implements. Effect currently ships a
- * single adapter (`effect/ai/McpProtocol`), so this is a one-element
- * list; it stays an array so adding a revision is a one-line change here and
- * `SUPPORTED_PROTOCOL_VERSIONS` cannot drift from what `layerHttp` registers.
+ * The MCP protocol revisions this server implements, newest first: `initialize`
+ * answers a registered revision the client asks for and falls back to the first
+ * for any other. A client built on Effect (and gateways on it, such as
+ * Executor's remote MCP proxy) speaks `2025-11-25` and `2026-07-28` and
+ * refuses a server that answers an older revision, so a server on
+ * `2025-06-18` alone is unreachable for it.
  */
-const MCP_PROTOCOLS = [McpProtocol.v2025_06_18] as const
+const MCP_PROTOCOLS = [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18] as const
 
-const NEGOTIATED_PROTOCOL = McpProtocol.v2025_06_18
+/** The revision a client naming none of the above is served: the newest. */
+const NEGOTIATED_PROTOCOL = McpProtocol.v2025_11_25
 
 /** Revision advertised back to clients during negotiation. */
 const NEGOTIATED_PROTOCOL_VERSION = NEGOTIATED_PROTOCOL.protocolVersion
@@ -57,7 +60,7 @@ const SUPPORTED_PROTOCOL_VERSIONS: ReadonlySet<string> = new Set(
  *
  * McpServer rejects any header value outside its registry before it parses the
  * body, and rejects a mismatch again on every post-initialize request because
- * `v2025_06_18` sets `requiresVersionHeader`. Body-level negotiation is already
+ * both revisions set `requiresVersionHeader`. Body-level negotiation is already
  * tolerant — `initialize` falls back to the first registered protocol — so the
  * header check is the only thing turning a newer client into a hard failure.
  *
@@ -68,8 +71,9 @@ const SUPPORTED_PROTOCOL_VERSIONS: ReadonlySet<string> = new Set(
  * answers 405. The caller sees an opaque connection error, never a version
  * mismatch.
  *
- * Clients that send a version we DO implement are untouched, so this is a no-op
- * the moment Effect ships newer adapters and they are added to MCP_PROTOCOLS.
+ * A header coerced here names a registered revision, which the transport then
+ * speaks for that request (see `layerStatelessMcpHttp`); a client that sends a
+ * version we implement is untouched.
  */
 const negotiateProtocolVersion = (request: HttpServerRequest.HttpServerRequest) => {
 	const offered = request.headers[MCP_PROTOCOL_VERSION_HEADER]
@@ -213,6 +217,7 @@ const McpTransportLive = Layer.unwrap(
 		return layerStatelessMcpHttp({
 			path: "/mcp",
 			protocol: NEGOTIATED_PROTOCOL,
+		protocols: MCP_PROTOCOLS,
 			registerTools: tools.ensureRegistered,
 			loadToolExecutor: tools.ensureExecutor,
 			prewarmToolExecutor: tools.prewarmExecutor,

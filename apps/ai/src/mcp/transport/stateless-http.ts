@@ -233,9 +233,13 @@ const isAllowedOrigin = (
  */
 export const layerStatelessMcpHttp = (options: {
 	readonly path: HttpRouter.PathInput
-	/** The revision served; its version seeds the synthetic handshake and its
+	/** The revision served to a request that names none of `protocols`; its
 	 * transport says whether JSON-RPC batches are accepted at all. */
 	readonly protocol: McpProtocol.ProtocolAdapter
+	/** Every revision the server answers. A request that names one in its
+	 * `mcp-protocol-version` header is spoken to in that one, so its synthetic
+	 * handshake and the server's own header check agree. Defaults to `protocol` alone. */
+	readonly protocols?: ReadonlyArray<McpProtocol.ProtocolAdapter> | undefined
 	readonly allowedOrigins?: ReadonlyArray<string> | undefined
 	/** Registers the server's tools. Runs before any `tools/*` request, not up front: most
 	 * requests never touch a tool. */
@@ -376,7 +380,15 @@ export const layerStatelessMcpHttp = (options: {
 						return jsonRpcError(null, -32700, "Parse error")
 					}
 					const messages = decoded.value
-					if (messages.length > 1 && !options.protocol.runtime.transport.jsonRpc.acceptsBatches) {
+					// The revision this request speaks: the one it names (the auth middleware
+					// has already coerced an unsupported name onto a registered one), else
+					// the default. Every request is its own exchange, so this is also the
+					// revision its synthetic handshake claims.
+					const protocol = Arr.findFirst(
+						options.protocols ?? [options.protocol],
+						(candidate) => candidate.protocolVersion === request.headers["mcp-protocol-version"],
+					).pipe(Option.getOrElse(() => options.protocol))
+					if (messages.length > 1 && !protocol.runtime.transport.jsonRpc.acceptsBatches) {
 						return HttpServerResponse.empty({ status: 400 })
 					}
 
@@ -406,7 +418,7 @@ export const layerStatelessMcpHttp = (options: {
 					// profile for this exchange.
 					if (!Arr.some(messages, isInitializeMessage)) {
 						const initializeJson = yield* encodeJson(
-							syntheticInitialize(options.protocol.protocolVersion),
+							syntheticInitialize(protocol.protocolVersion),
 							// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 						).pipe(Effect.orDie)
 						const synthetic = parser.decode(initializeJson) as ReadonlyArray<FromClientEncoded>
