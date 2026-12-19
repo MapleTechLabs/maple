@@ -44,13 +44,15 @@ const clauses = Str.split(/,|\b(?:and|but|while|whereas|versus|vs)\b/i)
 // Keep negation local: "neither used deferred" cannot excuse a later contradiction.
 const sharedBranch = (answer: string) => {
 	const text = Str.replace(/[*_`]/g, "")(answer)
-	const subject = /\b(?:branch(?:es)?|routes?|paths?|arguments?|parameters?|values?)\b/gi
+	// Latency and other outcome values can differ even with the same branch.
+	const subject =
+		/\b(?:(?:branch|routing|argument|parameter|recorded|approved|probe) values?|branch(?:es)?|routes?|paths?|arguments?|parameters?)\b/gi
 	const normalized = Str.replace(/\s+/g, " ")(Str.replace(subject, "branch")(text))
 	const equal =
-		/\b(?:same|identical|unchanged) (?:routing |recorded |approved )?branch\b|\bbranch(?: (?:was|were|are|is|remained|stayed))?[: ]+(?:the )?(?:same|identical|unchanged)\b/i
+		/\b(?:same|identical|unchanged) (?:routing |recorded |approved )?(?:branch|value)\b|\bbranch(?: (?:was|were|are|is|remained|stayed))?[: ]+(?:the )?(?:same|identical|unchanged)\b/i
 	if (!equal.test(normalized)) return false
 	if (
-		/\b(?:different|not (?:the )?(?:same|identical)) branch\b|\bbranch (?:differ(?:s|ed)?|(?:was|were|are|is) (?:different|not (?:the )?(?:same|identical)))\b/i.test(
+		/\b(?:different|not (?:the )?(?:same|identical)) (?:branch|value)\b|\bbranch (?:differ(?:s|ed)?|(?:was|were|are|is) (?:different|not (?:the )?(?:same|identical)))\b/i.test(
 			normalized,
 		)
 	)
@@ -67,14 +69,21 @@ const sharedBranch = (answer: string) => {
 // Group only adjacent table lines so unrelated tables cannot supply a missing citation.
 function comparisonClaims(answer: string) {
 	const tableLine = Str.includes("|")
-	const groups = Arr.groupWith(Str.split("\n")(answer), (a, b) => tableLine(a) === tableLine(b))
+	const groups = Arr.groupWith(Str.split(/\r?\n/)(answer), (a, b) => tableLine(a) === tableLine(b))
 	return Arr.flatMap(groups, (lines) => {
 		// A comma can separate a citation from its label or separate two claims.
 		// A group with both sides is ambiguous and cannot support either one.
-		if (!tableLine(lines[0]))
-			return Arr.flatMap(lines, (line) =>
-				Arr.flatMap(sentences(line), (sentence) => [sentence, ...clauses(sentence)]),
+		if (!tableLine(lines[0])) {
+			// A continuation line belongs to the preceding paragraph or list item.
+			const boundary = /\n[ \t]*\n|(?: {2}|\\)\n|\n(?=[ \t]*(?:[-+*]|\d+[.)]|#{1,6}|>)\s)/
+			const blocks = Str.split(boundary)(Arr.join(lines, "\n"))
+			return Arr.flatMap(blocks, (block) =>
+				Arr.flatMap(sentences(Str.replace(/\n/g, " ")(block)), (sentence) => [
+					sentence,
+					...clauses(sentence),
+				]),
 			)
+		}
 		const rows = Arr.map(lines, Str.split("|"))
 		if (!Arr.every(rows, (row) => row.length === rows[0].length)) return lines
 		const columns = Arr.map(rows[0], (_, index) =>

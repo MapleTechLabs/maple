@@ -243,7 +243,7 @@ describe("ChatSession eviction recovery", () => {
 		return { session, state, runs }
 	}
 
-	it.each(["success", "failed write"] as const)(
+	it.each(["success", "failed write", "failed turn-start"] as const)(
 		"hands off an approved revision or stops it on %s",
 		async (scenario) => {
 			const state = makeFakeDurableObjectState()
@@ -292,9 +292,12 @@ describe("ChatSession eviction recovery", () => {
 				approver: APP,
 				tenant: TENANT,
 			} as const
-			if (scenario === "failed write") {
-				vi.spyOn(first, "append").mockImplementationOnce(() => {
-					throw new Error("INSERT failed")
+			if (scenario !== "success") {
+				const append = first.append.bind(first)
+				const failure = scenario === "failed write" ? "tool-result" : "turn-start"
+				vi.spyOn(first, "append").mockImplementation((event) => {
+					if (event.type === failure) throw new Error("INSERT failed")
+					return append(event)
 				})
 				const exit = await Effect.runPromiseExit(first.settleProposal(decision))
 				assert.equal(exit._tag, "Failure")
@@ -306,6 +309,18 @@ describe("ChatSession eviction recovery", () => {
 					},
 				])
 				assert.isFalse(first.running())
+				if (scenario === "failed turn-start") {
+					assert.equal(await Effect.runPromise(first.settleProposal(decision)), "settled")
+					assert.isDefined(
+						first.beginTurn({
+							sessionId: decision.sessionId,
+							messageId: "next",
+							tenant: TENANT,
+							origin: APP,
+							text: "Continue",
+						}),
+					)
+				}
 				return
 			}
 			assert.equal(await Effect.runPromise(first.settleProposal(decision)), "decided")

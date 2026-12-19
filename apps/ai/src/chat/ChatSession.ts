@@ -827,9 +827,13 @@ export class ChatSession {
 			input.decision === "approve"
 				? this.applyProposal(input, proposal)
 				: Effect.succeed({
-						output: `Declined ${decidedBy(input.approver)}. The tool did not run.`,
+						output:
+							proposal.name === "investigate_probe"
+								? `Declined ${decidedBy(input.approver)}. This decision did not start a capture.`
+								: `Declined ${decidedBy(input.approver)}. The tool did not run.`,
 						isError: true,
 					})
+		let claimed: string | undefined
 		let controllerStarted = false
 		const record = (result: AppliedProposal): ChatProposalOutcome => {
 			// Leave an uncertain approval open. Retrying uses the same durable approval ID.
@@ -857,6 +861,7 @@ export class ChatSession {
 					startedAt: DateTime.nowUnsafe().epochMilliseconds,
 				}
 				if (this.transition({ _tag: "Begin", messageId, input: turn })) {
+					claimed = messageId
 					this.append({ type: "turn-start", messageId })
 					this.startTurn(messageId, turn)
 					controllerStarted = true
@@ -869,7 +874,16 @@ export class ChatSession {
 		const settle = probeApproval
 			? Effect.acquireUseRelease(
 					decided,
-					(result) => Effect.sync(() => record(result)),
+					(result) =>
+						Effect.sync(() => record(result)).pipe(
+							// No runner will release a claim left behind by a failed start.
+							// The outer release still compensates if closing the turn fails.
+							Effect.tapCause(() =>
+								Effect.sync(() => {
+									if (claimed && !controllerStarted) this.endTurn(claimed, TURN_FAILED)
+								}),
+							),
+						),
 					(result) => {
 						if (controllerStarted || result.isError || !result.probe) return Effect.void
 						const { service, environment, revision } = result.probe

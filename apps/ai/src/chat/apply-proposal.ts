@@ -34,7 +34,7 @@ import {
 	chatTelemetry,
 	releaseChatRuntime,
 } from "./do-runtime"
-import { LinkedUserNotPermitted, linkedUserTenant, toTenantContext } from "./turn-actor"
+import { LinkedUserNotPermitted, linkedUserTenant, probeFollowUpTenant, toTenantContext } from "./turn-actor"
 
 /**
  * An approval as it arrives over RPC, where nothing decoded it: a connector's acting user is a
@@ -132,6 +132,8 @@ const actingUser = (input: Extract<ApplyChatProposalInput, { readonly actingUser
  */
 export const resolveTenant = Effect.fnUntraced(function* (orgId: OrgId, input: ApplyChatProposalInput) {
 	const tenant = yield* approverTenant(orgId, input)
+	// Check the same live authority before publication as before every evidence read.
+	if (input.tool === "investigate_probe") return yield* probeFollowUpTenant(tenant, input.approver)
 	yield* Policy.check(
 		tenant.permissions,
 		approvalPermission(input.tool),
@@ -230,13 +232,7 @@ export const applyChatProposal = (input: ApplyChatProposalInput) =>
 				...(approvalId ? { probeApprovalId: approvalId } : undefined),
 			}
 			if (input.tool === "investigate_probe") {
-				if (
-					!approvalId ||
-					input.approver.kind !== "app" ||
-					!Policy.can(tenant.permissions, "probes:manage") ||
-					!Policy.can(tenant.permissions, "telemetry:read")
-				)
-					return failure("A probe requires an authorized investigation approval.")
+				if (!approvalId) return failure("A probe requires an authorized investigation approval.")
 				attempted = Option.getOrUndefined(Schema.decodeUnknownOption(InvestigationProbe)(input.input))
 				if (!attempted) return failure("The probe proposal is invalid.")
 			}

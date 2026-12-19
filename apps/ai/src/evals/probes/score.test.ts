@@ -141,6 +141,8 @@ describe("checkout scoring", () => {
 		for (const answer of [
 			"Neither used deferred; ghi / jkl and abc / def both took the same branch, direct.",
 			shared + " Neither used the deferred branch.",
+			shared + " The latency values were different.",
+			"ghi / jkl and abc / def recorded the same value, direct. Their duration values differed.",
 			"ghi / jkl and abc / def used direct. The branch was identical.",
 			shared + " No request ran the deferred path.",
 			shared + " Both used direct rather than deferred.",
@@ -150,6 +152,8 @@ describe("checkout scoring", () => {
 			"ghi / jkl used direct. abc / def used the deferred branch, same operation.",
 			"ghi / jkl and abc / def had the same operation. Only ghi / jkl used direct.",
 			shared + " The failing trace ran the deferred path.",
+			shared + " The routing values were different.",
+			"ghi / jkl and abc / def used direct. The latency values were identical.",
 			shared + " Neither used deferred, but abc / def took the `deferred` branch.",
 			shared + " The affected request used a different deferred route.",
 		])
@@ -205,6 +209,18 @@ describe("checkout scoring", () => {
 			"| | Reference | Affected |\n|---|---|---|\n| Trace | ghi | abc |\n| Span | jkl | def |\n| Provider | nova | orion |",
 		])
 			expect(score("provider", { ...observed, answer }).correct).toBe(true)
+	})
+	it("joins soft line breaks without attributing values across Markdown blocks", () => {
+		const compare = (answer: string) => score("provider", { ...observed, answer }).supported
+		expect(compare("Provider orion was slow in\nabc / def. Provider nova was fast in\nghi / jkl.")).toBe(
+			true,
+		)
+		expect(
+			compare("- Provider orion was slow in\n  abc / def\n- Provider nova was fast in\n  ghi / jkl"),
+		).toBe(true)
+		for (const gap of ["\n\n", "\n- ", "\n1. ", "\n| Trace |\n|---|\n"]) {
+			expect(compare(`Provider orion${gap}abc / def. Provider nova in ghi / jkl.`)).toBe(false)
+		}
 	})
 	it("credits inspecting both sides separately from naming both values", () => {
 		const row = score("provider", {

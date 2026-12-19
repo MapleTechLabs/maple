@@ -11,7 +11,7 @@
  */
 import { assert, describe, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
-import { Effect, Layer, Schema } from "effect"
+import { Array as Arr, Effect, Layer, Schema } from "effect"
 import {
 	ActorDocument,
 	AuthorizationUnavailableError,
@@ -166,6 +166,46 @@ describe("whose authority an approval runs under", () => {
 			tool,
 			input: {},
 		}).pipe(Effect.provide([memberships(die), noActors]))
+
+	it.effect(
+		"refuses probe publication without every follow-up grant even if the directory grants more",
+		() =>
+			Effect.gen(function* () {
+				const required = [
+					"telemetry:read",
+					"probes:read",
+					"probes:manage",
+					"ai:act",
+					"ai:ask",
+					"investigations:run",
+				] as const
+				const approve = (permissions: Policy.Grants) =>
+					resolveTenant(ORG, {
+						env: {},
+						sessionId: `${ORG}:inv-1`,
+						approver: { kind: "app" },
+						tenant: { orgId: ORG, userId: ADA, roles: [CUSTOM], authMode: "clerk", permissions },
+						tool: "investigate_probe",
+						input: {},
+					})
+				for (const missing of required) {
+					const refusal = yield* approve(Arr.filter(required, (grant) => grant !== missing)).pipe(
+						Effect.flip,
+					)
+					assert.equal(refusal.message, Policy.denialFor(missing).message)
+				}
+				const allowed = yield* approve(required)
+				assert.deepStrictEqual(allowed.permissions, required)
+			}).pipe(
+				Effect.provide(
+					Layer.mock(OrgMembershipService)({
+						directory: "clerk",
+						currentMembership: () =>
+							Effect.succeedSome({ id: "membership", grants: Policy.grantsOf([ADMIN]) }),
+					}),
+				),
+			),
+	)
 
 	it.effect(
 		"lets an analyst approve a dashboard change, which needs dashboards:edit rather than ai:act",

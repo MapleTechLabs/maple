@@ -126,7 +126,12 @@ describe("settling a proposal", () => {
 			toolCallId: "yes",
 			decision: "approve",
 		} as const
+		assert.equal(await settleOn(session, { ...approval, toolCallId: "no" }), "unconfirmed")
 		assert.equal(await settleOn(session, { ...approval, toolCallId: "no", decision: "deny" }), "decided")
+		assert.equal(
+			settledCall(session, "no")?.output,
+			"Declined in Maple. This decision did not start a capture.",
+		)
 		assert.lengthOf(seen, 0)
 		const before = session.cursor()
 		assert.equal(await settleOn(session, approval), "unconfirmed")

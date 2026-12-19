@@ -108,7 +108,12 @@ const role = Schema.decodeSync(RoleName)
 const STARTER = Schema.decodeSync(UserId)("user_starter")
 
 /** A directory where the starter holds the role `now`, has left (`gone`) or cannot be read (`unavailable`). */
-const memberships = (now: string, directory: "clerk" | "none" = "clerk", custom: Policy.Grants = []) =>
+const memberships = (
+	now: string,
+	directory: "clerk" | "none" = "clerk",
+	custom: Policy.Grants = [],
+	namespaces?: ReadonlyArray<string>,
+) =>
 	Layer.mock(OrgMembershipService)({
 		directory,
 		currentMembership: () =>
@@ -119,6 +124,7 @@ const memberships = (now: string, directory: "clerk" | "none" = "clerk", custom:
 							? Option.none()
 							: Option.some({
 									id: "membership",
+									namespaces,
 									grants: now === "org:custom" ? custom : Policy.grantsOf([now]),
 								}),
 					),
@@ -153,6 +159,12 @@ it.effect("rechecks probe evidence access without widening the approval after ev
 			Effect.flip,
 		)
 		assert.strictEqual(denial.reason, "not_permitted")
+		// Even a directory response retaining all named grants cannot widen a scoped role.
+		const limited = yield* check.pipe(
+			Effect.provide(memberships("org:custom", "clerk", permissions, ["checkout"])),
+			Effect.flip,
+		)
+		assert.strictEqual(limited.reason, "not_permitted")
 		const promoted = yield* check.pipe(Effect.provide(memberships("org:admin")))
 		assert.deepStrictEqual(promoted.permissions, permissions)
 		const local = yield* check.pipe(Effect.provide(memberships("unavailable", "none")))

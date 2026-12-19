@@ -20,6 +20,7 @@ import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsSe
 import * as Policy from "@maple/domain/policy"
 import { RoleName } from "@maple/primitives"
 import { Array as Arr, Cause, Effect, Option, Schema } from "effect"
+import { probeApprovalDenial } from "./approval-permission"
 
 /**
  * Decode the wire projection back into the `apps/api` tenant type.
@@ -157,6 +158,8 @@ export const probeFollowUpTenant = Effect.fn("ChatTurnActor.probeFollowUpTenant"
 			reason: "not_permitted",
 			message: "Probe follow-ups require an app approval.",
 		})
+	const denial = probeApprovalDenial(tenant.permissions, tenant.namespaces)
+	if (denial) return yield* new LinkedUserNotPermitted({ reason: "not_permitted", message: denial })
 	const memberships = yield* OrgMembershipService
 	let permissions = tenant.permissions
 	if (memberships.directory !== "none") {
@@ -177,16 +180,9 @@ export const probeFollowUpTenant = Effect.fn("ChatTurnActor.probeFollowUpTenant"
 				message: "This account is no longer in the organization.",
 			})
 		permissions = Arr.intersection(permissions, current.value.grants)
+		const revoked = probeApprovalDenial(permissions, current.value.namespaces)
+		if (revoked) return yield* new LinkedUserNotPermitted({ reason: "not_permitted", message: revoked })
 	}
-	const missing = Arr.findFirst(
-		["telemetry:read", "probes:read", "probes:manage", "ai:act", "ai:ask", "investigations:run"] as const,
-		(permission) => !Policy.can(permissions, permission),
-	)
-	if (Option.isSome(missing))
-		return yield* new LinkedUserNotPermitted({
-			reason: "not_permitted",
-			message: Policy.denialFor(missing.value).message,
-		})
 	return { ...tenant, permissions }
 })
 

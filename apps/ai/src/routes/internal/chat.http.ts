@@ -13,7 +13,7 @@ import { encodeChatTurnTenant, chatSessionKind, orgIdFromChatSessionId } from "@
 import { ChatSessions } from "@maple/backend/platform/bindings"
 import { describeCause } from "@maple/backend/platform/describe-cause"
 import * as Policy from "@maple/domain/policy"
-import { approvalPermission } from "../../chat/approval-permission"
+import { approvalPermission, probeApprovalDenial } from "../../chat/approval-permission"
 
 /** A session call that did not complete. It may have got as far as running the tool, so the copy hedges. */
 const sessionCall = <A>(toolCallId: string, call: Effect.Effect<A, ChatSessionCallError>) =>
@@ -64,7 +64,10 @@ export const HttpChatLive = HttpApiBuilder.group(MapleAiApi, "chat", (handlers) 
 				(c) => c.id === toolCallId && c.proposed === true,
 			)
 			if (Option.isSome(proposed)) {
-				if (proposed.value.name === "investigate_probe") {
+				if (proposed.value.name === "investigate_probe" && decision === "approve") {
+					const denial = probeApprovalDenial(tenant.permissions, tenant.namespaces)
+					if (denial) return yield* new CurrentTenant.LimitedRoleError({ message: denial })
+				} else if (proposed.value.name === "investigate_probe") {
 					yield* Policy.check(
 						tenant.permissions,
 						"probes:manage",

@@ -160,6 +160,24 @@ describe("POST /internal/chat/apply", () => {
 		}
 	})
 
+	it("refuses namespace-limited probe approvals before serializing the tenant", async () => {
+		const harness = makeHarness({
+			history: recorded({ output: "" }, "investigate_probe"),
+			tenant: new CurrentTenant.TenantSchema({
+				...TENANT,
+				permissions: Policy.grantsOf(["org:admin"]),
+				namespaces: ["checkout"],
+			}),
+		})
+		try {
+			const response = await harness.apply(byReference("approve"))
+			expect(response.status).toBe(403)
+			expect(harness.settlements).toEqual([])
+		} finally {
+			await harness.dispose()
+		}
+	})
+
 	it("settles the proposal by reference, as the caller, and answers with what was recorded", async () => {
 		{
 			const harness = makeHarness({})
