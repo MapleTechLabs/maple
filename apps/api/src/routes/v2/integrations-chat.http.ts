@@ -23,6 +23,7 @@ import {
 } from "@maple/backend/services/integrations/ChatWorkspaceService"
 import { isTrustedCallbackOrigin, resolveRequestOrigin, startedFromDashboard } from "./integrations.http"
 import { requirePerson } from "./require-person"
+import { toCamelKeys } from "./wire-keys"
 
 const toWorkspace = (workspace: ChatWorkspaceSummary): V2ChatWorkspace => ({
 	id: workspace.id,
@@ -180,20 +181,11 @@ export const HttpV2ChatIntegrationsLive = HttpApiBuilder.group(MapleApiV2, "chat
 						yield* Policy.check(tenant.permissions, "integrations:manage", (denial) =>
 							V2InsufficientPermissions.make(denial.message),
 						)
-						const features = {
-							...(payload.alerts_enabled !== undefined && {
-								alertsEnabled: payload.alerts_enabled,
-							}),
-							...(payload.direct_messages_enabled !== undefined && {
-								directMessagesEnabled: payload.direct_messages_enabled,
-							}),
-							...(payload.assistant_enabled !== undefined && {
-								assistantEnabled: payload.assistant_enabled,
-							}),
-						}
+						const { settings, ...rawFeatures } = payload
+						const features = toCamelKeys(rawFeatures)
 						// One statement for both: a refused setting leaves the switches unsaved too.
 						const workspace = yield* chat.updateWorkspace(tenant.orgId, params.id, {
-							...(payload.settings !== undefined && { settings: payload.settings }),
+							...(settings !== undefined && { settings }),
 							features,
 						})
 						if (payload.settings !== undefined) {

@@ -6,19 +6,12 @@ import type { V2Recommendation } from "@maple/domain/http/v2"
 import { Effect, Array as Arr } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { RecommendationIssueService } from "@maple/backend/services/errors/RecommendationIssueService"
+import { toSnakeKeys } from "./wire-keys"
 
 const toV2Recommendation = (issue: RecommendationIssue): V2Recommendation => ({
-	id: issue.id,
+	...toSnakeKeys(issue),
 	object: "recommendation",
-	number: issue.number,
-	recommendation_key: issue.recommendationKey,
-	kind: issue.kind,
-	source_key: issue.sourceKey,
 	canonical_key: issue.canonicalKey ?? null,
-	status: issue.status,
-	usage_count: issue.usageCount,
-	opened_at: issue.openedAt,
-	updated_at: issue.updatedAt,
 	resolved_at: issue.resolvedAt ?? null,
 })
 

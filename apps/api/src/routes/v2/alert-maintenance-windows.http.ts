@@ -18,6 +18,7 @@ import { auditDiff } from "@/routes/v2/audit-changes"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
 import { fromMatchers, hasMatcher, toMatchers } from "./alert-silences.http"
+import { toCamelKeys } from "./wire-keys"
 
 const decodeSchedule = Schema.decodeUnknownEffect(AlertMaintenanceSchedule)
 
@@ -120,21 +121,17 @@ export const HttpV2AlertMaintenanceWindowsLive = HttpApiBuilder.group(
 				.handle("create", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requireMatcher(payload.matchers)
-						const schedule = yield* toSchedule(payload.schedule)
+						const { matchers, schedule: rawSchedule, ...rest } = payload
+						yield* requireMatcher(matchers)
+						const schedule = yield* toSchedule(rawSchedule)
 						const created = yield* windows.create(
 							tenant.orgId,
 							tenant.userId,
 							tenant.permissions,
 							new AlertMaintenanceWindowCreateRequest({
-								name: payload.name,
-								...(payload.reason === undefined ? undefined : { reason: payload.reason }),
-								matchers: toMatchers(payload.matchers),
+								...toCamelKeys(rest),
+								matchers: toMatchers(matchers),
 								schedule,
-								...(payload.exclude_from_baselines === undefined
-									? undefined
-									: { excludeFromBaselines: payload.exclude_from_baselines }),
-								...(payload.enabled === undefined ? undefined : { enabled: payload.enabled }),
 							}),
 						)
 						yield* recordHttpAudit("alert_maintenance_window.created", {
@@ -147,9 +144,9 @@ export const HttpV2AlertMaintenanceWindowsLive = HttpApiBuilder.group(
 				.handle("update", ({ params, payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						if (payload.matchers !== undefined) yield* requireMatcher(payload.matchers)
-						const schedule =
-							payload.schedule === undefined ? undefined : yield* toSchedule(payload.schedule)
+						const { matchers, schedule: rawSchedule, ...rest } = payload
+						if (matchers !== undefined) yield* requireMatcher(matchers)
+						const schedule = rawSchedule === undefined ? undefined : yield* toSchedule(rawSchedule)
 						const current = yield* windows.get(tenant.orgId, params.id)
 						const updated = yield* windows.update(
 							tenant.orgId,
@@ -157,16 +154,9 @@ export const HttpV2AlertMaintenanceWindowsLive = HttpApiBuilder.group(
 							tenant.permissions,
 							params.id,
 							new AlertMaintenanceWindowUpdateRequest({
-								...(payload.name === undefined ? undefined : { name: payload.name }),
-								...(payload.reason === undefined ? undefined : { reason: payload.reason }),
-								...(payload.matchers === undefined
-									? undefined
-									: { matchers: toMatchers(payload.matchers) }),
+								...toCamelKeys(rest),
+								...(matchers === undefined ? undefined : { matchers: toMatchers(matchers) }),
 								...(schedule === undefined ? undefined : { schedule }),
-								...(payload.exclude_from_baselines === undefined
-									? undefined
-									: { excludeFromBaselines: payload.exclude_from_baselines }),
-								...(payload.enabled === undefined ? undefined : { enabled: payload.enabled }),
 							}),
 						)
 						yield* recordHttpAudit("alert_maintenance_window.updated", {
