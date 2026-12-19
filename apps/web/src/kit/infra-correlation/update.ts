@@ -42,7 +42,13 @@ export const requestsOf = (correlations: ReadonlyArray<InfraCorrelation>, window
 				case "node":
 					return Arr.map(correlation.charts, ({ metric }) => ({
 						chartId: chartIdOf(correlation, metric),
-						request: { _tag: "node", nodeName: correlation.identifier, metric, ...shared },
+						request: {
+							_tag: "node",
+							nodeName: correlation.identifier,
+							clusterName: correlation.cluster,
+							metric,
+							...shared,
+						},
 					}))
 				case "host":
 					return Arr.map(correlation.charts, ({ metric }) => ({

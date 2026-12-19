@@ -184,14 +184,22 @@ export const PodDistribution = <M>(
 ) => {
 	const byNode = Arr.sort(
 		[
-			...Arr.reduce(pods, new Map<string, { count: number; worst: number }>(), (map, pod) => {
-				const node = pod.nodeName || "unknown"
-				const existing = map.get(node) ?? { count: 0, worst: 0 }
-				return map.set(node, {
-					count: Num.increment(existing.count),
-					worst: Num.ReducerMax.combine(existing.worst, pod.saturation),
-				})
-			}).entries(),
+			...Arr.reduce(
+				pods,
+				new Map<string, { node: string; cluster: string; count: number; worst: number }>(),
+				(map, pod) => {
+					const node = pod.nodeName || "unknown"
+					const cluster = pod.clusterName
+					const key = `${cluster}/${node}`
+					const existing = map.get(key) ?? { node, cluster, count: 0, worst: 0 }
+					return map.set(key, {
+						node,
+						cluster,
+						count: Num.increment(existing.count),
+						worst: Num.ReducerMax.combine(existing.worst, pod.saturation),
+					})
+				},
+			).entries(),
 		],
 		(a: readonly [string, { worst: number }], b: readonly [string, { worst: number }]) =>
 			b[1].worst > a[1].worst ? 1 : b[1].worst < a[1].worst ? -1 : 0,
@@ -205,16 +213,24 @@ export const PodDistribution = <M>(
 		.children(
 			SectionHeading(h, { title: "Spread across nodes" }),
 			HStack(h, { gap: "2", align: "stretch", wrap: true }).children(
-				...Arr.map(byNode, ([node, { count, worst }]) =>
+				...Arr.map(byNode, ([key, { node, cluster, count, worst }]) =>
 					SelectableRow(h, {
 						isSelected: false,
-						href: hrefOf(AppRoute.InfraKubernetesNode({ nodeName: node, search: timeSearch })),
+						href: hrefOf(
+							AppRoute.InfraKubernetesNode({
+								nodeName: node,
+								search: { ...timeSearch, cluster },
+							}),
+						),
 						className:
 							"flex items-center gap-2.5 rounded-md border px-2.5 py-1.5 font-mono text-2xs hover:bg-surface-sunken active:bg-surface-sunken",
 					})
-						.key(node)
+						.key(key)
 						.children(
 							Typography(h, { tone: "foreground" }).children(node),
+							...(cluster
+								? [Typography(h, { tone: "muted" }).children("cluster ", cluster)]
+								: []),
 							Typography(h, { tone: "muted" }).children(countLabel(count, "pod")),
 							Typography(h, { tone: "muted", numeric: true }).children(
 								"worst ",

@@ -578,6 +578,15 @@ describe("listNodesQuery", () => {
 		expect(sql).toContain("HAVING countIf(infra_points.MetricName = 'k8s.node.cpu.usage') > 0")
 	})
 
+	it("groups by nodeName and clusterName so same-named nodes in different clusters stay separate", () => {
+		const { sql } = compileUnsafe(listNodesQuery({}), baseParams)
+		expect(sql).toMatch(/GROUP BY nodeName, clusterName/)
+		expect(sql).toContain(
+			"arrayElement(infra_points.ResourceAttributes, 'k8s.cluster.name') AS clusterName",
+		)
+		expect(sql).not.toContain("anyIf(arrayElement(infra_points.ResourceAttributes, 'k8s.cluster.name')")
+	})
+
 	it("applies cluster/environment array filters", () => {
 		const { sql } = compileUnsafe(
 			listNodesQuery({
@@ -594,9 +603,36 @@ describe("listNodesQuery", () => {
 })
 
 describe("nodeFacetsQuery", () => {
-	it("scans only k8s.node.cpu.usage, not k8s.node.uptime", () => {
+	it("scans only k8s.node.cpu.usage, not k8s.node.uptime, and counts distinct (cluster, node) pairs", () => {
 		const { sql } = compileUnionUnsafe(nodeFacetsQuery({}), baseParams)
 		expect(sql).not.toContain("k8s.node.uptime")
+		expect(sql).toContain(
+			"uniq(tuple(metrics_gauge.ResourceAttributes['k8s.cluster.name'], metrics_gauge.ResourceAttributes['k8s.node.name'])) AS count",
+		)
+	})
+})
+
+describe("nodeDetailSummaryQuery", () => {
+	it("groups by nodeName and clusterName and scopes to clusterName when provided", () => {
+		const scoped = compileUnsafe(
+			nodeDetailSummaryQuery({ nodeName: "worker-1", clusterName: "prod-a" }),
+			baseParams,
+		).sql
+		expect(scoped).toContain("ResourceAttributes['k8s.cluster.name'] = 'prod-a'")
+		expect(scoped).toContain(
+			"arrayElement(infra_points.ResourceAttributes, 'k8s.cluster.name') AS clusterName",
+		)
+		expect(scoped).toMatch(/GROUP BY nodeName, clusterName/)
+
+		const untagged = compileUnsafe(
+			nodeDetailSummaryQuery({ nodeName: "worker-1", clusterName: "" }),
+			baseParams,
+		).sql
+		expect(untagged).toContain("ResourceAttributes['k8s.cluster.name'] = ''")
+
+		const unscoped = compileUnsafe(nodeDetailSummaryQuery({ nodeName: "worker-1" }), baseParams).sql
+		expect(unscoped).not.toContain("ResourceAttributes['k8s.cluster.name'] =")
+		expect(unscoped).toMatch(/GROUP BY nodeName, clusterName/)
 	})
 })
 
@@ -605,11 +641,13 @@ describe("nodeGaugeTimeseriesQuery", () => {
 		const { sql } = compileUnsafe(
 			nodeGaugeTimeseriesQuery({
 				nodeName: "node-7",
+				clusterName: "prod-a",
 				metricName: "k8s.node.memory.working_set",
 				capacityMetricName: "k8s.node.allocatable_memory",
 			}),
 			baseParams,
 		)
+		expect(sql).toContain("ResourceAttributes['k8s.cluster.name'] = 'prod-a'")
 		expect(sql).toContain(
 			"MetricName IN ('k8s.node.memory.working_set', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')",
 		)
@@ -618,6 +656,27 @@ describe("nodeGaugeTimeseriesQuery", () => {
 		)
 		expect(sql).toMatch(/HAVING countIf\([^)]*'k8s\.node\.memory\.working_set'\) > 0/)
 		expect(sql).toMatch(/maxIf\([^)]*'k8s\.node\.allocatable_memory'\), 0\) > 0/)
+	})
+
+	it("supports explicit empty clusterName and omits the filter when undefined", () => {
+		const untagged = compileUnsafe(
+			nodeGaugeTimeseriesQuery({
+				nodeName: "node-7",
+				clusterName: "",
+				metricName: "k8s.node.cpu.usage",
+			}),
+			baseParams,
+		).sql
+		expect(untagged).toContain("ResourceAttributes['k8s.cluster.name'] = ''")
+
+		const unscoped = compileUnsafe(
+			nodeGaugeTimeseriesQuery({
+				nodeName: "node-7",
+				metricName: "k8s.node.cpu.usage",
+			}),
+			baseParams,
+		).sql
+		expect(unscoped).not.toContain("ResourceAttributes['k8s.cluster.name']")
 	})
 })
 

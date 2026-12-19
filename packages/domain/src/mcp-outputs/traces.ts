@@ -302,6 +302,7 @@ export const SpanInfraTarget = Schema.Struct({
 	kind: Schema.Literals(["pod", "container", "node", "host"]),
 	name: Schema.String,
 	namespace: Schema.optionalKey(Schema.String),
+	cluster: Schema.optionalKey(Schema.String),
 })
 
 export const InspectSpanOutput = Schema.Struct({

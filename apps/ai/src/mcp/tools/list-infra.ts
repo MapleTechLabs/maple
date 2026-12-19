@@ -332,6 +332,7 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 						host: section.kind === "containers" ? row.host : undefined,
 						environment: section.kind === "railway_services" ? row.environment : undefined,
 						...cloudScopeArgs(section.kind, row),
+						...(section.kind === "nodes" ? { cluster: row.cluster ?? "" } : undefined),
 						...window,
 					},
 					section.kind === "nodes"
@@ -353,6 +354,7 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 							host: section.kind === "containers" ? target.host : undefined,
 							environment: section.kind === "railway_services" ? target.environment : undefined,
 							...cloudScopeArgs(section.kind, target),
+							...(section.kind === "nodes" ? { cluster: target.cluster ?? "" } : undefined),
 							workload_kind:
 								section.kind === "workloads" && target.workloadKind !== undefined
 									? target.workloadKind
@@ -454,7 +456,11 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 					...exactNext,
 					...Arr.filter(
 						next,
-						(call) => !Arr.some(exactNext, (e) => e.args.name === call.args.name),
+						(call) =>
+							!Arr.some(
+								exactNext,
+								(e) => e.args.name === call.args.name && e.args.cluster === call.args.cluster,
+							),
 					),
 					...pivots,
 					...(output.reporting.length === 0
