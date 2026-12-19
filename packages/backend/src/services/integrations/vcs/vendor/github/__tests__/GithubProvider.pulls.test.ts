@@ -166,6 +166,18 @@ describe("GithubProvider pull requests", () => {
 			assert.strictEqual(requests.length, 2)
 		}).pipe(Effect.provide(layer))
 	})
+	it.effect("answers none for a pull request number that does not exist", () =>
+		// Someone mistyped, or pasted a URL for another repository. Routine, not a
+		// provider failure — the caller keeps going with an unenriched link.
+		Effect.gen(function* () {
+			const layer = providerLayer([tokenResponse(), jsonResponse({ message: "Not Found" }, 404)])
+			yield* Effect.gen(function* () {
+				const provider = yield* GithubProvider
+				const pr = yield* provider.fetchPullRequest(INSTALLATION, REPO, 99_999)
+				assert.isTrue(Option.isNone(pr))
+			}).pipe(Effect.provide(layer))
+		}),
+	)
 })
 
 describe("GithubProvider commits", () => {
@@ -181,6 +193,22 @@ describe("GithubProvider commits", () => {
 			}).pipe(Effect.provide(layer))
 		}),
 	)
+	it.effect("answers none for a SHA GitHub has never seen", () =>
+		// GitHub's 422 for a well-formed SHA that names nothing: a deploy reported
+		// an unpushed or rewritten commit. Same "look elsewhere" as a 404, not an
+		// integration failure to surface.
+		Effect.gen(function* () {
+			const layer = providerLayer([
+				tokenResponse(),
+				jsonResponse({ message: `No commit found for SHA: ${sha}` }, 422),
+			])
+			yield* Effect.gen(function* () {
+				const provider = yield* GithubProvider
+				const commit = yield* provider.fetchCommit(INSTALLATION, REPO, sha)
+				assert.isTrue(Option.isNone(commit))
+			}).pipe(Effect.provide(layer))
+		}),
+	)
 })
 
 describe("GithubProvider workflow job annotations", () => {
@@ -193,6 +221,16 @@ describe("GithubProvider workflow job annotations", () => {
 					provider.fetchWorkflowJobAnnotations(INSTALLATION, REPO, "991"),
 				)
 				assert.isTrue(Exit.isFailure(exit))
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+	it.effect("answers no annotations for a check run GitHub no longer has", () =>
+		Effect.gen(function* () {
+			const layer = providerLayer([tokenResponse(), jsonResponse({ message: "Not Found" }, 404)])
+			yield* Effect.gen(function* () {
+				const provider = yield* GithubProvider
+				const annotations = yield* provider.fetchWorkflowJobAnnotations(INSTALLATION, REPO, "991")
+				assert.deepStrictEqual(annotations, [])
 			}).pipe(Effect.provide(layer))
 		}),
 	)
@@ -318,6 +356,65 @@ describe("GithubProvider publishing a review", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("edits its own comment in place on a later push", () => {
+		const requests: Array<string> = []
+		const layer = providerLayer(
+			[
+				tokenResponse(),
+				noRunningCheck(),
+				checkRun(),
+				jsonResponse([
+					{ id: 3, html_url: "x", body: "looks good to me", performed_via_github_app: null },
+					{
+						id: 77,
+						html_url: "y",
+						body: `${MARKER}\nold`,
+						performed_via_github_app: { id: 123456 },
+					},
+				]),
+				written(77),
+			],
+			requests,
+		)
+		return Effect.gen(function* () {
+			const provider = yield* GithubProvider
+			const published = yield* provider.publishPullRequestReview(INSTALLATION, REPO, publication())
+			assert.equal(published.commentUrl, "https://github.com/octo/shop/pull/612#issuecomment-77")
+			assert.isTrue(
+				Option.exists(Arr.last(requests), Str.endsWith("/repos/octo/shop/issues/comments/77")),
+			)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("leaves a person's comment that quotes the marker alone", () => {
+		const requests: Array<string> = []
+		const layer = providerLayer(
+			[
+				tokenResponse(),
+				noRunningCheck(),
+				checkRun(),
+				jsonResponse([
+					{
+						id: 9,
+						html_url: "z",
+						body: `why does it say ${MARKER}?`,
+						performed_via_github_app: null,
+					},
+				]),
+				written(10),
+			],
+			requests,
+		)
+		return Effect.gen(function* () {
+			const provider = yield* GithubProvider
+			yield* provider.publishPullRequestReview(INSTALLATION, REPO, publication())
+			assert.isTrue(
+				Option.exists(Arr.last(requests), Str.endsWith("/repos/octo/shop/issues/612/comments")),
+			)
+			assert.isFalse(Arr.some(requests, (url) => Str.includes("/issues/comments/9")(url)))
+		}).pipe(Effect.provide(layer))
+	})
+
 	describe("with an approval", () => {
 		const appEnv = envWith({ GITHUB_APP_SLUG: "maple-review" })
 		const posted = () => [tokenResponse(), noRunningCheck(), checkRun(), jsonResponse([]), written(5)]
@@ -343,6 +440,36 @@ describe("GithubProvider publishing a review", () => {
 				...(baseSha === undefined ? undefined : { baseSha }),
 			},
 		})
+
+		it.effect(
+			"does not approve once the base is another commit than the review read, or was never recorded",
+			() =>
+				Effect.forEach(
+					[Schema.decodeSync(GitCommitSha)(Str.repeat(40)("d")), null],
+					(readBase) => {
+						const requests: Array<string> = []
+						const bodies: Array<string> = []
+						return Effect.gen(function* () {
+							const provider = yield* GithubProvider
+							const published = yield* provider.publishPullRequestReview(INSTALLATION, REPO, {
+								...publication(),
+								approval: {
+									action: "approve",
+									body: "Approved by Maple's review.",
+									...(readBase === null ? undefined : { baseSha: readBase }),
+								},
+							})
+							assert.equal(published.approval, "base_moved")
+							assert.isFalse(Arr.some(bodies, Str.includes("APPROVE")))
+						}).pipe(
+							Effect.provide(
+								providerLayer([...posted(), pull()], requests, bodies, [], appEnv),
+							),
+						)
+					},
+					{ discard: true },
+				),
+		)
 
 		it.effect("approves the reviewed head for an author who can push", () => {
 			const requests: Array<string> = []
@@ -406,6 +533,156 @@ describe("GithubProvider publishing a review", () => {
 					.withdrawPullRequestApprovals(INSTALLATION, REPO, { number: 612, reason: "r" })
 					.pipe(Effect.exit)
 				assert.isTrue(Exit.isFailure(result))
+			}).pipe(Effect.provide(layer))
+		})
+		it.effect(
+			"does not approve a head pushed past the one reviewed, a draft or a closed pull request",
+			() =>
+				Effect.forEach(
+					[
+						[{ head: { sha: Str.repeat(40)("d"), ref: "x", repo: null } }, "head_moved"],
+						[{ draft: true }, "draft"],
+						[{ state: "closed" }, "not_open"],
+					] as const,
+					([overrides, outcome]) => {
+						const requests: Array<string> = []
+						return Effect.gen(function* () {
+							const provider = yield* GithubProvider
+							const published = yield* provider.publishPullRequestReview(
+								INSTALLATION,
+								REPO,
+								approve(),
+							)
+							assert.equal(published.approval, outcome)
+							assert.isFalse(Arr.some(requests, Str.includes("/permission")))
+							assert.isFalse(Arr.some(requests, Str.endsWith("/reviews")))
+						}).pipe(
+							Effect.provide(
+								providerLayer([...posted(), pull(overrides)], requests, [], [], appEnv),
+							),
+						)
+					},
+					{ discard: true },
+				),
+		)
+
+		it.effect(
+			"does not approve a pull request into another branch, or one whose default branch is unknown",
+			() =>
+				Effect.forEach(
+					[
+						{
+							base: {
+								sha: Str.repeat(40)("b"),
+								ref: "release",
+								repo: { default_branch: "main" },
+							},
+						},
+						{ base: { sha: Str.repeat(40)("b"), ref: "main" } },
+					],
+					(overrides) => {
+						const requests: Array<string> = []
+						return Effect.gen(function* () {
+							const provider = yield* GithubProvider
+							const published = yield* provider.publishPullRequestReview(
+								INSTALLATION,
+								REPO,
+								approve(),
+							)
+							assert.equal(published.approval, "base_not_default")
+							assert.isFalse(Arr.some(requests, Str.includes("/permission")))
+							assert.isFalse(Arr.some(requests, Str.endsWith("/reviews")))
+						}).pipe(
+							Effect.provide(
+								providerLayer([...posted(), pull(overrides)], requests, [], [], appEnv),
+							),
+						)
+					},
+					{ discard: true },
+				),
+		)
+
+		it.effect("does not approve where it could not list every review to withdraw later", () => {
+			const requests: Array<string> = []
+			const bodies: Array<string> = []
+			const fullPage = () =>
+				jsonResponse(
+					Arr.makeBy(100, (i) => ({ id: i, state: "COMMENTED", user: { login: "octocat" } })),
+				)
+			const layer = providerLayer(
+				[...posted(), pull(), jsonResponse({ permission: "write" }), ...Arr.makeBy(10, fullPage)],
+				requests,
+				bodies,
+				[],
+				appEnv,
+			)
+			return Effect.gen(function* () {
+				const provider = yield* GithubProvider
+				const published = yield* provider.publishPullRequestReview(INSTALLATION, REPO, approve())
+				assert.equal(published.approval, "too_many_reviews")
+				assert.isFalse(Arr.some(bodies, Str.includes("APPROVE")))
+			}).pipe(Effect.provide(layer))
+		})
+
+		it.effect("does not approve close to the most reviews it can list, so its own stays findable", () => {
+			const requests: Array<string> = []
+			const bodies: Array<string> = []
+			const reviews = (count: number) =>
+				jsonResponse(
+					Arr.makeBy(count, (i) => ({ id: i, state: "COMMENTED", user: { login: "octocat" } })),
+				)
+			// 999 reviews: every one is listed, and an approval would be the one that fills the list.
+			const layer = providerLayer(
+				[
+					...posted(),
+					pull(),
+					jsonResponse({ permission: "write" }),
+					...Arr.makeBy(9, () => reviews(100)),
+					reviews(99),
+				],
+				requests,
+				bodies,
+				[],
+				appEnv,
+			)
+			return Effect.gen(function* () {
+				const provider = yield* GithubProvider
+				const published = yield* provider.publishPullRequestReview(INSTALLATION, REPO, approve())
+				assert.equal(published.approval, "too_many_reviews")
+				assert.isFalse(Arr.some(bodies, Str.includes("APPROVE")))
+			}).pipe(Effect.provide(layer))
+		})
+
+		it.effect("withdraws only its own standing approvals", () => {
+			const requests: Array<string> = []
+			const bodies: Array<string> = []
+			const layer = providerLayer(
+				[
+					...posted(),
+					jsonResponse([
+						{ id: 1, state: "APPROVED", user: { login: "maple-review[bot]" } },
+						{ id: 2, state: "APPROVED", user: { login: "octocat" } },
+						{ id: 3, state: "DISMISSED", user: { login: "maple-review[bot]" } },
+						{ id: 4, state: "COMMENTED", user: { login: "maple-review[bot]" } },
+					]),
+					jsonResponse({ id: 1, state: "DISMISSED" }),
+				],
+				requests,
+				bodies,
+				[],
+				appEnv,
+			)
+			return Effect.gen(function* () {
+				const provider = yield* GithubProvider
+				const published = yield* provider.publishPullRequestReview(INSTALLATION, REPO, {
+					...publication(),
+					approval: { action: "withdraw", reason: "the risk is medium" },
+				})
+				assert.equal(published.approval, "withdrawn")
+				assert.deepEqual(Arr.filter(requests, Str.includes("/dismissals")), [
+					"https://api.github.com/repos/octo/shop/pulls/612/reviews/1/dismissals",
+				])
+				assert.include(Arr.lastNonEmpty(bodies as [string, ...Array<string>]), "the risk is medium")
 			}).pipe(Effect.provide(layer))
 		})
 	})

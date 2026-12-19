@@ -552,6 +552,29 @@ describe("the text that is copied", () => {
 		)
 		if (bashMajor >= 5) expect(Str.endsWith("\n0")(Str.trim(stdout))).toBe(true)
 	})
+	it("is refused when a value would end the here-document early", () => {
+		const hostile = { ...setupInput("project", { logs: true, metrics: true }) }
+		const result = Effect.runSync(
+			Effect.result(
+				renderGcpSetupScript({
+					...hostile,
+					mapleServiceAccountEmail: "x\nMAPLE_SETUP_SCRIPT\ntouch pwned",
+				}),
+			),
+		)
+		expect(result._tag).toBe("Failure")
+
+		// A terminal ends a pasted line at a CR, and a TAB is completion.
+		for (const hostileUrl of [
+			"https://x\rMAPLE_SETUP_SCRIPT\rtouch pwned",
+			"https://x\n\tMAPLE_SETUP_SCRIPT",
+		]) {
+			const pasted = Effect.runSync(
+				Effect.result(renderGcpSetupScript({ ...hostile, mapleUrl: hostileUrl })),
+			)
+			expect(pasted._tag).toBe("Failure")
+		}
+	})
 })
 
 describe("renderGcpSetupScript", () => {
@@ -905,5 +928,46 @@ ${UNFINISHED}`)
 		expect(status).toBe(0)
 		expect(commands).not.toContainEqual(expect.stringContaining("scc notifications"))
 		expect(commands).not.toContainEqual(expect.stringContaining(SECURITY_NAME))
+	})
+
+	it("hands gcloud each value as one argument", () => {
+		const { args } = run(setup(setupInput("folder", { logs: true, metrics: true })))
+		expect(args).toEqual(
+			expect.arrayContaining([
+				`--log-filter=${DEFAULT_LOG_FILTER}`,
+				`--push-endpoint=${PUSH_ENDPOINT}`,
+				"--display-name=Maple metrics and resource reader",
+				"--format=value(writerIdentity)",
+				`--member=${WRITER}`,
+				expect.stringMatching(`^--message=${Str.slice(1)(REPORT('"logs":true').source)}`),
+			]),
+		)
+	})
+
+	it("hands gcloud the findings filter and endpoint as one argument each", () => {
+		const { args } = run(
+			setup(setupInput("organization", { logs: false, metrics: false, security: true })),
+		)
+		expect(args).toEqual(
+			expect.arrayContaining([
+				`--filter=${SECURITY_FILTER}`,
+				`--push-auth-token-audience=${SECURITY_PUSH_ENDPOINT}`,
+				`--pubsub-topic=projects/acme-host/topics/${SECURITY_NAME}`,
+			]),
+		)
+	})
+
+	it("passes interpolated values to gcloud verbatim, whatever they contain", () => {
+		const hostile = `x'; touch pwned; echo '$(touch pwned)`
+		const { dir, status, commands } = run(
+			setup({
+				...setupInput("project", { logs: false, metrics: true }),
+				mapleServiceAccountEmail: hostile,
+				mapleUrl: hostile,
+			}),
+		)
+		expect(status).toBe(0)
+		expect(commands).toContainEqual(expect.stringContaining(`--member=serviceAccount:${hostile} `))
+		expect(existsSync(join(dir, "pwned"))).toBe(false)
 	})
 })

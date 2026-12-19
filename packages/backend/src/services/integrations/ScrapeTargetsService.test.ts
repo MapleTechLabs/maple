@@ -419,6 +419,47 @@ describe("ScrapeTargetsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
+	it.effect("refuses generic update/delete against an integration-managed target", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const service = yield* ScrapeTargetsService
+			const orgId = asOrgId("org_1")
+			const target = yield* service.create(
+				orgId,
+				new CreateScrapeTargetRequest({
+					name: "Managed target",
+					url: "https://metrics.example.com/metrics",
+				}),
+			)
+			yield* Effect.promise(() =>
+				executeSql(testDb, "UPDATE scrape_targets SET managed_by = $1 WHERE id = $2", [
+					"planetscale:conn_1",
+					target.id,
+				]),
+			)
+
+			const updateError = yield* service
+				.update(orgId, target.id, new UpdateScrapeTargetRequest({ enabled: false }))
+				.pipe(Effect.flip)
+			assert.strictEqual(updateError._tag, "@maple/http/errors/ScrapeTargetValidationError")
+			assert.include(updateError.message, "managed by an integration")
+
+			const deleteError = yield* service.delete(orgId, target.id).pipe(Effect.flip)
+			assert.strictEqual(deleteError._tag, "@maple/http/errors/ScrapeTargetValidationError")
+
+			// The owning integration still writes through.
+			const disabled = yield* service.update(
+				orgId,
+				target.id,
+				new UpdateScrapeTargetRequest({ enabled: false }),
+				{ allowManaged: true },
+			)
+			assert.isFalse(disabled.enabled)
+			const deleted = yield* service.delete(orgId, target.id, { allowManaged: true })
+			assert.strictEqual(deleted.id, target.id)
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
 	it.effect("planetscale targets accept credential-less planetscale_oauth auth", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {

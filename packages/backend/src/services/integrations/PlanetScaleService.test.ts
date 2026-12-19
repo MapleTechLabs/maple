@@ -240,6 +240,58 @@ describe("PlanetScaleService", () => {
 		)
 	})
 
+	it.effect("retries only the timed-out page of a paginated listing", () => {
+		const testDb = createTestDb(trackedDbs)
+		const pageCalls = new Map<number, number>()
+		let stallPageTwo = false
+		const baseStub = stubApi({ databases: [], branchesByDatabase: {} })
+		const stub = (async (input: string | URL | Request, init?: RequestInit) => {
+			const url =
+				typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+			if (stallPageTwo && /\/databases\?/.test(url)) {
+				const page = Number(new URL(url).searchParams.get("page") ?? "1")
+				const calls = (pageCalls.get(page) ?? 0) + 1
+				pageCalls.set(page, calls)
+				if (page === 2 && calls === 1) return new Promise<Response>(() => {})
+				const data =
+					page === 1
+						? Array.from({ length: 100 }, (_, index) => ({
+								id: `db_${index}`,
+								name: `db-${index}`,
+							}))
+						: [{ id: "db_100", name: "db-100" }]
+				return new Response(JSON.stringify({ next_page: page === 1 ? 2 : null, data }), {
+					status: 200,
+					headers: { "content-type": "application/json" },
+				})
+			}
+			return baseStub(input, init)
+		}) as typeof fetch
+		globalThis.fetch = stub
+
+		return Effect.gen(function* () {
+			yield* connect("org_1")
+			const service = yield* PlanetScaleService
+			stallPageTwo = true
+
+			const poll = yield* Effect.forkChild(service.pollAllOrgs)
+			for (let tick = 0; tick < 6; tick++) {
+				yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 10)))
+				yield* TestClock.adjust("20 seconds")
+			}
+			const summary = yield* Fiber.join(poll)
+
+			assert.strictEqual(summary.refreshed, 1)
+			assert.strictEqual(pageCalls.get(1), 1)
+			assert.strictEqual(pageCalls.get(2), 2)
+			const rows = yield* service.listDatabases(asOrgId("org_1"))
+			assert.strictEqual(rows.length, 101)
+		}).pipe(
+			Effect.provideService(FetchHttpClient.Fetch, stub),
+			Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
+		)
+	})
+
 	it.effect("queryInsights soft-fails when the token lacks read_database", () => {
 		const testDb = createTestDb(trackedDbs)
 		const baseStub = stubApi({ databases: [], branchesByDatabase: {} })
