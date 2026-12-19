@@ -19,7 +19,7 @@ import { Alert, AlertTitle } from "@maple/views/kit/Alert"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { Field, FieldInput, FieldLabel, type FieldState } from "@maple/views/kit/Field"
+import { Field, FieldError, FieldInput, FieldLabel, type FieldState } from "@maple/views/kit/Field"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { Panel } from "@maple/views/kit/Panel"
@@ -65,6 +65,7 @@ export const ErrorNotificationsModel = Schema.Struct({
 	edits: Schema.NullOr(ErrorNotificationDraft),
 	isSaving: Schema.Boolean,
 	validationError: Schema.NullOr(Schema.String),
+	validationRouteId: Schema.NullOr(Schema.String),
 	brokenLogos: Schema.Array(Schema.String),
 })
 export type ErrorNotificationsModel = typeof ErrorNotificationsModel.Type
@@ -73,6 +74,7 @@ export const ERROR_NOTIFICATIONS_ENTRY: ErrorNotificationsModel = {
 	edits: null,
 	isSaving: false,
 	validationError: null,
+	validationRouteId: null,
 	brokenLogos: [],
 }
 
@@ -86,6 +88,7 @@ export const ErrorNotificationsMessage = UiSchema.TaggedEnum({
 	ChangedMinOccurrenceCount: { value: Schema.String },
 	ChangedSeverity: { value: Schema.String },
 	ToggledDefaultDestination: { destinationId: Schema.String },
+	ClickedClearDefaultDestinations: {},
 	ClickedAddRoute: {},
 	ClickedRemoveRoute: { id: Schema.String },
 	ChangedRouteEnvironments: { id: Schema.String, value: Schema.String },
@@ -158,7 +161,7 @@ const edit = ($: Step, change: (draft: ErrorNotificationDraft) => ErrorNotificat
 	const draft = draftOf($)
 	return draft === null || !canManageOf($.props) || $.model.isSaving
 		? $.model
-		: $.evolve({ edits: change(draft), validationError: null })
+		: $.evolve({ edits: change(draft), validationError: null, validationRouteId: null })
 }
 
 const toggleId = (ids: ReadonlyArray<string>, id: string): ReadonlyArray<string> =>
@@ -195,6 +198,7 @@ const update: Update = {
 		}),
 	ToggledDefaultDestination: ($, { destinationId }) =>
 		edit($, (draft) => ({ ...draft, destinationIds: toggleId(draft.destinationIds, destinationId) })),
+	ClickedClearDefaultDestinations: ($) => edit($, (draft) => ({ ...draft, destinationIds: [] })),
 	ClickedAddRoute: ($) =>
 		edit($, (draft) =>
 			draft.environmentRoutes.length >= MAX_ERROR_NOTIFICATION_ENV_ROUTES
@@ -234,14 +238,17 @@ const update: Update = {
 		if (draft === null || $.model.isSaving || !canManageOf($.props)) return $.model
 		const validated = validateNotificationDraft(draft)
 		if (validated._tag === "Invalid") {
-			return $.evolve({ validationError: validated.message })
+			return $.evolve({
+				validationError: validated.message,
+				validationRouteId: validated.routeId ?? null,
+			})
 		}
-		return $.evolve({ isSaving: true, validationError: null }).run(
+		return $.evolve({ isSaving: true, validationError: null, validationRouteId: null }).run(
 			SaveErrorNotificationPolicy.make({ orgId: $.props.orgId, request: validated.request }),
 		)
 	},
 	Saved: ($) =>
-		$.evolve({ isSaving: false, edits: null, validationError: null }).run(
+		$.evolve({ isSaving: false, edits: null, validationError: null, validationRouteId: null }).run(
 			ShowToast.make({ type: "success", title: "Error notification policy saved", description: "" }),
 		),
 	FailedSave: ($, { error }) =>
@@ -297,7 +304,8 @@ const EnvironmentRouteCard = (
 		label: `error-notif-route-${route.id}-envs-label`,
 		error: `error-notif-route-${route.id}-envs-error`,
 	}
-	const state = { ...IDLE, isFilled: route.environmentsText !== "" }
+	const routeError = model.validationRouteId === route.id ? model.validationError : null
+	const state = { ...IDLE, isFilled: route.environmentsText !== "", isInvalid: routeError !== null }
 	return Panel(h, { padded: "sm", className: "gap-3" })
 		.key(route.id)
 		.children(
@@ -311,6 +319,7 @@ const EnvironmentRouteCard = (
 						})
 						.value(route.environmentsText)
 						.on("input", ({ value }) => Msg.ChangedRouteEnvironments({ id: route.id, value })),
+					routeError !== null && FieldError(h, { ids, state }).children(routeError),
 				),
 				IconButton(
 					h,
@@ -322,14 +331,20 @@ const EnvironmentRouteCard = (
 					[Icon(h, "TrashIcon")],
 				).on("click", Msg.ClickedRemoveRoute({ id: route.id })),
 			),
-			MultiSegmentedSelect(h, {
-				options: destinationOptions(h, model, destinations),
-				value: route.destinationIds,
-				onToggle: (destinationId) => Msg.ToggledRouteDestination({ id: route.id, destinationId }),
-				isDisabled: isLocked,
-				ariaLabel: `Destinations for ${Str.trim(route.environmentsText) || "new route"}`,
-				size: "sm",
-			}),
+			destinations.length > 0 &&
+				MultiSegmentedSelect(h, {
+					options: destinationOptions(h, model, destinations),
+					value: route.destinationIds,
+					onToggle: (destinationId) => Msg.ToggledRouteDestination({ id: route.id, destinationId }),
+					isDisabled: isLocked,
+					ariaLabel: `Destinations for ${Str.trim(route.environmentsText) || "new route"}`,
+					size: "sm",
+				}),
+			destinations.length === 0 &&
+				route.destinationIds.length > 0 &&
+				Typography(h, { size: "xs", tone: "muted" }).children(
+					`${route.destinationIds.length} saved ${route.destinationIds.length === 1 ? "destination" : "destinations"} unavailable — remove this route or add a destination.`,
+				),
 			route.destinationIds.length === 0 &&
 				Typography(h, { size: "xs", tone: "muted" }).children(
 					"No destinations selected — notifications for matching environments will fall back to default destinations.",
@@ -359,69 +374,93 @@ const DestinationsSection = (
 			.class("space-y-2")
 			.children(Skeleton(h, { className: "h-24 w-full" }), SkeletonSlowNote(h))
 	}
-	if (destinations.length === 0) {
-		return h.div
-			.class("space-y-3 border-t border-border-subtle pt-3")
-			.children(
-				Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
-					"Add a Slack, email, or webhook destination first to receive Error Tracking notifications.",
-				),
-				HStack(h, { wrap: true, className: "gap-x-4 gap-y-2" }).children(
-					LinkButton(h, { size: "sm", variant: "outline", href: routingTabHref() }, [
-						"Add a destination",
-					]),
-					DocsLink(h, docsUrl("destinations")),
-				),
-			)
-	}
+	const noDestinationsPrompt = h.div
+		.class("space-y-3 border-t border-border-subtle pt-3")
+		.children(
+			Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
+				"Add a Slack, email, or webhook destination first to receive Error Tracking notifications.",
+			),
+			HStack(h, { wrap: true, className: "gap-x-4 gap-y-2" }).children(
+				LinkButton(h, { size: "sm", variant: "outline", href: routingTabHref() }, [
+					"Add a destination",
+				]),
+				DocsLink(h, docsUrl("destinations")),
+			),
+		)
 	const hasRoutes = draft.environmentRoutes.length > 0
+	if (destinations.length === 0 && draft.destinationIds.length === 0 && !hasRoutes) {
+		return noDestinationsPrompt
+	}
 	return VStack(h, { gap: "4", className: "border-t border-border-subtle pt-3" }).children(
-		VStack(h, { gap: "2" }).children(
-			Typography(h, { size: "sm", weight: "medium" }).children(
-				hasRoutes ? "Default destinations (fallback)" : "Destinations",
-			),
-			Typography(h, { size: "xs", tone: "muted" }).children(
-				hasRoutes
-					? "Used when an occurrence has no deployment environment or doesn't match any environment route below."
-					: "All enabled Error Tracking notifications deliver to these destinations. Add environment routes below to route by deployment environment.",
-			),
-			MultiSegmentedSelect(h, {
-				options: destinationOptions(h, model, destinations),
-				value: draft.destinationIds,
-				onToggle: (destinationId) => Msg.ToggledDefaultDestination({ destinationId }),
-				isDisabled: isLocked,
-				ariaLabel: "Default error notification destinations",
-				size: "sm",
-			}),
-		),
-		VStack(h, { gap: "2", className: "border-t border-border-subtle pt-3" }).children(
-			HStack(h, { gap: "2", justify: "between", wrap: true }).children(
-				VStack(h, { gap: "0.5" }).children(
-					Typography(h, { size: "sm", weight: "medium" }).children("Environment routing rules"),
-					Typography(h, { size: "xs", tone: "muted" }).children(
-						"Route notifications by triggering deployment.environment (case-insensitive, comma-separated). Slack titles include [ENV] automatically.",
+		destinations.length === 0
+			? VStack(h, { gap: "3" }).children(
+					draft.destinationIds.length > 0 &&
+						HStack(h, { gap: "2", justify: "between", align: "center", wrap: true }).children(
+							Typography(h, { size: "xs", tone: "muted" }).children(
+								`${draft.destinationIds.length} saved default ${draft.destinationIds.length === 1 ? "destination" : "destinations"} unavailable.`,
+							),
+							GatedControl(h, props, "error_policy:manage", (isGated) =>
+								Button(
+									h,
+									{
+										size: "sm",
+										variant: "outline",
+										isDisabled: isGated || model.isSaving,
+									},
+									["Clear saved defaults"],
+								).on("click", Msg.ClickedClearDefaultDestinations()),
+							),
+						),
+					noDestinationsPrompt,
+				)
+			: VStack(h, { gap: "2" }).children(
+					Typography(h, { size: "sm", weight: "medium" }).children(
+						hasRoutes ? "Default destinations (fallback)" : "Destinations",
 					),
+					Typography(h, { size: "xs", tone: "muted" }).children(
+						hasRoutes
+							? "Used when an occurrence has no deployment environment or doesn't match any environment route below."
+							: "All enabled Error Tracking notifications deliver to these destinations. Add environment routes below to route by deployment environment.",
+					),
+					MultiSegmentedSelect(h, {
+						options: destinationOptions(h, model, destinations),
+						value: draft.destinationIds,
+						onToggle: (destinationId) => Msg.ToggledDefaultDestination({ destinationId }),
+						isDisabled: isLocked,
+						ariaLabel: "Default error notification destinations",
+						size: "sm",
+					}),
 				),
-				GatedControl(h, props, "error_policy:manage", (isGated) =>
-					Button(
-						h,
-						{
-							size: "sm",
-							variant: "outline",
-							className: "gap-1",
-							isDisabled:
-								isGated ||
-								model.isSaving ||
-								draft.environmentRoutes.length >= MAX_ERROR_NOTIFICATION_ENV_ROUTES,
-						},
-						[Icon(h, "PlusIcon"), "Add environment route"],
-					).on("click", Msg.ClickedAddRoute()),
+		(destinations.length > 0 || hasRoutes) &&
+			VStack(h, { gap: "2", className: "border-t border-border-subtle pt-3" }).children(
+				HStack(h, { gap: "2", justify: "between", wrap: true }).children(
+					VStack(h, { gap: "0.5" }).children(
+						Typography(h, { size: "sm", weight: "medium" }).children("Environment routing rules"),
+						Typography(h, { size: "xs", tone: "muted" }).children(
+							"Route notifications by triggering deployment.environment (case-insensitive, comma-separated). Slack titles include [ENV] automatically.",
+						),
+					),
+					destinations.length > 0 &&
+						GatedControl(h, props, "error_policy:manage", (isGated) =>
+							Button(
+								h,
+								{
+									size: "sm",
+									variant: "outline",
+									className: "gap-1",
+									isDisabled:
+										isGated ||
+										model.isSaving ||
+										draft.environmentRoutes.length >= MAX_ERROR_NOTIFICATION_ENV_ROUTES,
+								},
+								[Icon(h, "PlusIcon"), "Add environment route"],
+							).on("click", Msg.ClickedAddRoute()),
+						),
+				),
+				...Arr.map(draft.environmentRoutes, (route) =>
+					EnvironmentRouteCard(h, model, route, destinations, isLocked),
 				),
 			),
-			...Arr.map(draft.environmentRoutes, (route) =>
-				EnvironmentRouteCard(h, model, route, destinations, isLocked),
-			),
-		),
 	)
 }
 

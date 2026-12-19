@@ -286,15 +286,37 @@ describe("Error tracking notifications", () => {
 			}),
 		))
 
-	it("rejects saving an environment route with no environment names", () =>
+	it("rejects saving an environment route with no environment names and flags the offending route", () =>
 		run(
 			Effect.gen(function* () {
 				const s = yield* notifications()
 				s.send(Notif.ClickedAddRoute())
 				s.send(Notif.ClickedSave()).expectNone()
 				expect(s.model.validationError).toContain("needs at least one environment name")
+				expect(s.model.validationRouteId).toBe("route-3")
 			}),
 		))
+
+	it("keeps saved routes and defaults visible and removable when no alert destinations exist", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(ErrorNotifications, {
+						orgId: "org_parity",
+						grants: ADMIN,
+						isKnownMember: true,
+					})
+					s.loaded("policy", fx.errorNotificationPolicy())
+					s.loaded("destinations", [])
+					s.expect(Locator.text("Environment routing rules")).toExist()
+					s.expect(HtmlLocator.role("button", { name: "Remove environment route qa" })).toExist()
+					s.expect(HtmlLocator.role("button", { name: "Clear saved defaults" })).toExist()
+					s.click(HtmlLocator.role("button", { name: "Remove environment route qa" }))
+					s.expect(HtmlLocator.role("button", { name: "Remove environment route qa" })).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
 
 	it("forbids a member without error_policy:manage from editing or saving", () =>
 		run(

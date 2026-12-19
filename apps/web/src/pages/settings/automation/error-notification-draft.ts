@@ -72,7 +72,7 @@ const decodeDestinationIds = Schema.decodeUnknownSync(Schema.Array(AlertDestinat
 
 export type NotificationDraftValidation =
 	| { readonly _tag: "Valid"; readonly request: ErrorNotificationPolicyUpsertRequest }
-	| { readonly _tag: "Invalid"; readonly message: string }
+	| { readonly _tag: "Invalid"; readonly message: string; readonly routeId?: string | undefined }
 
 export const validateNotificationDraft = (draft: ErrorNotificationDraft): NotificationDraftValidation => {
 	const trimmedCount = Str.trim(draft.minOccurrenceCountText)
@@ -85,26 +85,28 @@ export const validateNotificationDraft = (draft: ErrorNotificationDraft): Notifi
 	}
 
 	const routes: Array<ErrorNotificationEnvironmentRoute> = []
-	for (let index = 0; index < draft.environmentRoutes.length; index = Num.increment(index)) {
-		const route = draft.environmentRoutes[index]
-		if (route === undefined) continue
+	for (const route of draft.environmentRoutes) {
 		const environments = parseEnvironmentNames(route.environmentsText)
 		if (environments.length === 0) {
 			return {
 				_tag: "Invalid",
-				message: `Environment route #${Num.increment(index)} needs at least one environment name.`,
+				message: "This environment route needs at least one environment name.",
+				routeId: route.id,
 			}
 		}
+		const label = Arr.join(environments, ", ")
 		if (environments.length > MAX_ERROR_NOTIFICATION_ENVS_PER_ROUTE) {
 			return {
 				_tag: "Invalid",
-				message: `Environment route #${Num.increment(index)} has too many environments (max ${MAX_ERROR_NOTIFICATION_ENVS_PER_ROUTE}).`,
+				message: `Environment route "${label}" has too many environments (max ${MAX_ERROR_NOTIFICATION_ENVS_PER_ROUTE}).`,
+				routeId: route.id,
 			}
 		}
 		if (Arr.some(environments, (env) => env.length > MAX_ERROR_NOTIFICATION_ENV_NAME_CHARS)) {
 			return {
 				_tag: "Invalid",
-				message: `Environment names must be at most ${MAX_ERROR_NOTIFICATION_ENV_NAME_CHARS} characters.`,
+				message: `Environment route "${label}" has a name longer than ${MAX_ERROR_NOTIFICATION_ENV_NAME_CHARS} characters.`,
+				routeId: route.id,
 			}
 		}
 		routes.push(
