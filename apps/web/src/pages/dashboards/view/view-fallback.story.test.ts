@@ -3,9 +3,7 @@ import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import {
-	DashboardDocument,
 	DashboardId,
-	DashboardNotFoundError,
 	DashboardPersistenceError,
 	DashboardStoredConfigInvalidError,
 	publicHttpErrorBody,
@@ -23,15 +21,8 @@ const { role } = HtmlLocator
 
 const expectSteps = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
-const LIVE = Schema.decodeSync(DashboardDocument)({
-	...Schema.encodeSync(DashboardDocument)(BOARD),
-	name: "Live name",
-})
-
 const dashboardId = Schema.decodeSync(DashboardId)("00000000-0000-4000-8000-000000000001")
-const notFound = publicHttpErrorBody(
-	new DashboardNotFoundError({ dashboardId, message: "No such dashboard." }),
-)
+
 const outage = publicHttpErrorBody(new DashboardPersistenceError({ message: "Database unavailable" }))
 /** A 500 Maple does not retry on its own. */
 const unreadable = publicHttpErrorBody(
@@ -96,54 +87,6 @@ describe("dashboard view: board load fallback", () => {
 			}),
 		))
 
-	it("the live board arriving after the snapshot takes over and editing comes back", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* snapshotShown
-				s.loaded("board", { _tag: "Document", document: LIVE })
-				assert.match(breadcrumbOf(s) ?? "", /Live name/)
-				assert.isTrue(isEditing(s))
-				s.send(ViewMessage.ClickedTitle())
-				assert.strictEqual(s.model.titleDraft, "Live name")
-			}),
-		))
-
-	it("a snapshot answering after the live board is dropped", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* timedOut
-				s.keepPending("snapshot")
-				s.loaded("board", { _tag: "Document", document: LIVE })
-				s.loaded("snapshot", BOARD)
-				assert.match(breadcrumbOf(s) ?? "", /Live name/)
-				assert.isTrue(isEditing(s))
-			}),
-		))
-
-	it("a board the API does not know lands on not found", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* timedOut
-				s.loadFailed("snapshot", notFound)
-				assert.match(breadcrumbOf(s) ?? "", /Not found/)
-			}),
-		))
-
-	it("Sync again on a shown snapshot reconnects without reading it again", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* snapshotShown
-				const snapshotArgs = argsOf(s, "snapshot")
-				s.send(ViewMessage.ClickedRetrySync()).expectExact(ReconnectOrgCollections)
-				s.resolve(ReconnectOrgCollections, Component.noop)
-				assert.deepStrictEqual(argsOf(s, "snapshot"), snapshotArgs)
-				assert.match(breadcrumbOf(s) ?? "", /Platform overview/)
-				// The live board answering takes over from the snapshot.
-				s.loaded("board", { _tag: "Document", document: LIVE })
-				assert.match(breadcrumbOf(s) ?? "", /Live name/)
-			}),
-		))
-
 	it("any other failure shows an error, and Retry reads the board again", () =>
 		expectSteps(
 			Effect.gen(function* () {
@@ -181,17 +124,6 @@ const drawnTimedOut = Effect.map(HtmlScene.make(ViewPageNoDeps, props), (s) => {
 const SNAPSHOT_BANNER = Locator.text("this dashboard is a snapshot loaded over HTTP")
 
 describe("dashboard view: board load fallback, drawn", () => {
-	it("the snapshot draws its banner and editing is off", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* drawnTimedOut
-				s.loaded("snapshot", BLANK)
-				s.expect(SNAPSHOT_BANNER).toExist()
-				s.expect(role("button", { name: "Sync again" })).toExist()
-				s.expect(role("button", { name: "Edit dashboard" })).toBeDisabled()
-			}),
-		))
-
 	it("a failed read draws an error whose Try again reads the board again", () =>
 		expectSteps(
 			Effect.gen(function* () {

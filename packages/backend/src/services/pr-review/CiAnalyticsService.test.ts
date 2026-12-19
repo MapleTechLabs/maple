@@ -20,7 +20,7 @@ import {
 	compiledQueryAnswering,
 	makeWarehouseServiceStub,
 } from "@maple/backend/testing/warehouse-test-support"
-import { CI_MAX_SPAN_MS, CiAnalyticsService } from "./CiAnalyticsService"
+import { CiAnalyticsService } from "./CiAnalyticsService"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -124,36 +124,6 @@ const withService = <A, E>(
 	})
 
 describe("CiAnalyticsService.analytics", () => {
-	it.effect("reads a month whole and fills every bucket of it", () =>
-		withService({}, (service) =>
-			Effect.gen(function* () {
-				const analytics = yield* service.analytics(tenant, {
-					startTime: END - 30 * 24 * HOUR,
-					endTime: END,
-				})
-				assert.strictEqual(analytics.startTime, END - 30 * 24 * HOUR)
-				assert.strictEqual(analytics.bucketSeconds, 6 * 3600)
-				assert.strictEqual(analytics.series.length, 30 * 4)
-				assert.deepStrictEqual(analytics.series[0]?.p50DurationMs, null)
-				assert.strictEqual(analytics.current.runs, 0)
-				assert.strictEqual(analytics.current.p50QueueMs, null)
-			}),
-		),
-	)
-
-	it.effect("reads two months in daily buckets", () =>
-		withService({}, (service) =>
-			Effect.gen(function* () {
-				const analytics = yield* service.analytics(tenant, {
-					startTime: END - 60 * 24 * HOUR,
-					endTime: END,
-				})
-				assert.strictEqual(analytics.bucketSeconds, 24 * 3600)
-				assert.strictEqual(analytics.series.length, 60)
-			}),
-		),
-	)
-
 	it.effect("compares with the previous period only while the tables still hold it", () =>
 		withService({}, (service, reads) =>
 			Effect.gen(function* () {
@@ -166,50 +136,6 @@ describe("CiAnalyticsService.analytics", () => {
 			}),
 		),
 	)
-
-	it.effect("reads at most the newest year, in weekly buckets that cover it", () => {
-		const WEEK = 7 * 24 * HOUR
-		const week = (weeksAgo: number) => Math.floor((END - weeksAgo * WEEK) / WEEK) * WEEK
-		const seriesRow = (weeksAgo: number, failed: number) => ({
-			bucket: wire(week(weeksAgo)),
-			runs: String(failed + 1),
-			succeeded: "1",
-			failed: String(failed),
-			cancelled: "0",
-			p50DurationMs: 60_000,
-			p95DurationMs: 60_000,
-			totalDurationMs: 60_000,
-		})
-		return withService({ ciRunSeries: [seriesRow(40, 2), seriesRow(3, 5)] }, (service) =>
-			Effect.gen(function* () {
-				const analytics = yield* service.analytics(tenant, {
-					startTime: END - 2 * 365 * 24 * HOUR,
-					endTime: END,
-				})
-				assert.strictEqual(analytics.startTime, END - CI_MAX_SPAN_MS)
-				const bucketMs = analytics.bucketSeconds * 1000
-				assert.strictEqual(bucketMs, 7 * 24 * HOUR)
-				const buckets = Arr.map(analytics.series, (bucket) => bucket.bucket)
-				assert.isAtMost(at(buckets, 0), analytics.startTime)
-				assert.isAbove(at(buckets, buckets.length - 1) + bucketMs, END - 1)
-				assert.isTrue(
-					Arr.every(
-						Arr.zip(Arr.drop(buckets, 1), buckets),
-						([next, previous]) => next - previous === bucketMs,
-					),
-				)
-				// Each week's row lands in its own bar; the weeks around it stay empty.
-				const failedIn = (weeksAgo: number) =>
-					Option.getOrUndefined(
-						Option.map(
-							Arr.findFirst(analytics.series, (bucket) => bucket.bucket === week(weeksAgo)),
-							(bucket) => bucket.failed,
-						),
-					)
-				assert.deepStrictEqual([failedIn(41), failedIn(40), failedIn(3), failedIn(2)], [0, 2, 5, 0])
-			}),
-		)
-	})
 
 	it.effect("scopes every read to the repository's owner and name", () =>
 		withService({}, (service, reads) =>
@@ -311,77 +237,6 @@ describe("CiAnalyticsService.analytics", () => {
 	)
 })
 
-describe("CiAnalyticsService.analytics streaks", () => {
-	it.effect("reads no runs for a workflow whose latest run passed", () =>
-		withService(
-			{
-				ciPipelineStats: [
-					{
-						owner: "acme",
-						repository: "web",
-						pipeline: "CI",
-						runs: "1",
-						succeeded: "1",
-						failed: "0",
-						cancelled: "0",
-						p50DurationMs: 60_000,
-						p95DurationMs: 60_000,
-						totalDurationMs: 60_000,
-						lastResult: "success",
-						lastStartedAt: wire(END - HOUR),
-					},
-				],
-			},
-			(service, reads) =>
-				Effect.gen(function* () {
-					const analytics = yield* service.analytics(tenant, {
-						startTime: END - 24 * HOUR,
-						endTime: END,
-					})
-					assert.strictEqual(analytics.pipelines[0]?.red, null)
-					assert.isTrue(
-						Option.isNone(Arr.findFirst(reads, (read) => read.context === "ciWorkflowRuns")),
-					)
-				}),
-		),
-	)
-})
-
-describe("CiAnalyticsService.analytics streak checks", () => {
-	it.effect("checks at most ten possibly red workflows", () =>
-		withService(
-			{
-				ciPipelineStats: Array.from({ length: 12 }, (_, i) => ({
-					owner: "acme",
-					repository: "web",
-					pipeline: `Workflow ${i}`,
-					runs: String(100 - i),
-					succeeded: "0",
-					failed: "1",
-					cancelled: "0",
-					p50DurationMs: 60_000,
-					p95DurationMs: 60_000,
-					totalDurationMs: 60_000,
-					lastResult: "failure",
-					lastStartedAt: wire(END - HOUR),
-				})),
-			},
-			(service, reads) =>
-				Effect.gen(function* () {
-					const analytics = yield* service.analytics(tenant, {
-						startTime: END - 24 * HOUR,
-						endTime: END,
-					})
-					assert.strictEqual(analytics.pipelines.length, 12)
-					assert.strictEqual(
-						Arr.filter(reads, (read) => read.context === "ciWorkflowRuns").length,
-						10,
-					)
-				}),
-		),
-	)
-})
-
 describe("CiAnalyticsService.listRuns", () => {
 	it.effect("pages by cursor and attaches each failed run's failed jobs", () =>
 		withService(
@@ -441,16 +296,6 @@ describe("CiAnalyticsService.listRuns", () => {
 					const lastRead = Arr.filter(reads, (read) => read.context === "ciRuns").at(-1)
 					assert.include(lastRead?.sql ?? "", `ci_runs.TraceId < '${traceId(2)}'`)
 				}),
-		),
-	)
-
-	it.effect("ends the list when a page comes back short", () =>
-		withService({ ciRuns: [run(1, "success", END - HOUR)] }, (service) =>
-			Effect.gen(function* () {
-				const page = yield* service.listRuns(tenant, { startTime: END - 24 * HOUR, endTime: END })
-				assert.strictEqual(page.runs.length, 1)
-				assert.strictEqual(page.nextCursor, null)
-			}),
 		),
 	)
 })

@@ -22,12 +22,14 @@ describe("rawSqlIssue", () => {
 
 	// Same masking bug the org filter had: a macro in a comment expands to nothing,
 	// so the alert would rescan all of history on every evaluation.
-	it.each([
-		"SELECT count() AS v FROM traces WHERE $__orgFilter -- $__timeFilter(Timestamp)",
-		"SELECT count() AS v FROM traces WHERE $__orgFilter /* $__timeFilter(Timestamp) */",
-		"SELECT count() AS v, '$__timeFilter(Timestamp)' AS x FROM traces WHERE $__orgFilter",
-	])("rejects an alert whose $__timeFilter is not executable: %s", (sql) => {
-		expect(rawSqlIssue(sql, { workload: "alert" })?.code).toBe("InvalidMacro")
+	it("rejects an alert whose $__timeFilter is not executable", () => {
+		for (const sql of [
+			"SELECT count() AS v FROM traces WHERE $__orgFilter -- $__timeFilter(Timestamp)",
+			"SELECT count() AS v FROM traces WHERE $__orgFilter /* $__timeFilter(Timestamp) */",
+			"SELECT count() AS v, '$__timeFilter(Timestamp)' AS x FROM traces WHERE $__orgFilter",
+		]) {
+			expect(rawSqlIssue(sql, { workload: "alert" })?.code, sql).toBe("InvalidMacro")
+		}
 	})
 
 	it("requires $__timeFilter for alerts only", () => {
@@ -36,22 +38,26 @@ describe("rawSqlIssue", () => {
 		expect(rawSqlIssue(sql, { workload: "alert" })?.code).toBe("InvalidMacro")
 	})
 
-	it.each([
-		"SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)",
-		"SELECT count() FROM logs WHERE $__orgFilter AND Timestamp >= $__startTime",
-		"SELECT count() FROM logs WHERE $__orgFilter AND Timestamp BETWEEN $__startTime AND $__endTime",
-	])("accepts a time-bounded dashboard widget: %s", (sql) => {
-		expect(rawSqlIssue(sql, { workload: "dashboard" })).toBeNull()
+	it("accepts a time-bounded dashboard widget", () => {
+		for (const sql of [
+			"SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+			"SELECT count() FROM logs WHERE $__orgFilter AND Timestamp >= $__startTime",
+			"SELECT count() FROM logs WHERE $__orgFilter AND Timestamp BETWEEN $__startTime AND $__endTime",
+		]) {
+			expect(rawSqlIssue(sql, { workload: "dashboard" }), sql).toBeNull()
+		}
 	})
 
-	it.each([
-		"SELECT count() FROM logs WHERE $__orgFilter",
-		"SELECT count() FROM logs WHERE $__orgFilter AND Timestamp <= $__endTime",
-		"SELECT count() FROM logs WHERE $__orgFilter -- $__timeFilter(Timestamp)",
-		"SELECT $__startTime AS since, count() FROM logs WHERE $__orgFilter",
-	])("rejects a dashboard widget that reads outside the range: %s", (sql) => {
-		expect(rawSqlIssue(sql, { workload: "dashboard" })?.code).toBe("InvalidMacro")
-		expect(rawSqlIssue(sql)).toBeNull()
+	it("rejects a dashboard widget that reads outside the range", () => {
+		for (const sql of [
+			"SELECT count() FROM logs WHERE $__orgFilter",
+			"SELECT count() FROM logs WHERE $__orgFilter AND Timestamp <= $__endTime",
+			"SELECT count() FROM logs WHERE $__orgFilter -- $__timeFilter(Timestamp)",
+			"SELECT $__startTime AS since, count() FROM logs WHERE $__orgFilter",
+		]) {
+			expect(rawSqlIssue(sql, { workload: "dashboard" })?.code, sql).toBe("InvalidMacro")
+			expect(rawSqlIssue(sql), sql).toBeNull()
+		}
 	})
 
 	it("rejects an empty or oversized query", () => {
@@ -89,55 +95,61 @@ describe("rawSqlIssue", () => {
 	// `$__orgFilter` used to be checked with a raw `includes`, so a mention in a
 	// comment satisfied the requirement while expanding to nothing — the tenant
 	// predicate became opt-out for anyone who noticed.
-	it.each([
-		"SELECT 1 FROM traces WHERE 1=1 -- $__orgFilter",
-		"SELECT 1 FROM traces /* $__orgFilter */ WHERE 1=1",
-		"SELECT '$__orgFilter' AS x FROM traces",
-	])("rejects $__orgFilter hidden from the query: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.code).toBe("MissingOrgFilter")
+	it("rejects $__orgFilter hidden from the query", () => {
+		for (const sql of [
+			"SELECT 1 FROM traces WHERE 1=1 -- $__orgFilter",
+			"SELECT 1 FROM traces /* $__orgFilter */ WHERE 1=1",
+			"SELECT '$__orgFilter' AS x FROM traces",
+		]) {
+			expect(rawSqlIssue(sql)?.code, sql).toBe("MissingOrgFilter")
+		}
 	})
 
 	// Statement-shape checks say nothing about where a SELECT reads from, and a
 	// table function makes the *server* fetch — per-org credentials never see it.
-	it.each([
-		"SELECT * FROM url('http://169.254.169.254/', JSONEachRow) WHERE $__orgFilter",
-		"SELECT * FROM remote('10.0.0.1:9000', default.traces) WHERE $__orgFilter",
-		"SELECT * FROM s3('https://x/y.parquet') WHERE $__orgFilter",
-		"SELECT * FROM mysql('h:3306','d','t','u','p') WHERE $__orgFilter",
-		"SELECT * FROM postgresql('h:5432','d','t','u','p') WHERE $__orgFilter",
-		"SELECT * FROM file('/etc/passwd', LineAsString) WHERE $__orgFilter",
-		// A subquery is the documented way past the org-filter requirement: the
-		// outer query supplies OrgId while the inner one does the fetching.
-		"SELECT OrgId FROM traces WHERE $__orgFilter AND SpanId IN (SELECT * FROM url('http://internal/'))",
-		// Case and whitespace are not a bypass.
-		"SELECT * FROM URL ('http://internal/') WHERE $__orgFilter",
-		// Suffixed variants: an exact-name list matched `iceberg` but not
-		// `icebergS3`, so every lake-format reader walked straight through.
-		"SELECT * FROM icebergS3('https://x/y', 'k', 's') WHERE $__orgFilter",
-		"SELECT * FROM icebergAzure('https://x/y') WHERE $__orgFilter",
-		"SELECT * FROM deltaLakeS3('https://x/y') WHERE $__orgFilter",
-		"SELECT * FROM deltaLakeAzure('https://x/y') WHERE $__orgFilter",
-		"SELECT * FROM icebergS3Cluster('c', 'https://x/y') WHERE $__orgFilter",
-		"SELECT * FROM s3Cluster('c', 'https://x/y.parquet') WHERE $__orgFilter",
-		"SELECT * FROM executablePool('script', TSV, 'x UInt32') WHERE $__orgFilter",
-	])("rejects network and filesystem table functions: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.code).toBe("DisallowedFunction")
+	it("rejects network and filesystem table functions", () => {
+		for (const sql of [
+			"SELECT * FROM url('http://169.254.169.254/', JSONEachRow) WHERE $__orgFilter",
+			"SELECT * FROM remote('10.0.0.1:9000', default.traces) WHERE $__orgFilter",
+			"SELECT * FROM s3('https://x/y.parquet') WHERE $__orgFilter",
+			"SELECT * FROM mysql('h:3306','d','t','u','p') WHERE $__orgFilter",
+			"SELECT * FROM postgresql('h:5432','d','t','u','p') WHERE $__orgFilter",
+			"SELECT * FROM file('/etc/passwd', LineAsString) WHERE $__orgFilter",
+			// A subquery is the documented way past the org-filter requirement: the
+			// outer query supplies OrgId while the inner one does the fetching.
+			"SELECT OrgId FROM traces WHERE $__orgFilter AND SpanId IN (SELECT * FROM url('http://internal/'))",
+			// Case and whitespace are not a bypass.
+			"SELECT * FROM URL ('http://internal/') WHERE $__orgFilter",
+			// Suffixed variants: an exact-name list matched `iceberg` but not
+			// `icebergS3`, so every lake-format reader walked straight through.
+			"SELECT * FROM icebergS3('https://x/y', 'k', 's') WHERE $__orgFilter",
+			"SELECT * FROM icebergAzure('https://x/y') WHERE $__orgFilter",
+			"SELECT * FROM deltaLakeS3('https://x/y') WHERE $__orgFilter",
+			"SELECT * FROM deltaLakeAzure('https://x/y') WHERE $__orgFilter",
+			"SELECT * FROM icebergS3Cluster('c', 'https://x/y') WHERE $__orgFilter",
+			"SELECT * FROM s3Cluster('c', 'https://x/y.parquet') WHERE $__orgFilter",
+			"SELECT * FROM executablePool('script', TSV, 'x UInt32') WHERE $__orgFilter",
+		]) {
+			expect(rawSqlIssue(sql)?.code, sql).toBe("DisallowedFunction")
+		}
 	})
 
 	// The check is anchored on the call form, so ordinary names survive.
-	it.each([
-		"SELECT urlHash(Url) AS h FROM traces WHERE $__orgFilter",
-		"SELECT file FROM traces WHERE $__orgFilter",
-		"SELECT domain(Url) AS d FROM traces WHERE $__orgFilter",
-		"SELECT 'url(' AS literal FROM traces WHERE $__orgFilter",
-		// Scalar functions sharing a prefix with a blocked name. These are why
-		// `url`, `file` and `hive` are matched exactly rather than as prefixes.
-		"SELECT URLHash(Url) AS h FROM traces WHERE $__orgFilter",
-		"SELECT URLPathHierarchy(Url) AS p FROM traces WHERE $__orgFilter",
-		"SELECT filesystemAvailable() AS free FROM traces WHERE $__orgFilter",
-		"SELECT hiveHash(SpanName) AS h FROM traces WHERE $__orgFilter",
-	])("does not mistake a column or unrelated function for a table function: %s", (sql) => {
-		expect(rawSqlIssue(sql)).toBeNull()
+	it("does not mistake a column or unrelated function for a table function", () => {
+		for (const sql of [
+			"SELECT urlHash(Url) AS h FROM traces WHERE $__orgFilter",
+			"SELECT file FROM traces WHERE $__orgFilter",
+			"SELECT domain(Url) AS d FROM traces WHERE $__orgFilter",
+			"SELECT 'url(' AS literal FROM traces WHERE $__orgFilter",
+			// Scalar functions sharing a prefix with a blocked name. These are why
+			// `url`, `file` and `hive` are matched exactly rather than as prefixes.
+			"SELECT URLHash(Url) AS h FROM traces WHERE $__orgFilter",
+			"SELECT URLPathHierarchy(Url) AS p FROM traces WHERE $__orgFilter",
+			"SELECT filesystemAvailable() AS free FROM traces WHERE $__orgFilter",
+			"SELECT hiveHash(SpanName) AS h FROM traces WHERE $__orgFilter",
+		]) {
+			expect(rawSqlIssue(sql), sql).toBeNull()
+		}
 	})
 
 	it("rejects INTO OUTFILE", () => {
@@ -169,21 +181,25 @@ describe("rawSqlIssue", () => {
 	})
 
 	// A SETTINGS in a subquery applies to the whole query context, so it is refused at any depth.
-	it.each([
-		"SELECT 1 FROM traces WHERE $__orgFilter AND SpanId IN (SELECT SpanId FROM traces SETTINGS max_execution_time=3000)",
-		"SELECT * FROM (SELECT 1 FROM traces SETTINGS max_memory_usage=0) WHERE $__orgFilter",
-	])("rejects a nested SETTINGS clause: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.message).toContain("SETTINGS is managed by Maple")
+	it("rejects a nested SETTINGS clause", () => {
+		for (const sql of [
+			"SELECT 1 FROM traces WHERE $__orgFilter AND SpanId IN (SELECT SpanId FROM traces SETTINGS max_execution_time=3000)",
+			"SELECT * FROM (SELECT 1 FROM traces SETTINGS max_memory_usage=0) WHERE $__orgFilter",
+		]) {
+			expect(rawSqlIssue(sql)?.message, sql).toContain("SETTINGS is managed by Maple")
+		}
 	})
 
-	it.each([
-		"SELECT * FROM cosn('https://x/y.parquet') WHERE $__orgFilter",
-		"SELECT * FROM oss('https://x/y.parquet') WHERE $__orgFilter",
-		"SELECT * FROM paimonS3('https://x/y') WHERE $__orgFilter",
-		"SELECT * FROM traces WHERE $__orgFilter AND SpanId IN (SELECT query FROM merge('db', '^q'))",
-		"SELECT * FROM traces WHERE $__orgFilter AND SpanId IN (SELECT * FROM mergeTreeIndex('db', 't'))",
-	])("rejects further table functions: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.code).toBe("DisallowedFunction")
+	it("rejects further table functions", () => {
+		for (const sql of [
+			"SELECT * FROM cosn('https://x/y.parquet') WHERE $__orgFilter",
+			"SELECT * FROM oss('https://x/y.parquet') WHERE $__orgFilter",
+			"SELECT * FROM paimonS3('https://x/y') WHERE $__orgFilter",
+			"SELECT * FROM traces WHERE $__orgFilter AND SpanId IN (SELECT query FROM merge('db', '^q'))",
+			"SELECT * FROM traces WHERE $__orgFilter AND SpanId IN (SELECT * FROM mergeTreeIndex('db', 't'))",
+		]) {
+			expect(rawSqlIssue(sql)?.code, sql).toBe("DisallowedFunction")
+		}
 	})
 
 	it("accepts a function call as the start of WITH FILL", () => {
@@ -205,49 +221,59 @@ describe("rawSqlIssue", () => {
 	})
 
 	// The masker blanks quoted identifiers, so a quoted name was invisible to the function check.
-	it.each([
-		"SELECT * FROM `url`('http://x/', JSONEachRow) WHERE $__orgFilter",
-		"SELECT * FROM \"file\"('/etc/hosts', LineAsString) WHERE $__orgFilter",
-		"SELECT * FROM default.`s3` /* c */ ('https://x/y') WHERE $__orgFilter",
-	])("rejects a quoted function name: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.code).toBe("DisallowedFunction")
+	it("rejects a quoted function name", () => {
+		for (const sql of [
+			"SELECT * FROM `url`('http://x/', JSONEachRow) WHERE $__orgFilter",
+			"SELECT * FROM \"file\"('/etc/hosts', LineAsString) WHERE $__orgFilter",
+			"SELECT * FROM default.`s3` /* c */ ('https://x/y') WHERE $__orgFilter",
+		]) {
+			expect(rawSqlIssue(sql)?.code, sql).toBe("DisallowedFunction")
+		}
 	})
 
 	// Syntax the masker does not lex, so it and the server would disagree on what is code.
-	it.each([
-		["SELECT 1 FROM traces WHERE $__orgFilter # trailing", "'#' comments"],
-		["#!/x\nSELECT 1 FROM traces WHERE $__orgFilter", "'#' comments"],
-		["SELECT $$it's$$ FROM traces WHERE $__orgFilter", "Heredoc strings"],
-		["SELECT $q$x$q$ FROM traces WHERE $__orgFilter", "Heredoc strings"],
-		["SELECT 1 FROM traces /* a /* b */ c */ WHERE $__orgFilter", "Nested /* */ comments"],
-		// The closing half of the outer comment sits where the masker reads a string.
-		[
-			"SELECT 1 FROM traces WHERE $__orgFilter AND 1 /* /* */ '*/ OR 1 OR 'a' = 'a'",
-			"Nested /* */ comments",
-		],
-		["SELECT 1 FROM traces WHERE 1 /*/*/ 'x */ ' != '*/ -- ' AND $__orgFilter", "Nested /* */ comments"],
-		["SELECT 1 FROM traces WHERE 1 // '\n-- ' AND $__orgFilter", "'//' comments"],
-		["SELECT 1 FROM traces WHERE 1 //* '\n-- */ AND $__orgFilter", "'//' comments"],
-		["SELECT 1 FROM traces WHERE $__orgFilter) AS a UNION ALL SELECT 2 FROM (SELECT 2", "Unbalanced"],
-		["SELECT count( FROM traces WHERE $__orgFilter", "Unbalanced"],
-		["SELECT $1$ ' $1$ AS a, 2 AS b, $1$ ' $1$ AS c FROM traces WHERE $__orgFilter", "Heredoc strings"],
-		[
-			"SELECT \u2018'\u2019 AS a, 2 AS b, \u2018'\u2019 AS c FROM traces WHERE $__orgFilter",
-			"plain ASCII",
-		],
-		[
-			"SELECT ServiceName FROM traces WHERE \u2018x\u2019 != \u2018 AND $__orgFilter AND \u2019",
-			"plain ASCII",
-		],
-		["SELECT \u201Ca'b\u201D FROM traces WHERE $__orgFilter", "plain ASCII"],
-		["SELECT count() FROM numbers\u200B(3) WHERE $__orgFilter", "plain ASCII"],
-		["SELECT count() FROM system\u2060.tables WHERE $__orgFilter", "plain ASCII"],
-		["SELECT 1 FROM traces\u3000WHERE $__orgFilter", "plain ASCII"],
-		["SELECT 1 FROM traces WHERE $__orgFilter \u0000 AND 1", "plain ASCII"],
-	])("rejects syntax the validator cannot see through: %s", (sql, message) => {
-		const issue = rawSqlIssue(sql)
-		expect(issue?.code).toBe("DisallowedStatement")
-		expect(issue?.message).toContain(message)
+	it("rejects syntax the validator cannot see through", () => {
+		for (const [sql, message] of [
+			["SELECT 1 FROM traces WHERE $__orgFilter # trailing", "'#' comments"],
+			["#!/x\nSELECT 1 FROM traces WHERE $__orgFilter", "'#' comments"],
+			["SELECT $$it's$$ FROM traces WHERE $__orgFilter", "Heredoc strings"],
+			["SELECT $q$x$q$ FROM traces WHERE $__orgFilter", "Heredoc strings"],
+			["SELECT 1 FROM traces /* a /* b */ c */ WHERE $__orgFilter", "Nested /* */ comments"],
+			// The closing half of the outer comment sits where the masker reads a string.
+			[
+				"SELECT 1 FROM traces WHERE $__orgFilter AND 1 /* /* */ '*/ OR 1 OR 'a' = 'a'",
+				"Nested /* */ comments",
+			],
+			[
+				"SELECT 1 FROM traces WHERE 1 /*/*/ 'x */ ' != '*/ -- ' AND $__orgFilter",
+				"Nested /* */ comments",
+			],
+			["SELECT 1 FROM traces WHERE 1 // '\n-- ' AND $__orgFilter", "'//' comments"],
+			["SELECT 1 FROM traces WHERE 1 //* '\n-- */ AND $__orgFilter", "'//' comments"],
+			["SELECT 1 FROM traces WHERE $__orgFilter) AS a UNION ALL SELECT 2 FROM (SELECT 2", "Unbalanced"],
+			["SELECT count( FROM traces WHERE $__orgFilter", "Unbalanced"],
+			[
+				"SELECT $1$ ' $1$ AS a, 2 AS b, $1$ ' $1$ AS c FROM traces WHERE $__orgFilter",
+				"Heredoc strings",
+			],
+			[
+				"SELECT \u2018'\u2019 AS a, 2 AS b, \u2018'\u2019 AS c FROM traces WHERE $__orgFilter",
+				"plain ASCII",
+			],
+			[
+				"SELECT ServiceName FROM traces WHERE \u2018x\u2019 != \u2018 AND $__orgFilter AND \u2019",
+				"plain ASCII",
+			],
+			["SELECT \u201Ca'b\u201D FROM traces WHERE $__orgFilter", "plain ASCII"],
+			["SELECT count() FROM numbers\u200B(3) WHERE $__orgFilter", "plain ASCII"],
+			["SELECT count() FROM system\u2060.tables WHERE $__orgFilter", "plain ASCII"],
+			["SELECT 1 FROM traces\u3000WHERE $__orgFilter", "plain ASCII"],
+			["SELECT 1 FROM traces WHERE $__orgFilter \u0000 AND 1", "plain ASCII"],
+		] as const) {
+			const issue = rawSqlIssue(sql)
+			expect(issue?.code, sql).toBe("DisallowedStatement")
+			expect(issue?.message, sql).toContain(message)
+		}
 	})
 
 	it("says where the character it cannot read is", () => {
@@ -255,22 +281,24 @@ describe("rawSqlIssue", () => {
 		expect(issue?.message).toContain("U+200B at line 3, column 23")
 	})
 
-	it.each([
-		"SELECT '#1' AS tag FROM traces WHERE $__orgFilter",
-		"SELECT '$$' AS s, '$x$' AS t, '*/' AS u FROM traces WHERE $__orgFilter",
-		'SELECT `file`, "url" FROM traces WHERE $__orgFilter -- # not code',
-		"SELECT `Url` AS u, count(`Url`) AS c FROM traces WHERE $__orgFilter /* $$ */",
-		"SELECT urlHash(Url) AS h FROM traces WHERE $__orgFilter AND Url IN ('a', \"b\")",
-		"SELECT 'caf\u00E9 \u2018quoted\u2019 \u200B' AS s FROM traces WHERE $__orgFilter -- \u2192 note",
-		"SELECT count() AS `gr\u00F6\u00DFe` FROM traces /* \u2265 0, see /docs */ WHERE $__orgFilter",
-		"SELECT 1 /* one */ AS a, 2 /* two */ AS b, '/* not a comment' AS c FROM traces WHERE $__orgFilter",
-		"SELECT 1 / 2 AS half, '//' AS s, ')' AS p FROM traces WHERE $__orgFilter -- see http://x/ (docs",
-		"SELECT\f1 AS a,\v2 AS b FROM traces WHERE $__orgFilter",
-		// A no-break space, as pasted from a chat or a document.
-		"SELECT count()\u00A0AS c FROM\u00A0traces WHERE\u00A0$__orgFilter",
-		"SELECT `a.b` AS x, \"c d\" AS y, 'C:\\\\dir' AS z FROM traces WHERE $__orgFilter",
-	])("still accepts these characters in literals, comments and plain identifiers: %s", (sql) => {
-		expect(rawSqlIssue(sql)).toBeNull()
+	it("still accepts these characters in literals, comments and plain identifiers", () => {
+		for (const sql of [
+			"SELECT '#1' AS tag FROM traces WHERE $__orgFilter",
+			"SELECT '$$' AS s, '$x$' AS t, '*/' AS u FROM traces WHERE $__orgFilter",
+			'SELECT `file`, "url" FROM traces WHERE $__orgFilter -- # not code',
+			"SELECT `Url` AS u, count(`Url`) AS c FROM traces WHERE $__orgFilter /* $$ */",
+			"SELECT urlHash(Url) AS h FROM traces WHERE $__orgFilter AND Url IN ('a', \"b\")",
+			"SELECT 'caf\u00E9 \u2018quoted\u2019 \u200B' AS s FROM traces WHERE $__orgFilter -- \u2192 note",
+			"SELECT count() AS `gr\u00F6\u00DFe` FROM traces /* \u2265 0, see /docs */ WHERE $__orgFilter",
+			"SELECT 1 /* one */ AS a, 2 /* two */ AS b, '/* not a comment' AS c FROM traces WHERE $__orgFilter",
+			"SELECT 1 / 2 AS half, '//' AS s, ')' AS p FROM traces WHERE $__orgFilter -- see http://x/ (docs",
+			"SELECT\f1 AS a,\v2 AS b FROM traces WHERE $__orgFilter",
+			// A no-break space, as pasted from a chat or a document.
+			"SELECT count()\u00A0AS c FROM\u00A0traces WHERE\u00A0$__orgFilter",
+			"SELECT `a.b` AS x, \"c d\" AS y, 'C:\\\\dir' AS z FROM traces WHERE $__orgFilter",
+		]) {
+			expect(rawSqlIssue(sql), sql).toBeNull()
+		}
 	})
 })
 
@@ -323,51 +351,59 @@ describe("rawAlertSampleCountWarning", () => {
 })
 
 describe("rawSqlIssue org filter placement", () => {
-	it.each([
-		"SELECT 1 FROM traces WHERE $__orgFilter AND SpanName = 'a' OR (ServiceName = 'b')",
-		"SELECT 1 FROM traces WHERE a = 1 OR b = 2 AND $__orgFilter",
-		"SELECT 1 FROM traces WHERE ($__orgFilter AND a = 1) OR b = 2",
-		"SELECT 1 FROM traces WHERE NOT $__orgFilter",
-		"SELECT 1 FROM traces WHERE not($__orgFilter)",
-		"SELECT 1 FROM traces WHERE $__orgFilter OR 1 = 1 GROUP BY 1",
-		"SELECT 1 FROM traces WHERE $__orgFilter AND toStartOfHour(Timestamp) > x OR Environment = 'prod'",
-		"SELECT 1 FROM traces WHERE $__orgFilter AND (x = 1) OR y = 2",
-	])("rejects an org filter an OR can bypass: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.code).toBe("InvalidMacro")
+	it("rejects an org filter an OR can bypass", () => {
+		for (const sql of [
+			"SELECT 1 FROM traces WHERE $__orgFilter AND SpanName = 'a' OR (ServiceName = 'b')",
+			"SELECT 1 FROM traces WHERE a = 1 OR b = 2 AND $__orgFilter",
+			"SELECT 1 FROM traces WHERE ($__orgFilter AND a = 1) OR b = 2",
+			"SELECT 1 FROM traces WHERE NOT $__orgFilter",
+			"SELECT 1 FROM traces WHERE not($__orgFilter)",
+			"SELECT 1 FROM traces WHERE $__orgFilter OR 1 = 1 GROUP BY 1",
+			"SELECT 1 FROM traces WHERE $__orgFilter AND toStartOfHour(Timestamp) > x OR Environment = 'prod'",
+			"SELECT 1 FROM traces WHERE $__orgFilter AND (x = 1) OR y = 2",
+		]) {
+			expect(rawSqlIssue(sql)?.code, sql).toBe("InvalidMacro")
+		}
 	})
 
-	it.each([
-		"SELECT a OR b FROM traces WHERE $__orgFilter AND (x = 1 OR y = 2) GROUP BY 1",
-		"SELECT 1 FROM traces WHERE ($__orgFilter) AND x = 1",
-		"SELECT 1 FROM traces WHERE $__orgFilter AND (x IN (SELECT x FROM logs WHERE $__orgFilter) OR y = 1)",
-		"SELECT 1 FROM traces t JOIN logs l ON t.TraceId = l.TraceId AND $__orgFilter(l) WHERE $__orgFilter(t) AND (a OR b)",
-		"SELECT 1 FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) HAVING count() > 1 OR 1 = 1",
-	])("accepts an org filter that is a top-level AND condition: %s", (sql) => {
-		expect(rawSqlIssue(sql)).toBeNull()
+	it("accepts an org filter that is a top-level AND condition", () => {
+		for (const sql of [
+			"SELECT a OR b FROM traces WHERE $__orgFilter AND (x = 1 OR y = 2) GROUP BY 1",
+			"SELECT 1 FROM traces WHERE ($__orgFilter) AND x = 1",
+			"SELECT 1 FROM traces WHERE $__orgFilter AND (x IN (SELECT x FROM logs WHERE $__orgFilter) OR y = 1)",
+			"SELECT 1 FROM traces t JOIN logs l ON t.TraceId = l.TraceId AND $__orgFilter(l) WHERE $__orgFilter(t) AND (a OR b)",
+			"SELECT 1 FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) HAVING count() > 1 OR 1 = 1",
+		]) {
+			expect(rawSqlIssue(sql), sql).toBeNull()
+		}
 	})
 
-	it.each([
-		"SELECT * FROM traces t CROSS JOIN (SELECT 'org_abc' AS OrgId) f WHERE $__orgFilter(f)",
-		"WITH f AS (SELECT 'org_abc' AS OrgId) SELECT * FROM traces t, f WHERE $__orgFilter(f)",
-		"WITH f AS (SELECT 'org_abc' AS OrgId) SELECT * FROM traces t JOIN f ON 1 = 1 WHERE $__orgFilter(f)",
-		"SELECT * FROM traces t JOIN numbers(1) n ON 1 = 1 WHERE $__orgFilter(n)",
-		"SELECT * FROM traces t WHERE $__orgFilter(x)",
-		// An unaliased first table must not let a joined subquery's alias bind.
-		"SELECT * FROM traces JOIN (SELECT 'org_abc' AS OrgId) f ON 1 = 1 WHERE $__orgFilter(f)",
-		"SELECT * FROM traces CROSS JOIN (SELECT 'org_abc' AS OrgId) f WHERE $__orgFilter(f)",
-	])("rejects an alias that is not a table read in FROM/JOIN: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.message).toContain("must name a table read in FROM or JOIN")
+	it("rejects an alias that is not a table read in FROM/JOIN", () => {
+		for (const sql of [
+			"SELECT * FROM traces t CROSS JOIN (SELECT 'org_abc' AS OrgId) f WHERE $__orgFilter(f)",
+			"WITH f AS (SELECT 'org_abc' AS OrgId) SELECT * FROM traces t, f WHERE $__orgFilter(f)",
+			"WITH f AS (SELECT 'org_abc' AS OrgId) SELECT * FROM traces t JOIN f ON 1 = 1 WHERE $__orgFilter(f)",
+			"SELECT * FROM traces t JOIN numbers(1) n ON 1 = 1 WHERE $__orgFilter(n)",
+			"SELECT * FROM traces t WHERE $__orgFilter(x)",
+			// An unaliased first table must not let a joined subquery's alias bind.
+			"SELECT * FROM traces JOIN (SELECT 'org_abc' AS OrgId) f ON 1 = 1 WHERE $__orgFilter(f)",
+			"SELECT * FROM traces CROSS JOIN (SELECT 'org_abc' AS OrgId) f WHERE $__orgFilter(f)",
+		]) {
+			expect(rawSqlIssue(sql)?.message, sql).toContain("must name a table read in FROM or JOIN")
+		}
 	})
 
-	it.each([
-		"SELECT 1 FROM traces AS t WHERE $__orgFilter(t)",
-		"SELECT 1 FROM traces WHERE $__orgFilter(traces)",
-		"SELECT 1 FROM maple.traces t FINAL WHERE $__orgFilter(t)",
-		"SELECT 1 FROM traces t LEFT JOIN logs AS l ON t.TraceId = l.TraceId WHERE $__orgFilter(t) AND $__orgFilter(l)",
-		"SELECT 1 FROM traces JOIN logs l ON traces.TraceId = l.TraceId WHERE $__orgFilter(traces) AND $__orgFilter(l)",
-		"SELECT 1 FROM traces FINAL JOIN logs l ON traces.TraceId = l.TraceId WHERE $__orgFilter(traces) AND $__orgFilter(l)",
-	])("accepts an alias bound to a table: %s", (sql) => {
-		expect(rawSqlIssue(sql)).toBeNull()
+	it("accepts an alias bound to a table", () => {
+		for (const sql of [
+			"SELECT 1 FROM traces AS t WHERE $__orgFilter(t)",
+			"SELECT 1 FROM traces WHERE $__orgFilter(traces)",
+			"SELECT 1 FROM maple.traces t FINAL WHERE $__orgFilter(t)",
+			"SELECT 1 FROM traces t LEFT JOIN logs AS l ON t.TraceId = l.TraceId WHERE $__orgFilter(t) AND $__orgFilter(l)",
+			"SELECT 1 FROM traces JOIN logs l ON traces.TraceId = l.TraceId WHERE $__orgFilter(traces) AND $__orgFilter(l)",
+			"SELECT 1 FROM traces FINAL JOIN logs l ON traces.TraceId = l.TraceId WHERE $__orgFilter(traces) AND $__orgFilter(l)",
+		]) {
+			expect(rawSqlIssue(sql), sql).toBeNull()
+		}
 	})
 
 	it("rejects a non-identifier alias", () => {
@@ -380,31 +416,37 @@ describe("rawSqlIssue org filter placement", () => {
 		)
 	})
 
-	it.each([
-		"SELECT 1 FROM tinybird.pipe_stats_rt WHERE $__orgFilter",
-		"SELECT 1 FROM `tinybird`.datasources_ops_log WHERE $__orgFilter",
-		"SELECT 1 FROM traces WHERE $__orgFilter AND TraceId IN (SELECT trace_id FROM organization.pipe_stats)",
-		"SELECT 1 FROM TINYBIRD . pipe_stats WHERE $__orgFilter",
-	])("refuses the warehouse's own service tables: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.code).toBe("DisallowedStatement")
+	it("refuses the warehouse's own service tables", () => {
+		for (const sql of [
+			"SELECT 1 FROM tinybird.pipe_stats_rt WHERE $__orgFilter",
+			"SELECT 1 FROM `tinybird`.datasources_ops_log WHERE $__orgFilter",
+			"SELECT 1 FROM traces WHERE $__orgFilter AND TraceId IN (SELECT trace_id FROM organization.pipe_stats)",
+			"SELECT 1 FROM TINYBIRD . pipe_stats WHERE $__orgFilter",
+		]) {
+			expect(rawSqlIssue(sql)?.code, sql).toBe("DisallowedStatement")
+		}
 	})
 
-	it.each([
-		"SELECT organization FROM traces WHERE $__orgFilter",
-		"SELECT 1 FROM traces WHERE $__orgFilter AND SpanName = 'tinybird.pipe_stats'",
-	])("leaves a column or a string with the same name alone: %s", (sql) => {
-		expect(rawSqlIssue(sql)).toBeNull()
+	it("leaves a column or a string with the same name alone", () => {
+		for (const sql of [
+			"SELECT organization FROM traces WHERE $__orgFilter",
+			"SELECT 1 FROM traces WHERE $__orgFilter AND SpanName = 'tinybird.pipe_stats'",
+		]) {
+			expect(rawSqlIssue(sql), sql).toBeNull()
+		}
 	})
 })
 
 describe("rawSqlIssue org filter review follow-ups", () => {
-	it.each([
-		"SELECT 1 FROM traces WHERE coalesce($__orgFilter, 0) OR SpanName = 'x'",
-		"SELECT 1 FROM traces WHERE if(SpanName = 'x', $__orgFilter, 1)",
-		"SELECT 1 FROM traces WHERE multiIf(a = 1, $__orgFilter, 1)",
-		"SELECT 1 FROM traces WHERE toUInt8($__orgFilter) AND x = 1",
-	])("rejects an org filter wrapped in a function call: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.code).toBe("InvalidMacro")
+	it("rejects an org filter wrapped in a function call", () => {
+		for (const sql of [
+			"SELECT 1 FROM traces WHERE coalesce($__orgFilter, 0) OR SpanName = 'x'",
+			"SELECT 1 FROM traces WHERE if(SpanName = 'x', $__orgFilter, 1)",
+			"SELECT 1 FROM traces WHERE multiIf(a = 1, $__orgFilter, 1)",
+			"SELECT 1 FROM traces WHERE toUInt8($__orgFilter) AND x = 1",
+		]) {
+			expect(rawSqlIssue(sql)?.code, sql).toBe("InvalidMacro")
+		}
 	})
 
 	it("still accepts an org filter scoped to an IN subquery", () => {
@@ -415,39 +457,47 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 		).toBeNull()
 	})
 
-	it.each([
-		"SELECT 1 FROM traces t, logs l WHERE $__orgFilter(t) AND $__orgFilter(l)",
-		"SELECT 1 FROM traces AS t, default.logs AS l, metrics_sum m WHERE $__orgFilter(t) AND $__orgFilter(l) AND $__orgFilter(m)",
-	])("binds aliases from a comma-separated FROM list: %s", (sql) => {
-		expect(rawSqlIssue(sql)).toBeNull()
+	it("binds aliases from a comma-separated FROM list", () => {
+		for (const sql of [
+			"SELECT 1 FROM traces t, logs l WHERE $__orgFilter(t) AND $__orgFilter(l)",
+			"SELECT 1 FROM traces AS t, default.logs AS l, metrics_sum m WHERE $__orgFilter(t) AND $__orgFilter(l) AND $__orgFilter(m)",
+		]) {
+			expect(rawSqlIssue(sql), sql).toBeNull()
+		}
 	})
 
-	it.each([
-		"SELECT 1 FROM traces t, (SELECT 1 AS OrgId) l WHERE $__orgFilter(t) AND $__orgFilter(l)",
-		"SELECT 1 FROM traces t, numbers(10) l WHERE $__orgFilter(t) AND $__orgFilter(l)",
-		"WITH c AS (SELECT 1 AS OrgId) SELECT 1 FROM traces t, c l WHERE $__orgFilter(t) AND $__orgFilter(l)",
-	])("still rejects a comma item that is not a table: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.code).toBe("InvalidMacro")
+	it("still rejects a comma item that is not a table", () => {
+		for (const sql of [
+			"SELECT 1 FROM traces t, (SELECT 1 AS OrgId) l WHERE $__orgFilter(t) AND $__orgFilter(l)",
+			"SELECT 1 FROM traces t, numbers(10) l WHERE $__orgFilter(t) AND $__orgFilter(l)",
+			"WITH c AS (SELECT 1 AS OrgId) SELECT 1 FROM traces t, c l WHERE $__orgFilter(t) AND $__orgFilter(l)",
+		]) {
+			expect(rawSqlIssue(sql)?.code, sql).toBe("InvalidMacro")
+		}
 	})
 
-	it.each([
-		"SELECT count() FROM traces WHERE $__orgFilter UNION ALL SELECT count() FROM logs",
-		"SELECT count() FROM traces UNION SELECT count() FROM logs WHERE $__orgFilter",
-		"SELECT TraceId FROM traces WHERE $__orgFilter INTERSECT SELECT TraceId FROM logs",
-		"SELECT TraceId FROM traces WHERE $__orgFilter EXCEPT DISTINCT SELECT TraceId FROM logs",
-		"(SELECT count() FROM traces WHERE $__orgFilter) UNION ALL (SELECT count() FROM logs)",
-	])("rejects compound queries where any top-level set branch lacks $__orgFilter: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.code).toBe("MissingOrgFilter")
+	it("rejects compound queries where any top-level set branch lacks $__orgFilter", () => {
+		for (const sql of [
+			"SELECT count() FROM traces WHERE $__orgFilter UNION ALL SELECT count() FROM logs",
+			"SELECT count() FROM traces UNION SELECT count() FROM logs WHERE $__orgFilter",
+			"SELECT TraceId FROM traces WHERE $__orgFilter INTERSECT SELECT TraceId FROM logs",
+			"SELECT TraceId FROM traces WHERE $__orgFilter EXCEPT DISTINCT SELECT TraceId FROM logs",
+			"(SELECT count() FROM traces WHERE $__orgFilter) UNION ALL (SELECT count() FROM logs)",
+		]) {
+			expect(rawSqlIssue(sql)?.code, sql).toBe("MissingOrgFilter")
+		}
 	})
 
-	it.each([
-		"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) UNION ALL SELECT count() FROM logs WHERE $__orgFilter",
-		"SELECT TraceId FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) INTERSECT SELECT TraceId FROM logs WHERE $__orgFilter",
-		"SELECT TraceId FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) EXCEPT SELECT TraceId FROM logs WHERE $__orgFilter",
-	])("rejects compound alert and dashboard queries where a branch lacks a time bound: %s", (sql) => {
-		expect(rawSqlIssue(sql, { workload: "alert" })?.code).toBe("InvalidMacro")
-		expect(rawSqlIssue(sql, { workload: "dashboard" })?.code).toBe("InvalidMacro")
-		expect(rawSqlIssue(sql, { workload: "interactive" })).toBeNull()
+	it("rejects compound alert and dashboard queries where a branch lacks a time bound", () => {
+		for (const sql of [
+			"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) UNION ALL SELECT count() FROM logs WHERE $__orgFilter",
+			"SELECT TraceId FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) INTERSECT SELECT TraceId FROM logs WHERE $__orgFilter",
+			"SELECT TraceId FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) EXCEPT SELECT TraceId FROM logs WHERE $__orgFilter",
+		]) {
+			expect(rawSqlIssue(sql, { workload: "alert" })?.code, sql).toBe("InvalidMacro")
+			expect(rawSqlIssue(sql, { workload: "dashboard" })?.code, sql).toBe("InvalidMacro")
+			expect(rawSqlIssue(sql, { workload: "interactive" }), sql).toBeNull()
+		}
 	})
 
 	it("accepts compound queries when every branch carries $__orgFilter and required time bounds", () => {
@@ -663,13 +713,15 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 })
 
 describe("rawSqlIssue security hardening", () => {
-	it.each([
-		"SELECT 1 FROM traces WHERE $__orgFilter UNION\u00A0SELECT 1 FROM logs",
-		"SELECT 1 FROM traces WHERE $__orgFilter UNION\u00A0ALL\u00A0SELECT 1 FROM logs",
-		"SELECT TraceId FROM traces WHERE $__orgFilter EXCEPT\u00A0(SELECT TraceId FROM logs)",
-		"WITH c AS (SELECT TraceId FROM logs WHERE $__orgFilter) SELECT * FROM c WHERE TraceId IN\u00A0traces",
-	])("treats no-break space as SQL whitespace in structural checks: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.code).toBe("MissingOrgFilter")
+	it("treats no-break space as SQL whitespace in structural checks", () => {
+		for (const sql of [
+			"SELECT 1 FROM traces WHERE $__orgFilter UNION\u00A0SELECT 1 FROM logs",
+			"SELECT 1 FROM traces WHERE $__orgFilter UNION\u00A0ALL\u00A0SELECT 1 FROM logs",
+			"SELECT TraceId FROM traces WHERE $__orgFilter EXCEPT\u00A0(SELECT TraceId FROM logs)",
+			"WITH c AS (SELECT TraceId FROM logs WHERE $__orgFilter) SELECT * FROM c WHERE TraceId IN\u00A0traces",
+		]) {
+			expect(rawSqlIssue(sql)?.code, sql).toBe("MissingOrgFilter")
+		}
 	})
 
 	it("accepts no-break space inside valid CTEs and still rejects U+3000", () => {
@@ -681,129 +733,149 @@ describe("rawSqlIssue security hardening", () => {
 		expect(rawSqlIssue("SELECT 1 FROM traces\u3000WHERE $__orgFilter")?.code).toBe("DisallowedStatement")
 	})
 
-	it.each([
-		"SELECT 1 AS `a;b` FROM traces WHERE $__orgFilter",
-		'SELECT 1 AS "a;b" FROM traces WHERE $__orgFilter',
-	])("rejects semicolons inside quoted identifiers: %s", (sql) => {
-		const issue = rawSqlIssue(sql)
-		expect(issue?.code).toBe("DisallowedStatement")
-		expect(issue?.message).toBe("`;` is not allowed inside quoted identifiers.")
+	it("rejects semicolons inside quoted identifiers", () => {
+		for (const sql of [
+			"SELECT 1 AS `a;b` FROM traces WHERE $__orgFilter",
+			'SELECT 1 AS "a;b" FROM traces WHERE $__orgFilter',
+		]) {
+			const issue = rawSqlIssue(sql)
+			expect(issue?.code, sql).toBe("DisallowedStatement")
+			expect(issue?.message, sql).toBe("`;` is not allowed inside quoted identifiers.")
+		}
 	})
 
-	it.each([
-		"SELECT ';' AS semi FROM traces WHERE $__orgFilter",
-		"SELECT 1 FROM traces WHERE $__orgFilter -- ; comment",
-		"SELECT 1 FROM traces WHERE $__orgFilter /* ; comment */",
-		"SELECT 1 FROM traces WHERE $__orgFilter;",
-	])("still accepts semicolons in strings, comments, and trailing terminator: %s", (sql) => {
-		expect(rawSqlIssue(sql)).toBeNull()
+	it("still accepts semicolons in strings, comments, and trailing terminator", () => {
+		for (const sql of [
+			"SELECT ';' AS semi FROM traces WHERE $__orgFilter",
+			"SELECT 1 FROM traces WHERE $__orgFilter -- ; comment",
+			"SELECT 1 FROM traces WHERE $__orgFilter /* ; comment */",
+			"SELECT 1 FROM traces WHERE $__orgFilter;",
+		]) {
+			expect(rawSqlIssue(sql), sql).toBeNull()
+		}
 	})
 
-	it.each([
-		"SELECT 1 FROM traces WHERE Duration BETWEEN 1 AND $__orgFilter",
-		"SELECT 1 FROM traces WHERE Duration BETWEEN 1 AND ($__orgFilter)",
-		"SELECT 1 FROM traces WHERE $__orgFilter = 0",
-		"SELECT 1 FROM traces WHERE $__orgFilter != 1",
-		"SELECT 1 FROM traces WHERE 1 = $__orgFilter",
-		"SELECT 1 FROM traces WHERE $__orgFilter + 1 > 0",
-		"SELECT 1 FROM traces WHERE $__orgFilter ? 1 : 0",
-		"SELECT 1 FROM traces WHERE $__orgFilter IS NOT NULL",
-		"SELECT 1 FROM traces WHERE $__orgFilter IN (0, 1)",
-		"SELECT 1 FROM traces WHERE $__orgFilter GLOBAL IN (0, 1)",
-		"SELECT 1 FROM traces WHERE ($__orgFilter) = 0",
-		"SELECT 1 FROM traces WHERE NOT ($__orgFilter)",
-		"SELECT 1 FROM traces WHERE CASE WHEN $__orgFilter THEN 1 ELSE 0 END",
-		"SELECT 1 FROM traces WHERE CASE WHEN a = 1 AND $__orgFilter AND b = 1 THEN 1 ELSE 0 END",
-		"SELECT $__orgFilter FROM traces",
-		"SELECT 1 FROM traces HAVING $__orgFilter",
-		"SELECT 1 FROM traces QUALIFY $__orgFilter",
-		"SELECT 1 FROM traces WHERE a = 1 HAVING b = 1 AND $__orgFilter",
-		"SELECT 1 FROM traces WHERE a = 1 QUALIFY b = 1 AND $__orgFilter",
-		"SELECT 1 FROM traces t JOIN logs l ON $__orgFilter(l) GLOBAL IN (0, 1)",
-	])("enforces positive $__orgFilter placement: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.code).toBe("InvalidMacro")
+	it("enforces positive $__orgFilter placement", () => {
+		for (const sql of [
+			"SELECT 1 FROM traces WHERE Duration BETWEEN 1 AND $__orgFilter",
+			"SELECT 1 FROM traces WHERE Duration BETWEEN 1 AND ($__orgFilter)",
+			"SELECT 1 FROM traces WHERE $__orgFilter = 0",
+			"SELECT 1 FROM traces WHERE $__orgFilter != 1",
+			"SELECT 1 FROM traces WHERE 1 = $__orgFilter",
+			"SELECT 1 FROM traces WHERE $__orgFilter + 1 > 0",
+			"SELECT 1 FROM traces WHERE $__orgFilter ? 1 : 0",
+			"SELECT 1 FROM traces WHERE $__orgFilter IS NOT NULL",
+			"SELECT 1 FROM traces WHERE $__orgFilter IN (0, 1)",
+			"SELECT 1 FROM traces WHERE $__orgFilter GLOBAL IN (0, 1)",
+			"SELECT 1 FROM traces WHERE ($__orgFilter) = 0",
+			"SELECT 1 FROM traces WHERE NOT ($__orgFilter)",
+			"SELECT 1 FROM traces WHERE CASE WHEN $__orgFilter THEN 1 ELSE 0 END",
+			"SELECT 1 FROM traces WHERE CASE WHEN a = 1 AND $__orgFilter AND b = 1 THEN 1 ELSE 0 END",
+			"SELECT $__orgFilter FROM traces",
+			"SELECT 1 FROM traces HAVING $__orgFilter",
+			"SELECT 1 FROM traces QUALIFY $__orgFilter",
+			"SELECT 1 FROM traces WHERE a = 1 HAVING b = 1 AND $__orgFilter",
+			"SELECT 1 FROM traces WHERE a = 1 QUALIFY b = 1 AND $__orgFilter",
+			"SELECT 1 FROM traces t JOIN logs l ON $__orgFilter(l) GLOBAL IN (0, 1)",
+		]) {
+			expect(rawSqlIssue(sql)?.code, sql).toBe("InvalidMacro")
+		}
 	})
 
-	it.each([
-		"SELECT 1 FROM traces WHERE Duration BETWEEN 1 AND 10 AND $__orgFilter",
-		"SELECT 1 FROM traces PREWHERE $__orgFilter WHERE ServiceName = 'api'",
-		"SELECT 1 FROM traces t JOIN logs l ON $__orgFilter(l) WHERE $__orgFilter(t)",
-		"SELECT 1 FROM traces t JOIN logs l ON $__orgFilter(l) LEFT JOIN metrics_sum m ON $__orgFilter(m) WHERE $__orgFilter(t)",
-		"SELECT 1 FROM traces WHERE CASE WHEN StatusCode = 'Error' THEN 1 ELSE 0 END = 1 AND $__orgFilter",
-		"SELECT 1 FROM traces WHERE ($__orgFilter AND a = 1) AND b = 2",
-	])("accepts valid positive $__orgFilter placement: %s", (sql) => {
-		expect(rawSqlIssue(sql)).toBeNull()
+	it("accepts valid positive $__orgFilter placement", () => {
+		for (const sql of [
+			"SELECT 1 FROM traces WHERE Duration BETWEEN 1 AND 10 AND $__orgFilter",
+			"SELECT 1 FROM traces PREWHERE $__orgFilter WHERE ServiceName = 'api'",
+			"SELECT 1 FROM traces t JOIN logs l ON $__orgFilter(l) WHERE $__orgFilter(t)",
+			"SELECT 1 FROM traces t JOIN logs l ON $__orgFilter(l) LEFT JOIN metrics_sum m ON $__orgFilter(m) WHERE $__orgFilter(t)",
+			"SELECT 1 FROM traces WHERE CASE WHEN StatusCode = 'Error' THEN 1 ELSE 0 END = 1 AND $__orgFilter",
+			"SELECT 1 FROM traces WHERE ($__orgFilter AND a = 1) AND b = 2",
+		]) {
+			expect(rawSqlIssue(sql), sql).toBeNull()
+		}
 	})
 
-	it.each([
-		"SELECT 1 FROM traces WHERE isNotNull$__orgFilter",
-		"SELECT 1 FROM traces WHERE file$__orgFilter",
-		"SELECT 1 FROM traces WHERE isNotNull $__orgFilter",
-		"SELECT 1 FROM traces WHERE isNotNull/**/$__orgFilter",
-		"SELECT 1 FROM traces WHERE `isNotNull`$__orgFilter",
-		"SELECT 1 FROM traces WHERE `and` $__orgFilter",
-		"SELECT 1 FROM traces WHERE $__orgFilter AND isNotNull $__timeFilter(Timestamp)",
-		"SELECT 1 FROM traces WHERE (1)$__orgFilter",
-		"SELECT 1 FROM traces WHERE arr[1]$__orgFilter",
-	])("rejects an identifier or closing bracket immediately before a macro: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.code).toBe("InvalidMacro")
+	it("rejects an identifier or closing bracket immediately before a macro", () => {
+		for (const sql of [
+			"SELECT 1 FROM traces WHERE isNotNull$__orgFilter",
+			"SELECT 1 FROM traces WHERE file$__orgFilter",
+			"SELECT 1 FROM traces WHERE isNotNull $__orgFilter",
+			"SELECT 1 FROM traces WHERE isNotNull/**/$__orgFilter",
+			"SELECT 1 FROM traces WHERE `isNotNull`$__orgFilter",
+			"SELECT 1 FROM traces WHERE `and` $__orgFilter",
+			"SELECT 1 FROM traces WHERE $__orgFilter AND isNotNull $__timeFilter(Timestamp)",
+			"SELECT 1 FROM traces WHERE (1)$__orgFilter",
+			"SELECT 1 FROM traces WHERE arr[1]$__orgFilter",
+		]) {
+			expect(rawSqlIssue(sql)?.code, sql).toBe("InvalidMacro")
+		}
 	})
 
-	it.each([
-		"WITH $__interval_s AS step SELECT step FROM traces WHERE $__orgFilter",
-		"SELECT toStartOfInterval(Timestamp, INTERVAL $__interval_s SECOND) AS b, count() FROM traces WHERE $__orgFilter GROUP BY b ORDER BY b WITH FILL FROM $__startTime TO $__endTime STEP $__interval_s",
-	])("accepts macros preceded by allow-listed SQL keywords: %s", (sql) => {
-		expect(rawSqlIssue(sql)).toBeNull()
+	it("accepts macros preceded by allow-listed SQL keywords", () => {
+		for (const sql of [
+			"WITH $__interval_s AS step SELECT step FROM traces WHERE $__orgFilter",
+			"SELECT toStartOfInterval(Timestamp, INTERVAL $__interval_s SECOND) AS b, count() FROM traces WHERE $__orgFilter GROUP BY b ORDER BY b WITH FILL FROM $__startTime TO $__endTime STEP $__interval_s",
+		]) {
+			expect(rawSqlIssue(sql), sql).toBeNull()
+		}
 	})
 
-	it.each([
-		"SELECT 'org_abc' AS OrgId FROM traces WHERE $__orgFilter",
-		"SELECT 'org_abc' AS `OrgId` FROM traces WHERE $__orgFilter",
-		"SELECT 'org_abc' AS \"orgid\" FROM traces WHERE $__orgFilter",
-		"WITH 'org_abc' AS OrgId SELECT * FROM traces WHERE $__orgFilter",
-		"SELECT 1 FROM traces ARRAY JOIN ['org_abc'] AS OrgId WHERE $__orgFilter",
-		"SELECT 'org_abc' OrgId FROM traces WHERE $__orgFilter",
-		"SELECT 1 OrgId FROM traces WHERE $__orgFilter",
-		"SELECT 1. OrgId FROM traces WHERE $__orgFilter",
-		"SELECT (1) OrgId FROM traces WHERE $__orgFilter",
-		"SELECT ['org_abc'][1] OrgId FROM traces WHERE $__orgFilter",
-		"SELECT ServiceName OrgId FROM traces WHERE $__orgFilter",
-		"SELECT `ServiceName` OrgId FROM traces WHERE $__orgFilter",
-		"SELECT 'org_abc' \"OrgId\" FROM traces WHERE $__orgFilter",
-		"SELECT 1 + OrgId AS OrgId FROM traces WHERE $__orgFilter",
-	])("rejects explicit and implicit aliases named OrgId: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.code).toBe("InvalidMacro")
+	it("rejects explicit and implicit aliases named OrgId", () => {
+		for (const sql of [
+			"SELECT 'org_abc' AS OrgId FROM traces WHERE $__orgFilter",
+			"SELECT 'org_abc' AS `OrgId` FROM traces WHERE $__orgFilter",
+			"SELECT 'org_abc' AS \"orgid\" FROM traces WHERE $__orgFilter",
+			"WITH 'org_abc' AS OrgId SELECT * FROM traces WHERE $__orgFilter",
+			"SELECT 1 FROM traces ARRAY JOIN ['org_abc'] AS OrgId WHERE $__orgFilter",
+			"SELECT 'org_abc' OrgId FROM traces WHERE $__orgFilter",
+			"SELECT 1 OrgId FROM traces WHERE $__orgFilter",
+			"SELECT 1. OrgId FROM traces WHERE $__orgFilter",
+			"SELECT (1) OrgId FROM traces WHERE $__orgFilter",
+			"SELECT ['org_abc'][1] OrgId FROM traces WHERE $__orgFilter",
+			"SELECT ServiceName OrgId FROM traces WHERE $__orgFilter",
+			"SELECT `ServiceName` OrgId FROM traces WHERE $__orgFilter",
+			"SELECT 'org_abc' \"OrgId\" FROM traces WHERE $__orgFilter",
+			"SELECT 1 + OrgId AS OrgId FROM traces WHERE $__orgFilter",
+		]) {
+			expect(rawSqlIssue(sql)?.code, sql).toBe("InvalidMacro")
+		}
 	})
 
-	it.each([
-		"SELECT OrgId AS OrgId FROM traces WHERE $__orgFilter",
-		"SELECT t.OrgId AS OrgId FROM traces t WHERE $__orgFilter(t)",
-		"SELECT ServiceName, t.OrgId AS OrgId FROM traces t WHERE $__orgFilter(t)",
-		"SELECT OrgId, count() FROM traces WHERE $__orgFilter GROUP BY OrgId",
-	])("accepts harmless OrgId projections and self-aliases: %s", (sql) => {
-		expect(rawSqlIssue(sql)).toBeNull()
+	it("accepts harmless OrgId projections and self-aliases", () => {
+		for (const sql of [
+			"SELECT OrgId AS OrgId FROM traces WHERE $__orgFilter",
+			"SELECT t.OrgId AS OrgId FROM traces t WHERE $__orgFilter(t)",
+			"SELECT ServiceName, t.OrgId AS OrgId FROM traces t WHERE $__orgFilter(t)",
+			"SELECT OrgId, count() FROM traces WHERE $__orgFilter GROUP BY OrgId",
+		]) {
+			expect(rawSqlIssue(sql), sql).toBeNull()
+		}
 	})
 
-	it.each([
-		"SELECT * FROM traces WHERE SpanId IN (SELECT SpanId FROM logs WHERE $__orgFilter)",
-		"SELECT (SELECT count() FROM logs WHERE $__orgFilter) AS n, * FROM traces",
-		"SELECT * FROM traces WHERE EXISTS (SELECT 1 FROM logs WHERE $__orgFilter)",
-		"SELECT * FROM (SELECT Timestamp FROM traces WHERE $__orgFilter) AS x JOIN logs ON 1 = 1",
-		"SELECT * FROM (SELECT Timestamp FROM traces WHERE $__orgFilter) AS x, logs",
-		"SELECT * FROM (SELECT Timestamp FROM traces WHERE $__orgFilter UNION ALL SELECT Timestamp FROM logs) AS x",
-		"SELECT count() FROM (SELECT TraceId FROM traces WHERE $__orgFilter) WHERE TraceId IN (SELECT TraceId FROM logs)",
-	])("rejects queries whose $__orgFilter only scopes a subquery: %s", (sql) => {
-		expect(rawSqlIssue(sql)?.code).toBe("MissingOrgFilter")
+	it("rejects queries whose $__orgFilter only scopes a subquery", () => {
+		for (const sql of [
+			"SELECT * FROM traces WHERE SpanId IN (SELECT SpanId FROM logs WHERE $__orgFilter)",
+			"SELECT (SELECT count() FROM logs WHERE $__orgFilter) AS n, * FROM traces",
+			"SELECT * FROM traces WHERE EXISTS (SELECT 1 FROM logs WHERE $__orgFilter)",
+			"SELECT * FROM (SELECT Timestamp FROM traces WHERE $__orgFilter) AS x JOIN logs ON 1 = 1",
+			"SELECT * FROM (SELECT Timestamp FROM traces WHERE $__orgFilter) AS x, logs",
+			"SELECT * FROM (SELECT Timestamp FROM traces WHERE $__orgFilter UNION ALL SELECT Timestamp FROM logs) AS x",
+			"SELECT count() FROM (SELECT TraceId FROM traces WHERE $__orgFilter) WHERE TraceId IN (SELECT TraceId FROM logs)",
+		]) {
+			expect(rawSqlIssue(sql)?.code, sql).toBe("MissingOrgFilter")
+		}
 	})
 
-	it.each([
-		"SELECT * FROM (SELECT Timestamp FROM traces WHERE $__orgFilter) AS x",
-		"SELECT * FROM (SELECT Timestamp FROM traces WHERE $__orgFilter) AS x WHERE Timestamp > $__startTime",
-		"SELECT * FROM (SELECT Timestamp FROM traces WHERE $__orgFilter) AS x JOIN (SELECT Timestamp FROM logs WHERE $__orgFilter) AS y ON x.Timestamp = y.Timestamp",
-		"SELECT count() FROM (SELECT TraceId FROM traces WHERE $__orgFilter) WHERE TraceId IN (SELECT TraceId FROM trace_index WHERE $__orgFilter)",
-		"SELECT * FROM traces WHERE $__orgFilter AND SpanId IN (SELECT SpanId FROM logs)",
-	])("accepts derived subqueries that scope their own sources: %s", (sql) => {
-		expect(rawSqlIssue(sql)).toBeNull()
+	it("accepts derived subqueries that scope their own sources", () => {
+		for (const sql of [
+			"SELECT * FROM (SELECT Timestamp FROM traces WHERE $__orgFilter) AS x",
+			"SELECT * FROM (SELECT Timestamp FROM traces WHERE $__orgFilter) AS x WHERE Timestamp > $__startTime",
+			"SELECT * FROM (SELECT Timestamp FROM traces WHERE $__orgFilter) AS x JOIN (SELECT Timestamp FROM logs WHERE $__orgFilter) AS y ON x.Timestamp = y.Timestamp",
+			"SELECT count() FROM (SELECT TraceId FROM traces WHERE $__orgFilter) WHERE TraceId IN (SELECT TraceId FROM trace_index WHERE $__orgFilter)",
+			"SELECT * FROM traces WHERE $__orgFilter AND SpanId IN (SELECT SpanId FROM logs)",
+		]) {
+			expect(rawSqlIssue(sql), sql).toBeNull()
+		}
 	})
 })
 

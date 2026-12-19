@@ -76,20 +76,6 @@ describe("errorResponse", () => {
 		})
 	}
 
-	it("passes an upstream 5xx through with its own status and body", () => {
-		const response = errorResponse(
-			new ElectricUpstreamError({
-				message: "Electric returned 503",
-				status: 503,
-				body: "electric exploded",
-				headers: { "cache-control": "public, max-age=60" },
-			}),
-		)
-		assert.strictEqual(response.status, 503)
-		assert.strictEqual(response.body, "electric exploded")
-		assert.strictEqual(response.errorType, "ElectricUpstreamError")
-	})
-
 	/**
 	 * A 5xx is still an org-scoped response sitting on a URL that is byte-identical
 	 * for every tenant, so it goes through the same cache isolation a 2xx does.

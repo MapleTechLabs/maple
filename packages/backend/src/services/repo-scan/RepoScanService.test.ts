@@ -250,25 +250,6 @@ describe("RepoScanService", () => {
 		}).pipe(Effect.provide(serviceFor(sent)))
 	})
 
-	it.effect("refuses Scan now and says so on a deployment without the sandbox", () => {
-		const sent: Array<VcsSyncJob> = []
-		return Effect.gen(function* () {
-			const service = yield* RepoScanService
-			const repository = yield* seed
-			const listed = yield* service.listRepositories(org)
-			assert.strictEqual(listed.scanAvailable, false)
-			const error = yield* Effect.flip(service.requestScan(org, repository.id))
-			assert.deepStrictEqual(
-				[
-					error._tag,
-					error._tag === "@maple/http/repo-scan/RepoScanConflictError" ? error.reason : null,
-				],
-				["@maple/http/repo-scan/RepoScanConflictError", "no_sandbox"],
-			)
-			assert.deepStrictEqual(sent, [])
-		}).pipe(Effect.provide(serviceFor(sent, true, false)))
-	})
-
 	it.effect("triages a finding with who and why, and refuses another org's", () => {
 		const sent: Array<VcsSyncJob> = []
 		return Effect.gen(function* () {

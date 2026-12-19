@@ -4,8 +4,8 @@
 // import this package (the dependency runs one way), so the fixtures live with
 // the builders instead. Same contract as the core catalog — compile the REAL
 // exported builder with production-shaped params, so every SQL shape the
-// product can emit is enumerated and snapshotted. The ClickHouse e2e sweep in
-// apps/api (`query-benchmark.clickhouse.e2e.test.ts`) analyzes these fixtures
+// product can emit is included. The ClickHouse e2e sweep in
+// apps/api (`scripts/query-bench/catalog.clickhouse.e2e.test.ts`) analyzes these fixtures
 // against the real migrations alongside the core catalog.
 
 import { Effect, Array as Arr, Record as Rec, String as Str } from "effect"
@@ -74,10 +74,8 @@ const traceWindow = {
  *  because the page was ranked inside it. */
 const AI_PAGE_SESSION_IDS = ["wrun_sql_catalog", `${MAPLE_AI_TRACE_SESSION_PREFIX}${AI_TRACE_ID}`]
 
-/** The tools page's selection, as its reads take it. Tool AND model, so
- *  the baseline pins the shape where both filters land — the tool on the index
- *  scan, the model on the join expression above it. The needle carries a `_`
- *  so the baseline also pins the LIKE-wildcard escaping. */
+/** Filter by tool on the index scan and by model on the join. The underscore
+ *  exercises LIKE wildcard escaping. */
 const AI_TOOLS_SELECTION = {
 	tool: "search_traces",
 	model: "claude-sonnet-5",
@@ -86,7 +84,7 @@ const AI_TOOLS_SELECTION = {
 }
 
 /** The tool detail page's selection: one tool, plus the toolbar's. The model is
- *  what keeps the parent-model join in these baselines — every one of these
+ *  what keeps the parent-model join in these fixtures — every one of these
  *  reads drops it when nothing filters or splits by a model. */
 const AI_TOOLS_ERROR_SELECTION = {
 	tool: "search_traces",
@@ -349,16 +347,14 @@ export const integrationFixtures: ReadonlyArray<BuilderFixture> = [
 			compileUnionUnsafe(CH.aiToolsTotalsQuery({ tool: AI_TOOLS_SELECTION.tool }, ["current"]), window),
 	},
 	{
-		// The table drops the selection's OWN tool and keeps the rest — pinned
-		// here so a refactor that stops dropping it shows as a baseline diff.
+		// The table drops the selected tool and keeps the remaining filters.
 		module: "ai-tools",
 		name: "aiToolsBreakdownsQuery",
 		label: "default",
 		compile: () => compileUnsafe(CH.aiToolsBreakdownsQuery(AI_TOOLS_SELECTION), window),
 	},
 	{
-		// The tool detail header's description: a span read inside the tool's
-		// most recent calls, which the baseline pins as a bounded subquery.
+		// The description comes from a bounded subquery over the most recent calls.
 		module: "ai-tools",
 		name: "aiToolDescriptionQuery",
 		label: "default",
@@ -370,8 +366,7 @@ export const integrationFixtures: ReadonlyArray<BuilderFixture> = [
 	{
 		// The tool detail page's failures, grouped by fingerprint. Every call of
 		// the selection is numbered from the newest before the failures are kept,
-		// which is what a group's "calls since" reads — the baseline pins that
-		// order, since the other one type-checks and counts failures instead.
+		// so "calls since" counts all calls.
 		module: "ai-tools",
 		name: "aiToolErrorsQuery",
 		label: "default",
@@ -446,9 +441,7 @@ export const integrationFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
-		// The one read on the tool detail page that is not the index: the
-		// payloads of the occurrences the modal already has. The baseline is what
-		// proves it is a tuple seek over their own extent and never the window.
+		// Seek the displayed occurrences by tuple over their own time range.
 		module: "ai-tools",
 		name: "aiToolErrorPayloadsQuery",
 		label: "default",
@@ -471,10 +464,8 @@ export const integrationFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
-		// A session detail page opened from a link that carries no time hints
-		// resolves its bounds with this first. The baseline is what proves the
-		// only read in the file with no `Timestamp` predicate is this one — the
-		// bloom-indexed detection scan, never the fan-out.
+		// A deep link without timestamps gets its bounds from the bloom index.
+		// Only this scan can omit the timestamp predicate.
 		module: "ai-sessions",
 		name: "aiSessionWindowQuery",
 		label: "default",
@@ -1482,12 +1473,8 @@ export function undecodedIntegrationColumns(
 /**
  * Builders deliberately left without a fixture.
  *
- * Empty, and worth keeping that way: a builder no fixture compiles is outside
- * every gate this package has — the undecoded-row-schema assertion below, the
- * SQL baseline, and the ClickHouse e2e sweep in apps/api that analyzes these
- * fixtures against the real migrations. Thirty-seven of forty-eight builders
- * sat outside all three until 2026-08-27, which is how `aiSessionFacetsQuery`
- * came to validate nothing without anyone noticing.
+ * Builders without fixtures escape both row-schema checks and the ClickHouse
+ * e2e sweep against the real migrations.
  *
  * An entry needs a sentence here saying why the builder cannot be compiled with
  * production-shaped params.

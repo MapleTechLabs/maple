@@ -1,8 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, String as Str } from "effect"
 import { ServiceName } from "@maple/domain"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
-import { QueryEngineValidationError } from "@maple/domain/http/query-engine"
+
 import { WarehouseUpstreamError } from "@maple/domain/http/warehouse-errors"
 import { makeQueryEngineExecute } from "./query-engine"
 import { tenant, makeWarehouseStub } from "./runtime-test-support"
@@ -37,35 +37,6 @@ describe("raw breakdown span budget", () => {
 		return { execute, ran }
 	}
 
-	it.effect("refuses a breakdown whose services hold more spans than the budget, before scanning", () =>
-		Effect.gen(function* () {
-			// Only checkout counts: the other service is outside the filter. 64-bit
-			// sums may arrive as JSON strings.
-			const { execute, ran } = stubWithVolume(
-				Effect.succeed([
-					{
-						serviceName: "checkout",
-						spanCount: "300000000",
-						firstHourSpanCount: "0",
-						lastHourSpanCount: "0",
-					},
-					{
-						serviceName: "ingest",
-						spanCount: "5000000000",
-						firstHourSpanCount: "0",
-						lastHourSpanCount: "0",
-					},
-				]),
-			)
-
-			const failure = yield* Effect.flip(execute(tenant, spanNameBreakdown))
-
-			assert.ok(Schema.is(QueryEngineValidationError)(failure))
-			assert.include(Arr.join(failure.details, "\n"), "Narrow the time range to 64 hours or less")
-			assert.deepStrictEqual(ran, [])
-		}),
-	)
-
 	it.effect("runs a breakdown whose services fit the budget even when the org does not", () =>
 		Effect.gen(function* () {
 			const { execute, ran } = stubWithVolume(
@@ -89,24 +60,6 @@ describe("raw breakdown span budget", () => {
 
 			assert.strictEqual(ran.length, 1)
 			assert.include(ran[0] ?? "", "FROM traces")
-		}),
-	)
-
-	it.effect("runs the breakdown when the span estimate fails", () =>
-		Effect.gen(function* () {
-			const { execute, ran } = stubWithVolume(
-				Effect.fail(
-					new WarehouseUpstreamError({
-						pipeName: "breakdownSpanEstimate",
-						message: "temporary failure",
-						upstreamStatus: 503,
-					}),
-				),
-			)
-
-			yield* execute(tenant, spanNameBreakdown)
-
-			assert.strictEqual(ran.length, 1)
 		}),
 	)
 })

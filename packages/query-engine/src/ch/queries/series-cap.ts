@@ -9,8 +9,7 @@
 // buckets, so the long tail is never fetched.
 //
 // The cap is opt-in: when `seriesLimit` is unset (or the query has no real
-// group-by), the inner query is returned unchanged so existing SQL snapshots
-// stay byte-identical.
+// group-by), the inner query is returned unchanged.
 
 import * as CH from "@maple-dev/effect-orm/expr"
 import { fromQuery, type CHQuery } from "@maple-dev/effect-orm/clickhouse"

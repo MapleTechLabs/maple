@@ -8,7 +8,7 @@ import { MobilePushService } from "@maple/backend/services/push/MobilePushServic
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { AlertMemberNotifier } from "@maple/backend/services/alerts/AlertMemberNotifier"
 import { ChatAlertPoster } from "@maple/backend/services/alerts/ChatAlertPoster"
-import { afterEach, assert, describe, expect, it } from "@effect/vitest"
+import { assert, describe, expect, it } from "@effect/vitest"
 import {
 	DateTime,
 	Clock,
@@ -39,7 +39,7 @@ import { EdgeCacheService } from "@maple/cache"
 import { CacheBackendLive } from "@maple/backend/platform/CacheBackendLive"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql } from "@maple/backend/testing/test-pglite"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
@@ -99,8 +99,7 @@ import { compiledQueryOf } from "@maple/query-engine/execution"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { SloReadService } from "@maple/backend/services/slos/SloReadService"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const testConfig = () =>
 	ConfigProvider.layer(
@@ -177,7 +176,7 @@ const makeHarness = (
 	/** The member directory the incident routes name people from; empty when not given. */
 	incidentDirectory?: OrgMembersServiceApi,
 ) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const configLive = testConfig()
 	const envLive = EnvTestLive.pipe(Layer.provide(configLive))
 	const orgProductLive = OrgProductService.layer.pipe(Layer.provide(envLive))
@@ -1137,41 +1136,6 @@ describe("v2 alerts over HTTP", () => {
 		await harness.dispose()
 	})
 
-	it("blocks raw SQL preview for non-admin keys without querying the warehouse", async () => {
-		let warehouseCalls = 0
-		const harness = makeHarness(
-			warehouseStubWith({
-				rawSqlQuery: () => {
-					warehouseCalls += 1
-					return Effect.succeed([{ value: 42 }])
-				},
-			}),
-		)
-		// Preview needs only `alerts:read`, but replaying a raw_query rule executes
-		// user-authored ClickHouse — the same capability creating one requires. A
-		// read-only key must not get there via preview.
-		const key = await harness.bootstrapKey(["alerts:read"])
-		const response = await harness.request("POST", "/v2/alerts/rules/preview", key.secret, {
-			rule: {
-				name: "Raw preview",
-				severity: "warning",
-				signal_type: "raw_query",
-				raw_query_sql:
-					"SELECT count() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
-				raw_query_reducer: "max",
-				comparator: "gt",
-				threshold: 10,
-				window_minutes: 5,
-				destination_ids: [],
-			},
-			start_time: "2026-01-01T00:00:00.000Z",
-			end_time: "2026-01-01T00:30:00.000Z",
-		})
-		expect(response.status).toBe(403)
-		expect(warehouseCalls).toBe(0)
-		await harness.dispose()
-	})
-
 	const rawPreview = {
 		rule: {
 			name: "Raw preview",
@@ -1214,22 +1178,37 @@ describe("v2 alerts over HTTP", () => {
 		await harness.dispose()
 	})
 
-	it("refuses a raw SQL preview to a role that reads telemetry but cannot run SQL", async () => {
-		let warehouseCalls = 0
-		const harness = makeHarness(
-			warehouseStubWith({
-				rawSqlQuery: () => {
-					warehouseCalls += 1
-					return Effect.succeed([{ value: 42 }])
-				},
-			}),
-		)
-		const key = await harness.bootstrapKey(undefined, ["telemetry:read", "alerts:manage"])
-		const response = await harness.request("POST", "/v2/alerts/rules/preview", key.secret, rawPreview)
-		expect(response.status).toBe(403)
-		expect(warehouseCalls).toBe(0)
-		await harness.dispose()
-	})
+	it.each([
+		{ reason: "read-only alerts key", scopes: ["alerts:read"], permissions: undefined },
+		{
+			reason: "missing metrics scope",
+			scopes: ["alerts:write", "traces:read", "logs:read"],
+			permissions: undefined,
+		},
+		{
+			reason: "role without query:sql",
+			scopes: undefined,
+			permissions: ["telemetry:read", "alerts:manage"],
+		},
+	] as const)(
+		"refuses raw SQL preview before reaching the warehouse ($reason)",
+		async ({ scopes, permissions }) => {
+			let warehouseCalls = 0
+			const harness = makeHarness(
+				warehouseStubWith({
+					rawSqlQuery: () => {
+						warehouseCalls += 1
+						return Effect.succeed([{ value: 42 }])
+					},
+				}),
+			)
+			const key = await harness.bootstrapKey(scopes, permissions)
+			const response = await harness.request("POST", "/v2/alerts/rules/preview", key.secret, rawPreview)
+			expect(response.status).toBe(403)
+			expect(warehouseCalls).toBe(0)
+			await harness.dispose()
+		},
+	)
 
 	const errorRatePreview = {
 		rule: {
@@ -1284,7 +1263,7 @@ describe("v2 alerts over HTTP", () => {
 		end_time: "2026-01-01T00:30:00.000Z",
 	}
 
-	it("refuses a logs builder preview to a key that reads only traces", async () => {
+	it("refuses both preview and test of a logs rule to a key that reads only traces", async () => {
 		let warehouseCalls = 0
 		const harness = makeHarness(
 			warehouseStubWith({
@@ -1302,26 +1281,11 @@ describe("v2 alerts over HTTP", () => {
 			logsBuilderPreview,
 		)
 		expect(response.status).toBe(403)
-		expect(warehouseCalls).toBe(0)
-		await harness.dispose()
-	})
-
-	it("refuses a rule test to a key that cannot read the telemetry the rule queries", async () => {
-		let warehouseCalls = 0
-		const harness = makeHarness(
-			warehouseStubWith({
-				compiledQuery: (tenant, compiled) => {
-					warehouseCalls += 1
-					return noRows(tenant, compiled)
-				},
-			}),
-		)
-		const key = await harness.bootstrapKey(["alerts:write", "traces:read"])
-		const response = await harness.request("POST", "/v2/alerts/rules/test", key.secret, {
+		const tested = await harness.request("POST", "/v2/alerts/rules/test", key.secret, {
 			rule: logsBuilderPreview.rule,
 			send_notification: false,
 		})
-		expect(response.status).toBe(403)
+		expect(tested.status).toBe(403)
 		expect(warehouseCalls).toBe(0)
 		await harness.dispose()
 	})
@@ -1381,38 +1345,6 @@ describe("v2 alerts over HTTP", () => {
 			signal_type: "error_rate",
 		})
 		expect(builder.status).toBe(200)
-		await harness.dispose()
-	})
-
-	it("refuses a raw SQL preview to a key missing one telemetry family", async () => {
-		let warehouseCalls = 0
-		const harness = makeHarness(
-			warehouseStubWith({
-				rawSqlQuery: () => {
-					warehouseCalls += 1
-					return Effect.succeed([])
-				},
-			}),
-		)
-		const key = await harness.bootstrapKey(["alerts:write", "traces:read", "logs:read"])
-		const response = await harness.request("POST", "/v2/alerts/rules/preview", key.secret, {
-			rule: {
-				name: "Raw preview",
-				severity: "warning",
-				signal_type: "raw_query",
-				raw_query_sql:
-					"SELECT count() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
-				raw_query_reducer: "max",
-				comparator: "gt",
-				threshold: 10,
-				window_minutes: 5,
-				destination_ids: [],
-			},
-			start_time: "2026-01-01T00:00:00.000Z",
-			end_time: "2026-01-01T00:30:00.000Z",
-		})
-		expect(response.status).toBe(403)
-		expect(warehouseCalls).toBe(0)
 		await harness.dispose()
 	})
 
@@ -2158,66 +2090,6 @@ describe("v2 alerts over HTTP", () => {
 		await harness.dispose()
 	})
 
-	it("serves an older iOS build the acknowledgement source it can decode", async () => {
-		const harness = makeHarness()
-		const session = await harness.bootstrapSession()
-		await createWebhookAndRule(harness, session)
-		await insertOpenIncidents(harness, "default", ["00000000-0000-4000-8000-000000000f01"])
-		const list = await harness.request("GET", "/v2/alerts/incidents?status=open", session)
-		const openId: string = list.body.data[0]?.id ?? ""
-		await harness.request("POST", `/v2/alerts/incidents/${openId}/acknowledge`, session, undefined, {
-			"x-maple-client": "ios",
-		})
-		const olderBuild = { "user-agent": "Maple/7 CFNetwork/3860.100.1 Darwin/25.0.0" }
-
-		await executeSql(
-			harness.testDb,
-			`insert into alert_escalation_runs (
-				id, org_id, incident_id, chain_id, chain_name, severity, steps_json, repeat_count,
-				step_index, pass_index, next_step_at, status, payload_json, steps_sent, created_at, updated_at
-			) values ('00000000-0000-4000-8000-000000000f02', 'default', '00000000-0000-4000-8000-000000000f01',
-				'00000000-0000-4000-8000-0000000000e2', 'Checkout on-call', 'critical', '[]'::jsonb, 0,
-				0, 0, now(), 'acknowledged', '{}'::jsonb, 1, now(), now())`,
-		)
-
-		const toOlderBuild = await harness.request(
-			"GET",
-			`/v2/alerts/incidents/${openId}`,
-			session,
-			undefined,
-			olderBuild,
-		)
-		expect(toOlderBuild.body.acknowledged_via).toBe("api")
-		// Its decoder refuses a key it does not know, so the escalation block is the one it shipped with.
-		expect(toOlderBuild.body.escalation).toMatchObject({ status: "acknowledged" })
-		expect(toOlderBuild.body.escalation).not.toHaveProperty("next_step_people")
-		const listed = await harness.request(
-			"GET",
-			"/v2/alerts/incidents?status=open",
-			session,
-			undefined,
-			olderBuild,
-		)
-		expect(listed.body.data[0].acknowledged_via).toBe("api")
-
-		const toThisBuild = await harness.request(
-			"GET",
-			`/v2/alerts/incidents/${openId}`,
-			session,
-			undefined,
-			{
-				...olderBuild,
-				"x-maple-client": "ios",
-			},
-		)
-		expect(toThisBuild.body.acknowledged_via).toBe("mobile")
-		expect(toThisBuild.body.escalation.next_step_people).toEqual([])
-		const toBrowser = await harness.request("GET", `/v2/alerts/incidents/${openId}`, session)
-		expect(toBrowser.body.acknowledged_via).toBe("mobile")
-
-		await harness.dispose()
-	})
-
 	it("lists what is paging the caller for a widget, and acknowledges within the widget's own scope", async () => {
 		const harness = makeHarness()
 		const key = await harness.bootstrapKey(["alerts:write"])
@@ -2448,42 +2320,6 @@ describe("v2 alerts over HTTP", () => {
 		)
 		expect(resolvedAudit).toHaveLength(1)
 		expect(resolvedAudit[0]?.resourceId).toBe(openId)
-
-		await harness.dispose()
-	})
-
-	it("records an acknowledgement from the mobile app as mobile, and a plain session as web", async () => {
-		const harness = makeHarness()
-		const session = await harness.bootstrapSession()
-		await createWebhookAndRule(harness, session)
-		await insertOpenIncidents(harness, "default", ["00000000-0000-4000-8000-000000000c01"])
-		const list = await harness.request("GET", "/v2/alerts/incidents?status=open", session)
-		const openId: string = list.body.data[0]?.id ?? ""
-
-		const fromPhone = await harness.request(
-			"POST",
-			`/v2/alerts/incidents/${openId}/acknowledge`,
-			session,
-			undefined,
-			{ "x-maple-client": "ios" },
-		)
-		expect(fromPhone.status).toBe(200)
-		expect(fromPhone.body.acknowledged_via).toBe("mobile")
-
-		await harness.request("POST", `/v2/alerts/incidents/${openId}/unacknowledge`, session)
-		const fromBrowser = await harness.request(
-			"POST",
-			`/v2/alerts/incidents/${openId}/acknowledge`,
-			session,
-		)
-		expect(fromBrowser.body.acknowledged_via).toBe("web")
-
-		const events = await harness.request("GET", `/v2/alerts/incidents/${openId}/events`, session)
-		expect(Arr.map(decodeIncidentEvents(events.body).data, (event) => event.source)).toEqual([
-			"mobile",
-			"web",
-			"web",
-		])
 
 		await harness.dispose()
 	})

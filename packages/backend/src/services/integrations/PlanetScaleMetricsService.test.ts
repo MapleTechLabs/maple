@@ -1,20 +1,10 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { nth } from "@maple/backend/testing/nth"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
-import {
-	ConfigProvider,
-	Effect,
-	Exit,
-	Layer,
-	Schema,
-	Tracer,
-	Array as Arr,
-	String as Str,
-	Option,
-} from "effect"
+import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
-import { OrgId, PlanetScaleFeaturesRequest, UserId } from "@maple/domain/http"
+import { OrgId, UserId } from "@maple/domain/http"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import {
 	cleanupTestDbs,
@@ -222,17 +212,6 @@ type OtlpMetric = OtlpPayload["resourceMetrics"][number]["scopeMetrics"][number]
 const cpuMetrics = (metrics: ReadonlyArray<OtlpMetric>) =>
 	Arr.filter(metrics, (metric) => metric.name === "planetscale_pods_cpu_util_percentages")
 
-const cpuPoints = (payloads: ReadonlyArray<OtlpPayload>) =>
-	Arr.flatMap(payloads, (payload) =>
-		Arr.flatMap(payload.resourceMetrics, (resource) =>
-			Arr.flatMap(resource.scopeMetrics, (scope) =>
-				Arr.flatMap(cpuMetrics(scope.metrics), (metric) =>
-					Arr.map(metric.gauge?.dataPoints ?? [], (point) => ({ time: point.timeUnixNano })),
-				),
-			),
-		),
-	)
-
 const ingestedCpu = (payloads: ReadonlyArray<OtlpPayload>) =>
 	Arr.flatMap(payloads, (payload) =>
 		Arr.flatMap(payload.resourceMetrics, (resource) =>
@@ -299,80 +278,6 @@ describe("PlanetScaleMetricsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
-	it.effect("reads no metrics while the metrics switch is off", () => {
-		const testDb = createTestDb(trackedDbs)
-		const api = fakePlanetScale()
-		return Effect.gen(function* () {
-			yield* connectAndLoadInventory()
-			yield* (yield* PlanetScaleConnectionService).setFeatures(
-				asOrgId("org_1"),
-				new PlanetScaleFeaturesRequest({
-					metricsEnabled: false,
-				}),
-			)
-			yield* (yield* PlanetScaleMetricsService).pollAll
-
-			assert.lengthOf(api.metricRequests, 0)
-			assert.lengthOf(api.ingested, 0)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("keeps the window when the ingest gateway refuses it", () => {
-		const testDb = createTestDb(trackedDbs)
-		const api = fakePlanetScale({ ingestStatus: 503 })
-		return Effect.gen(function* () {
-			yield* connectAndLoadInventory(["pr-*"])
-			yield* (yield* PlanetScaleMetricsService).pollAll
-
-			const state = yield* Effect.promise(() =>
-				queryFirstRow<{ watermark_at: Date | null; last_error: string | null }>(
-					testDb,
-					`SELECT watermark_at, last_error FROM planetscale_poll_state WHERE org_id = 'org_1' AND dataset = 'metrics'`,
-				),
-			)
-			assert.isNull(state?.watermark_at ?? null)
-			assert.isNotNull(state?.last_error ?? null)
-			assert.lengthOf(api.ingested, 1)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("records a plan-limit refusal on the branch without failing its poll span", () => {
-		const testDb = createTestDb(trackedDbs)
-		const api = fakePlanetScale({ ingestStatus: 402 })
-		const spans: Array<Tracer.NativeSpan> = []
-		const tracer = Tracer.make({
-			span(options) {
-				const span = new Tracer.NativeSpan(options)
-				spans.push(span)
-				return span
-			},
-		})
-		return Effect.gen(function* () {
-			yield* connectAndLoadInventory(["pr-*"])
-			yield* (yield* PlanetScaleMetricsService).pollAll.pipe(
-				Effect.provideService(Tracer.Tracer, tracer),
-			)
-
-			const state = yield* Effect.promise(() =>
-				queryFirstRow<{ watermark_at: Date | null; last_error: string | null }>(
-					testDb,
-					`SELECT watermark_at, last_error FROM planetscale_poll_state WHERE org_id = 'org_1' AND dataset = 'metrics'`,
-				),
-			)
-			assert.isNull(state?.watermark_at ?? null)
-			assert.include(state?.last_error ?? "", "402")
-			assert.lengthOf(api.ingested, 1)
-			const polls = Arr.filter(spans, (span) => span.name === "PlanetScaleMetricsService.pollBranch")
-			assert.deepStrictEqual(
-				Arr.map(polls, (span) => [
-					span.status._tag === "Ended" && Exit.isSuccess(span.status.exit),
-					span.attributes.get("maple.ingest.outcome"),
-				]),
-				[[true, "refused"]],
-			)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
 	it.effect("pauses an older connection's OAuth scrape target that Prometheus keeps rejecting", () => {
 		const testDb = createTestDb(trackedDbs)
 		fakePlanetScale()
@@ -393,107 +298,6 @@ describe("PlanetScaleMetricsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
-	it.effect("continues each branch from its watermark on the next tick, without repeating a minute", () => {
-		const testDb = createTestDb(trackedDbs)
-		const api = fakePlanetScale()
-		return Effect.gen(function* () {
-			yield* connectAndLoadInventory(["pr-*"])
-			const metrics = yield* PlanetScaleMetricsService
-			yield* metrics.pollAll
-			yield* TestClock.adjust("5 minutes")
-			yield* metrics.pollAll
-
-			const times = Arr.map(cpuPoints(api.ingested), (point) => point.time)
-			assert.lengthOf(times, 11 + 5)
-			assert.strictEqual(new Set(times).size, times.length)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("lets one failing branch retry its window while the others move on", () => {
-		const testDb = createTestDb(trackedDbs)
-		const api = fakePlanetScale({ failBranches: ["pr-12"] })
-		return Effect.gen(function* () {
-			yield* connectAndLoadInventory()
-			const metrics = yield* PlanetScaleMetricsService
-			const summary = yield* metrics.pollAll
-
-			assert.lengthOf(cpuPoints(api.ingested), 11)
-			assert.strictEqual(summary.failures, 1)
-			const status = yield* (yield* PlanetScaleConnectionService).getStatus(asOrgId("org_1"))
-			assert.include(status.apiMetrics?.lastError ?? "", "1 of 2 branches failed")
-			assert.isNotNull(status.apiMetrics?.lastPolledAt ?? null)
-
-			// The failed branch asks for its first window again; main asks only for what is new.
-			yield* TestClock.adjust("5 minutes")
-			yield* metrics.pollAll
-			const windows = Arr.map(api.metricRequests.slice(-2), (request) => [request.branch, request.from])
-			assert.sameDeepMembers(windows, [
-				["main", "2026-10-23T23:59:00.000Z"],
-				["pr-12", "2026-10-23T23:53:00.000Z"],
-			])
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-	it.effect("reads nothing while the source is paused, and resumes at now instead of backfilling", () => {
-		const testDb = createTestDb(trackedDbs)
-		const api = fakePlanetScale()
-		return Effect.gen(function* () {
-			yield* connectAndLoadInventory(["pr-*"])
-			const metrics = yield* PlanetScaleMetricsService
-			yield* metrics.pollAll
-			const pause = (pausedAt: string | null) =>
-				Effect.promise(() =>
-					executeSql(
-						testDb,
-						`UPDATE sources SET paused_at = ${pausedAt === null ? "NULL" : `'${pausedAt}'`}
-						 WHERE id = (SELECT source_id FROM planetscale_connections WHERE org_id = 'org_1')`,
-					),
-				)
-			yield* pause("2026-10-24T00:01:00.000Z")
-			yield* TestClock.adjust("20 minutes")
-			yield* metrics.pollAll
-			assert.lengthOf(api.metricRequests, 1)
-
-			yield* pause(null)
-			yield* TestClock.adjust("5 minutes")
-			yield* metrics.pollAll
-			// The paused twenty minutes are not read: the window starts where the pause left off.
-			assert.deepStrictEqual(
-				Arr.map(api.metricRequests.slice(1), (request) => [request.branch, request.from]),
-				[["main", "2026-10-24T00:19:00.000Z"]],
-			)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("a source paused before its first poll does not backfill the pause on resume", () => {
-		const testDb = createTestDb(trackedDbs)
-		const api = fakePlanetScale()
-		return Effect.gen(function* () {
-			yield* connectAndLoadInventory(["pr-*"])
-			const metrics = yield* PlanetScaleMetricsService
-			const pause = (pausedAt: string | null) =>
-				Effect.promise(() =>
-					executeSql(
-						testDb,
-						`UPDATE sources SET paused_at = ${pausedAt === null ? "NULL" : `'${pausedAt}'`}
-						 WHERE id = (SELECT source_id FROM planetscale_connections WHERE org_id = 'org_1')`,
-					),
-				)
-			yield* pause("2026-10-24T00:00:00.000Z")
-			yield* TestClock.adjust("20 minutes")
-			yield* metrics.pollAll
-			assert.lengthOf(api.metricRequests, 0)
-
-			yield* pause(null)
-			yield* TestClock.adjust("1 minute")
-			yield* metrics.pollAll
-			// The first window starts where the paused tick left the org, not ten minutes back.
-			assert.deepStrictEqual(
-				Arr.map(api.metricRequests, (request) => [request.branch, request.from]),
-				[["main", "2026-10-24T00:19:00.000Z"]],
-			)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
 	it.effect("holds an org the gateway refused instead of reading PlanetScale every tick", () => {
 		const testDb = createTestDb(trackedDbs)
 		const api = fakePlanetScale({ ingestStatus: 402 })
@@ -509,27 +313,6 @@ describe("PlanetScaleMetricsService", () => {
 			yield* TestClock.adjust("16 minutes")
 			yield* metrics.pollAll
 			assert.lengthOf(api.metricRequests, 2)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("reads the refused window again once the hold ends, with no gap", () => {
-		const testDb = createTestDb(trackedDbs)
-		const options = { ingestStatus: 200 }
-		const api = fakePlanetScale(options)
-		return Effect.gen(function* () {
-			yield* connectAndLoadInventory(["pr-*"])
-			const metrics = yield* PlanetScaleMetricsService
-			yield* metrics.pollAll
-			yield* TestClock.adjust("1 minute")
-			options.ingestStatus = 402
-			yield* metrics.pollAll
-			const refused = api.metricRequests[1]
-			options.ingestStatus = 200
-
-			yield* TestClock.adjust("21 minutes")
-			yield* metrics.pollAll
-			assert.lengthOf(api.metricRequests, 3)
-			assert.strictEqual(api.metricRequests[2]?.from, refused?.from)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 })

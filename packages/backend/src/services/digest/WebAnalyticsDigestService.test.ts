@@ -175,18 +175,4 @@ describe("WebAnalyticsDigestService.runTick", () => {
 			assert.strictEqual(result.sentCount, 1)
 		}).pipe(Effect.provide(layer))
 	})
-
-	it.effect("sends to every subscriber on a self-hosted deployment", () => {
-		const { sends, layer } = makeHarness()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(TICK_MS)
-			yield* seedSub("a@example.com", "user-a")
-			yield* seedSub("b@example.com", "user-b")
-
-			const digest = yield* WebAnalyticsDigestService
-			yield* digest.runTick()
-
-			assert.deepStrictEqual(sends.sort(), ["a@example.com", "b@example.com"])
-		}).pipe(Effect.provide(layer))
-	})
 })

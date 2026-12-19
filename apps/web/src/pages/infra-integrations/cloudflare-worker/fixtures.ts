@@ -1,7 +1,7 @@
 /** The Cloudflare Worker page on fixture data, for its tests and lab entries: no API, no writes. */
 import { Effect, Layer, Stream } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
-import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ReadCloudflarePlatform,
@@ -14,7 +14,7 @@ import { CloudflareStatus } from "../../../queries/integrations"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../aws-list/fixtures"
 import { cloudflareRefreshes } from "../cloudflare-list/fixtures"
-import { NOW, SCRIPT, type WorkerAnswers } from "./fixture-data"
+import { NOW, type WorkerAnswers } from "./fixture-data"
 
 const workerData = (answers: WorkerAnswers, isLab: boolean) =>
 	Layer.mergeAll(
@@ -42,11 +42,3 @@ const workerData = (answers: WorkerAnswers, isLab: boolean) =>
 /** The reads with the real chart env and app requests, for the shell lab's island. */
 export const workerIslandLayers = (answers: WorkerAnswers) =>
 	[workerData(answers, true), ...appRequestsLayer] as const
-
-/** The page's props for the answers' Worker, in UTC, on a desktop viewport. */
-export const workerFixtureProps = (orgId: string, answers: WorkerAnswers) => ({
-	scriptName: answers.scriptName ?? SCRIPT,
-	search: answers.search ?? {},
-	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),
-	media: DESKTOP_MEDIA,
-})

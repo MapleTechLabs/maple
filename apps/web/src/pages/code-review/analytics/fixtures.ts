@@ -2,7 +2,7 @@
 import { Component } from "effect/ui"
 import { Effect, Layer, Stream } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
-import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { GetCodeReviewAnalytics, ResolveCodeReviewWindow } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
@@ -51,13 +51,6 @@ export const analyticsFixtureData = (answers: AnalyticsAnswers, charts: "fixture
 		RefreshLandingGithub.toLayer(() => Effect.void),
 		TrackCodeReview.toLayer(() => Effect.void),
 	)
-
-/** The page's props in `orgId` at UTC on a desktop viewport. */
-export const analyticsFixtureProps = (orgId: string, answers: AnalyticsAnswers) => ({
-	search: answers.search ?? {},
-	context: { ...fixtureNativeContext({ orgId, timeZone: "UTC" }), aiCardGate: answers.aiCardGate ?? null },
-	media: DESKTOP_MEDIA,
-})
 
 /** The Model the answers leave: Reload's spin still running when they say so. */
 export const analyticsSeed = (answers: AnalyticsAnswers): AnalyticsModel => {

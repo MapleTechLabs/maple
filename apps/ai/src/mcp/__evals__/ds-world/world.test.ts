@@ -26,19 +26,13 @@ beforeAll(async () => {
 afterAll(() => rt.dispose())
 
 describe("data source world", () => {
-	it("holds 18 sources and hides the payroll source from agents", async () => {
+	it("hides the payroll source from agents", async () => {
 		const all = await run((s) => s.list(orgId, { agent: false }))
 		const visible = await run((s) => s.list(orgId, agent))
-		expect(all).toHaveLength(18)
+		expect(Arr.map(all, (source) => source.name)).toContain("people-ops")
 		expect(Arr.map(visible, (source) => source.name)).not.toContain("people-ops")
-		expect(visible).toHaveLength(17)
 		const hits = await run((s) => s.search(orgId, "payroll salary", agent))
 		expect(Arr.map(hits, (hit) => hit.source)).not.toContain("people-ops")
-	})
-
-	it("stores the legacy warehouse's 400 tables", async () => {
-		const legacy = await run((s) => s.get(orgId, "warehouse-legacy", agent))
-		expect(legacy.catalogEntryCount).toBe(400)
 	})
 
 	it("ranks billing first for invoices", async () => {

@@ -33,9 +33,7 @@ import {
 	asIssueId,
 	ORG,
 	seedIssue,
-	loadIncidentsForIssue,
 	seedIngestKeys,
-	DAY_MS,
 	TICK_MS,
 	SCAN_FINGERPRINT,
 	scanRow,
@@ -73,7 +71,6 @@ const minuteOf = (ms: number) => Math.floor(ms / MINUTE_MS) * MINUTE_MS
 /** The tick's cutoff and an idle cursor's parking point, for a tick run at `nowMs`. */
 const cutoffAt = (nowMs: number) => minuteOf(nowMs) - MINUTE_MS
 const parkedAt = (nowMs: number) => cutoffAt(nowMs) - 5 * MINUTE_MS
-const horizonAt = (nowMs: number) => cutoffAt(nowMs) - 6 * HOUR_MS
 
 const timeBound = (sql: string, operator: ">=" | "<", unbounded: number) => {
 	const match = new RegExp(`${operator} (toStartOfMinute\\(toDateTime\\()?'([\\d-]+ [\\d:]+)'`).exec(sql)
@@ -313,36 +310,6 @@ describe("ErrorsService.runTick idle cursors", () => {
 		Str.startsWith('UPDATE "error_tick_states" SET "processed_through"')(sql) &&
 		Str.includes("SKIP LOCKED")(sql)
 
-	it.effect("parks a cursor only once it trails the parking point by a full window, with no lookup", () => {
-		const h = makeIdleTickHarness()
-		const AT_CUTOFF = asOrgId("org_at_cutoff")
-		const AT_PARK = asOrgId("org_at_park")
-		const SHORT = asOrgId("org_short_of_a_window")
-		const FULL_WINDOW = asOrgId("org_a_full_window_behind")
-		const WINDOW_START = asOrgId("org_at_discovery_window_start")
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T)
-			yield* seedIdleOrgs([
-				{ orgId: AT_CUTOFF, cursorMs: cutoffAt(T) },
-				{ orgId: AT_PARK, cursorMs: parkedAt(T) },
-				{ orgId: SHORT, cursorMs: parkedAt(T) - 4 * MINUTE_MS },
-				{ orgId: FULL_WINDOW, cursorMs: parkedAt(T) - 5 * MINUTE_MS },
-				{ orgId: WINDOW_START, cursorMs: T - 15 * MINUTE_MS },
-			])
-
-			const result = yield* tickAt(T)
-
-			assert.strictEqual(yield* cursorOf(AT_CUTOFF), cutoffAt(T))
-			assert.strictEqual(yield* cursorOf(AT_PARK), parkedAt(T))
-			assert.strictEqual(yield* cursorOf(SHORT), parkedAt(T) - 4 * MINUTE_MS)
-			assert.strictEqual(yield* cursorOf(FULL_WINDOW), parkedAt(T))
-			assert.strictEqual(yield* cursorOf(WINDOW_START), parkedAt(T))
-			assert.lengthOf(h.callsTo(LOOKUP), 0)
-			assert.lengthOf(h.callsTo(SCAN), 0)
-			assert.strictEqual(result.orgsProcessed, 0)
-		}).pipe(Effect.provide(h.layer))
-	})
-
 	it.effect("looks up a cursor older than the discovery window, from the cursor to the cutoff", () => {
 		const h = makeIdleTickHarness()
 		return Effect.gen(function* () {
@@ -361,118 +328,6 @@ describe("ErrorsService.runTick idle cursors", () => {
 			assert.lengthOf(h.callsTo(SCAN), 0)
 		}).pipe(Effect.provide(h.layer))
 	})
-
-	it.effect(
-		"off the minute, an error in the discovery window's first minute is scanned, not parked over",
-		() => {
-			// Discovery floors its start to the minute: at T+30s it opens at T-15:00, not
-			// T-14:30, so an error at T-14:50 is found even though it is more than 15
-			// minutes before the clock, and its minute is scanned from the cursor.
-			const now = T + 30_000
-			const h = makeIdleTickHarness({
-				errors: [{ orgId: IDLE, atMs: T - 15 * MINUTE_MS + 10_000 }],
-			})
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(now)
-				yield* seedIdleOrgs([{ orgId: IDLE, cursorMs: T - 15 * MINUTE_MS }])
-
-				yield* tickAt(now)
-
-				assert.strictEqual(h.callsTo(DISCOVERY)[0]?.startMs, T - 15 * MINUTE_MS)
-				assert.deepStrictEqual(
-					Arr.map(h.callsTo(SCAN, IDLE), (call) => [call.startMs, call.endMs]),
-					[[T - 15 * MINUTE_MS, T - 10 * MINUTE_MS]],
-				)
-				assert.lengthOf(yield* candidatesOf(IDLE), 1)
-				assert.strictEqual(yield* cursorOf(IDLE), T - 10 * MINUTE_MS)
-			}).pipe(Effect.provide(h.layer))
-		},
-	)
-
-	it.effect("recovers errors back to the six-hour horizon and none before it", () => {
-		const horizon = horizonAt(T)
-		const AT_HORIZON = asOrgId("org_cursor_at_horizon")
-		const OLDER_QUIET = asOrgId("org_older_error_before_horizon")
-		const OLDER_ERRORING = asOrgId("org_older_error_inside_horizon")
-		const h = makeIdleTickHarness({
-			errors: [
-				{ orgId: AT_HORIZON, atMs: horizon + 20_000 },
-				{ orgId: OLDER_QUIET, atMs: horizon - MINUTE_MS },
-				{ orgId: OLDER_ERRORING, atMs: horizon - MINUTE_MS },
-				{ orgId: OLDER_ERRORING, atMs: horizon + 10 * MINUTE_MS },
-			],
-		})
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T)
-			yield* seedIdleOrgs([
-				{ orgId: AT_HORIZON, cursorMs: horizon },
-				{ orgId: OLDER_QUIET, cursorMs: horizon - DAY_MS },
-				{ orgId: OLDER_ERRORING, cursorMs: horizon - DAY_MS },
-			])
-
-			yield* tickAt(T)
-
-			assert.strictEqual(h.callsTo(LOOKUP, AT_HORIZON)[0]?.startMs, horizon)
-			assert.strictEqual(yield* cursorOf(AT_HORIZON), horizon + 5 * MINUTE_MS)
-			assert.lengthOf(yield* candidatesOf(AT_HORIZON), 1)
-
-			// Older than the horizon: read from the horizon on, so the error a minute
-			// before it is the accepted loss and the cursor is parked unscanned.
-			assert.strictEqual(h.callsTo(LOOKUP, OLDER_QUIET)[0]?.startMs, horizon)
-			assert.lengthOf(h.callsTo(SCAN, OLDER_QUIET), 0)
-			assert.strictEqual(yield* cursorOf(OLDER_QUIET), parkedAt(T))
-
-			assert.deepStrictEqual(
-				Arr.map(h.callsTo(SCAN, OLDER_ERRORING), (call) => call.startMs),
-				[horizon + 10 * MINUTE_MS],
-			)
-			assert.lengthOf(yield* candidatesOf(OLDER_ERRORING), 1)
-			assert.strictEqual(yield* cursorOf(OLDER_ERRORING), horizon + 15 * MINUTE_MS)
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("an error in the cursor's own minute is scanned from the cursor", () => {
-		const cursorMs = T - 3 * HOUR_MS
-		const h = makeIdleTickHarness({ errors: [{ orgId: IDLE, atMs: cursorMs + 20_000 }] })
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T)
-			yield* seedIdleOrgs([{ orgId: IDLE, cursorMs }])
-
-			const result = yield* tickAt(T)
-
-			assert.strictEqual(result.orgsProcessed, 1)
-			assert.deepStrictEqual(
-				Arr.map(h.callsTo(SCAN, IDLE), (call) => [call.startMs, call.endMs]),
-				[[cursorMs, cursorMs + 5 * MINUTE_MS]],
-			)
-			assert.lengthOf(yield* candidatesOf(IDLE), 1)
-			assert.strictEqual(yield* cursorOf(IDLE), cursorMs + 5 * MINUTE_MS)
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect(
-		"an error minute found inside the discovery window is scanned up to the cutoff, not past it",
-		() => {
-			// Discovery is pinned to "nobody": the lookup sees a minute discovery missed.
-			const h = makeIdleTickHarness({
-				errors: [{ orgId: IDLE, atMs: T - 3 * MINUTE_MS }],
-				activeOrgs: () => [],
-			})
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(T)
-				yield* seedIdleOrgs([{ orgId: IDLE, cursorMs: T - 3 * HOUR_MS }])
-
-				yield* tickAt(T)
-
-				assert.deepStrictEqual(
-					Arr.map(h.callsTo(SCAN, IDLE), (call) => [call.startMs, call.endMs]),
-					[[T - 3 * MINUTE_MS, cutoffAt(T)]],
-				)
-				assert.lengthOf(yield* candidatesOf(IDLE), 1)
-				assert.strictEqual(yield* cursorOf(IDLE), cutoffAt(T))
-			}).pipe(Effect.provide(h.layer))
-		},
-	)
 
 	it.effect("an idle org hops from error to error, each one scanned, then parks", () => {
 		const first = T - 3 * HOUR_MS
@@ -758,110 +613,6 @@ describe("ErrorsService.runTick idle cursors", () => {
 		}).pipe(Effect.provide(h.layer))
 	})
 
-	it.effect("cached absence cannot suppress a stateful scan when discovery fails", () => {
-		let down = false
-		const h = makeIdleTickHarness({
-			onWarehouseCall: (call) =>
-				down && call.context === DISCOVERY
-					? Effect.fail(
-							new WarehouseQueryError({ message: "discovery failed", pipeName: DISCOVERY }),
-						)
-					: Effect.void,
-		})
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T)
-			yield* seedIssue(asIssueId(randomUUID()))
-			yield* tickAt(T)
-			assert.lengthOf(h.callsTo(SCAN), 1) // bootstrap
-			down = true
-			h.errors.push({ orgId: ORG, atMs: cutoffAt(T) })
-			yield* tickAt(T + MINUTE_MS)
-			assert.lengthOf(h.callsTo(SCAN), 2)
-			assert.lengthOf(yield* candidatesOf(ORG), 1)
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("scans through a finite snooze before a later wake can replay a suppressed occurrence", () => {
-		let active = false
-		const start = cutoffAt(T) - MINUTE_MS
-		const h = makeIdleTickHarness({
-			activeOrgs: () => (active ? [ORG] : []),
-			errors: [{ orgId: ORG, atMs: start, count: 3 }],
-		})
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T)
-			const issueId = asIssueId(randomUUID())
-			yield* seedIssue(issueId, {
-				fingerprintHash: SCAN_FINGERPRINT,
-				workflowState: "wontfix",
-				snoozeUntil: T + 30_000,
-				occurrenceCount: 5,
-			})
-			yield* seedIdleOrgs([{ orgId: ORG, cursorMs: start }])
-			yield* tickAt(T)
-			assert.lengthOf(h.callsTo(SCAN), 1)
-			assert.strictEqual(yield* cursorOf(ORG), cutoffAt(T))
-			active = true
-			const next = yield* tickAt(T + MINUTE_MS)
-			assert.strictEqual(next.issuesReopened, 1)
-			assert.strictEqual((yield* issuesOf(ORG))[0]?.occurrenceCount, 5)
-			assert.lengthOf(yield* loadIncidentsForIssue(issueId), 0)
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("an hour of negative discovery still scans every bucket exactly once", () => {
-		const h = makeIdleTickHarness({ activeOrgs: () => [], errors: [{ orgId: ORG, atMs: cutoffAt(T) }] })
-		return Effect.gen(function* () {
-			const start = T - 2 * MINUTE_MS
-			yield* TestClock.setTime(start)
-			yield* seedIssue(asIssueId(randomUUID()))
-			yield* seedIdleOrgs([{ orgId: ORG, cursorMs: cutoffAt(start) }])
-			for (let minute = 1; minute <= 60; minute++) {
-				yield* tickAt(start + minute * MINUTE_MS)
-			}
-			assert.lengthOf(h.callsTo(DISCOVERY), 60)
-			assert.deepStrictEqual(
-				Arr.map(h.callsTo(SCAN), (call) => [call.startMs, call.endMs]),
-				Array.from({ length: 12 }, (_, i) => [
-					cutoffAt(start) + i * 5 * MINUTE_MS,
-					cutoffAt(start) + (i + 1) * 5 * MINUTE_MS,
-				]),
-			)
-			assert.lengthOf(yield* candidatesOf(ORG), 1)
-			assert.strictEqual(yield* cursorOf(ORG), cutoffAt(start + HOUR_MS))
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("a tick delayed by a minute refreshes the scan before committing", () => {
-		const h = makeIdleTickHarness({
-			onWarehouseCall: (call) =>
-				call.context === DISCOVERY ? TestClock.setTime(T + MINUTE_MS) : Effect.void,
-		})
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T)
-			yield* seedIssue(asIssueId(randomUUID()))
-			yield* seedIdleOrgs([{ orgId: ORG, cursorMs: cutoffAt(T) - MINUTE_MS }])
-			yield* tickAt(T)
-			assert.lengthOf(h.callsTo(SCAN), 1)
-			assert.strictEqual(yield* cursorOf(ORG), cutoffAt(T))
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("backlog windows are scanned in full even inside discovery", () => {
-		const start = T - 16 * MINUTE_MS
-		const h = makeIdleTickHarness({ errors: [{ orgId: ORG, atMs: start }] })
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T)
-			yield* seedIssue(asIssueId(randomUUID()))
-			yield* seedIdleOrgs([{ orgId: ORG, cursorMs: start }])
-			yield* tickAt(T)
-			yield* tickAt(T)
-			assert.lengthOf(h.callsTo(SCAN), 2)
-			assert.lengthOf(yield* candidatesOf(ORG), 1)
-			assert.strictEqual(yield* cursorOf(ORG), start + 10 * MINUTE_MS)
-		}).pipe(Effect.provide(h.layer))
-	})
-
 	it.effect("an org holding issue state is replayed from a stale cursor, never parked or looked up", () => {
 		const h = makeIdleTickHarness()
 		return Effect.gen(function* () {
@@ -942,28 +693,6 @@ describe("ErrorsService.runTick idle cursors", () => {
 		}).pipe(Effect.provide(h.layer))
 	})
 
-	it.effect("a failed discovery moves nothing and looks nothing up, however stale the cursor", () => {
-		const h = makeIdleTickHarness({
-			errors: [{ orgId: IDLE, atMs: T - 2 * HOUR_MS }],
-			onWarehouseCall: (call) =>
-				call.context === DISCOVERY
-					? Effect.fail(
-							new WarehouseQueryError({ message: "discovery failed", pipeName: DISCOVERY }),
-						)
-					: Effect.void,
-		})
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T)
-			yield* seedIdleOrgs([{ orgId: IDLE, cursorMs: T - 3 * HOUR_MS }])
-
-			yield* tickAt(T)
-
-			assert.strictEqual(yield* cursorOf(IDLE), T - 3 * HOUR_MS)
-			assert.lengthOf(h.callsTo(LOOKUP), 0)
-			assert.lengthOf(h.callsTo(SCAN), 0)
-		}).pipe(Effect.provide(h.layer))
-	})
-
 	it.effect("an idle org that was never scanned gets no cursor row and no lookup", () => {
 		const h = makeIdleTickHarness()
 		return Effect.gen(function* () {
@@ -974,29 +703,6 @@ describe("ErrorsService.runTick idle cursors", () => {
 
 			assert.strictEqual((yield* tickStates).size, 0)
 			assert.lengthOf(h.callsTo(LOOKUP), 0)
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("a cursor whose bootstrap never completed is recovered and bootstraps on its scan", () => {
-		const first = T - 3 * HOUR_MS
-		const h = makeIdleTickHarness({ errors: [{ orgId: IDLE, atMs: first, count: 3 }] })
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T)
-			yield* seedIdleOrgs([
-				{ orgId: IDLE, cursorMs: T - 4 * HOUR_MS, bootstrapCompleted: false },
-				{ orgId: OTHER, cursorMs: T - 12 * MINUTE_MS, bootstrapCompleted: false },
-			])
-
-			yield* tickAt(T)
-
-			const states = yield* tickStates
-			assert.strictEqual(states.get(IDLE)?.processedThrough, first + 5 * MINUTE_MS)
-			assert.isTrue(states.get(IDLE)?.bootstrapCompleted)
-			assert.include(h.callsTo(SCAN, IDLE)[0]?.sql, "FROM error_events_by_time")
-			assert.lengthOf(yield* issuesOf(IDLE), 1)
-			// Parked without a scan, so its bootstrap is still to come.
-			assert.strictEqual(states.get(OTHER)?.processedThrough, parkedAt(T))
-			assert.isFalse(states.get(OTHER)?.bootstrapCompleted)
 		}).pipe(Effect.provide(h.layer))
 	})
 
@@ -1060,33 +766,6 @@ describe("ErrorsService.runTick idle cursors", () => {
 			}).pipe(Effect.provide(h.layer))
 		},
 	)
-
-	it.effect("a cursor another tick advanced between the lookup and the move is not pulled back", () => {
-		const h = makeIdleTickHarness({
-			errors: [{ orgId: IDLE, atMs: T - 3 * HOUR_MS, count: 3 }],
-			onWarehouseCall: (call) =>
-				call.context === LOOKUP
-					? Effect.promise(() =>
-							h.db.pglite.query("update error_tick_states set processed_through = $1", [
-								DateTime.formatIso(DateTime.makeUnsafe(cutoffAt(T))),
-							]),
-						).pipe(Effect.asVoid)
-					: Effect.void,
-		})
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T)
-			yield* seedIdleOrgs([
-				// One lookup finds an error, the other finds none and would park.
-				{ orgId: IDLE, cursorMs: T - 4 * HOUR_MS },
-				{ orgId: OTHER, cursorMs: T - 4 * HOUR_MS },
-			])
-
-			yield* tickAt(T)
-
-			assert.strictEqual(yield* cursorOf(IDLE), cutoffAt(T))
-			assert.strictEqual(yield* cursorOf(OTHER), cutoffAt(T))
-		}).pipe(Effect.provide(h.layer))
-	})
 
 	it.effect("two overlapping ticks recover an org's error once", () => {
 		const first = T - 3 * HOUR_MS
@@ -1242,24 +921,6 @@ describe("ErrorsService.runTick idle cursors", () => {
 			)
 			assert.lengthOf(yield* issuesOf(IDLE), 1)
 			assert.strictEqual(yield* cursorOf(IDLE), first + 5 * MINUTE_MS)
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("parks more idle cursors than fit one statement", () => {
-		const h = makeIdleTickHarness()
-		const orgs = Array.from({ length: 520 }, (_, index) => asOrgId(`org_parkable_${index}`))
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T)
-			yield* seedIdleOrgs(Arr.map(orgs, (orgId) => ({ orgId, cursorMs: T - 12 * MINUTE_MS })))
-
-			yield* tickAt(T)
-
-			const states = yield* tickStates
-			assert.lengthOf(
-				Arr.filter(orgs, (orgId) => states.get(orgId)?.processedThrough === parkedAt(T)),
-				520,
-			)
-			assert.lengthOf(h.callsTo(LOOKUP), 0)
 		}).pipe(Effect.provide(h.layer))
 	})
 

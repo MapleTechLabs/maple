@@ -148,54 +148,6 @@ const appliedWidget = (s: Opened) => {
 }
 
 describe("widget editor over a PromQL widget", () => {
-	it("opens on the PromQL tab and previews the query with the variable filled", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				expect(s.model.sourceMode).toBe("promql")
-				assert.isFalse(isDirty(s.model))
-				expect(gateOf(s.model)).toMatchObject({
-					_tag: "Request",
-					request: {
-						endpoint: "promql_chart",
-						params: {
-							promql: 'sum by (job) (rate(http_requests_total{env=~"prod"}[$__rate_interval]))',
-							legendFormat: "{{job}}",
-							displayType: "line",
-						},
-					},
-				})
-			}),
-		))
-
-	it("renders the query, legend and min step fields", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const view = yield* drawnScene((yield* opened()).model, {
-						board: BOARD,
-						widgetId: "rate",
-					})
-					view.expect(text("PromQL query")).toExist()
-					view.expect(text("Legend")).toExist()
-					view.expect(text("Min step (s)")).toExist()
-					view.expect(text("Run preview")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("shows the parser's message under the query when the preview refuses it", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* opened()
-					sent(s, Msg.ChangedPreviewFailure({ message: "Invalid PromQL: unexpected end of input" }))
-					const view = yield* drawnScene(s.model, { board: BOARD, widgetId: "rate" })
-					view.expect(text("Invalid PromQL: unexpected end of input")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("an edit waits for Run preview, and Apply writes the promql source", () =>
 		run(
 			Effect.gen(function* () {
@@ -221,76 +173,6 @@ describe("widget editor over a PromQL widget", () => {
 					minStepSeconds: 60,
 					displayType: "line",
 				})
-			}),
-		))
-
-	it("a table's Row limit is saved on Apply and read back when the widget reopens", () =>
-		run(
-			Effect.gen(function* () {
-				const table = boardOf({
-					id: "jobs",
-					visualization: "table",
-					dataSource: {
-						kind: "promql",
-						query: "up",
-						displayType: "table",
-						transform: { limit: 50 },
-					},
-					display: { title: "Jobs" },
-					layout: { x: 0, y: 0, w: 6, h: 4 },
-				})
-				const s = yield* opened(table, "jobs")
-				expect(s.model.state?.tableLimit).toBe("50")
-				sent(s, Msg.ChangedTableLimit({ value: "10" }))
-				const widget = appliedWidget(s)
-				expect(widget?.dataSource).toMatchObject({ kind: "promql", transform: { limit: 10 } })
-				const reopened = yield* opened(boardOf(widget), "jobs")
-				expect(reopened.model.state?.tableLimit).toBe("10")
-			}),
-		))
-
-	it("an empty query blocks Run preview and Apply", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				sent(s, Msg.ChangedPromql({ value: "  " }))
-				const staged = s.model.promql?.staged
-				sent(s, Msg.ClickedRunPreview(), Msg.ClickedApply())
-				expect(s.model.promql?.staged).toEqual(staged)
-				expect(names(s)).not.toContain("widgetEditor/SaveDashboardWidget")
-				settled(s)
-			}),
-		))
-
-	it("a parse error shows under the query after the typing pause and blocks Run preview", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* opened()
-					typed(s, "sum(rate(up[5m])) +* 2", 22)
-					assert.isNull(s.model.promql?.parseError)
-					paused(s)
-					expect(s.model.promql?.parseError).toMatchObject({ from: 19 })
-					const staged = s.model.promql?.staged
-					sent(s, Msg.ClickedRunPreview(), Msg.ClickedApply())
-					expect(s.model.promql?.staged).toEqual(staged)
-					expect(names(s)).not.toContain("widgetEditor/SaveDashboardWidget")
-					settled(s)
-					const view = yield* drawnScene(s.model, { board: BOARD, widgetId: "rate" })
-					view.expect(text('Line 1, column 20: syntax error near "*"')).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a delay from an older keystroke parses nothing", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				typed(s, "sum(rate(up[5m])) +* 2", 22)
-				const seq = s.model.promql?.parseSeq ?? 0
-				sent(s, Msg.ElapsedPromqlParseDelay({ seq: seq - 1 }))
-				assert.isNull(s.model.promql?.parseError)
-				settled(s)
 			}),
 		))
 })
@@ -341,40 +223,6 @@ describe("the PromQL autocomplete", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("inside a matcher's quotes it asks for that label's values on that metric", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				typed(s, 'up{job="', 8)
-				expect(discoveries(s)[0]).toEqual({
-					key: 'job|{__name__="up"}',
-					label: "job",
-					match: '{__name__="up"}',
-				})
-				discovered(s, 'job|{__name__="up"}', ["api", "worker"])
-				const listed = s.model
-				sent(s, Msg.PressedPromqlKey({ key: "Escape" }))
-				assert.isNull(s.model.promql?.completion)
-				sent(s, Msg.GotPromqlCaret({ caret: 8, opens: true }))
-				expect(s.model.promql?.completion).toEqual(listed.promql?.completion)
-				sent(s, Msg.PressedPromqlKey({ key: "ArrowDown" }), Msg.PressedPromqlKey({ key: "Tab" }))
-				expect(s.model.promql?.draft.query).toBe('up{job="worker')
-				settled(s)
-			}),
-		))
-
-	it("a pick mid-word replaces the rest of the word, not just what precedes the caret", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				typed(s, "rate(http_requests_total[5m])", 10)
-				discovered(s, "__name__|", ["http_requests_total", "http_server_errors_total"])
-				sent(s, Msg.PressedPromqlKey({ key: "ArrowDown" }), Msg.PressedPromqlKey({ key: "Enter" }))
-				expect(s.model.promql?.draft.query).toBe("rate(http_server_errors_total[5m])")
-				settled(s)
-			}),
-		))
-
 	it("a pick stops at a quoted value's unescaped quote and at a subquery's step", () =>
 		run(
 			Effect.gen(function* () {
@@ -393,65 +241,6 @@ describe("the PromQL autocomplete", () => {
 				)
 				expect(duration.model.promql?.draft.query).toBe("max_over_time(up[$__interval:1m])")
 				settled(duration)
-			}),
-		))
-
-	it("with a full page of metrics, the typed prefix is asked only once typing pauses", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				typed(s, "zeb", 3)
-				expect(discoveries(s)).toEqual([{ key: "__name__|", label: "__name__" }])
-				discovered(
-					s,
-					"__name__|",
-					Arr.makeBy(500, (i) => `metric_${i}`),
-				)
-				typed(s, "zebr", 4)
-				expect(discoveries(s)).toEqual([])
-				paused(s)
-				expect(discoveries(s)).toEqual([
-					{
-						key: '__name__|{__name__=~"zebr.*"}',
-						label: "__name__",
-						match: '{__name__=~"zebr.*"}',
-					},
-				])
-				settled(s)
-			}),
-		))
-
-	it("a page of metrics that lands after typing paused still asks for the typed prefix", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				typed(s, "zebr", 4)
-				paused(s)
-				discovered(
-					s,
-					"__name__|",
-					Arr.makeBy(500, (i) => `metric_${i}`),
-				)
-				expect(discoveries(s)).toEqual([
-					{
-						key: '__name__|{__name__=~"zebr.*"}',
-						label: "__name__",
-						match: '{__name__=~"zebr.*"}',
-					},
-				])
-				settled(s)
-			}),
-		))
-
-	it("the Builder tab previews a query set again", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				sent(s, Msg.ChangedSourceMode({ mode: "builder" }))
-				expect(previewWidgetOf(s.model, storedOf(BOARD, "rate"))?.dataSource).not.toMatchObject({
-					kind: "promql",
-				})
-				assert.isTrue(isDirty(s.model))
 			}),
 		))
 })

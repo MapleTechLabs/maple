@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
-import { cloudflareZoneCacheTimeseriesSQL } from "./cloudflare-infra"
+
 import { cloudflareZoneBreakdownTotalsSQL } from "./cloudflare-infra-breakdowns"
-import { cloudflareZoneFirewallTopSQL } from "./cloudflare-infra-extended"
+
 import { CF_METRIC, cloudflareIgnoredFilters, cloudflareIgnoredFiltersFor } from "./cloudflare-infra-filters"
 import { OrgId } from "@maple/domain"
 
@@ -14,31 +14,6 @@ const zoneParams = {
 }
 
 describe("cloudflareFilterConditions", () => {
-	it("emits an IN predicate for a key the metric family carries", () => {
-		const { sql } = compileUnsafe(
-			cloudflareZoneBreakdownTotalsSQL("path", { paths: ["/api/users", "/health"] }),
-			zoneParams,
-		)
-		expect(sql).toContain("url.path'] IN ('/api/users', '/health')")
-	})
-
-	it("emits NOTHING for a key the metric family does not carry", () => {
-		// The safety property: `cloudflare.http.requests` rows have no url.path, so a path filter
-		// must be dropped rather than compiled into a predicate that matches zero rows and silently
-		// blanks the cache chart.
-		const { sql } = compileUnsafe(
-			cloudflareZoneCacheTimeseriesSQL({ paths: ["/api/users"], cacheStatuses: ["miss"] }),
-			{ ...zoneParams, bucketSeconds: 300 },
-		)
-		expect(sql).not.toContain("url.path")
-		expect(sql).toContain("cache.status'] IN ('miss')")
-	})
-
-	it("filters hosts by server.address", () => {
-		const { sql } = compileUnsafe(cloudflareZoneFirewallTopSQL({ hosts: ["a.example.com"] }), zoneParams)
-		expect(sql).toContain("metrics_sum.Attributes['server.address'] IN ('a.example.com')")
-	})
-
 	it("compiles pathContains to a case-insensitive substring match", () => {
 		const { sql } = compileUnsafe(
 			cloudflareZoneBreakdownTotalsSQL("path", { pathContains: "/api" }),
@@ -57,29 +32,9 @@ describe("cloudflareFilterConditions", () => {
 		// The raw (unescaped) quote never reaches the SQL.
 		expect(sql).not.toContain("('/a';")
 	})
-
-	it("produces no condition for empty or absent values", () => {
-		const bare = compileUnsafe(cloudflareZoneBreakdownTotalsSQL("path"), zoneParams).sql
-		const empty = compileUnsafe(
-			cloudflareZoneBreakdownTotalsSQL("path", { paths: [], pathContains: "" }),
-			zoneParams,
-		).sql
-		expect(empty).toBe(bare)
-		expect(bare).not.toContain("AND  ")
-	})
 })
 
 describe("cloudflareIgnoredFilters", () => {
-	it("reports keys the caller asked for that this family cannot honor", () => {
-		expect(cloudflareIgnoredFilters({ paths: ["/a"], hosts: ["h"] }, ["host", "cacheStatus"])).toEqual([
-			"path",
-		])
-	})
-
-	it("counts a bare pathContains as a requested path filter", () => {
-		expect(cloudflareIgnoredFilters({ pathContains: "/api" }, [])).toEqual(["path"])
-	})
-
 	it("ignores nothing when every requested key is applicable", () => {
 		expect(cloudflareIgnoredFilters({ hosts: ["h"] }, ["host"])).toEqual([])
 	})

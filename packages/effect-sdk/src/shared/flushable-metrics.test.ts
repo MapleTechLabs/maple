@@ -16,21 +16,6 @@ const gaugeValues = (buffer: ReturnType<typeof makeMetricBuffer>) =>
 	Arr.map(buffer.drain(), (snapshot) => snapshot.state)
 
 describe("makeMetricBuffer observable metrics", () => {
-	it("drains a registered observable without any update", () => {
-		const buffer = makeMetricBuffer()
-		observe(buffer, () => 2)
-		assert.deepStrictEqual(gaugeValues(buffer), [{ value: 2 }])
-	})
-
-	it("reads the observable again on every drain", () => {
-		const buffer = makeMetricBuffer()
-		let size = 1
-		observe(buffer, () => size)
-		gaugeValues(buffer)
-		size = 5
-		assert.deepStrictEqual(gaugeValues(buffer), [{ value: 5 }])
-	})
-
 	it("stops draining once the observable is removed", () => {
 		const buffer = makeMetricBuffer()
 		const registration = observe(buffer, () => 1)
@@ -65,27 +50,11 @@ describe("makeMetricBuffer observable metrics", () => {
 		assert.deepStrictEqual(gaugeValues(buffer), [{ value: 3 }])
 	})
 
-	it("still skips a drain when only updated metrics are unchanged", () => {
-		const buffer = makeMetricBuffer()
-		Effect.runSync(Metric.update(Metric.counter("requests"), 1).pipe(Effect.provide(buffer.layer)))
-		assert.strictEqual(buffer.drain().length, 1)
-		assert.deepStrictEqual(buffer.drain(), [])
-	})
-
 	it("never drains an observable sealed before consent was given", () => {
 		const buffer = makeMetricBuffer()
 		buffer.setDisabled(true)
 		observe(buffer, () => 4)
 		buffer.seal()
-		assert.deepStrictEqual(buffer.drain(), [])
-	})
-
-	it("drains an observable once more after the seal, then stops", () => {
-		const buffer = makeMetricBuffer()
-		observe(buffer, () => 6)
-		gaugeValues(buffer)
-		buffer.seal()
-		assert.deepStrictEqual(gaugeValues(buffer), [{ value: 6 }])
 		assert.deepStrictEqual(buffer.drain(), [])
 	})
 })

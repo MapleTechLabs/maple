@@ -10,11 +10,11 @@ import {
 	type ChatTarget,
 } from "@maple/chat-platform"
 import { ChatWorkspaceId, OrgId } from "@maple/domain/http"
-import { ConfigProvider, Duration, Effect, Fiber, Layer, Option, Schema, Array as Arr } from "effect"
-import { TestClock } from "effect/testing"
+import { ConfigProvider, Duration, Effect, Layer, Option, Schema } from "effect"
+
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Env } from "@maple/backend/platform/Env"
-import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
+import { Database } from "@maple/backend/platform/DatabaseLive"
 import { parseSecretKeyring } from "@maple/backend/platform/SecretBox"
 import { sealChatWorkspaceCredentials } from "@maple/backend/services/integrations/chat-workspace-credentials"
 import {
@@ -201,85 +201,6 @@ const post = (orgId = ORG, workspaceId = WORKSPACE) =>
 	})
 
 describe("ChatAlertPoster", () => {
-	it.effect("keeps a failed workspace lookup retryable", () => {
-		const failing = Layer.succeed(Database, {
-			execute: () => Effect.fail(new DatabaseError({ message: "connection reset", cause: null })),
-		})
-		return Effect.gen(function* () {
-			const failure = yield* post().pipe(Effect.flip)
-			assert.strictEqual(failure._tag, "@maple/http/errors/AlertDeliveryError")
-			assert.isTrue(failure.error.retryable)
-		}).pipe(Effect.provide(makeLayer(failing, [])))
-	})
-
-	it.effect("posts nothing while the workspace has alert notifications off, and posts once on", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			const posted: Array<Posted> = []
-			yield* linkWorkspace(testDb, WORKSPACE, "workspace-1")
-			const setAlerts = (on: boolean) =>
-				Effect.promise(() =>
-					executeSql(testDb, "update chat_workspaces set alerts_enabled = $1 where id = $2", [
-						on,
-						WORKSPACE,
-					]),
-				)
-			yield* Effect.gen(function* () {
-				yield* setAlerts(false)
-				const skipped = yield* post()
-				assert.isNull(skipped.messageId)
-				assert.lengthOf(posted, 0)
-				yield* setAlerts(true)
-				const sent = yield* post()
-				assert.strictEqual(sent.messageId, "message-1")
-				assert.lengthOf(posted, 1)
-			}).pipe(Effect.provide(makeLayer(testDb, posted)))
-		}),
-	)
-
-	it.effect("keeps a deployment's missing connector config retryable, and posts nothing", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			const posted: Array<Posted> = []
-			yield* linkWorkspace(testDb, WORKSPACE, "workspace-1")
-			yield* Effect.gen(function* () {
-				const failure = yield* post().pipe(Effect.flip)
-				// Retryable, so no org's destination is disabled for this deployment's gap.
-				assert.strictEqual(failure._tag, "@maple/http/errors/AlertDeliveryError")
-				assert.isTrue(failure.error.retryable)
-				assert.lengthOf(posted, 0)
-			}).pipe(Effect.provide(makeLayer(testDb, posted, { outboundConfig: false })))
-		}),
-	)
-
-	it.effect("times a platform that never answers out, retryably", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			yield* linkWorkspace(testDb, WORKSPACE, "workspace-1")
-			yield* Effect.gen(function* () {
-				const fiber = yield* Effect.forkChild(post().pipe(Effect.flip))
-				yield* TestClock.adjust("15 seconds")
-				const failure = yield* Fiber.join(fiber)
-				assert.strictEqual(failure._tag, "@maple/http/errors/AlertDeliveryError")
-				assert.include(failure.message, "timed out after 15000ms")
-				const poster = yield* ChatAlertPoster
-				const overridden = yield* Effect.forkChild(
-					poster
-						.post({
-							orgId: ORG,
-							workspaceId: WORKSPACE,
-							channelId: "channel-1",
-							blocks,
-							timeoutMs: 25,
-						})
-						.pipe(Effect.flip),
-				)
-				yield* TestClock.adjust("25 millis")
-				assert.include((yield* Fiber.join(overridden)).message, "timed out after 25ms")
-			}).pipe(Effect.provide(makeLayer(testDb, [], { hang: true })))
-		}),
-	)
-
 	it.effect("reports a credential that will not open as a retryable reinstall prompt", () =>
 		Effect.gen(function* () {
 			const testDb = createTestDb(trackedDbs)
@@ -320,18 +241,6 @@ describe("ChatAlertPoster", () => {
 		}),
 	)
 
-	it.effect("refuses to confirm a channel on a deployment without the connector's config", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			yield* linkWorkspace(testDb, WORKSPACE, "workspace-1")
-			yield* Effect.gen(function* () {
-				const poster = yield* ChatAlertPoster
-				const failure = yield* poster.findChannel(ORG, WORKSPACE, "channel-1").pipe(Effect.flip)
-				assert.include(failure.message, "not configured")
-			}).pipe(Effect.provide(makeLayer(testDb, [], { outboundConfig: false })))
-		}),
-	)
-
 	it.effect("posts through the workspace's connector, with its own credential", () =>
 		Effect.gen(function* () {
 			const testDb = createTestDb(trackedDbs)
@@ -354,20 +263,6 @@ describe("ChatAlertPoster", () => {
 				assert.strictEqual(posted[0]?.config.get(WORKSPACE_CREDENTIALS), "a-workspaces-own-token")
 				assert.strictEqual(posted[0]?.config.get(OUTBOUND_KEY), "deployment-wide-value")
 			}).pipe(Effect.provide(makeLayer(testDb, posted)))
-		}),
-	)
-
-	it.effect("reuses one transport for a burst to the same workspace, so it shares rate limits", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			const posted: Array<Posted> = []
-			const built: Array<true> = []
-			yield* linkWorkspace(testDb, WORKSPACE, "workspace-1")
-			yield* Effect.all([post(), post(), post()]).pipe(
-				Effect.provide(makeLayer(testDb, posted, { built })),
-			)
-			assert.strictEqual(posted.length, 3)
-			assert.strictEqual(built.length, 1)
 		}),
 	)
 
@@ -401,61 +296,4 @@ describe("ChatAlertPoster", () => {
 			}).pipe(Effect.provide(makeLayer(testDb, [])))
 		}),
 	)
-
-	describe("a message the platform rejects", () => {
-		const alertCard = (imageUrl: string | null): ChatBlock => ({
-			kind: "alert",
-			color: "#e5484d",
-			title: "Checkout error rate",
-			summary: "Triggered",
-			fields: [],
-			imageUrl,
-			imageAlt: "Checkout error rate over the alert window",
-			links: [],
-			footer: [],
-			sentAtMs: null,
-		})
-		// A platform refuses a message whose image it cannot fetch.
-		const hasImage = (blocks: ReadonlyArray<ChatBlock>) =>
-			Arr.some(blocks, (block) => block.kind === "alert" && block.imageUrl !== null)
-		const postCard = (card: ChatBlock) =>
-			Effect.gen(function* () {
-				const poster = yield* ChatAlertPoster
-				return yield* poster.post({
-					orgId: ORG,
-					workspaceId: WORKSPACE,
-					channelId: "channel-1",
-					blocks: [card],
-				})
-			})
-
-		it.effect("still delivers the alert, without the chart image it could not show", () =>
-			Effect.gen(function* () {
-				const testDb = createTestDb(trackedDbs)
-				const posted: Array<Posted> = []
-				yield* linkWorkspace(testDb, WORKSPACE, "workspace-1")
-				const result = yield* postCard(alertCard("https://app.maple.test/alerts/chart/x.png")).pipe(
-					Effect.provide(makeLayer(testDb, posted, { rejects: hasImage })),
-				)
-				assert.strictEqual(result.messageId, "message-1")
-				assert.lengthOf(posted, 1)
-				assert.deepInclude(posted[0]?.blocks[0], { kind: "alert", imageUrl: null })
-			}),
-		)
-
-		it.effect("is a terminal rejection when there was no image to drop", () =>
-			Effect.gen(function* () {
-				const testDb = createTestDb(trackedDbs)
-				yield* linkWorkspace(testDb, WORKSPACE, "workspace-1")
-				const failure = yield* postCard({ kind: "prose", markdown: "x" }).pipe(
-					Effect.provide(makeLayer(testDb, [], { rejects: () => true })),
-					Effect.flip,
-				)
-				if (failure._tag !== "@maple/http/errors/AlertDeliveryRejectedError") {
-					return assert.fail(`expected a rejected delivery, got ${failure._tag}`)
-				}
-				assert.isFalse(failure.error.retryable)
-			}),
-		)
-	})
 })

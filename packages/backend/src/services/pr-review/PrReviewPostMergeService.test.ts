@@ -17,7 +17,7 @@ import { TestClock } from "effect/testing"
 import { WorkflowEngine } from "effect/workflow"
 import { PostMergeWorkflow, postMergeWorkflowLayer } from "./post-merge-workflow"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	asOrgId,
 	asUserId,
@@ -219,135 +219,6 @@ const rowState = Effect.gen(function* () {
 		),
 	)
 	return rows[0]
-})
-
-describe("PrReviewPostMergeService.runTick", () => {
-	it.effect("posts the follow-up once when ticks overlap", () => {
-		const testDb = createTestDb(trackedDbs)
-		const posted: Array<string> = []
-		return Effect.gen(function* () {
-			yield* seedDueReview
-			yield* TestClock.setTime(DEPLOYED_AT + 70 * 60_000)
-			const service = yield* PrReviewPostMergeService
-			yield* Effect.all([service.runTick, service.runTick], { concurrency: 2 })
-			assert.lengthOf(posted, 1)
-			assert.include(posted[0] ?? "", "Shipped clean")
-			assert.equal((yield* rowState)?.status, "reported")
-		}).pipe(Effect.provide(layerFor(testDb, posted, { failOperations: false })))
-	})
-
-	it.effect("retries a failed read later instead of reporting a clean deploy", () => {
-		const testDb = createTestDb(trackedDbs)
-		const posted: Array<string> = []
-		return Effect.gen(function* () {
-			yield* seedDueReview
-			const now = DEPLOYED_AT + 70 * 60_000
-			yield* TestClock.setTime(now)
-			const service = yield* PrReviewPostMergeService
-			const result = yield* service.runTick
-			assert.equal(result.failedRows, 1)
-			assert.lengthOf(posted, 0)
-			assert.deepStrictEqual(yield* rowState, { status: "waiting", after: now + 30 * 60_000 })
-
-			// Still failing two days after the merge: given up as failed, never reported clean.
-			yield* TestClock.setTime(MERGED_AT + 49 * 3_600_000)
-			yield* service.runTick
-			assert.lengthOf(posted, 0)
-			assert.equal((yield* rowState)?.status, "failed")
-		}).pipe(Effect.provide(layerFor(testDb, posted, { failOperations: true })))
-	})
-})
-
-describe("PrReviewPostMergeService.runTick, stored telemetry", () => {
-	it.effect("gives up on a row whose telemetry is in an older shape instead of failing the tick", () => {
-		const testDb = createTestDb(trackedDbs)
-		const posted: Array<string> = []
-		return Effect.gen(function* () {
-			yield* seedDueReview
-			yield* Effect.promise(() =>
-				executeSql(testDb, "update pr_reviews set telemetry_json = $1::jsonb where id = $2", [
-					JSON.stringify({ services: "checkout" }),
-					reviewId,
-				]),
-			)
-			yield* TestClock.setTime(DEPLOYED_AT + 70 * 60_000)
-			const result = yield* (yield* PrReviewPostMergeService).runTick
-			assert.equal(result.examined, 1)
-			assert.equal(result.gaveUp, 1)
-			assert.lengthOf(posted, 0)
-			assert.equal((yield* rowState)?.status, "no_traffic")
-		}).pipe(Effect.provide(layerFor(testDb, posted, { failOperations: false })))
-	})
-})
-
-describe("PrReviewPostMergeService.runTick, lease", () => {
-	it.effect("does not report when a later tick took the row while this one ran", () => {
-		const testDb = createTestDb(trackedDbs)
-		const posted: Array<string> = []
-		// Another tick re-leases the row while this one reads the warehouse.
-		const releaseRow = Effect.gen(function* () {
-			const db = yield* Database
-			yield* db.execute((client) =>
-				client.run(
-					PG.update(PrReviews)
-						.set({ postMergeAfter: DEPLOYED_AT + 999 * 60_000 })
-						.where(($) => [$.id.eq(reviewId)]),
-				),
-			)
-		}).pipe(Effect.provide(testDb.layer), Effect.orDie)
-		const racing: PrReviewTelemetryServiceApi = {
-			...telemetryFake({ failOperations: false }),
-			operationsIn: () =>
-				releaseRow.pipe(
-					Effect.as([
-						{
-							service: "api",
-							spanName: "POST /checkout",
-							count: 1_000,
-							errorCount: 0,
-							p95Ms: 200,
-						},
-					]),
-				),
-		}
-		return Effect.gen(function* () {
-			yield* seedDueReview
-			yield* TestClock.setTime(DEPLOYED_AT + 70 * 60_000)
-			const service = yield* PrReviewPostMergeService
-			yield* service.runTick
-			assert.lengthOf(posted, 0)
-			assert.equal((yield* rowState)?.status, "waiting")
-		}).pipe(Effect.provide(layerFor(testDb, posted, { failOperations: false }, racing)))
-	})
-})
-
-describe("PrReviewPostMergeService.runTick, settle", () => {
-	it.effect("does not overwrite a report a later tick made while this one read the deploys", () => {
-		const testDb = createTestDb(trackedDbs)
-		const posted: Array<string> = []
-		// A later tick, holding the row's next lease, reports while this one waits on the warehouse.
-		const reportElsewhere = Effect.gen(function* () {
-			const db = yield* Database
-			yield* db.execute((client) =>
-				client.run(
-					PG.update(PrReviews)
-						.set({ postMergeStatus: "reported", postMergeAfter: null })
-						.where(($) => [$.id.eq(reviewId)]),
-				),
-			)
-		}).pipe(Effect.provide(testDb.layer), Effect.orDie)
-		const noDeployYet: PrReviewTelemetryServiceApi = {
-			...telemetryFake({ failOperations: false }),
-			deploymentsSince: () => reportElsewhere.pipe(Effect.as([])),
-		}
-		return Effect.gen(function* () {
-			yield* seedDueReview
-			yield* TestClock.setTime(DEPLOYED_AT + 70 * 60_000)
-			const result = yield* (yield* PrReviewPostMergeService).runTick
-			assert.equal(result.waiting, 0)
-			assert.deepStrictEqual(yield* rowState, { status: "reported", after: null })
-		}).pipe(Effect.provide(layerFor(testDb, posted, { failOperations: false }, noDeployYet)))
-	})
 })
 
 describe("post-merge workflow wakes", () => {

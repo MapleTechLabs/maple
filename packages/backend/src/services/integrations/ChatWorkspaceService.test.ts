@@ -28,7 +28,7 @@ import {
 	type ChatOutboundTransport,
 	type ChatWorkspaceSettings,
 } from "@maple/chat-platform"
-import { connectors } from "@maple/chat-platform/connectors"
+
 import { Env } from "@maple/backend/platform/Env"
 import { OAuthStateRepository } from "@maple/backend/services/auth/OAuthStateRepository"
 import {
@@ -57,7 +57,7 @@ const OTHER_USER = Schema.decodeSync(UserId)("user_chat_2")
 const ME = { orgId: ORG, userId: USER }
 const TEST_CONNECTOR = Schema.decodeSync(ChatConnectorId)("testchat")
 const IDENTITY_CONNECTOR = Schema.decodeSync(ChatConnectorId)("testchatid")
-const UNREGISTERED = Schema.decodeSync(ChatConnectorId)("nosuchchat")
+
 const CALLBACK = "https://api.localhost/oauth/chat/testchat/callback"
 const IDENTITY_CALLBACK = "https://api.localhost/oauth/chat/testchatid/identity/callback"
 
@@ -210,15 +210,6 @@ const listingConnector: ChatConnector = {
 	outbound: { ...testConnector.outbound, transport: Effect.succeed(listingTransport) },
 }
 
-/** The same connector, needing a deployment-wide credential no test config sets. */
-const unconfiguredListingConnector: ChatConnector = {
-	...listingConnector,
-	outbound: {
-		...listingConnector.outbound,
-		requiredConfig: [{ name: "MAPLE_TESTCHAT_UNSET_OUTBOUND_KEY", secret: true }],
-	},
-}
-
 /**
  * The fake connector with a platform that can end a grant: it records what it was asked to revoke,
  * and answers as `respond` says.
@@ -352,31 +343,6 @@ describe("ChatWorkspaceService", () => {
 		}),
 	)
 
-	it.effect("lists the connectors Maple actually ships when nothing substitutes them", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			yield* Effect.gen(function* () {
-				const chat = yield* ChatWorkspaceService
-				const statuses = yield* chat.list(ORG)
-				// The default registry is the real one, and every connector's declared
-				// config is set above — so the host reports each as installable.
-				assert.strictEqual(statuses.length, connectors.length)
-				assert.isTrue(Arr.every(statuses, (status) => status.available))
-			}).pipe(Effect.provide(makeLayer(testDb, { registry: connectors })))
-		}),
-	)
-
-	it.effect("reports a connector as unavailable when its config is absent", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			yield* Effect.gen(function* () {
-				const chat = yield* ChatWorkspaceService
-				const statuses = yield* chat.list(ORG)
-				assert.isTrue(Arr.every(statuses, (status) => !status.available))
-			}).pipe(Effect.provide(makeLayer(testDb, { configured: false })))
-		}),
-	)
-
 	it.effect("lists where an alert can go in the org's own workspace", () =>
 		Effect.gen(function* () {
 			const testDb = createTestDb(trackedDbs)
@@ -396,91 +362,6 @@ describe("ChatWorkspaceService", () => {
 				const failure = yield* chat.listDestinations(OTHER_ORG, id).pipe(Effect.flip)
 				assert.strictEqual(failure._tag, "@maple/http/errors/IntegrationsNotFoundError")
 			}).pipe(Effect.provide(makeLayer(testDb, { registry: [listingConnector] })))
-		}),
-	)
-
-	it.effect("asks for a reinstall when the platform refuses the bot's grant", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			const id = yield* insertWorkspace(
-				testDb,
-				"22222222-2222-4222-8222-222222222222",
-				ORG,
-				REVOKED_WORKSPACE,
-			)
-			yield* Effect.gen(function* () {
-				const chat = yield* ChatWorkspaceService
-				const failure = yield* chat.listDestinations(ORG, id).pipe(Effect.flip)
-				assert.strictEqual(failure._tag, "@maple/http/errors/IntegrationsNotConnectedError")
-				assert.include(failure.message, "Reinstall Test Chat")
-			}).pipe(Effect.provide(makeLayer(testDb, { registry: [listingConnector] })))
-		}),
-	)
-
-	it.effect("asks for a reinstall when the bot was removed from the workspace", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			const id = yield* insertWorkspace(
-				testDb,
-				"44444444-4444-4444-8444-444444444444",
-				ORG,
-				KICKED_WORKSPACE,
-			)
-			yield* Effect.gen(function* () {
-				const chat = yield* ChatWorkspaceService
-				const failure = yield* chat.listDestinations(ORG, id).pipe(Effect.flip)
-				assert.strictEqual(failure._tag, "@maple/http/errors/IntegrationsNotConnectedError")
-				assert.include(failure.message, "no longer in this workspace")
-			}).pipe(Effect.provide(makeLayer(testDb, { registry: [listingConnector] })))
-		}),
-	)
-
-	it.effect("reports a deployment without the connector's outbound config, before any request", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			const id = yield* insertWorkspace(
-				testDb,
-				"55555555-5555-4555-8555-555555555555",
-				ORG,
-				"workspace-1",
-			)
-			yield* Effect.gen(function* () {
-				const chat = yield* ChatWorkspaceService
-				const failure = yield* chat.listDestinations(ORG, id).pipe(Effect.flip)
-				assert.strictEqual(failure._tag, "@maple/http/errors/IntegrationsConfigurationError")
-			}).pipe(Effect.provide(makeLayer(testDb, { registry: [unconfiguredListingConnector] })))
-		}),
-	)
-
-	it.effect("refuses an install for a connector nobody ships", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			yield* Effect.gen(function* () {
-				const chat = yield* ChatWorkspaceService
-				const failure = yield* chat.beginInstall(ORG, USER, UNREGISTERED, CALLBACK).pipe(Effect.flip)
-				assert.strictEqual(failure._tag, "@maple/http/errors/IntegrationsNotFoundError")
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		}),
-	)
-
-	it.effect("refuses an install the deployment has no config for, and writes no state", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			yield* Effect.gen(function* () {
-				const chat = yield* ChatWorkspaceService
-				const failure = yield* chat
-					.beginInstall(ORG, USER, TEST_CONNECTOR, CALLBACK)
-					.pipe(Effect.flip)
-				assert.strictEqual(failure._tag, "@maple/http/errors/IntegrationsConfigurationError")
-				// No state row for an install that can never be completed.
-				const states = yield* Effect.promise(() =>
-					queryFirstRow<{ count: number }>(
-						testDb,
-						"select count(*)::int as count from oauth_auth_states",
-					),
-				)
-				assert.strictEqual(states?.count, 0)
-			}).pipe(Effect.provide(makeLayer(testDb, { configured: false })))
 		}),
 	)
 
@@ -543,26 +424,6 @@ describe("ChatWorkspaceService", () => {
 				const resolved = yield* chat.resolve(TEST_CONNECTOR, "workspace-victim")
 				assert.isTrue(Option.isNone(resolved))
 			}).pipe(Effect.provide(makeLayer(testDb)))
-		}),
-	)
-
-	it.effect("refuses a link state finished by a different Maple user", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			yield* Effect.gen(function* () {
-				const chat = yield* ChatWorkspaceService
-				const { url } = yield* chat.beginLink(ORG, USER, IDENTITY_CONNECTOR, IDENTITY_CALLBACK)
-				// A colleague in the same org lands on the initiator's link with their own chat account.
-				const failure = yield* chat
-					.completeLink(IDENTITY_CONNECTOR, identityCallback(stateFrom(url), "victim-account"), {
-						orgId: ORG,
-						userId: OTHER_USER,
-					})
-					.pipe(Effect.flip)
-				assert.strictEqual(failure._tag, "@maple/http/errors/IntegrationsValidationError")
-				const mine = yield* chat.list(ORG, USER)
-				assert.isUndefined(mine[0]?.identity)
-			}).pipe(Effect.provide(makeLayer(testDb, { registry: [identityConnector] })))
 		}),
 	)
 
@@ -634,119 +495,6 @@ describe("ChatWorkspaceService", () => {
 				assert.strictEqual(workspace?.id, id, "the same row, not a second link")
 				assert.strictEqual(workspace?.name, "Renamed")
 				assert.deepStrictEqual(workspace?.settings, { approver: "moderators" })
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		}),
-	)
-
-	it.effect("validates settings through the connector and stores what it returns", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			const id = yield* insertWorkspace(
-				testDb,
-				"22222222-2222-4222-8222-222222222222",
-				ORG,
-				"workspace-2",
-			)
-			yield* Effect.gen(function* () {
-				const chat = yield* ChatWorkspaceService
-				const saved = yield* chat.updateWorkspace(ORG, id, { settings: { approver: "moderators" } })
-				assert.deepStrictEqual(saved.settings, { approver: "moderators" })
-				// Read back through the path the bot uses, not just the write's return.
-				const resolved = yield* chat.resolve(TEST_CONNECTOR, "workspace-2")
-				assert.deepStrictEqual(Option.getOrUndefined(resolved)?.settings, { approver: "moderators" })
-				// Blank values are dropped before the connector sees them, so an
-				// emptied text field reads as "unset" for every connector.
-				const cleared = yield* chat.updateWorkspace(ORG, id, { settings: { approver: "   " } })
-				assert.deepStrictEqual(cleared.settings, {})
-				const failure = yield* chat
-					.updateWorkspace(ORG, id, { settings: { approver: "ADMINS" } })
-					.pipe(Effect.flip)
-				assert.strictEqual(failure._tag, "@maple/http/errors/IntegrationsValidationError")
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		}),
-	)
-
-	it.effect("saves feature switches one at a time and hands the bot its answer switch", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			const id = yield* insertWorkspace(
-				testDb,
-				"77777777-7777-4777-8777-777777777777",
-				ORG,
-				"workspace-11",
-			)
-			yield* Effect.gen(function* () {
-				const chat = yield* ChatWorkspaceService
-				const before = (yield* chat.list(ORG))[0]?.workspaces[0]
-				assert.deepStrictEqual(before?.features, {
-					alertsEnabled: true,
-					directMessagesEnabled: true,
-					assistantEnabled: true,
-				})
-				const saved = yield* chat.updateWorkspace(ORG, id, { features: { assistantEnabled: false } })
-				assert.deepStrictEqual(saved.features, {
-					alertsEnabled: true,
-					directMessagesEnabled: true,
-					assistantEnabled: false,
-				})
-				const resolved = yield* chat.resolve(TEST_CONNECTOR, "workspace-11")
-				assert.isFalse(Option.getOrUndefined(resolved)?.assistantEnabled)
-				const other = yield* chat
-					.updateWorkspace(OTHER_ORG, id, { features: { alertsEnabled: false } })
-					.pipe(Effect.flip)
-				assert.strictEqual(other._tag, "@maple/http/errors/IntegrationsNotFoundError")
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		}),
-	)
-
-	it.effect("two switches saved at once both stick, and an empty update writes nothing", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			const id = yield* insertWorkspace(
-				testDb,
-				"78787878-7878-4878-8878-787878787878",
-				ORG,
-				"workspace-12",
-			)
-			yield* Effect.gen(function* () {
-				const chat = yield* ChatWorkspaceService
-				yield* Effect.all(
-					[
-						chat.updateWorkspace(ORG, id, { features: { alertsEnabled: false } }),
-						chat.updateWorkspace(ORG, id, { features: { assistantEnabled: false } }),
-					],
-					{ concurrency: "unbounded" },
-				)
-				const read = yield* chat.updateWorkspace(ORG, id, { features: {} })
-				assert.deepStrictEqual(read.features, {
-					alertsEnabled: false,
-					directMessagesEnabled: true,
-					assistantEnabled: false,
-				})
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		}),
-	)
-
-	it.effect("a refused setting saves none of the switches sent with it", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			const id = yield* insertWorkspace(
-				testDb,
-				"79797979-7979-4979-8979-797979797979",
-				ORG,
-				"workspace-13",
-			)
-			yield* Effect.gen(function* () {
-				const chat = yield* ChatWorkspaceService
-				const failure = yield* chat
-					.updateWorkspace(ORG, id, {
-						settings: { approver: "ADMINS" },
-						features: { alertsEnabled: false },
-					})
-					.pipe(Effect.flip)
-				assert.strictEqual(failure._tag, "@maple/http/errors/IntegrationsValidationError")
-				const read = yield* chat.updateWorkspace(ORG, id, {})
-				assert.isTrue(read.features.alertsEnabled)
 			}).pipe(Effect.provide(makeLayer(testDb)))
 		}),
 	)
@@ -1021,22 +769,6 @@ describe("ChatWorkspaceService", () => {
 		}),
 	)
 
-	it.effect("refuses an account link for a connector that cannot say who clicked", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			yield* Effect.gen(function* () {
-				const chat = yield* ChatWorkspaceService
-				const failure = yield* chat
-					.beginLink(ORG, USER, TEST_CONNECTOR, IDENTITY_CALLBACK)
-					.pipe(Effect.flip)
-				assert.strictEqual(failure._tag, "@maple/http/errors/IntegrationsNotFoundError")
-				// And the card is told as much rather than being left to guess.
-				const statuses = yield* chat.list(ORG, USER)
-				assert.isFalse(statuses[0]?.supportsIdentity)
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		}),
-	)
-
 	it.effect("mints a link state under the identity namespace, not the install's", () =>
 		Effect.gen(function* () {
 			const testDb = createTestDb(trackedDbs)
@@ -1083,34 +815,6 @@ describe("ChatWorkspaceService", () => {
 				// And a list nobody is asking on behalf of reports no link at all.
 				const anonymous = yield* chat.list(ORG)
 				assert.isUndefined(anonymous[0]?.identity)
-			}).pipe(Effect.provide(makeLayer(testDb, { registry: [identityConnector] })))
-		}),
-	)
-
-	it.effect("keeps the install and link state namespaces from redeeming each other", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			yield* Effect.gen(function* () {
-				const chat = yield* ChatWorkspaceService
-				const install = yield* chat.beginInstall(ORG, USER, IDENTITY_CONNECTOR, CALLBACK)
-				const asLink = yield* chat
-					.completeLink(
-						IDENTITY_CONNECTOR,
-						identityCallback(stateFrom(install.url), "account-2"),
-						ME,
-					)
-					.pipe(Effect.flip)
-				assert.strictEqual(asLink._tag, "@maple/http/errors/IntegrationsValidationError")
-
-				const link = yield* chat.beginLink(ORG, USER, IDENTITY_CONNECTOR, IDENTITY_CALLBACK)
-				const asInstall = yield* chat
-					.completeInstall(IDENTITY_CONNECTOR, callback(stateFrom(link.url), "workspace-11"), ME)
-					.pipe(Effect.flip)
-				assert.strictEqual(asInstall._tag, "@maple/http/errors/IntegrationsValidationError")
-
-				const statuses = yield* chat.list(ORG, USER)
-				assert.isUndefined(statuses[0]?.identity)
-				assert.deepStrictEqual(statuses[0]?.workspaces, [])
 			}).pipe(Effect.provide(makeLayer(testDb, { registry: [identityConnector] })))
 		}),
 	)

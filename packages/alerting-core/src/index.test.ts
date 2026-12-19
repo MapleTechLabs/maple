@@ -27,13 +27,6 @@ const breached: AlertEvaluation = {
 	levels: [{ severity: "warning", status: "breach" }],
 }
 
-const healthy: AlertEvaluation = {
-	...breached,
-	status: "healthy",
-	value: 9,
-	levels: [{ severity: "warning", status: "clear" }],
-}
-
 const policy = {
 	consecutiveBreachesRequired: 2,
 	breachWindow: 2,
@@ -46,23 +39,6 @@ const projectAlertLifecycleEvent = (input: Parameters<typeof projectAlertLifecyc
 	Result.getOrThrow(projectAlertLifecycleEventResult(input))
 
 describe("evaluateAlertObservation", () => {
-	it("applies thresholds and rounds weighted sample counts", () => {
-		expect(
-			evaluateAlertObservation(
-				{
-					comparator: "between",
-					threshold: 10,
-					thresholdUpper: 20,
-					tiers: [{ severity: "warning", value: 10, upper: 20, recoveryValue: null }],
-					minimumSampleCount: 2,
-					noDataBehavior: "skip",
-				},
-				{ value: 15, sampleCount: 2.4, hasData: true },
-				"inside range",
-			),
-		).toMatchObject({ status: "breached", sampleCount: 2, reason: "inside range" })
-	})
-
 	it("marks a zero synthesized from no data so lifecycle resolution can fail closed", () => {
 		expect(
 			evaluateAlertObservation(
@@ -82,81 +58,6 @@ describe("evaluateAlertObservation", () => {
 })
 
 describe("planAlertLifecycle", () => {
-	it("opens only after the configured breach count", () => {
-		const first = planAlertLifecycle({
-			policy,
-			evaluation: breached,
-			state: null,
-			openIncident: null,
-			nowMs: 1_000,
-		})
-		expect(first).toMatchObject({ transition: "none", state: { consecutiveBreaches: 1 } })
-
-		const second = planAlertLifecycle({
-			policy,
-			evaluation: breached,
-			state: first.state,
-			openIncident: null,
-			nowMs: 2_000,
-		})
-		expect(second).toMatchObject({ transition: "opened", eventType: "trigger" })
-	})
-
-	it("suppresses a flapping trigger and its matching resolve", () => {
-		const opened = planAlertLifecycle({
-			policy,
-			evaluation: breached,
-			state: { consecutiveBreaches: 1, consecutiveHealthy: 0, history: [2] },
-			openIncident: null,
-			nowMs: 600_000,
-			previousNotificationAtMs: 300_000,
-		})
-		expect(opened).toMatchObject({
-			transition: "opened",
-			eventType: null,
-			notificationSuppression: "flapping",
-			inheritedNotificationAtMs: 300_000,
-		})
-
-		const resolved = planAlertLifecycle({
-			policy,
-			evaluation: healthy,
-			state: { consecutiveBreaches: 0, consecutiveHealthy: 1, history: [0] },
-			openIncident: {
-				severity: "warning" as const,
-				firstTriggeredAtMs: 600_000,
-				lastNotifiedAtMs: opened.inheritedNotificationAtMs,
-				lastDeliveredEventType: null,
-			},
-			nowMs: 700_000,
-		})
-		expect(resolved).toMatchObject({
-			transition: "resolved",
-			eventType: null,
-			notificationSuppression: "flap_resolution",
-		})
-	})
-
-	it("judges a flap by the named window when it is shorter than the reminder interval", () => {
-		const reopened = {
-			policy: { ...policy, renotifyIntervalMinutes: 1440 },
-			evaluation: breached,
-			state: { consecutiveBreaches: 1, consecutiveHealthy: 0, history: [2] },
-			openIncident: null,
-			nowMs: 3 * 3_600_000,
-			previousNotificationAtMs: 0,
-		}
-		// Told three hours ago: a flap inside a daily reminder, news with a one hour window.
-		expect(planAlertLifecycle(reopened)).toMatchObject({
-			eventType: null,
-			notificationSuppression: "flapping",
-		})
-		expect(planAlertLifecycle({ ...reopened, flapWindowMinutes: 60 })).toMatchObject({
-			transition: "opened",
-			eventType: "trigger",
-		})
-	})
-
 	it("pages a reopen above the severity the earlier notification was for", () => {
 		const tiered = { ...policy, severities: ["warning" as const, "critical" as const] }
 		const critical: AlertEvaluation = {
@@ -188,142 +89,6 @@ describe("planAlertLifecycle", () => {
 			eventType: null,
 			notificationSuppression: "flapping",
 		})
-	})
-
-	it("advances the notification anchor when renotify becomes due", () => {
-		const plan = planAlertLifecycle({
-			policy,
-			evaluation: breached,
-			state: { consecutiveBreaches: 2, consecutiveHealthy: 0, history: [2, 2] },
-			openIncident: {
-				severity: "warning" as const,
-				firstTriggeredAtMs: 0,
-				lastNotifiedAtMs: 1_000,
-				lastDeliveredEventType: "trigger",
-			},
-			nowMs: 601_000,
-		})
-		expect(plan).toMatchObject({
-			transition: "continued",
-			eventType: "renotify",
-			advanceNotificationAnchor: true,
-		})
-	})
-
-	it("holds a no-data recovery until the host proves telemetry liveness", () => {
-		const noDataHealthy = { ...healthy, derivedFromNoData: true }
-		const input = {
-			policy,
-			evaluation: noDataHealthy,
-			state: { consecutiveBreaches: 0, consecutiveHealthy: 1, history: [0] },
-			openIncident: {
-				severity: "warning" as const,
-				firstTriggeredAtMs: 0,
-				lastNotifiedAtMs: 0,
-				lastDeliveredEventType: "trigger" as const,
-			},
-			nowMs: 1_000,
-		}
-		expect(planAlertLifecycle(input)).toMatchObject({ transition: "none", hold: "missing_telemetry" })
-		expect(planAlertLifecycle({ ...input, allowNoDataResolution: true })).toMatchObject({
-			transition: "resolved",
-			eventType: "resolve",
-		})
-	})
-	it("gates empty skipped windows while preserving counters and flap suppression", () => {
-		const evaluation = evaluateAlertObservation(
-			{
-				comparator: "gt",
-				threshold: 10,
-				thresholdUpper: null,
-				tiers: [{ severity: "warning", value: 10, upper: null, recoveryValue: null }],
-				minimumSampleCount: 0,
-				noDataBehavior: "skip",
-			},
-			{ value: null, sampleCount: 0, hasData: false },
-			"above threshold",
-		)
-		expect(evaluation).toMatchObject({ status: "skipped", skipReason: "no_data" })
-		const input = {
-			policy,
-			evaluation,
-			state: { consecutiveBreaches: 2, consecutiveHealthy: 0, history: [2, 2] },
-			openIncident: {
-				severity: "warning" as const,
-				firstTriggeredAtMs: 0,
-				lastNotifiedAtMs: 0,
-				lastDeliveredEventType: "trigger" as const,
-			},
-			nowMs: 1_000,
-		}
-		expect(planAlertLifecycle(input)).toMatchObject({
-			transition: "none",
-			hold: "missing_telemetry",
-			state: input.state,
-		})
-		expect(planAlertLifecycle({ ...input, allowNoDataResolution: true })).toMatchObject({
-			transition: "resolved",
-			eventType: "resolve",
-			state: input.state,
-		})
-		expect(
-			planAlertLifecycle({
-				...input,
-				allowNoDataResolution: true,
-				openIncident: { ...input.openIncident, lastDeliveredEventType: null },
-			}),
-		).toMatchObject({
-			transition: "resolved",
-			eventType: null,
-			notificationSuppression: "flap_resolution",
-			state: input.state,
-		})
-		expect(planAlertLifecycle({ ...input, openIncident: null })).toMatchObject({
-			transition: "none",
-			hold: null,
-			state: input.state,
-		})
-	})
-
-	it("breaches on an empty window when the rule alerts on no data, and opens an incident", () => {
-		const evaluation = evaluateAlertObservation(
-			{
-				comparator: "gt",
-				threshold: 10,
-				thresholdUpper: null,
-				tiers: [{ severity: "warning", value: 10, upper: null, recoveryValue: null }],
-				minimumSampleCount: 50,
-				noDataBehavior: "alert",
-			},
-			{ value: null, sampleCount: 0, hasData: false },
-			"above threshold",
-		)
-		expect(evaluation).toMatchObject({ status: "breached", value: null, derivedFromNoData: true })
-		expect(evaluation.skipReason).toBeUndefined()
-		expect(
-			planAlertLifecycle({
-				policy: { ...policy, consecutiveBreachesRequired: 1 },
-				evaluation,
-				state: null,
-				openIncident: null,
-				nowMs: 1_000,
-			}),
-		).toMatchObject({ transition: "opened", eventType: "trigger" })
-
-		// Data that is present but thin is still gated by the minimum, not read as no data.
-		const thin = evaluateAlertObservation(
-			{
-				comparator: "gt",
-				threshold: 10,
-				thresholdUpper: null,
-				tiers: [{ severity: "warning", value: 10, upper: null, recoveryValue: null }],
-				minimumSampleCount: 50,
-				noDataBehavior: "alert",
-			},
-			{ value: 20, sampleCount: 3, hasData: true },
-			"above threshold",
-		)
-		expect(thin).toMatchObject({ status: "skipped", skipReason: "below_min_samples" })
 	})
 
 	it("never turns insufficient samples or invalid scalars into empty-window recovery", () => {

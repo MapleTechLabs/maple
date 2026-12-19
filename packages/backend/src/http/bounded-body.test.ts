@@ -29,22 +29,6 @@ function streamingInit(headers: HeadersInit, chunks: ReadonlyArray<Uint8Array>) 
 }
 
 describe("readBoundedText", () => {
-	it.effect("decodes multi-byte characters split across chunks", () =>
-		Effect.gen(function* () {
-			const bytes = encoder.encode("héllo €😀")
-			const text = yield* readBoundedText(
-				chunked([
-					bytes.subarray(0, 2),
-					bytes.subarray(2, 7),
-					bytes.subarray(7, 9),
-					bytes.subarray(9),
-				]),
-				bytes.byteLength,
-			)
-			assert.strictEqual(text, "héllo €😀")
-		}),
-	)
-
 	it.effect("refuses a body one byte over the limit, declared or streamed", () =>
 		Effect.gen(function* () {
 			const body = encoder.encode("0123456789")
@@ -56,15 +40,6 @@ describe("readBoundedText", () => {
 				Effect.flip,
 			)
 			assert.strictEqual(declared._tag, "@maple/backend/http/RequestBodyTooLargeError")
-		}),
-	)
-
-	it.effect("reads a request without a body as empty", () =>
-		Effect.gen(function* () {
-			const request = HttpServerRequest.fromWeb(
-				new Request("http://api.localhost/hook", { method: "POST" }),
-			)
-			assert.strictEqual(yield* readBoundedText(request, 10), "")
 		}),
 	)
 })

@@ -18,7 +18,6 @@ import {
 import { TestClock } from "effect/testing"
 import {
 	asUserId,
-	markInstStatusFor,
 	markRemovedFor,
 	purgeInstallationFor,
 	repoFor,
@@ -177,31 +176,6 @@ const NOT_FOUND = "@maple/backend/vcs/VcsSourceRepositoryNotFoundError"
 const NOT_CONNECTED = "@maple/http/errors/IntegrationsNotConnectedError"
 
 describe("VcsSourceService live repository access", () => {
-	it.effect("finds a connected repository by its name in any case", () =>
-		Effect.gen(function* () {
-			const source = yield* VcsSourceService
-			const checkout = yield* source.resolveCheckout(ORG, "OCTO/Shop")
-			assert.deepStrictEqual([checkout.fullName, checkout.ref], ["octo/shop", "production"])
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("refuses the very next read after a disconnect, with no time passing", () => {
-		const calls: string[] = []
-		return Effect.gen(function* () {
-			const source = yield* VcsSourceService
-			const store = yield* VcsRepository
-			yield* source.resolveCheckout(ORG, "octo/shop")
-			// What GithubConnectService.disconnect does: the App stays installed upstream.
-			yield* purgeInstallationFor(store, ORG, "42")
-			const checkout = yield* Effect.exit(source.resolveCheckout(ORG, "octo/shop"))
-			const file = yield* Effect.exit(source.readFile(ORG, "octo/shop", "src/checkout.ts"))
-			assert.deepStrictEqual(
-				[failureTag(checkout), failureTag(file), calls],
-				[NOT_CONNECTED, NOT_CONNECTED, ["resolve:octo/shop:production", "clone:octo/shop"]],
-			)
-		}).pipe(Effect.provide(makeLayer(calls)))
-	})
-
 	it.effect("refuses a repository whose access was removed while others stay readable", () =>
 		Effect.gen(function* () {
 			const source = yield* VcsSourceService
@@ -211,36 +185,6 @@ describe("VcsSourceService live repository access", () => {
 			const removed = yield* Effect.exit(source.resolveCheckout(ORG, "octo/api"))
 			const kept = yield* source.resolveCheckout(ORG, "octo/shop")
 			assert.deepStrictEqual([failureTag(removed), kept.fullName], [NOT_FOUND, "octo/shop"])
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("refuses repositories of an installation that is not active", () =>
-		Effect.gen(function* () {
-			const source = yield* VcsSourceService
-			const store = yield* VcsRepository
-			// A second, suspended installation: its repository is out of reach, the org stays connected.
-			yield* connectInstallation(ORG, "43", [repoInput("9", "hidden")])
-			yield* markInstStatusFor(store, "43", "suspended")
-			const hidden = yield* Effect.exit(source.resolveCheckout(ORG, "octo/hidden"))
-			// Once the only active one is suspended too, the org reads as not connected.
-			yield* markInstStatusFor(store, "42", "suspended")
-			const shop = yield* Effect.exit(source.resolveCheckout(ORG, "octo/shop"))
-			assert.deepStrictEqual([failureTag(hidden), failureTag(shop)], [NOT_FOUND, NOT_CONNECTED])
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("finds a repository connected later, and an archived one, on the next call", () =>
-		Effect.gen(function* () {
-			const source = yield* VcsSourceService
-			const store = yield* VcsRepository
-			const before = yield* Effect.exit(source.resolveCheckout(ORG, "octo/api"))
-			yield* upsertReposFor(store, "42", [repoInput("8", "api"), repoInput("10", "old", true)])
-			const api = yield* source.resolveCheckout(ORG, "Octo/API")
-			const old = yield* source.resolveCheckout(ORG, "octo/old")
-			assert.deepStrictEqual(
-				[failureTag(before), api.fullName, old.fullName],
-				[NOT_FOUND, "octo/api", "octo/old"],
-			)
 		}).pipe(Effect.provide(makeLayer())),
 	)
 

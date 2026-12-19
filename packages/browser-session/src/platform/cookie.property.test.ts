@@ -71,8 +71,9 @@ function installJar(host: string, minLabels: number): void {
 		set cookie(raw: string) {
 			const [pair = "", ...attrs] = raw.split(";").map((part) => part.trim())
 			const eq = pair.indexOf("=")
-			const domain = attrs.find((attr) => attr.startsWith("domain="))?.slice(8) ?? ""
-			if (domain && domain.split(".").length < minLabels) return
+			const domain = attrs.find((attr) => attr.startsWith("domain="))?.slice("domain=.".length)
+			// A malformed Domain attribute can parse to an empty value. Only its absence is host-only.
+			if (domain !== undefined && (!domain || domain.split(".").length < minLabels)) return
 			if (attrs.includes("max-age=0")) jar.delete(pair.slice(0, eq))
 			else jar.set(pair.slice(0, eq), pair.slice(eq + 1))
 		},

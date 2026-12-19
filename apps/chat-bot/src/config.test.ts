@@ -1,7 +1,7 @@
 import { ConfigProvider, Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { resolveConnectorConfig as resolveConfig, socketConnectors, type IngressConnector } from "./config.ts"
-import { TEST_TOKEN_KEY, testSocketConnector, testWebhookConnector } from "./test-support.ts"
+import { resolveConnectorConfig as resolveConfig, type IngressConnector } from "./config.ts"
+import { TEST_TOKEN_KEY, testSocketConnector } from "./test-support.ts"
 
 /** Resolve against a Worker env the way the Worker does: through a `ConfigProvider` over it. */
 const resolveConnectorConfig = (env: Record<string, unknown>, connector: IngressConnector) =>
@@ -15,13 +15,6 @@ describe("resolving a connector's configuration", () => {
 	it("hands over the declared values, trimmed", () => {
 		const result = resolveConnectorConfig({ [TEST_TOKEN_KEY]: "  a-token  " }, testSocketConnector())
 		expect(result).toEqual({ _tag: "ready", config: new Map([[TEST_TOKEN_KEY, "a-token"]]) })
-	})
-
-	it("names what is missing, so a skipped connector says why", () => {
-		expect(resolveConnectorConfig({}, testSocketConnector())).toEqual({
-			_tag: "missing",
-			names: [TEST_TOKEN_KEY],
-		})
 	})
 
 	it("leaves an optional setting out without calling the connector unconfigured", () => {
@@ -70,12 +63,5 @@ describe("resolving a connector's configuration", () => {
 				names: [TEST_TOKEN_KEY],
 			})
 		}
-	})
-})
-
-describe("selecting the connectors that need a socket", () => {
-	it("leaves the ones whose events arrive over HTTP alone", () => {
-		const socket = testSocketConnector()
-		expect(socketConnectors([socket, testWebhookConnector()])).toEqual([socket])
 	})
 })

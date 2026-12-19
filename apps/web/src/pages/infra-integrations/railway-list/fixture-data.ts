@@ -7,7 +7,6 @@ import type { InfraRailwaySearch } from "../../../route/search"
 
 export type RailwaySearch = typeof InfraRailwaySearch.Type
 
-export const WINDOW = { startTime: "2026-10-01 06:00:00", endTime: "2026-10-01 12:00:00" }
 export const NOW = Date.UTC(2026, 9, 1, 12)
 const SYNCED = Num.subtract(NOW, Num.multiply(4, 60_000))
 

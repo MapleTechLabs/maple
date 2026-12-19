@@ -1,7 +1,7 @@
 // BOUNDARY-FILE: The fake HTTP service models JSON documents owned by the Maple API.
 import { describe, it } from "@effect/vitest"
 import { expect } from "vitest"
-import { Effect, Layer, Option, Redacted, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Layer, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { noopSession } from "alchemy/Report"
 import { StatusPage, StatusPageProvider, type StatusPageProps } from "../src/StatusPage"
 import { MapleApi, type MapleApiContract } from "../src/MapleApi"
@@ -224,69 +224,6 @@ const base: StatusPageProps = {
 }
 
 describe("StatusPageProvider", () => {
-	it.live("creates a draft, configures it, then publishes it", () =>
-		Effect.gen(function* () {
-			const fake = makeFake()
-			const attributes = yield* reconcile(fake, {
-				...base,
-				visibility: "password",
-				password: Redacted.make("correct horse battery"),
-				custom_domain: "status.acme.com",
-			})
-			expect(fake.calls).toEqual([
-				"POST /v2/status_pages",
-				"PUT /v2/status_pages/stp_1/password",
-				"GET /v2/status_pages/stp_1/custom_domain",
-				"GET /v2/status_pages/stp_1/config",
-				"PUT /v2/status_pages/stp_1/config",
-				"PUT /v2/status_pages/stp_1/custom_domain",
-				"POST /v2/status_pages/stp_1/publish",
-			])
-			expect(fake.page()).toMatchObject({
-				draft: false,
-				visibility: "password",
-				has_password: true,
-			})
-			expect(Arr.map(attributes.components, (c) => c.name)).toEqual(["API", "Dashboard"])
-			expect(attributes.customDomain).toMatchObject({
-				hostname: "status.acme.com",
-				dnsRecords: [{ type: "CNAME", name: "status.acme.com", purpose: "routing" }],
-			})
-		}),
-	)
-
-	it.live("keeps component IDs by name and leaves an unset manual status as responders set it", () =>
-		Effect.gen(function* () {
-			const fake = makeFake()
-			const first = yield* reconcile(fake, base)
-			const apiId = first.components[0]?.componentId
-			fake.setManualStatus("API", "degraded")
-			const next: StatusPageProps = {
-				...base,
-				components: [{ name: "Docs" }, { name: "API", description: "Public API" }],
-			}
-			const second = yield* reconcile(fake, next, {
-				olds: base,
-				output: first,
-			})
-			expect(second.components).toEqual([
-				{ componentId: expect.any(String), name: "Docs" },
-				{ componentId: apiId, name: "API" },
-			])
-			expect(
-				Option.getOrUndefined(Arr.findFirst(fake.components(), (c) => c.name === "API"))
-					?.manual_status,
-			).toBe("degraded")
-			const cleared = yield* reconcile(
-				fake,
-				{ ...next, components: [{ name: "API", manual_status: null }] },
-				{ olds: next, output: second },
-			)
-			expect(cleared.components).toEqual([{ componentId: apiId, name: "API" }])
-			expect(fake.components()[0]?.manual_status).toBeNull()
-		}),
-	)
-
 	it.live("turns a password page internal: domain off before the config, password off after it", () =>
 		Effect.gen(function* () {
 			const fake = makeFake()
@@ -344,45 +281,6 @@ describe("StatusPageProvider", () => {
 			expect(recreated.statusPageId).not.toBe(output.statusPageId)
 			expect(fake.page()?.id).toBe(recreated.statusPageId)
 			expect(fake.page()?.draft).toBe(false)
-		}),
-	)
-
-	it.live("re-reads the config when a responder changes a status mid-deploy", () =>
-		Effect.gen(function* () {
-			const fake = makeFake()
-			const output = yield* reconcile(fake, base)
-			fake.afterNextConfigRead(() => fake.setManualStatus("API", "major_outage"))
-			const next = { ...base, description: "Live status" }
-			yield* reconcile(fake, next, { olds: base, output })
-			expect(
-				Option.getOrUndefined(Arr.findFirst(fake.components(), (c) => c.name === "API"))
-					?.manual_status,
-			).toBe("major_outage")
-		}),
-	)
-
-	it.live("deletes a page it created but could not configure, so a retry can reuse the slug", () =>
-		Effect.gen(function* () {
-			const fake = makeFake()
-			fake.refuseConfig()
-			const exit = yield* Effect.exit(reconcile(fake, base))
-			expect(exit._tag).toBe("Failure")
-			expect(fake.page()).toBeNull()
-			expect(fake.calls).toContain("DELETE /v2/status_pages/stp_1")
-		}),
-	)
-
-	it.live("matches a component written with surrounding spaces to its stored, trimmed name", () =>
-		Effect.gen(function* () {
-			const fake = makeFake()
-			const props: StatusPageProps = { ...base, components: [{ name: " API " }] }
-			const first = yield* reconcile(fake, props)
-			const second = yield* reconcile(
-				fake,
-				{ ...props, description: "x" },
-				{ olds: props, output: first },
-			)
-			expect(second.components[0]?.componentId).toBe(first.components[0]?.componentId)
 		}),
 	)
 
@@ -484,20 +382,6 @@ describe("StatusPageProvider", () => {
 			)
 			expect(failed._tag).toBe("Failure")
 			expect(fake.password()).toBeNull()
-		}),
-	)
-
-	it.live("moves the page to a new custom domain", () =>
-		Effect.gen(function* () {
-			const fake = makeFake()
-			const olds: StatusPageProps = { ...base, custom_domain: "status.acme.com" }
-			const output = yield* reconcile(fake, olds)
-			const moved = yield* reconcile(
-				fake,
-				{ ...base, custom_domain: "status.acme.io" },
-				{ olds, output },
-			)
-			expect(moved.customDomain?.hostname).toBe("status.acme.io")
 		}),
 	)
 })

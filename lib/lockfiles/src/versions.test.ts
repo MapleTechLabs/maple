@@ -38,32 +38,36 @@ describe("compareNpmVersions", () => {
 		})
 	})
 
-	it.each([
-		["v1.2.3", "1.2.3", 0],
-		["=1.2.3", "1.2.3", 0],
-		["1.0.0-alpha", "1.0.0-alpha.1", -1],
-		["1.0.0-alpha.beta", "1.0.0-beta", -1],
-		["1.0.0-beta.11", "1.0.0-rc.1", -1],
-		["1.0.0-beta.2", "1.0.0-beta.11", -1],
-		["1.0.0-rc.1", "1.0.0", -1],
-		["10.0.0", "9.99.99", 1],
-		["not-a-version", "0.0.0", -1],
-	])("%s vs %s is %i", (a, b, expected) => {
-		expect(compareNpmVersions(a, b)).toBe(expected)
-		expect(compareVersions("npm", a, b)).toBe(expected)
+	it("orders npm releases and prereleases", () => {
+		for (const [a, b, expected] of [
+			["v1.2.3", "1.2.3", 0],
+			["=1.2.3", "1.2.3", 0],
+			["1.0.0-alpha", "1.0.0-alpha.1", -1],
+			["1.0.0-alpha.beta", "1.0.0-beta", -1],
+			["1.0.0-beta.11", "1.0.0-rc.1", -1],
+			["1.0.0-beta.2", "1.0.0-beta.11", -1],
+			["1.0.0-rc.1", "1.0.0", -1],
+			["10.0.0", "9.99.99", 1],
+			["not-a-version", "0.0.0", -1],
+		] as const) {
+			expect(compareNpmVersions(a, b), a + " vs " + b).toBe(expected)
+			expect(compareVersions("npm", a, b), a + " vs " + b).toBe(expected)
+		}
 	})
 })
 
 describe("compareCargoVersions", () => {
-	it.each([
-		["0.3.16", "0.3.17", -1],
-		["1.0.0-alpha.1", "1.0.0-alpha", 1],
-		["1.0.0+build.5", "1.0.0", 0],
-		["0.1.43", "0.1.5", 1],
-		["1.0.0-0.3.7", "1.0.0-x.7.z.92", -1],
-	])("%s vs %s is %i", (a, b, expected) => {
-		expect(compareCargoVersions(a, b)).toBe(expected)
-		expect(compareVersions("crates.io", a, b)).toBe(expected)
+	it("orders Cargo releases and prereleases", () => {
+		for (const [a, b, expected] of [
+			["0.3.16", "0.3.17", -1],
+			["1.0.0-alpha.1", "1.0.0-alpha", 1],
+			["1.0.0+build.5", "1.0.0", 0],
+			["0.1.43", "0.1.5", 1],
+			["1.0.0-0.3.7", "1.0.0-x.7.z.92", -1],
+		] as const) {
+			expect(compareCargoVersions(a, b), a + " vs " + b).toBe(expected)
+			expect(compareVersions("crates.io", a, b), a + " vs " + b).toBe(expected)
+		}
 	})
 })
 
@@ -112,20 +116,22 @@ describe("compareGoVersions", () => {
 		)
 	})
 
-	it.each([
-		["v0.0.0-20191109021931-daa7c04131f5", "v0.0.1", -1],
-		["v0.0.0-20191109021931-daa7c04131f5", "v0.0.0-20200101000000-aaaaaaaaaaaa", -1],
-		["v1.2.3", "v1.2.4-0.20191109021931-daa7c04131f5", -1],
-		["v1.2.4-0.20191109021931-daa7c04131f5", "v1.2.4", -1],
-		["v1.2.4-pre", "v1.2.4-pre.0.20191109021931-daa7c04131f5", -1],
-		["v1.2.4-pre.0.20191109021931-daa7c04131f5", "v1.2.4-pre.1", -1],
-		["v2.0.0+incompatible", "v2.0.0", 0],
-		["v2.0.1+incompatible", "v2.0.0", 1],
-		["1.2.3", "v1.2.3", 0],
-		["v1.02.3", "v0.0.1", -1],
-		["v1.2.3-01", "v0.0.1", -1],
-	])("%s vs %s is %i", (a, b, expected) => {
-		expect(compareGoVersions(a, b)).toBe(expected)
-		expect(compareVersions("Go", a, b)).toBe(expected)
+	it("orders Go versions", () => {
+		for (const [a, b, expected] of [
+			["v0.0.0-20191109021931-daa7c04131f5", "v0.0.1", -1],
+			["v0.0.0-20191109021931-daa7c04131f5", "v0.0.0-20200101000000-aaaaaaaaaaaa", -1],
+			["v1.2.3", "v1.2.4-0.20191109021931-daa7c04131f5", -1],
+			["v1.2.4-0.20191109021931-daa7c04131f5", "v1.2.4", -1],
+			["v1.2.4-pre", "v1.2.4-pre.0.20191109021931-daa7c04131f5", -1],
+			["v1.2.4-pre.0.20191109021931-daa7c04131f5", "v1.2.4-pre.1", -1],
+			["v2.0.0+incompatible", "v2.0.0", 0],
+			["v2.0.1+incompatible", "v2.0.0", 1],
+			["1.2.3", "v1.2.3", 0],
+			["v1.02.3", "v0.0.1", -1],
+			["v1.2.3-01", "v0.0.1", -1],
+		] as const) {
+			expect(compareGoVersions(a, b), a + " vs " + b).toBe(expected)
+			expect(compareVersions("Go", a, b), a + " vs " + b).toBe(expected)
+		}
 	})
 })

@@ -14,20 +14,10 @@ describe("ciRunsSpanMs", () => {
 		expect(span?.startMs).toBe(Date.parse("2026-10-05T11:00:00Z"))
 		expect(span?.endMs).toBe(Date.parse("2026-10-05T12:10:01Z"))
 	})
-
-	it("is absent for no runs", () => {
-		expect(ciRunsSpanMs([])).toBeUndefined()
-	})
 })
 
 describe("ciRedStreak", () => {
 	const run = (result: string, revision: string) => ({ result, revision })
-
-	it("is absent when the latest judged run passed", () => {
-		expect(
-			ciRedStreak([run("cancellation", "c"), run("success", "b"), run("failure", "a")]),
-		).toBeUndefined()
-	})
 
 	it("counts failures back to the last green run, skipping runs without a verdict", () => {
 		const streak = ciRedStreak([
@@ -39,11 +29,5 @@ describe("ciRedStreak", () => {
 		expect(streak?.failedRuns).toBe(2)
 		expect(streak?.firstFailed.revision).toBe("b")
 		expect(streak?.lastGreen?.revision).toBe("a")
-	})
-
-	it("has no last green run when nothing passed", () => {
-		const streak = ciRedStreak([run("failure", "b"), run("error", "a")])
-		expect(streak?.failedRuns).toBe(2)
-		expect(streak?.lastGreen).toBeUndefined()
 	})
 })

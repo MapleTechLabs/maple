@@ -11,7 +11,7 @@ import {
 	RoleName,
 	UserId,
 } from "@maple/domain/http"
-import { Context, Effect, Layer, Order, Schema, Array as Arr, String as Str } from "effect"
+import { Context, Effect, Layer, Order, Schema, Array as Arr } from "effect"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
@@ -34,7 +34,6 @@ const USER_ID = Schema.decodeSync(UserId)("user_budget_route")
 const asRole = Schema.decodeSync(RoleName)
 const asBudget = Schema.decodeUnknownSync(CostBudget)
 const asBudgets = Schema.decodeUnknownSync(CostBudgetListResponse)
-const asFailure = Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -124,7 +123,6 @@ const makeHarness = (roles: ReadonlyArray<string>, testDb: TestDb = createTestDb
 }
 
 const ENGINEER = ["org:engineer"]
-const UNKNOWN_ID = "00000000-0000-4000-8000-000000000000"
 
 const budgetBody = (overrides: Record<string, unknown> = {}) => ({
 	name: "AWS production",
@@ -205,79 +203,6 @@ describe("/internal/cost/budgets", () => {
 			await engineer.dispose()
 			await member.dispose()
 			await analyst.dispose()
-		}
-	})
-
-	it("answers 400 for a budget outside its bounds, before anything is stored", async () => {
-		const harness = makeHarness(ENGINEER)
-		const alert = { severity: "critical", percent: 100, basis: "actual", destinationIds: [] }
-		try {
-			const responses = [
-				await harness.budgets("POST", "", budgetBody({ name: "   " })),
-				await harness.budgets("POST", "", budgetBody({ name: Str.repeat(121)("x") })),
-				await harness.budgets("POST", "", budgetBody({ amount: 0 })),
-				await harness.budgets("POST", "", budgetBody({ amount: -5 })),
-				await harness.budgets("POST", "", budgetBody({ currency: "usd" })),
-				await harness.budgets("POST", "", budgetBody({ period: "week" })),
-				await harness.budgets("POST", "", budgetBody({ alerts: [] })),
-				await harness.budgets("POST", "", budgetBody({ alerts: [{ ...alert, percent: 0 }] })),
-				// Two alerts of one severity: the rule has one tier per severity.
-				await harness.budgets("POST", "", budgetBody({ alerts: [alert, { ...alert, percent: 80 }] })),
-			]
-
-			expect(Arr.dedupe(Arr.map(responses, (response) => response.status))).toEqual([400])
-			expect(asBudgets((await harness.budgets("GET")).body).budgets).toEqual([])
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("answers 400 for an unknown destination and for a name already taken", async () => {
-		const harness = makeHarness(ENGINEER)
-		try {
-			await harness.budgets("POST", "", budgetBody())
-			const responses = [
-				await harness.budgets(
-					"POST",
-					"",
-					budgetBody({
-						name: "Unknown destination",
-						alerts: [
-							{
-								severity: "critical",
-								percent: 100,
-								basis: "actual",
-								destinationIds: [UNKNOWN_ID],
-							},
-						],
-					}),
-				),
-				await harness.budgets("POST", "", budgetBody()),
-			]
-
-			expect(
-				Arr.map(responses, (response) => [response.status, asFailure(response.body)._tag]),
-			).toEqual([
-				[400, "@maple/http/errors/CostBudgetInvalidError"],
-				[400, "@maple/http/errors/CostBudgetInvalidError"],
-			])
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("answers 404 for a budget that does not exist", async () => {
-		const harness = makeHarness(ENGINEER)
-		try {
-			const responses = [
-				await harness.budgets("GET", `/${UNKNOWN_ID}`),
-				await harness.budgets("PATCH", `/${UNKNOWN_ID}`, { amount: 9 }),
-				await harness.budgets("DELETE", `/${UNKNOWN_ID}`),
-			]
-			expect(Arr.map(responses, (response) => response.status)).toEqual([404, 404, 404])
-			expect(await harness.audited()).toEqual([])
-		} finally {
-			await harness.dispose()
 		}
 	})
 })

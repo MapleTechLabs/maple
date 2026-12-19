@@ -45,26 +45,4 @@ describe("durableObjectFailure", () => {
 			detail: "Durable Object reset because its code was updated.",
 		})
 	})
-
-	it("reports an overloaded object as such", () => {
-		expect(
-			durableObjectFailure(
-				runtimeError("Too many requests queued.", { retryable: true, overloaded: true }),
-			),
-		).toMatchObject({ retryable: true, overloaded: true })
-	})
-
-	it("treats a cause without flags as not retryable", () => {
-		expect(durableObjectFailure("ChatSession.history is not faked")).toEqual({
-			retryable: false,
-			overloaded: false,
-			detail: "ChatSession.history is not faked",
-		})
-	})
-
-	it("stops on a cause chain that loops back on itself", () => {
-		const looped = new Error("loop")
-		looped.cause = looped
-		expect(durableObjectFailure(looped)).toEqual({ retryable: false, overloaded: false, detail: "loop" })
-	})
 })

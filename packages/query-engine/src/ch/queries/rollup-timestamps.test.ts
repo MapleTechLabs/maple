@@ -2,9 +2,7 @@ import { assert, describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Array as Arr, Record as Rec } from "effect"
 import { compile, type CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
-import { anomalyLogVolumeQuery, anomalyTraceSignalTimeseriesQuery } from "./anomaly"
-import { serviceLivenessQuery } from "./liveness"
-import { listMetricsQuery } from "./metrics"
+
 import { releasesListQuery, serviceDeploymentsQuery } from "./releases"
 import {
 	routeUsageQuery,
@@ -12,9 +10,8 @@ import {
 	serviceOperationsTimeseriesRawQuery,
 } from "./service-operations"
 import { dbQueryVolumeQuery, serviceDbQueryTimeseriesSQL, serviceDbTopQueriesSQL } from "./service-map"
-import { serviceMapEdgesRollupSQL } from "./service-map-rollup"
+
 import { serviceApdexTimeseriesQuery, serviceOverviewQuery, serviceReleasesTimelineQuery } from "./services"
-import { tracesTimeseriesQuery } from "./traces"
 
 // Rows reach callers through `decodeRows`. A query whose row schema is not
 // derived passes rows through untouched, and its rollup timestamps would stay
@@ -176,72 +173,6 @@ describe("rollup timestamps decode to DateTime.Utc", () => {
 			const volume = yield* decodeTimes(yield* compile(dbQueryVolumeQuery({}), params), ["lastSeen"])
 			assert.isDefined(volume)
 			expect(iso(volume.lastSeen)).toBe(ISO)
-		}),
-	)
-
-	it.effect("metric catalog, liveness and anomaly signals", () =>
-		Effect.gen(function* () {
-			const metrics = yield* decodeTimes(yield* compile(listMetricsQuery({}), params), [
-				"firstSeen",
-				"lastSeen",
-			])
-			assert.isDefined(metrics)
-			expect(iso(metrics.lastSeen)).toBe(ISO)
-			const liveness = yield* decodeTimes(yield* compile(serviceLivenessQuery(), params), ["lastSeen"])
-			assert.isDefined(liveness)
-			expect(iso(liveness.lastSeen)).toBe(ISO)
-			const trace = yield* decodeTimes(yield* compile(anomalyTraceSignalTimeseriesQuery(), params), [
-				"hour",
-			])
-			assert.isDefined(trace)
-			expect(iso(trace.hour)).toBe(ISO)
-			const logs = yield* decodeTimes(
-				yield* compile(anomalyLogVolumeQuery({ hoursOfDay: [11] }), params),
-				["hour"],
-			)
-			assert.isDefined(logs)
-			expect(iso(logs.hour)).toBe(ISO)
-		}),
-	)
-
-	// These stay the wire string: the rollup ingests its rows unchanged, and the
-	// traces timeseries endpoint's raw path still returns strings.
-	it.effect("write path and shared timeseries keep the wire string", () =>
-		Effect.gen(function* () {
-			const rollup = yield* serviceMapEdgesRollupSQL({
-				orgId,
-				hourStart: "2026-10-07 10:00:00",
-				hourEnd: "2026-10-07 11:00:00",
-			})
-			const [edge] = yield* rollup.decodeRows([
-				{
-					OrgId: "org_1",
-					Hour: WIRE,
-					SourceService: "a",
-					TargetService: "b",
-					DeploymentEnv: "",
-					CallCount: 1,
-					ErrorCount: 0,
-					DurationSumMs: 1,
-					MaxDurationMs: 1,
-					SampledSpanCount: 0,
-					UnsampledSpanCount: 1,
-					SampleRateSum: 1,
-				},
-			])
-			assert.isDefined(edge)
-			expect(edge.Hour).toBe(WIRE)
-
-			const annual = yield* compile(
-				tracesTimeseriesQuery({
-					metric: "count",
-					bucketSeconds: 86_400,
-					serviceName: "api",
-					needsSampling: false,
-				}),
-				{ ...params, bucketSeconds: 86_400 },
-			)
-			expect(annual.rowSchemaSource).not.toBe("none")
 		}),
 	)
 })

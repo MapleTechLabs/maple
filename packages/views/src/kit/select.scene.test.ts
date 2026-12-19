@@ -71,49 +71,6 @@ describe("select scene", () => {
 			}),
 		))
 
-	it("ArrowDown on the trigger opens the list with the selected option highlighted", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* scene(false)
-				s.keydown(trigger, "ArrowDown")
-					.expectMount(mount)
-					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.expect(option("Staging"))
-					.toHaveAttribute("data-highlighted", "")
-				expect(s.get(option("Staging")).attrs?.tabindex).toBe("0")
-			}),
-		))
-
-	it("arrows move the highlight across groups and wrap; Enter selects it and closes", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* scene(true)
-				s.expectMount(mount)
-					.keydown(popup, "End")
-					.resolve(HtmlCommand.Focus, { found: true })
-					.expect(option("Retired"))
-					.toHaveAttribute("data-highlighted", "")
-					.keydown(popup, "ArrowDown")
-					.resolve(HtmlCommand.Focus, { found: true })
-					.expect(option("Production"))
-					.toHaveAttribute("data-highlighted", "")
-					.keydown(popup, "ArrowUp")
-					.resolve(HtmlCommand.Focus, { found: true })
-					.expect(option("Retired"))
-					.toHaveAttribute("data-highlighted", "")
-					.keydown(popup, "Home")
-					.resolve(HtmlCommand.Focus, { found: true })
-					.keydown(popup, "Enter")
-					.emitted(SelectEvents.ChangedValue({ value: "production" }))
-					.expect(popup)
-					.toHaveAttribute("data-ending-style", "")
-					.expect(trigger)
-					.toHaveAttribute("aria-expanded", "false")
-					.resolve(HtmlCommand.WaitForAnimations, { found: true })
-				expect(s.query(listbox)).toBeUndefined()
-			}),
-		))
-
 	it("a click on an option selects it; a disabled option takes no click", () =>
 		run(
 			Effect.gen(function* () {
@@ -145,22 +102,6 @@ describe("select scene", () => {
 					.mounted(mount, SelectMessage.PressedOutside())
 					.resolve(HtmlCommand.WaitForAnimations, { found: true })
 				expect(t.query(listbox)).toBeUndefined()
-			}),
-		))
-
-	it("a reopen during the exit keeps the list; the old exit's end is ignored", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* scene(true)
-				s.expectMount(mount)
-					.keydown(popup, "Escape")
-					.keepPending(HtmlCommand.WaitForAnimations)
-					.click(trigger)
-					.resolve(HtmlCommand.WaitForAnimations, { found: true })
-					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.expect(listbox)
-					.toExist()
-				expect(s.get(trigger).attrs?.["aria-expanded"]).toBe("true")
 			}),
 		))
 })

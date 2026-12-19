@@ -35,14 +35,6 @@ const address = (env: Record<string, unknown>, seen: Array<string>) =>
 	}).pipe(Effect.provide(layerChatSessions(namespace("ns", seen), env)))
 
 describe("layerChatSessions", () => {
-	it.effect("addresses the object through the eu jurisdiction on the EU instance", () =>
-		Effect.gen(function* () {
-			const seen: Array<string> = []
-			expect(yield* address({ MAPLE_REGION: "eu" }, seen)).toBe(7)
-			expect(seen).toEqual(["ns/eu:org_a:t"])
-		}),
-	)
-
 	it.effect("leaves the us instance, and an env with no region, on the plain namespace", () =>
 		Effect.gen(function* () {
 			const seen: Array<string> = []

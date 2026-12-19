@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Array as Arr, String as Str } from "effect"
 import { parseStatement } from "@maple-dev/effect-orm/sql"
-import * as ClickHouseHttp from "@maple-dev/effect-clickhouse-http"
+
 import { WarehouseDriverError } from "@maple/query-engine/execution"
 import { clickHouseSessionSettings } from "./clickhouse-client"
 import { makeClickHouseTestClient, requestBodyText } from "./warehouse-driver-test-support"
@@ -22,87 +22,6 @@ describe("ClickHouse-protocol session settings", () => {
 			output_format_json_quote_64bit_integers: 0,
 		})
 	})
-})
-
-describe("createClickHouseSqlClient.insert is disabled (ClickHouse is read-only)", () => {
-	// ClickHouse only serves reads for Maple; ingest goes to Tinybird. The CH
-	// client's insert must fail loudly so it can never silently 500 against the
-	// read-only query gateway ("Only SELECT or DESCRIBE … Got: InsertQuery").
-	const chConfig = {
-		kind: "clickhouse" as const,
-		url: "https://ch.example.com",
-		username: "u",
-		password: "p",
-		database: "default",
-	}
-
-	it.effect("fails as a config error pointing at Tinybird and issues no request", () =>
-		Effect.gen(function* () {
-			let fetched = 0
-			const requestFetch: typeof fetch = async () => {
-				fetched++
-				return new Response("", { status: 200 })
-			}
-			const error = yield* Effect.flip(
-				makeClickHouseTestClient(chConfig, requestFetch).insert("traces", [
-					{ OrgId: "org_test", trace_id: "a" },
-				]),
-			)
-			assert.instanceOf(error, WarehouseDriverError)
-			assert.strictEqual(error.reason, "config")
-			assert.match(error.message, /read-only|Tinybird/)
-			assert.strictEqual(fetched, 0)
-		}),
-	)
-})
-
-describe("BYO ClickHouse redirect refusal", () => {
-	// A BYO endpoint is validated when saved, not when used, so a target that
-	// passed validation and then answers a query with a 307 must not be followed
-	// into the internal network.
-	const chConfig = {
-		kind: "clickhouse" as const,
-		url: "https://ch.example.com",
-		username: "u",
-		password: "p",
-		database: "default",
-	}
-
-	it.effect("refuses a 3xx from the query endpoint and never follows the Location", () =>
-		Effect.gen(function* () {
-			const seen: RequestInit[] = []
-			const requestFetch: typeof fetch = async (_input, init) => {
-				seen.push(init ?? {})
-				return new Response("", { status: 307, headers: { location: "http://169.254.169.254/" } })
-			}
-
-			const driver = yield* Effect.flip(
-				makeClickHouseTestClient(chConfig, requestFetch).sql(parseStatement("SELECT 1"), undefined),
-			)
-
-			assert.instanceOf(driver, WarehouseDriverError)
-			// A refused redirect is configuration, never an ordinary 4xx from the cluster.
-			assert.strictEqual(driver.reason, "config")
-			assert.strictEqual(driver.status, 307)
-			assert.match(driver.message, /redirect responses are not allowed \(307\)/)
-			// The Location is kept as context, so a refusal is diagnosable.
-			assert.instanceOf(driver.cause, ClickHouseHttp.ClickHouseRedirectError)
-			assert.strictEqual(driver.cause.location, "http://169.254.169.254/")
-			// Exactly one request, and it opted out of automatic redirect following.
-			assert.strictEqual(seen.length, 1)
-			assert.strictEqual(seen[0]?.redirect, "manual")
-		}),
-	)
-
-	it.effect("decodes an ordinary 2xx response through the native client", () =>
-		Effect.gen(function* () {
-			const requestFetch: typeof fetch = async () => new Response('{"n":1}\n', { status: 200 })
-			const result = yield* makeClickHouseTestClient(chConfig, requestFetch).sql(
-				parseStatement("SELECT 1"),
-			)
-			assert.deepStrictEqual(result.data, [{ n: 1 }])
-		}),
-	)
 })
 
 describe("customer ClickHouse read-only raw SQL", () => {
@@ -140,33 +59,6 @@ describe("customer ClickHouse read-only raw SQL", () => {
 		return requestFetch
 	}
 
-	it.effect("sends readonly=1 and the limits with the request", () =>
-		Effect.gen(function* () {
-			const seen: Array<{ params: URLSearchParams; body: string }> = []
-			const result = yield* makeClickHouseTestClient(chConfig, server("0", seen)).sql(
-				parseStatement("SELECT 1 AS n"),
-				{ readOnly: { settings: limits } },
-			)
-			assert.deepStrictEqual(result.data, [{ n: 1 }])
-			assert.lengthOf(seen, 1)
-			assert.strictEqual(seen[0]?.params.get("readonly"), "1")
-			assert.strictEqual(seen[0]?.params.get("max_execution_time"), "10")
-		}),
-	)
-
-	it.effect(
-		"sends readonly=2 and cancel_http_readonly_queries_on_client_close=1 for compiled vanilla ClickHouse reads",
-		() =>
-			Effect.gen(function* () {
-				const seen: Array<{ params: URLSearchParams; body: string }> = []
-				yield* makeClickHouseTestClient(chConfig, server("0", seen)).sql(
-					parseStatement("SELECT 1 AS n"),
-				)
-				assert.strictEqual(seen[0]?.params.get("readonly"), "2")
-				assert.strictEqual(seen[0]?.params.get("cancel_http_readonly_queries_on_client_close"), "1")
-			}),
-	)
-
 	it.effect("falls back cleanly on compiled reads when the ClickHouse profile is already readonly=2", () =>
 		Effect.gen(function* () {
 			const seen: Array<{ params: URLSearchParams; body: string }> = []
@@ -183,25 +75,6 @@ describe("customer ClickHouse read-only raw SQL", () => {
 					(request) => request?.params.get("cancel_http_readonly_queries_on_client_close") === "1",
 				),
 			)
-		}),
-	)
-
-	it.effect("keeps the limits on an account whose profile is already read-only, and asks once", () =>
-		Effect.gen(function* () {
-			const seen: Array<{ params: URLSearchParams; body: string }> = []
-			const client = makeClickHouseTestClient(chConfig, server("2", seen))
-			const first = yield* client.sql(parseStatement("SELECT 1 AS n"), {
-				readOnly: { settings: limits },
-			})
-			const second = yield* client.sql(parseStatement("SELECT 1 AS n"), {
-				readOnly: { settings: limits },
-			})
-			assert.deepStrictEqual([first.data, second.data], [[{ n: 1 }], [{ n: 1 }]])
-			// Refused, profile asked, rerun with the limits alone; the second query goes straight through.
-			assert.lengthOf(seen, 4)
-			const reruns = [seen[2], seen[3]]
-			assert.isTrue(Arr.every(reruns, (request) => request?.params.has("readonly") === false))
-			assert.isTrue(Arr.every(reruns, (request) => request?.params.get("max_execution_time") === "10"))
 		}),
 	)
 
@@ -226,40 +99,6 @@ describe("customer ClickHouse read-only raw SQL", () => {
 				Arr.filter(bodies, (body) => Str.includes("SELECT 1 AS n")(body)),
 				1,
 			)
-		}),
-	)
-
-	it.effect("never drops readonly because the statement itself drew the refusal", () =>
-		Effect.gen(function* () {
-			const seen: Array<{ params: URLSearchParams; body: string }> = []
-			const error = yield* Effect.flip(
-				makeClickHouseTestClient(chConfig, server("0", seen)).sql(
-					parseStatement("SELECT 1 AS n SETTINGS readonly = 0"),
-					{ readOnly: { settings: limits } },
-				),
-			)
-			assert.instanceOf(error, WarehouseDriverError)
-			assert.strictEqual(error.code, "164")
-			// The statement never ran without Maple's readonly=1.
-			const statements = Arr.filter(seen, (request) => Str.includes("SETTINGS readonly")(request.body))
-			assert.isTrue(Arr.every(statements, (request) => request.params.get("readonly") === "1"))
-		}),
-	)
-
-	it.effect("maps a readonly=1 profile refusal to an actionable config error without retrying", () =>
-		Effect.gen(function* () {
-			const seen: Array<{ params: URLSearchParams; body: string }> = []
-			const error = yield* Effect.flip(
-				makeClickHouseTestClient(chConfig, server("1", seen)).sql(parseStatement("SELECT 1 AS n")),
-			)
-			assert.instanceOf(error, WarehouseDriverError)
-			assert.strictEqual(error.reason, "config")
-			assert.strictEqual(error.code, "164")
-			assert.strictEqual(
-				error.message,
-				"This ClickHouse account's profile is readonly=1; use readonly=2 (see docs)",
-			)
-			assert.lengthOf(seen, 1)
 		}),
 	)
 

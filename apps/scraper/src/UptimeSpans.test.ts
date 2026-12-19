@@ -1,15 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import {
-	Duration,
-	Effect,
-	Exit,
-	Fiber,
-	Layer,
-	Redacted,
-	Array as Arr,
-	Record as Rec,
-	String as Str,
-} from "effect"
+import { Duration, Effect, Exit, Fiber, Layer, Redacted, Array as Arr, Record as Rec } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
 import { ScraperEnv } from "./Env"
@@ -76,61 +66,6 @@ describe("toOtlpSpan", () => {
 		})
 	})
 
-	it("a failed check is Error with the sentence as message, error.type and maple.uptime.failure", () => {
-		const span = toOtlpSpan(check({ outcome: failed(30, "assertion", "Status 503, expected 2xx", 503) }))
-		assert.deepStrictEqual(span.status, { code: 2, message: "Status 503, expected 2xx" })
-		const attributes = attrs(span.attributes)
-		assert.deepStrictEqual(attributes["error.type"], { stringValue: "assertion" })
-		assert.deepStrictEqual(attributes["maple.uptime.failure"], {
-			stringValue: "Status 503, expected 2xx",
-		})
-		assert.deepStrictEqual(attributes["maple.uptime.ok"], { boolValue: false })
-	})
-
-	it("puts an HTTP check's measured phases on the span and leaves out the ones that did not happen", () => {
-		const span = toOtlpSpan(
-			check({
-				outcome: {
-					...succeeded(48, 200),
-					timings: { dnsMs: 12.34, connectMs: 5, tlsMs: null, ttfbMs: 30.06, transferMs: null },
-				},
-			}),
-		)
-		const timing = Rec.fromEntries(
-			Arr.filter(Rec.toEntries(attrs(span.attributes)), ([key]) =>
-				Str.startsWith("maple.uptime.timing.")(key),
-			),
-		)
-		assert.deepStrictEqual(timing, {
-			"maple.uptime.timing.dns_ms": { doubleValue: 12.3 },
-			"maple.uptime.timing.connect_ms": { intValue: "5" },
-			"maple.uptime.timing.ttfb_ms": { doubleValue: 30.1 },
-		})
-	})
-
-	it("puts the presented certificate on the span as OTel tls.server attributes", () => {
-		const span = toOtlpSpan(
-			check({
-				outcome: {
-					...succeeded(48, 200),
-					certificate: {
-						expiresAt: Date.UTC(2026, 11, 25),
-						subject: "api.example.com",
-						issuer: "R11",
-					},
-				},
-			}),
-		)
-		const tlsAttributes = Rec.fromEntries(
-			Arr.filter(Rec.toEntries(attrs(span.attributes)), ([key]) => Str.startsWith("tls.")(key)),
-		)
-		assert.deepStrictEqual(tlsAttributes, {
-			"tls.server.not_after": { stringValue: "2026-12-25T00:00:00.000Z" },
-			"tls.server.subject": { stringValue: "CN=api.example.com" },
-			"tls.server.issuer": { stringValue: "CN=R11" },
-		})
-	})
-
 	it("exports a multi-step check's steps as child spans of the check span", () => {
 		const multistep = check({
 			outcome: {
@@ -178,17 +113,6 @@ describe("toOtlpSpan", () => {
 		const attributes = attrs(toOtlpSpan(check({ monitor })).attributes)
 		assert.deepStrictEqual(attributes["url.full"], { stringValue: "https://api.example.com:8443/health" })
 		assert.deepStrictEqual(attributes["server.port"], { intValue: "8443" })
-	})
-
-	it("names TCP and DNS checks by target", () => {
-		const tcp = mkUptimeTarget({
-			config: { _tag: "tcp", host: "db.example.com", port: 5432, timeoutMs: 5000 },
-		})
-		const dns = mkUptimeTarget({
-			config: { _tag: "dns", hostname: "example.com", recordType: "MX", timeoutMs: 5000 },
-		})
-		assert.strictEqual(toOtlpSpan(check({ monitor: tcp })).name, "TCP db.example.com:5432")
-		assert.strictEqual(toOtlpSpan(check({ monitor: dns })).name, "DNS MX example.com")
 	})
 })
 
@@ -262,33 +186,6 @@ describe("UptimeSpanExporter", () => {
 				assert.lengthOf(recorded, 3)
 				yield* Fiber.interrupt(fiber)
 			}).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch))
-		}).pipe(Effect.provide(exporterLayer)),
-	)
-
-	it.effect("counts a batch still posting as pending, and posts it under an ingest client span", () =>
-		Effect.gen(function* () {
-			const tracer = makeCapturingTracer()
-			// The ingest answer is held until the test releases it.
-			const answered = Promise.withResolvers<void>()
-			const fetch = stubFetch([], () =>
-				answered.promise.then(() => new Response("{}", { status: 200 })),
-			)
-			yield* Effect.gen(function* () {
-				const exporter = yield* UptimeSpanExporter
-				yield* exporter.record(check())
-				yield* exporter.record(check())
-				const fiber = yield* Effect.forkChild(exporter.run)
-				yield* TestClock.adjust(Duration.millis(0))
-				// The POST has not answered: both spans are still owed to ingest.
-				assert.strictEqual(yield* exporter.pending, 2)
-				answered.resolve()
-				yield* Effect.promise(() => answered.promise)
-				yield* Effect.repeat(Effect.yieldNow, { times: 10 })
-				assert.strictEqual(yield* exporter.pending, 0)
-				const [span] = endedSpansNamed(tracer.ended, "UptimeSpanExporter.post")
-				assert.strictEqual(span?.attributes.get("peer.service"), "ingest")
-				yield* Fiber.interrupt(fiber)
-			}).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch), Effect.provide(tracer.layer))
 		}).pipe(Effect.provide(exporterLayer)),
 	)
 

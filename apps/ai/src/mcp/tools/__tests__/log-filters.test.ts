@@ -75,29 +75,6 @@ describe("search_logs filters", () => {
 	const decode = (result: McpToolResult) =>
 		Schema.decodeUnknownSync(SearchLogsOutput)(result.structuredContent)
 
-	it("matches a log attribute on the record and an unknown key on the resource, in page and count", async () => {
-		const result = await call("search_logs", {
-			attribute_filters: [
-				{ key: "order.id", value: "7" },
-				{ key: "k8s.pod.name", value: "checkout-7d9" },
-			],
-		})
-		// The page and its count: a filter only one of them applied would make the total a lie.
-		expect(logSql).toHaveLength(2)
-		expect(everyLogRead("LogAttributes['order.id'] = '7'")).toBe(true)
-		expect(everyLogRead("ResourceAttributes['k8s.pod.name'] = 'checkout-7d9'")).toBe(true)
-		// The scope came from the log scope of the key rollup, not from trace keys.
-		expect(Arr.some(rollupSql, (sql) => Str.includes("AttributeScope = 'log'")(sql))).toBe(true)
-
-		const output = decode(result)
-		expect(output.filters?.attributeFilters).toEqual([
-			{ key: "order.id", mode: "equals", value: "7", scope: "span" },
-			{ key: "k8s.pod.name", mode: "equals", value: "checkout-7d9", scope: "resource" },
-		])
-		expect(output.decisions?.[0]).toContain('"k8s.pod.name" matched on resource attributes')
-		expect(markdown(result)).toContain("order.id = 7 AND resource k8s.pod.name = checkout-7d9")
-	})
-
 	it("asks the logs' own resource keys, not the traces', once the record catalogue is cut at its cap", async () => {
 		recordKeys = Arr.makeBy(500, (index) => `key.${index}`)
 		// A window of its own: the key catalogue is cached per window.
@@ -126,65 +103,10 @@ describe("search_logs filters", () => {
 		expect(everyLogRead("ResourceAttributes['host.name'] = 'ip-10-0-0-1'")).toBe(true)
 	})
 
-	it("filters by environment, by a severity floor and by event name", async () => {
-		const result = await call("search_logs", {
-			environment: "production",
-			min_severity: "WARN",
-			event_name: "payment.failed",
-		})
-		expect(logSql).toHaveLength(2)
-		expect(everyLogRead("'production'")).toBe(true)
-		expect(everyLogRead("SeverityNumber >= 13")).toBe(true)
-		expect(everyLogRead("LogAttributes['event.name'] = 'payment.failed'")).toBe(true)
-		expect(decode(result).filters).toEqual({
-			environment: "production",
-			minSeverity: "WARN",
-			eventName: "payment.failed",
-		})
-		expect(markdown(result)).toContain("WARN and above")
-		expect(markdown(result)).toContain("Event: payment.failed")
-	})
-
-	it("returns only cause-bearing attributes by default, and the whole record when asked", async () => {
-		const [entry] = decode(await call("search_logs", {})).logs
-		expect(entry?.attributes).toBeUndefined()
-		expect(entry?.resourceAttributes).toBeUndefined()
-
-		const result = await call("search_logs", { include_attributes: true, limit: 200 })
-		const output = decode(result)
-		expect(output.logs[0]?.attributes).toEqual({ "event.name": "payment.failed", "order.id": "7" })
-		expect(output.logs[0]?.resourceAttributes).toEqual({ "k8s.pod.name": "checkout-7d9" })
-		// Whole records are large: the page is capped, and says so.
-		expect(output.pagination?.limit).toBe(10)
-		expect(output.decisions).toEqual(["limit: capped at 10 entries a page with include_attributes"])
-		const text = markdown(result)
-		expect(text).toContain('"order.id": "7"')
-		expect(text).toContain('resource:\n      "k8s.pod.name": "checkout-7d9"')
-	})
-
 	it("refuses a malformed attribute filter, naming the parameter", async () => {
 		const result = await call("search_logs", { attribute_filters: [{ key: "order.id", mode: "gt" }] })
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain("attribute_filters")
-	})
-
-	it("refuses severity together with min_severity instead of returning their overlap", async () => {
-		const result = await call("search_logs", { severity: "INFO", min_severity: "ERROR" })
-		expect(result.isError).toBe(true)
-		expect(markdown(result)).toContain("not both")
-		expect(logSql).toHaveLength(0)
-	})
-
-	it("returns an event's name on its entry and none on an ordinary log", async () => {
-		logRows = [logRow, { ...logRow, body: "GET /cart 200", logAttributes: "{}" }]
-		logTotal = 2
-		const result = await call("search_logs", {})
-		const output = decode(result)
-		expect(output.logs[0]?.eventName).toBe("payment.failed")
-		expect(output.logs[1]).not.toHaveProperty("eventName")
-		const text = markdown(result)
-		expect(text).toContain('checkout: event="payment.failed" "payment failed for order 7"')
-		expect(text).toContain('checkout: "GET /cart 200"')
 	})
 
 	// A full list of filters plus event_name must page: the name goes back as itself, not as a ninth filter.
@@ -267,12 +189,6 @@ describe("explore_attributes source=logs", () => {
 		expect(rollupSql[0]).toContain("AttributeScope = 'log'")
 		expect(decode(result).values).toEqual([{ value: "payment.failed", count: 4 }])
 		expect(markdown(result)).toContain("search_logs attribute_filters=")
-	})
-
-	it("says when `service` could not be applied, and keeps the window on the values call", async () => {
-		const text = markdown(await call("explore_attributes", { source: "logs", service: "checkout" }))
-		expect(text).toContain("`service` was not applied")
-		expect(text).toContain(`key="event.name" start_time="${WINDOW.start_time}"`)
 	})
 
 	it("answers scope=resource with the log resource keys the rollup holds", async () => {

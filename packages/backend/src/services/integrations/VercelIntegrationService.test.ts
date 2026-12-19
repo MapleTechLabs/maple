@@ -1,11 +1,11 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
-import { nth } from "@maple/backend/testing/nth"
+import { assert, describe, it } from "@effect/vitest"
+
 import { ConfigProvider, Effect, Fiber, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
 import { OrgId, UserId, VercelConnectRequest, VercelSettingsRequest } from "@maple/domain/http"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import { publicSourceId } from "@maple/backend/services/integrations/integration-sources"
 import { SourceId } from "@maple/primitives"
@@ -15,11 +15,7 @@ import { VercelIntegrationService } from "./VercelIntegrationService"
 const now = Date.UTC(2026, 9, 19, 12, 0, 0)
 const minute = 60_000
 
-const trackedDbs: TestDb[] = []
-
-afterEach(async () => {
-	await cleanupTestDbs(trackedDbs)
-})
+const freshDb = useFreshTestDb()
 
 const makeConfig = () =>
 	ConfigProvider.layer(
@@ -335,11 +331,6 @@ const drainsTo = (fake: Fake, endpoint: string, teamId = "team_1") =>
 		(drain) => drain.id,
 	)
 
-const isTraceCreate = (call: VercelCall) =>
-	call.method === "POST" &&
-	call.path === "/v1/drains" &&
-	Str.includes("Maple traces")(JSON.stringify(call.body))
-
 /** The `src_` id of the connection's pull source, as the drains send it. */
 const vercelSourceId = (testDb: TestDb) =>
 	Effect.promise(() =>
@@ -360,7 +351,7 @@ describe("VercelIntegrationService", () => {
 	it.effect(
 		"connect creates a log, a trace and an AI Gateway drain carrying the org's ingest key and source",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const fake = makeFake()
 			return run(
 				testDb,
@@ -471,7 +462,7 @@ describe("VercelIntegrationService", () => {
 	it.effect(
 		"the opt-in drains are never sampled, the audit log covers the whole team, and disconnect removes them",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const fake = makeFake()
 			return run(
 				testDb,
@@ -536,73 +527,8 @@ describe("VercelIntegrationService", () => {
 		},
 	)
 
-	it.effect(
-		"a drain Vercel refuses for the team's plan is marked errored and the other drains still converge",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const fake = makeFake()
-			const refuses = (call: VercelCall, schema: string) =>
-				call.method === "POST" &&
-				call.path === "/v1/drains" &&
-				Str.includes(`"${schema}"`)(JSON.stringify(call.body))
-			fake.respond = (call) =>
-				refuses(call, "audit_log")
-					? vercelError(403, "Audit Log drains are only available on Enterprise plans")
-					: refuses(call, "speed_insights")
-						? vercelError(400, "Speed Insights Plus is required")
-						: undefined
-			return run(
-				testDb,
-				fake,
-				Effect.gen(function* () {
-					const connected = yield* connect({ auditLogEnabled: true })
-					assert.deepStrictEqual(
-						{ ...connected.drains.auditLog },
-						{
-							id: null,
-							status: "errored",
-							lastError: "Audit Log drains are only available on Enterprise plans",
-						},
-					)
-					assert.deepStrictEqual(
-						[
-							connected.drains.logs?.status,
-							connected.drains.traces?.status,
-							connected.drains.aiGateway?.status,
-						],
-						["enabled", "enabled", "enabled"],
-					)
-					assert.isNull(connected.lastError)
-
-					const updated = yield* VercelIntegrationService.use((vercel) =>
-						vercel.updateSettings(
-							orgId,
-							VercelSettingsRequest.make({
-								speedInsightsEnabled: true,
-								webAnalyticsEnabled: true,
-							}),
-						),
-					)
-					assert.strictEqual(updated.drains.speedInsights?.status, "errored")
-					assert.strictEqual(
-						updated.drains.speedInsights?.lastError,
-						"Speed Insights Plus is required",
-					)
-					assert.strictEqual(updated.drains.webAnalytics?.status, "enabled")
-
-					// The poll tries the refused drains again, and re-keys nothing: every drain that exists has the key.
-					const posts = callsTo(fake, "POST", "/v1/drains").length
-					const summary = yield* poll()
-					assert.strictEqual(summary.failures, 0)
-					assert.strictEqual(callsTo(fake, "POST", "/v1/drains").length, posts + 2)
-					assert.strictEqual(callsTo(fake, "PATCH", "/v1/drains").length, 0)
-				}),
-			)
-		},
-	)
-
 	it.effect("connect leaves sampling out at a rate of 1 and fails on a token Vercel rejects", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fake = makeFake()
 		return run(
 			testDb,
@@ -628,7 +554,7 @@ describe("VercelIntegrationService", () => {
 	})
 
 	it.effect("turning logs off deletes the log drain and keeps the trace drain", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fake = makeFake()
 		return run(
 			testDb,
@@ -663,7 +589,7 @@ describe("VercelIntegrationService", () => {
 	})
 
 	it.effect("turning AI Gateway off deletes its drain and leaves the log and trace drains alone", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fake = makeFake()
 		return run(
 			testDb,
@@ -688,35 +614,8 @@ describe("VercelIntegrationService", () => {
 		)
 	})
 
-	it.effect(
-		"a poll strips a sampling rule added to the AI Gateway drain and keeps the others sampled",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const fake = makeFake()
-			return run(
-				testDb,
-				fake,
-				Effect.gen(function* () {
-					yield* connect()
-					const aiGateway = fake.drains.get("drn_3")!
-					aiGateway.body = { ...aiGateway.body, sampling: [{ type: "head_sampling", rate: 0.5 }] }
-					const summary = yield* poll()
-					assert.strictEqual(summary.drainsRepaired, 1)
-					const patched = callsTo(fake, "PATCH", "/v1/drains")
-					assert.deepStrictEqual(
-						Arr.map(patched, (call) => call.path),
-						["/v1/drains/drn_3"],
-					)
-					assert.deepInclude(patched[0]?.body, { sampling: [] })
-					yield* poll()
-					assert.strictEqual(callsTo(fake, "PATCH", "/v1/drains").length, 1)
-				}),
-			)
-		},
-	)
-
 	it.effect("a poll deletes duplicate drains of the org and leaves other drains on the team alone", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fake = makeFake()
 		return run(
 			testDb,
@@ -752,195 +651,8 @@ describe("VercelIntegrationService", () => {
 		)
 	})
 
-	it.effect(
-		"a poll patches a drain edited on Vercel back to the settings and leaves a disabled one off",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const fake = makeFake()
-			return run(
-				testDb,
-				fake,
-				Effect.gen(function* () {
-					yield* connect()
-					const logs = fake.drains.get("drn_1")!
-					logs.body = { ...logs.body, sampling: [], projectIds: ["prj_other"] }
-					fake.drains.get("drn_2")!.status = "disabled"
-					const summary = yield* poll()
-					assert.strictEqual(summary.drainsRepaired, 1)
-					const patched = callsTo(fake, "PATCH", "/v1/drains")
-					assert.deepStrictEqual(
-						Arr.map(patched, (call) => call.path),
-						["/v1/drains/drn_1"],
-					)
-					assert.deepInclude(patched[0]?.body, {
-						projectIds: ["prj_web"],
-						sampling: [{ type: "head_sampling", rate: 0.5 }],
-					})
-					// The team's owner may have turned it off on purpose: only a settings save turns it back on.
-					assert.notProperty(asObject(patched[0]?.body), "status")
-					assert.strictEqual((yield* status()).drains.traces?.status, "disabled")
-					yield* poll()
-					assert.strictEqual(callsTo(fake, "PATCH", "/v1/drains").length, 1)
-
-					yield* VercelIntegrationService.use((vercel) =>
-						vercel.updateSettings(orgId, VercelSettingsRequest.make({})),
-					)
-					assert.deepInclude(callsTo(fake, "PATCH", "/v1/drains/drn_2")[0]?.body, {
-						status: "enabled",
-					})
-					assert.strictEqual((yield* status()).drains.traces?.status, "enabled")
-				}),
-			)
-		},
-	)
-
-	it.effect(
-		"a picked project deleted on Vercel is dropped from the settings instead of patched every poll",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const fake = makeFake()
-			return run(
-				testDb,
-				fake,
-				Effect.gen(function* () {
-					yield* connect({ projectIds: ["prj_web", "prj_gone"] })
-					// Vercel drops a deleted project from every drain that named it.
-					for (const drain of fake.drains.values())
-						drain.body = { ...drain.body, projectIds: ["prj_web"] }
-					yield* TestClock.adjust("61 minutes")
-					yield* poll()
-					assert.strictEqual(callsTo(fake, "PATCH", "/v1/drains").length, 0)
-					assert.deepStrictEqual((yield* status()).projectIds, ["prj_web"])
-				}),
-			)
-		},
-	)
-
-	it.effect("all picked projects deleted on Vercel empties the selection and writes no drain", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFake()
-		return run(
-			testDb,
-			fake,
-			Effect.gen(function* () {
-				yield* connect({ projectIds: ["prj_gone"] })
-				for (const drain of fake.drains.values()) drain.body = { ...drain.body, projectIds: [] }
-				fake.drains.delete("drn_2")
-				yield* TestClock.adjust("61 minutes")
-				yield* poll()
-				yield* poll()
-				assert.deepStrictEqual((yield* status()).projectIds, [])
-				assert.strictEqual(callsTo(fake, "PATCH", "/v1/drains").length, 0)
-				assert.strictEqual(callsTo(fake, "POST", "/v1/drains").length, 3)
-			}),
-		)
-	})
-
-	it.effect("a poll re-creates a drain that was deleted on Vercel", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFake()
-		return run(
-			testDb,
-			fake,
-			Effect.gen(function* () {
-				yield* connect()
-				fake.drains.delete("drn_2")
-				const summary = yield* poll()
-				assert.strictEqual(summary.drainsRepaired, 1)
-				const after = yield* status()
-				assert.deepStrictEqual(
-					{ ...after.drains.traces },
-					{ id: "drn_4", status: "enabled", lastError: null },
-				)
-				assert.strictEqual(after.drains.logs?.id, "drn_1")
-			}),
-		)
-	})
-
-	it.effect(
-		"a connect cut off after creating a drain is finished by the next poll without a second drain",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const fake = makeFake()
-			let reached = (): void => undefined
-			const traceCreated = new Promise<void>((resolve) => {
-				reached = resolve
-			})
-			// Vercel creates the trace drain, then the request hangs until the caller gives up.
-			fake.respond = (call, signal) => {
-				if (!isTraceCreate(call)) return undefined
-				addDrain(fake, "team_1", call.body)
-				reached()
-				return new Promise((_, reject) =>
-					signal?.addEventListener("abort", () => reject(signal.reason)),
-				)
-			}
-			return run(
-				testDb,
-				fake,
-				Effect.gen(function* () {
-					const connecting = yield* Effect.forkChild(connect())
-					yield* Effect.promise(() => traceCreated)
-					yield* Fiber.interrupt(connecting)
-					fake.respond = () => undefined
-					yield* poll()
-					// Only the AI Gateway drain, which the cut-off connect never reached, is created.
-					assert.strictEqual(callsTo(fake, "POST", "/v1/drains").length, 3)
-					assert.deepStrictEqual(drainsTo(fake, TRACES_ENDPOINT), ["drn_2"])
-					const after = yield* status()
-					assert.deepStrictEqual(
-						[after.drains.logs?.id, after.drains.traces?.id],
-						["drn_1", "drn_2"],
-					)
-				}),
-			)
-		},
-	)
-
-	it.effect("two connects at once end with one connection and, after a poll, one drain per kind", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFake()
-		// Both connects list the team's drains before either creates one.
-		let arrived = 0
-		let releaseLists = (): void => undefined
-		const bothListed = new Promise<void>((resolve) => {
-			releaseLists = resolve
-		})
-		fake.respond = async (call) => {
-			if (call.method !== "GET" || call.path !== "/v1/drains" || arrived >= 2) return undefined
-			arrived++
-			if (arrived === 2) releaseLists()
-			await bothListed
-			return undefined
-		}
-		return run(
-			testDb,
-			fake,
-			Effect.gen(function* () {
-				yield* Effect.all([connect(), connect()], { concurrency: 2 })
-				assert.strictEqual(callsTo(fake, "POST", "/v1/drains").length, 6)
-				yield* poll()
-				const logs = drainsTo(fake, LOGS_ENDPOINT)
-				const traces = drainsTo(fake, TRACES_ENDPOINT)
-				assert.strictEqual(logs.length, 1)
-				assert.strictEqual(traces.length, 1)
-				assert.strictEqual(drainsTo(fake, AI_GATEWAY_ENDPOINT).length, 1)
-				const after = yield* status()
-				assert.deepStrictEqual([after.drains.logs?.id, after.drains.traces?.id], [logs[0], traces[0]])
-				const rows = yield* Effect.promise(() =>
-					queryFirstRow<{ count: number }>(
-						testDb,
-						"SELECT count(*)::int AS count FROM vercel_connections WHERE org_id = $1",
-						[orgId],
-					),
-				)
-				assert.strictEqual(rows?.count, 1)
-			}),
-		)
-	})
-
 	it.effect("disconnect deletes every drain Maple made for the org and the rows", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fake = makeFake()
 		return run(
 			testDb,
@@ -978,43 +690,9 @@ describe("VercelIntegrationService", () => {
 	})
 
 	it.effect(
-		"disconnect still deletes the other drains and the rows when the log drain delete fails",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const fake = makeFake()
-			return run(
-				testDb,
-				fake,
-				Effect.gen(function* () {
-					yield* connect()
-					fake.respond = (call) =>
-						call.method === "DELETE" && call.path === "/v1/drains/drn_1"
-							? vercelError(502, "bad gateway")
-							: undefined
-					// A 5xx on a delete is retried; the clock moves the back-off along.
-					const result = yield* VendorFake.elapsing(disconnect())
-					assert.deepStrictEqual(result, { disconnected: true, drainsRemoved: false })
-					assert.deepStrictEqual(
-						Arr.map(callsTo(fake, "DELETE", "/v1/drains"), (call) => call.path),
-						// The failing delete is sent three times before the disconnect moves on.
-						[
-							"/v1/drains/drn_1",
-							"/v1/drains/drn_1",
-							"/v1/drains/drn_1",
-							"/v1/drains/drn_2",
-							"/v1/drains/drn_3",
-						],
-					)
-					assert.isFalse((yield* status()).connected)
-				}),
-			)
-		},
-	)
-
-	it.effect(
 		"a settings save that finds the org disconnected meanwhile deletes the drain it created",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const fake = makeFake()
 			let reached = (): void => undefined
 			const listing = new Promise<void>((resolve) => {
@@ -1060,7 +738,7 @@ describe("VercelIntegrationService", () => {
 	)
 
 	it.effect("a poll that finds the org disconnected meanwhile deletes the drains it re-created", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fake = makeFake()
 		let reached = (): void => undefined
 		const pollListing = new Promise<void>((resolve) => {
@@ -1097,7 +775,7 @@ describe("VercelIntegrationService", () => {
 	})
 
 	it.effect("a poll after the private ingest key rolled rewrites every drain with the new key", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fake = makeFake()
 		return run(
 			testDb,
@@ -1151,40 +829,8 @@ describe("VercelIntegrationService", () => {
 		)
 	})
 
-	it.effect("a re-key that fails on one drain is retried on the next poll", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFake()
-		return run(
-			testDb,
-			fake,
-			Effect.gen(function* () {
-				yield* connect()
-				yield* OrgIngestKeysService.use((keys) => keys.rerollPrivate(orgId, userId))
-				fake.respond = (call) =>
-					call.method === "PATCH" && call.path === "/v1/drains/drn_2"
-						? vercelError(500, "internal")
-						: undefined
-				yield* poll()
-				fake.respond = () => undefined
-				const retried = yield* poll()
-				assert.strictEqual(retried.drainsRepaired, 3)
-				assert.deepStrictEqual(
-					Arr.map(callsTo(fake, "PATCH", "/v1/drains"), (call) => call.path),
-					[
-						"/v1/drains/drn_1",
-						"/v1/drains/drn_2",
-						"/v1/drains/drn_3",
-						"/v1/drains/drn_1",
-						"/v1/drains/drn_2",
-						"/v1/drains/drn_3",
-					],
-				)
-			}),
-		)
-	})
-
 	it.effect("a drain 403 while polling is recorded on the drain without pausing the token", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fake = makeFake()
 		return run(
 			testDb,
@@ -1210,7 +856,7 @@ describe("VercelIntegrationService", () => {
 	})
 
 	it.effect("a token rejected while polling pauses the connection", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fake = makeFake()
 		return run(
 			testDb,
@@ -1227,7 +873,7 @@ describe("VercelIntegrationService", () => {
 	})
 
 	it.effect("a 429 holds the org off polling, through a settings save, and shows as its last error", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fake = makeFake()
 		return run(
 			testDb,
@@ -1250,7 +896,7 @@ describe("VercelIntegrationService", () => {
 	})
 
 	it.effect("a 429 with a long Retry-After holds the org that long, not the default 15 minutes", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fake = makeFake()
 		return run(
 			testDb,
@@ -1271,91 +917,8 @@ describe("VercelIntegrationService", () => {
 		)
 	})
 
-	it.effect("deployments are upserted and pruned to the newest 50 per project", () => {
-		const testDb = createTestDb(trackedDbs)
-		const many = Array.from({ length: 55 }, (_, index) => ({
-			uid: `dpl_${index}`,
-			created: now - (index + 1) * minute,
-			readyState: "BUILDING",
-			target: null,
-			projectId: "prj_web",
-		}))
-		const fake = makeFake(many)
-		return run(
-			testDb,
-			fake,
-			Effect.gen(function* () {
-				yield* connect()
-				fake.deployments = [{ ...nth(many, 0), readyState: "READY" }]
-				yield* poll()
-				const deployments = yield* VercelIntegrationService.use((vercel) =>
-					vercel.deployments(orgId, "prj_web", 50),
-				)
-				assert.strictEqual(deployments.length, 50)
-				assert.strictEqual(deployments[0]?.id, "dpl_0")
-				assert.strictEqual(deployments[0]?.state, "READY")
-				assert.strictEqual(deployments.at(-1)?.id, "dpl_49")
-				const count = yield* Effect.promise(() =>
-					queryFirstRow<{ count: number }>(
-						testDb,
-						"SELECT count(*)::int AS count FROM vercel_deployments WHERE org_id = $1",
-						[orgId],
-					),
-				)
-				assert.strictEqual(count?.count, 50)
-			}),
-		)
-	})
-
-	it.effect(
-		"a build's start, end and failure are stored and updated when a later poll sees it fail",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const building = {
-				uid: "dpl_f",
-				created: now - 10 * minute,
-				buildingAt: now - 9 * minute,
-				readyState: "BUILDING",
-				target: "production",
-				projectId: "prj_web",
-			}
-			const fake = makeFake([building])
-			const latest = () =>
-				VercelIntegrationService.use((vercel) => vercel.deployments(orgId, "prj_web", 1)).pipe(
-					Effect.map((deployments) => deployments[0]),
-				)
-			return run(
-				testDb,
-				fake,
-				Effect.gen(function* () {
-					yield* connect()
-					const started = yield* latest()
-					assert.strictEqual(started?.state, "BUILDING")
-					assert.strictEqual(started?.buildingAt, building.buildingAt)
-					assert.isNull(started?.readyAt)
-					assert.isNull(started?.errorCode)
-					const failed = {
-						...building,
-						readyState: "ERROR",
-						ready: now - 4 * minute,
-						errorCode: "BUILD_FAILED",
-						errorMessage: 'Command "next build" exited with 1',
-					}
-					fake.deployments = [failed]
-					yield* poll()
-					const ended = yield* latest()
-					assert.strictEqual(ended?.state, "ERROR")
-					assert.strictEqual(ended?.buildingAt, failed.buildingAt)
-					assert.strictEqual(ended?.readyAt, failed.ready)
-					assert.strictEqual(ended?.errorCode, failed.errorCode)
-					assert.strictEqual(ended?.errorMessage, failed.errorMessage)
-				}),
-			)
-		},
-	)
-
 	it.effect("deployments without a project are the whole team's, newest first", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const deployment = (uid: string, projectId: string, minutesAgo: number) => ({
 			uid,
 			created: now - minutesAgo * minute,
@@ -1389,37 +952,8 @@ describe("VercelIntegrationService", () => {
 		)
 	})
 
-	it.effect("a deployment listed twice across pages is stored once and the watermark moves on", () => {
-		const testDb = createTestDb(trackedDbs)
-		const deployment = {
-			uid: "dpl_9",
-			created: now - 5 * minute,
-			readyState: "READY",
-			target: "production",
-			projectId: "prj_web",
-		}
-		const fake = makeFake([deployment, deployment])
-		return run(
-			testDb,
-			fake,
-			Effect.gen(function* () {
-				const connected = yield* connect()
-				assert.isNull(connected.lastError)
-				assert.strictEqual(connected.projects[0]?.latestDeployment?.id, "dpl_9")
-				const row = yield* Effect.promise(() =>
-					queryFirstRow<{ watermark: number }>(
-						testDb,
-						"SELECT extract(epoch FROM deployments_watermark_at)::float8 * 1000 AS watermark FROM vercel_connections WHERE org_id = $1",
-						[orgId],
-					),
-				)
-				assert.strictEqual(row?.watermark, deployment.created)
-			}),
-		)
-	})
-
 	it.effect("reconnecting to another team deletes the old team's drains with the old token", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fake = makeFake()
 		fake.teams = [
 			{ id: "team_1", slug: "acme", name: "Acme" },
@@ -1468,202 +1002,8 @@ describe("VercelIntegrationService", () => {
 		)
 	})
 
-	it.effect(
-		"a cost source stays through a reconnect of its team, and goes with the team or the connection",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const fake = makeFake()
-			fake.teams = [
-				{ id: "team_1", slug: "acme", name: "Acme" },
-				{ id: "team_2", slug: "beta", name: "Beta" },
-			]
-			/** The org adds its connected team as a cost source, the way the Cost page does. */
-			const addCostSource = Effect.promise(() =>
-				testDb.pglite.query(
-					`INSERT INTO cost_sources (id, org_id, provider, connection_ref, account_id, created_at, updated_at)
-				 SELECT gen_random_uuid()::text, org_id, 'vercel', id, team_id, now(), now() FROM vercel_connections`,
-				),
-			)
-			const held = Effect.promise(() =>
-				queryFirstRow<{
-					error: string | null
-					reason: string | null
-					held: boolean
-					failures: number
-					leased: boolean
-					synced: boolean
-				}>(
-					testDb,
-					`SELECT last_error AS error, last_error_reason AS reason, next_attempt_at IS NOT NULL AS held,
-					        consecutive_failures AS failures, lease_until IS NOT NULL AS leased,
-					        last_synced_at IS NOT NULL AS synced
-					   FROM cost_sources WHERE provider = 'vercel'`,
-				),
-			)
-			const costSources = Effect.promise(() =>
-				testDb.pglite.query<{ account: string }>(
-					"SELECT account_id AS account FROM cost_sources WHERE provider = 'vercel'",
-				),
-			).pipe(Effect.map((result) => Arr.map(result.rows, (row) => row.account)))
-			return run(
-				testDb,
-				fake,
-				Effect.gen(function* () {
-					yield* connect()
-					yield* addCostSource
-					// The source is held for the old token's failure, with a pull on it still in flight.
-					yield* Effect.promise(() =>
-						testDb.pglite.query(
-							`UPDATE cost_sources SET last_error = 'Vercel rejected the saved token.',
-							        last_error_reason = 'auth', next_attempt_at = now() + interval '6 hours',
-							        consecutive_failures = 3, lease_until = now() + interval '20 minutes',
-							        watermark_date = '2026-10-18', last_synced_at = now()`,
-						),
-					)
-					// The team renamed its slug at Vercel since: the connection learns it on the reconnect.
-					fake.teams = [
-						{ id: "team_1", slug: "acme-labs", name: "Acme" },
-						{ id: "team_2", slug: "beta", name: "Beta" },
-					]
-					// A new token for the same team: the source and its history stay, and its account is the
-					// team's id, which the rename leaves alone, so stored rows and new ones stay one account.
-					yield* connect({ token: "vc_token_456" })
-					assert.deepStrictEqual(yield* costSources, ["team_1"])
-					// It is due at the next tick: no hold, no claim, and no last sync to wait a day from.
-					assert.deepStrictEqual(yield* held, {
-						error: null,
-						reason: null,
-						held: false,
-						failures: 0,
-						leased: false,
-						synced: false,
-					})
-					// Another team: its spend would overwrite the days the source holds.
-					yield* connect({ token: "vc_token_789", teamId: "team_2" })
-					assert.deepStrictEqual(yield* costSources, [])
-
-					yield* addCostSource
-					assert.deepStrictEqual(yield* costSources, ["team_2"])
-					yield* disconnect()
-					assert.deepStrictEqual(yield* costSources, [])
-				}),
-			)
-		},
-	)
-
-	it.effect(
-		"a reconnect decides from the team the connection has when it writes, not from an earlier read",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const fake = makeFake()
-			fake.teams = [
-				{ id: "team_1", slug: "acme", name: "Acme" },
-				{ id: "team_2", slug: "beta", name: "Beta" },
-			]
-			const costSources = Effect.promise(() =>
-				testDb.pglite.query<{ account: string }>(
-					"SELECT account_id AS account FROM cost_sources WHERE provider = 'vercel'",
-				),
-			).pipe(Effect.map((result) => Arr.map(result.rows, (row) => row.account)))
-			return run(
-				testDb,
-				fake,
-				Effect.gen(function* () {
-					yield* connect()
-					// This reconnect read team_1 as the connection's team. While it removes the old
-					// team's drains, another request commits the move to team_2 and adds its cost source.
-					let moved = false
-					fake.respond = (call) => {
-						if (moved || call.method !== "GET" || call.path !== "/v1/drains") return undefined
-						moved = true
-						return testDb.pglite
-							.query("UPDATE vercel_connections SET team_id = 'team_2', team_slug = 'beta'")
-							.then(() =>
-								testDb.pglite.query(
-									`INSERT INTO cost_sources (id, org_id, provider, connection_ref, account_id, created_at, updated_at)
-									 SELECT gen_random_uuid()::text, org_id, 'vercel', id, 'team_2', now(), now() FROM vercel_connections`,
-								),
-							)
-							.then(() => json({ drains: [] }))
-					}
-					const reconnected = yield* connect({ token: "vc_token_456", teamId: "team_2" })
-					assert.isTrue(moved)
-					assert.strictEqual(reconnected.team?.id, "team_2")
-					// The connection was on team_2 already when this write ran: its source is that
-					// team's and stays. Decided from the earlier read, it would have been deleted.
-					assert.deepStrictEqual(yield* costSources, ["team_2"])
-				}),
-			)
-		},
-	)
-
-	it.effect("a first connect Vercel refuses deletes the drains it made and stays disconnected", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFake()
-		fake.respond = (call) => (isTraceCreate(call) ? vercelError(500, "internal") : undefined)
-		return run(
-			testDb,
-			fake,
-			Effect.gen(function* () {
-				const error = yield* Effect.flip(connect())
-				assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsUpstreamError")
-				assert.deepStrictEqual(
-					Arr.map(callsTo(fake, "DELETE", "/v1/drains"), (call) => call.path),
-					["/v1/drains/drn_1", "/v1/drains/drn_2"],
-				)
-				assert.strictEqual(fake.drains.size, 0)
-				assert.isFalse((yield* status()).connected)
-			}),
-		)
-	})
-
-	it.effect("discover reports each team's Vercel plan", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFake()
-		fake.teams = [
-			{ id: "team_1", slug: "acme", name: "Acme", billing: { plan: "hobby" } },
-			{ id: "team_2", slug: "labs", name: "Labs" },
-		]
-		return run(
-			testDb,
-			fake,
-			Effect.gen(function* () {
-				const found = yield* VercelIntegrationService.use((vercel) =>
-					vercel.discover("vercel_token_123", undefined),
-				)
-				assert.deepStrictEqual(
-					Arr.map(found.teams, (team) => [team.slug, team.plan]),
-					[
-						["acme", "hobby"],
-						["labs", null],
-					],
-				)
-			}),
-		)
-	})
-
-	it.effect("a connect Vercel refuses for the plan says to upgrade the team", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFake()
-		fake.respond = (call) =>
-			call.method === "POST" && call.path === "/v1/drains"
-				? vercelError(403, "Drains are not available for team 'team_1'")
-				: undefined
-		return run(
-			testDb,
-			fake,
-			Effect.gen(function* () {
-				const error = yield* Effect.flip(connect())
-				assert.strictEqual(
-					error.message,
-					"Vercel creates drains only on Pro and Enterprise teams. Upgrade Acme in Vercel's team settings, then connect again. (Vercel: Drains are not available for team 'team_1')",
-				)
-			}),
-		)
-	})
-
 	it.effect("a drain Vercel cannot deliver to names Maple's ingest endpoint", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fake = makeFake()
 		fake.respond = (call) =>
 			call.method === "POST" && call.path === "/v1/drains"

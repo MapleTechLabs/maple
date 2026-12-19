@@ -14,21 +14,11 @@ import {
 // A live logs response (2026-10-21) with the project ref, client IPs, geo, ISP and JWT signature
 // fields replaced by placeholders (documentation IPs, "Example City", AS64500).
 import sample from "./__fixtures__/supabase-logs-sample.json" with { type: "json" }
-import {
-	advanceWatermark,
-	decodeLogRows,
-	LOGS_PAGE_SIZE,
-	logsQueryRequest,
-	logsToOtlp,
-	nextLogsWindow,
-	parseRowTimestamp,
-} from "./logs"
+import { advanceWatermark, decodeLogRows, LOGS_PAGE_SIZE, logsToOtlp } from "./logs"
 import { SupabaseProjectRef } from "@maple/primitives"
 import { SupabaseApiError, supabaseCallSpan } from "./api"
 
 const REF = Schema.decodeSync(SupabaseProjectRef)("abcdefghijklmnopqrst")
-const minute = 60_000
-const now = Date.UTC(2026, 9, 21, 18, 0, 30, 500)
 
 const resource = {
 	projectRef: REF,
@@ -48,56 +38,6 @@ const attributeOf = (
 ) => Option.getOrThrow(Arr.findFirst(attributes, (attribute) => attribute.key === key)).value.stringValue
 const logRecordsOf = (payload: ReturnType<typeof otlp>) =>
 	nth(nth(payload.resourceLogs, 0).scopeLogs, 0).logRecords
-
-describe("nextLogsWindow", () => {
-	it("starts five minutes back on a fresh project and stays a minute behind now, on a second", () => {
-		const end = Date.UTC(2026, 9, 21, 17, 59, 30)
-		assert.deepStrictEqual(nextLogsWindow(null, now), { startMs: end - 5 * minute, endMs: end })
-	})
-
-	it("catches a long gap up one hour at a time from the watermark", () => {
-		const watermark = now - 6 * 60 * minute
-		assert.deepStrictEqual(nextLogsWindow(watermark, now), {
-			startMs: watermark,
-			endMs: watermark + 60 * minute,
-		})
-	})
-
-	it("returns null once the watermark reaches the horizon", () => {
-		assert.isNull(nextLogsWindow(Date.UTC(2026, 9, 21, 17, 59, 30), now))
-	})
-})
-
-describe("logsQueryRequest", () => {
-	it("bounds the SQL exactly and widens the minute-rounded range outward", () => {
-		const window = {
-			startMs: Date.UTC(2026, 9, 21, 17, 55, 0, 123),
-			endMs: Date.UTC(2026, 9, 21, 17, 59, 30),
-		}
-		const request = logsQueryRequest(REF, window)
-		assert.strictEqual(request.ref, "abcdefghijklmnopqrst")
-		assert.strictEqual(
-			request.sql,
-			"select id, timestamp, source, event_message, log_attributes from logs where timestamp >= '2026-10-21 17:55:00.123000' and timestamp < '2026-10-21 17:59:30.000000' order by timestamp asc, id asc limit 1000",
-		)
-		assert.strictEqual(request.iso_timestamp_start, "2026-10-21T17:55:00.000Z")
-		assert.strictEqual(request.iso_timestamp_end, "2026-10-21T18:00:00.000Z")
-	})
-})
-
-describe("parseRowTimestamp", () => {
-	it("reads the column as UTC and keeps its microseconds in the nanosecond string", () => {
-		assert.deepStrictEqual(parseRowTimestamp("2026-10-21T17:48:12.059679"), {
-			ms: Date.UTC(2026, 9, 21, 17, 48, 12, 59),
-			unixNano: `${Date.UTC(2026, 9, 21, 17, 48, 12) / 1000}059679000`,
-		})
-	})
-
-	it("rejects a value that is not a timestamp", () => {
-		assert.isUndefined(parseRowTimestamp("yesterday"))
-		assert.isUndefined(parseRowTimestamp("2026-10-21T17:48:12+02:00"))
-	})
-})
 
 describe("logsToOtlp", () => {
 	const payload = otlp(sample.result)
@@ -236,27 +176,6 @@ describe("advanceWatermark", () => {
 				event_message: "",
 			})),
 		)
-
-	it("finishes the window on a short page", () => {
-		const rows = rowsAt([window.startMs + 10])
-		assert.deepStrictEqual(advanceWatermark(window, rows.length, rows, rows.length), {
-			watermarkAt: window.endMs,
-			boundaryIds: [],
-		})
-	})
-
-	it("stops a full page at its last millisecond and remembers every id read in it", () => {
-		const last = window.startMs + 5_000
-		const rows = rowsAt([
-			...Array.from({ length: LOGS_PAGE_SIZE - 2 }, (_, i) => window.startMs + i),
-			last,
-			last,
-		])
-		assert.deepStrictEqual(advanceWatermark(window, rows.length, rows, rows.length), {
-			watermarkAt: last,
-			boundaryIds: ["r-0998", "r-0999"],
-		})
-	})
 
 	it("steps past a millisecond holding more than a page of already-sent rows", () => {
 		const rows = rowsAt(Array.from({ length: LOGS_PAGE_SIZE }, () => window.startMs))

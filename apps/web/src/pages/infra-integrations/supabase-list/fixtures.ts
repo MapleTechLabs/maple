@@ -1,7 +1,7 @@
 /** The Supabase list on fixture data, for its tests and lab entries: no API, no writes. */
 import { Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
-import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { SupabaseStatus } from "../../../queries/integrations"
 import {
 	ListSupabaseLogIssues,
@@ -14,7 +14,7 @@ import {
 } from "../../../queries/supabase"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../railway-list/fixtures"
-import { NOW, type SupabaseAnswers, type SupabaseSearch } from "./fixture-data"
+import { NOW, type SupabaseAnswers } from "./fixture-data"
 
 const supabaseData = (answers: SupabaseAnswers) =>
 	Layer.mergeAll(
@@ -34,10 +34,3 @@ const supabaseData = (answers: SupabaseAnswers) =>
 /** The reads with the real app requests, for the shell lab's island. */
 export const supabaseIslandLayers = (answers: SupabaseAnswers) =>
 	[supabaseData(answers), ...appRequestsLayer] as const
-
-/** The page's props on `search`, in UTC, on a desktop viewport. */
-export const supabaseFixtureProps = (orgId: string, search: SupabaseSearch) => ({
-	search,
-	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),
-	media: DESKTOP_MEDIA,
-})

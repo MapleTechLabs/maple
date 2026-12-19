@@ -30,126 +30,133 @@ describe("parseExternalUrl", () => {
 		expect(url.hostname).toBe("prom.public.dev")
 	})
 
-	it.each(["javascript:alert(1)", "file:///etc/passwd", "ftp://example.com", "data:text/html,<script>"])(
-		"rejects non-http(s) scheme: %s",
-		(raw) => {
-			expect(rejects(raw)).toBe(true)
-		},
-	)
+	it("rejects non-HTTP schemes", () => {
+		for (const raw of [
+			"javascript:alert(1)",
+			"file:///etc/passwd",
+			"ftp://example.com",
+			"data:text/html,<script>",
+		]) {
+			expect(rejects(raw), raw).toBe(true)
+		}
+	})
 
-	it.each([
-		"http://localhost",
-		"http://localhost.localdomain",
-		"http://127.0.0.1",
-		"http://127.0.0.99/api",
-		"http://0.0.0.0",
-		"http://10.0.0.1",
-		"http://192.168.1.1",
-		"http://172.16.0.1",
-		"http://172.31.255.255",
-		"http://169.254.169.254/latest/meta-data/",
-		"http://metadata.google.internal/computeMetadata/v1/",
-		"http://[::1]/",
-		"http://[fe80::1]/",
-		"http://[fc00::1]/",
-		"http://[fd12:3456:789a::1]/",
-		// IPv4-mapped IPv6: most URL parsers canonicalise these to the hex
-		// form (e.g. `[::ffff:7f00:1]` for 127.0.0.1), so match both forms.
-		"http://[::ffff:127.0.0.1]/",
-		"http://[::ffff:169.254.169.254]/",
-		"http://[::ffff:10.0.0.1]/",
-		"http://[::ffff:192.168.1.1]/",
-		"http://[::ffff:172.20.0.1]/",
-		// A trailing dot is the same name fully qualified, but the URL parser keeps
-		// it, so a blocklist keyed on the bare name used to miss it entirely.
-		"http://localhost./",
-		"http://metadata.google.internal./computeMetadata/v1/",
-		// The URL parser drops only one trailing dot, so `127.0.0.1..` stays a name.
-		"http://127.0.0.1../",
-		"http://localhost../",
-		// Link-local is fe80::/10, not fe80::/16 — everything up to febf: is in range.
-		"http://[fe9f::1]/",
-		"http://[fea0::1]/",
-		"http://[febf::1]/",
-		// Deprecated site-local, still routed on plenty of internal networks.
-		"http://[fec0::1]/",
-		// Transition mechanisms delivering to an embedded IPv4 address.
-		"http://[2002:7f00:1::]/",
-		"http://[64:ff9b::7f00:1]/",
-		"http://[64:ff9b::169.254.169.254]/",
-		// Oracle Cloud metadata, documentation ranges, multicast and reserved.
-		"http://192.0.0.192/opc/v1/instance/",
-		"http://192.0.2.1/",
-		"http://198.51.100.1/",
-		"http://203.0.113.1/",
-		"http://224.0.0.1/",
-		"http://239.255.255.250/",
-		"http://240.0.0.1/",
-		// Container task metadata (169.254.170.2) sits in the link-local range.
-		"http://169.254.170.2/v2/credentials/",
-		"http://[fd00:ec2::254]/",
-		"http://[fd00::1]/",
-		"http://[ff02::1]/",
-		// IPv4-compatible, SIIT, NAT64 local-use and Teredo forms.
-		"http://[::127.0.0.1]/",
-		"http://[::7f00:1]/",
-		"http://[::8.8.8.8]/",
-		"http://[::ffff:0:127.0.0.1]/",
-		"http://[::ffff:0:a9fe:a9fe]/",
-		"http://[64:ff9b:1::7f00:1]/",
-		"http://[64:ff9b:1::8.8.8.8]/",
-		"http://[2001:0:4136:e378:8000:63bf:80ff:fffe]/",
-		"http://[0:0:0:0:0:ffff:7f00:1]/",
-		// Names that only resolve on a private network.
-		"http://db.internal/",
-		"http://ip-10-0-0-1.ec2.internal/",
-		"http://printer.local/",
-		"http://app.localhost/",
-		"http://nas.lan/",
-		"http://router.home.arpa/",
-		"http://api.default.svc.cluster.local/",
-		"http://api.default.svc/",
-		"http://DB.Internal./",
-		"http://internal/",
-	])("rejects private/loopback host: %s", (raw) => {
-		expect(rejects(raw)).toBe(true)
+	it("rejects private and loopback hosts", () => {
+		for (const raw of [
+			"http://localhost",
+			"http://localhost.localdomain",
+			"http://127.0.0.1",
+			"http://127.0.0.99/api",
+			"http://0.0.0.0",
+			"http://10.0.0.1",
+			"http://192.168.1.1",
+			"http://172.16.0.1",
+			"http://172.31.255.255",
+			"http://169.254.169.254/latest/meta-data/",
+			"http://metadata.google.internal/computeMetadata/v1/",
+			"http://[::1]/",
+			"http://[fe80::1]/",
+			"http://[fc00::1]/",
+			"http://[fd12:3456:789a::1]/",
+			// IPv4-mapped IPv6: most URL parsers canonicalise these to the hex
+			// form (e.g. `[::ffff:7f00:1]` for 127.0.0.1), so match both forms.
+			"http://[::ffff:127.0.0.1]/",
+			"http://[::ffff:169.254.169.254]/",
+			"http://[::ffff:10.0.0.1]/",
+			"http://[::ffff:192.168.1.1]/",
+			"http://[::ffff:172.20.0.1]/",
+			// A trailing dot is the same name fully qualified, but the URL parser keeps
+			// it, so a blocklist keyed on the bare name used to miss it entirely.
+			"http://localhost./",
+			"http://metadata.google.internal./computeMetadata/v1/",
+			// The URL parser drops only one trailing dot, so `127.0.0.1..` stays a name.
+			"http://127.0.0.1../",
+			"http://localhost../",
+			// Link-local is fe80::/10, not fe80::/16 — everything up to febf: is in range.
+			"http://[fe9f::1]/",
+			"http://[fea0::1]/",
+			"http://[febf::1]/",
+			// Deprecated site-local, still routed on plenty of internal networks.
+			"http://[fec0::1]/",
+			// Transition mechanisms delivering to an embedded IPv4 address.
+			"http://[2002:7f00:1::]/",
+			"http://[64:ff9b::7f00:1]/",
+			"http://[64:ff9b::169.254.169.254]/",
+			// Oracle Cloud metadata, documentation ranges, multicast and reserved.
+			"http://192.0.0.192/opc/v1/instance/",
+			"http://192.0.2.1/",
+			"http://198.51.100.1/",
+			"http://203.0.113.1/",
+			"http://224.0.0.1/",
+			"http://239.255.255.250/",
+			"http://240.0.0.1/",
+			// Container task metadata (169.254.170.2) sits in the link-local range.
+			"http://169.254.170.2/v2/credentials/",
+			"http://[fd00:ec2::254]/",
+			"http://[fd00::1]/",
+			"http://[ff02::1]/",
+			// IPv4-compatible, SIIT, NAT64 local-use and Teredo forms.
+			"http://[::127.0.0.1]/",
+			"http://[::7f00:1]/",
+			"http://[::8.8.8.8]/",
+			"http://[::ffff:0:127.0.0.1]/",
+			"http://[::ffff:0:a9fe:a9fe]/",
+			"http://[64:ff9b:1::7f00:1]/",
+			"http://[64:ff9b:1::8.8.8.8]/",
+			"http://[2001:0:4136:e378:8000:63bf:80ff:fffe]/",
+			"http://[0:0:0:0:0:ffff:7f00:1]/",
+			// Names that only resolve on a private network.
+			"http://db.internal/",
+			"http://ip-10-0-0-1.ec2.internal/",
+			"http://printer.local/",
+			"http://app.localhost/",
+			"http://nas.lan/",
+			"http://router.home.arpa/",
+			"http://api.default.svc.cluster.local/",
+			"http://api.default.svc/",
+			"http://DB.Internal./",
+			"http://internal/",
+		]) {
+			expect(rejects(raw), raw).toBe(true)
+		}
 	})
 
 	// The parser's host here is `internal`, not `real.example.com` — the credentials
 	// hide the real destination from anyone eyeballing the stored URL.
-	it.each(["https://real.example.com@localhost/", "https://user:pw@api.example.com/"])(
-		"rejects embedded credentials: %s",
-		(raw) => {
-			expect(rejects(raw)).toBe(true)
-		},
-	)
+	it("rejects embedded credentials", () => {
+		for (const raw of ["https://real.example.com@localhost/", "https://user:pw@api.example.com/"]) {
+			expect(rejects(raw), raw).toBe(true)
+		}
+	})
 
 	// Public addresses that merely sit near a blocked range must still pass, or
 	// the widened patterns would start rejecting legitimate destinations.
-	it.each([
-		"https://api.example.com./webhook",
-		"http://100.63.255.255/",
-		"http://100.128.0.1/",
-		"http://192.0.1.1/",
-		"http://192.1.0.1/",
-		"http://198.20.0.1/",
-		"http://223.255.255.255/",
-		"http://[2001:db8::1]/",
-		"http://[2002:808:808::1]/",
-		"http://[64:ff9b::808:808]/",
-		"http://[::ffff:8.8.8.8]/",
-		"http://[2606:4700::1111]/",
-		"https://internal.example.com/hook",
-		"https://local.example.com/hook",
-		"https://svc.example.com/hook",
-		// Hostnames that merely start like a blocked range. The IPv4 patterns are
-		// prefix matches, so they are only applied to actual address literals.
-		"https://10.example.com/hook",
-		"https://240.example.com/hook",
-		"https://127.acme.io/hook",
-		"https://192.168.example.com/hook",
-	])("accepts public host: %s", (raw) => {
-		expect(rejects(raw)).toBe(false)
+	it("accepts public hosts", () => {
+		for (const raw of [
+			"https://api.example.com./webhook",
+			"http://100.63.255.255/",
+			"http://100.128.0.1/",
+			"http://192.0.1.1/",
+			"http://192.1.0.1/",
+			"http://198.20.0.1/",
+			"http://223.255.255.255/",
+			"http://[2001:db8::1]/",
+			"http://[2002:808:808::1]/",
+			"http://[64:ff9b::808:808]/",
+			"http://[::ffff:8.8.8.8]/",
+			"http://[2606:4700::1111]/",
+			"https://internal.example.com/hook",
+			"https://local.example.com/hook",
+			"https://svc.example.com/hook",
+			// Hostnames that merely start like a blocked range. The IPv4 patterns are
+			// prefix matches, so they are only applied to actual address literals.
+			"https://10.example.com/hook",
+			"https://240.example.com/hook",
+			"https://127.acme.io/hook",
+			"https://192.168.example.com/hook",
+		]) {
+			expect(rejects(raw), raw).toBe(false)
+		}
 	})
 
 	it("rejects empty string", () => {

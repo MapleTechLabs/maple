@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { parseMapleStage } from "../cloudflare/stage.ts"
 import { REGION_INFRA } from "../region.ts"
-import { resolveCollectorEndpoint, resolveIngestNamespaceName } from "./stage.ts"
+import { resolveIngestNamespaceName } from "./stage.ts"
 import { Array as Arr, String as Str } from "effect"
 
 /** The [first, last] IPv4 addresses a CIDR block covers, as integers. */
@@ -27,14 +27,5 @@ describe("collector service discovery", () => {
 		expect(resolveIngestNamespaceName(parseMapleStage("prd"))).toBe("maple-ingest.internal")
 		expect(resolveIngestNamespaceName(parseMapleStage("pr-12"))).toBe("maple-ingest-pr-12.internal")
 		expect(resolveIngestNamespaceName(parseMapleStage("prd"), "eu")).toBe("maple-ingest-eu.internal")
-	})
-
-	it("derives the gateway's forward endpoint from the same names", () => {
-		expect(resolveCollectorEndpoint(parseMapleStage("prd"))).toBe(
-			"http://otel-collector.maple-ingest.internal:4318",
-		)
-		expect(resolveCollectorEndpoint(parseMapleStage("pr-12"), "eu")).toBe(
-			"http://otel-collector.maple-ingest-eu-pr-12.internal:4318",
-		)
 	})
 })

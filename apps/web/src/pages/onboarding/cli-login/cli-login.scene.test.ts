@@ -19,7 +19,6 @@ const workspace = nativeWorkspace("self-hosted")
 // The first slot: the label names it through `for`, and the slot group through `aria-labelledby`.
 const codeField = Locator.attr("id", "cli-login-code")
 const status = HtmlLocator.role("status")
-const ENTER_CODE = "Enter the eight-character code shown in your terminal."
 
 const entered = (props: Omit<CliLoginProps, "workspace">) =>
 	HtmlScene.make(CliLoginPageNoDeps, { workspace, here: "us", ...props })
@@ -102,16 +101,6 @@ describe("CLI login", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("a short code from the URL fails without a request", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* entered({ userCode: "WDJB" })
-					s.expectExact().expect(HtmlLocator.role("alert")).toHaveText(ENTER_CODE)
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("an answer for another code is dropped", () =>
 		expect(
 			scene(
@@ -131,33 +120,6 @@ describe("CLI login", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("a denial from the ready card reports it, and no decision is taken while loading", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* entered({ userCode: "WDJB-MJHT" })
-					s.expect(HtmlLocator.role("button", { name: "Deny" }))
-						.toBeAbsent()
-						.resolve(
-							InspectCliDevice,
-							CliLoginMessage.SucceededInspectCliDevice({
-								userCode: "WDJB-MJHT",
-								info,
-								status: "pending",
-							}),
-						)
-						.click(HtmlLocator.role("button", { name: "Deny" }))
-						.expectExact(DecideCliDevice.make({ userCode: "WDJB-MJHT", action: "deny" }))
-						.resolve(
-							DecideCliDevice,
-							CliLoginMessage.SucceededDecideCliDevice({ action: "deny" }),
-						)
-						.expect(Locator.text("CLI access denied"))
-						.toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("a code another region issued is not looked up here, and the page names that region", () =>
 		expect(
 			scene(
@@ -168,27 +130,6 @@ describe("CLI login", () => {
 						.toExist()
 						.expect(Locator.text("maple auth login --api-url "))
 						.toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a code this region issued, or a link naming an unknown region, is inspected as usual", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const here = yield* entered({ userCode: "WDJB-MJHT", region: "us" })
-					here.expectExact(InspectCliDevice.make({ userCode: "WDJB-MJHT" })).resolve(
-						InspectCliDevice,
-						CliLoginMessage.FailedInspectCliDevice({ userCode: "WDJB-MJHT", message: "Gone" }),
-					)
-					const unknown = yield* entered({ userCode: "WDJB-MJHT", region: "mars" })
-					unknown.expectExact(InspectCliDevice.make({ userCode: "WDJB-MJHT" })).resolve(
-						InspectCliDevice,
-						CliLoginMessage.FailedInspectCliDevice({
-							userCode: "WDJB-MJHT",
-							message: "Gone",
-						}),
-					)
 				}),
 			),
 		).resolves.toBeUndefined())

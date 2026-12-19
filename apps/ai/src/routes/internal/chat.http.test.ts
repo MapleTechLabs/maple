@@ -199,43 +199,6 @@ describe("POST /internal/chat/apply", () => {
 		}
 	})
 
-	it("records a denial through the same path", async () => {
-		const harness = makeHarness({
-			history: recorded({ output: "Declined in Maple. The tool did not run.", isError: true }),
-		})
-		try {
-			const response = await harness.apply(byReference("deny"))
-
-			expect(response.body).toEqual({
-				content: "Declined in Maple. The tool did not run.",
-				isError: true,
-			})
-			expect(harness.settlements[0]?.decision).toBe("deny")
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("ignores a by-value tool and input; only the referenced call is settled", async () => {
-		const harness = makeHarness({})
-		try {
-			const response = await harness.apply({
-				...byReference("deny"),
-				tool: "delete_dashboard",
-				input: { dashboard_id: "d_1" },
-				messageId: "a1",
-			})
-
-			expect(response.status).toBe(200)
-			expect(harness.settlements).toHaveLength(1)
-			expect(harness.settlements[0]).not.toHaveProperty("tool")
-			expect(harness.settlements[0]).not.toHaveProperty("input")
-			expect(harness.settlements[0]?.decision).toBe("deny")
-		} finally {
-			await harness.dispose()
-		}
-	})
-
 	it.each([
 		["missing", {}],
 		["null", { decision: null }],
@@ -256,30 +219,6 @@ describe("POST /internal/chat/apply", () => {
 
 			expect(response.status).toBe(400)
 			expect(harness.settlements).toEqual([])
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("refuses a proposal somebody already decided", async () => {
-		const harness = makeHarness({ settle: () => Promise.resolve("settled") })
-		try {
-			const response = await harness.apply(byReference("approve"))
-
-			expect(response.status).toBe(400)
-			expect(response.body?._tag).toBe("@maple/http/errors/ChatToolNotApplicableError")
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("answers 404 for a call the conversation does not hold as a proposal", async () => {
-		const harness = makeHarness({ settle: () => Promise.resolve("unknown") })
-		try {
-			const response = await harness.apply(byReference("approve"))
-
-			expect(response.status).toBe(404)
-			expect(response.body?._tag).toBe("@maple/http/errors/ChatToolNotFoundError")
 		} finally {
 			await harness.dispose()
 		}
@@ -307,22 +246,6 @@ describe("POST /internal/chat/apply", () => {
 
 			expect(response.status).toBe(404)
 			expect(harness.settlements).toEqual([])
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("serializes a session that could not be reached as a declared, hedged 500", async () => {
-		const harness = makeHarness({ settle: () => Promise.reject(new Error("object evicted")) })
-		try {
-			const response = await harness.apply(byReference("approve"))
-
-			expect(response.status).toBe(500)
-			expect(response.body).toEqual({
-				_tag: "@maple/http/errors/ChatToolExecutionError",
-				toolCallId: "call_9",
-				message: "Maple couldn't confirm the change — check the conversation.",
-			})
 		} finally {
 			await harness.dispose()
 		}

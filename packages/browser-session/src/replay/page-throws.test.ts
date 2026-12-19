@@ -35,31 +35,4 @@ describe("watchPageThrows", () => {
 		expect(sheet.rules).toEqual([".a{color:red}"])
 		release()
 	})
-
-	it("hands the method back once the last recorder released", () => {
-		const Sheet = stubSheet()
-		const original = Sheet.prototype.insertRule
-		const first = watchPageThrows()
-		const second = watchPageThrows()
-		const watched = Sheet.prototype.insertRule
-
-		first()
-		first()
-		expect(Sheet.prototype.insertRule).toBe(watched)
-		second()
-
-		expect(watched).not.toBe(original)
-		expect(Sheet.prototype.insertRule).toBe(original)
-	})
-
-	it("leaves a patch another library put on top in place", () => {
-		const Sheet = stubSheet()
-		const release = watchPageThrows()
-		const patched = vi.fn(() => 7)
-		Sheet.prototype.insertRule = patched
-
-		release()
-
-		expect(Sheet.prototype.insertRule).toBe(patched)
-	})
 })

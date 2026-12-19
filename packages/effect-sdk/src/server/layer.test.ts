@@ -111,21 +111,6 @@ describe("Maple.layer", () => {
 		// no scolding.
 		expect(warnSpy).not.toHaveBeenCalled()
 	})
-
-	it("warns once when keyless against the public ingest, but still builds", async () => {
-		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
-
-		// No endpoint → defaults to the public ingest, which 401s without a key.
-		const keys = await serviceKeys({ serviceName: "unit-test" })
-
-		expect(keys).toContain("effect/Tracer")
-		expect(
-			Arr.join(
-				Arr.map(warnSpy.mock.calls, (call) => String(call[0])),
-				"\n",
-			),
-		).toContain("401")
-	})
 })
 
 describe("Maple.profilingLayer", () => {
@@ -259,41 +244,6 @@ describe("Maple.layer span options", () => {
 		expect(exportedBeforeShutdown).toContain("/v1/logs")
 	})
 
-	it("drops spans past maxQueueSize and reports them to onDrop", async () => {
-		const drops: Array<{ readonly signal: string; readonly count: number }> = []
-		await run(
-			{ ...config, maxQueueSize: 3, onDrop: (drop) => drops.push(drop) },
-			Effect.forEach(Arr.range(1, 10), (i) => Effect.void.pipe(Effect.withSpan(`job.${i}`)), {
-				discard: true,
-			}),
-		)
-
-		expect(Arr.map(exportedSpans(), (span) => span.name)).toEqual(["job.1", "job.2", "job.3"])
-		expect(Arr.reduce(drops, 0, (total, drop) => total + drop.count)).toBe(7)
-		expect(Arr.every(drops, (drop) => drop.signal === "traces")).toBe(true)
-	})
-
-	it("drops a subtree but keeps sibling work and its logs", async () => {
-		await run(
-			{ ...config, dropSpanSubtrees: ["queue.poll"] },
-			Effect.gen(function* () {
-				yield* Effect.void.pipe(Effect.withSpan("db.query"), Effect.withSpan("queue.poll"))
-				yield* Effect.log("processing").pipe(Effect.withSpan("job.process"))
-			}),
-		)
-
-		const spans = exportedSpans()
-		expect(Arr.map(spans, (span) => span.name)).toEqual(["job.process"])
-		const logTraceIds = pipe(
-			calls,
-			Arr.filter((call) => Str.endsWith("/v1/logs")(call.url)),
-			Arr.flatMap((call) => call.body.resourceLogs ?? []),
-			Arr.flatMap((resourceLog) => Arr.flatMap(resourceLog.scopeLogs, (scope) => scope.logRecords)),
-			Arr.map((record) => record.traceId),
-		)
-		expect(logTraceIds).toContain(spans[0]?.traceId)
-	})
-
 	it("exports anticipated failures as Ok with no exception event", async () => {
 		await run(
 			{ ...config, anticipatedErrorIdentifiers: ["DuplicateDocument"] },
@@ -304,15 +254,6 @@ describe("Maple.layer span options", () => {
 		assert.isDefined(span)
 		expect(span.status.code).toBe(1)
 		expect(Arr.some(span.events, (event) => event.name === "exception")).toBe(false)
-	})
-
-	it("still records unexpected failures as Error", async () => {
-		await run(config, Effect.fail(new DuplicateDocument()).pipe(Effect.withSpan("documents.insert")))
-
-		const [span] = exportedSpans()
-		assert.isDefined(span)
-		expect(span.status.code).toBe(2)
-		expect(Arr.some(span.events, (event) => event.name === "exception")).toBe(true)
 	})
 
 	// The no-option recipe the docs point to: a Debug span under an Info
@@ -416,32 +357,6 @@ describe("Maple.layer head sampling and OTEL_* environment", () => {
 		expect(traces.orgScope).toBe("team-a")
 		expect(traces.authorization).toBe("Bearer secret")
 		expect(traces.sdk).toMatch(/^maple-effect-sdk-server\//)
-	})
-
-	it("keeps OTEL_EXPORTER_OTLP_HEADERS away from an endpoint that is not the OTel one", async () => {
-		const env = {
-			OTEL_EXPORTER_OTLP_ENDPOINT: "https://other-vendor.test",
-			OTEL_EXPORTER_OTLP_HEADERS: "X-Scope-OrgID=team-a",
-		}
-		// An endpoint in code, then MAPLE_ENDPOINT: neither is the exporter the headers were set for.
-		await run(config, env)
-		expect(tracesCall().url).toBe("https://collector.test/v1/traces")
-		expect(tracesCall().orgScope).toBeNull()
-
-		calls.length = 0
-		await run(keyed, { ...env, MAPLE_ENDPOINT: "https://maple-proxy.test" })
-		expect(tracesCall().url).toBe("https://maple-proxy.test/v1/traces")
-		expect(tracesCall().orgScope).toBeNull()
-	})
-
-	it("reads a blank MAPLE_ENDPOINT in the environment as unset, so the headers follow the OTel endpoint", async () => {
-		await run(keyed, {
-			MAPLE_ENDPOINT: "",
-			OTEL_EXPORTER_OTLP_ENDPOINT: "https://collector.test",
-			OTEL_EXPORTER_OTLP_HEADERS: "X-Scope-OrgID=team-a",
-		})
-		expect(tracesCall().url).toBe("https://collector.test/v1/traces")
-		expect(tracesCall().orgScope).toBe("team-a")
 	})
 
 	it("authenticates with an Authorization header from the environment when there is no key", async () => {

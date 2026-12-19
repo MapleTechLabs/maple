@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
-import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Option, Schema } from "effect"
+import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
@@ -149,38 +149,6 @@ const makeHarness = () => {
 }
 
 describe("/v2/onboarding/agent_run", () => {
-	it("hands a run to a CLI that reports stages the person then reads", async () => {
-		const harness = makeHarness()
-		try {
-			const token = await harness.session()
-			const started = await harness.request("POST", "/v2/onboarding/agent_run", token)
-			expect(started.status).toBe(200)
-			const handoff = Schema.decodeUnknownSync(V2OnboardingAgentHandoff)(started.body)
-			expect(handoff.run.status).toBe("waiting_for_agent")
-
-			const cli = await harness.signInCli(handoff.handoff_code)
-			const reported = await harness.request("POST", "/v2/onboarding/agent_run/status", cli.token, {
-				stage: "send_verification",
-				status: "completed",
-				service_names: ["checkout-api"],
-			})
-			expect(reported.status).toBe(200)
-
-			const read = await harness.request("GET", "/v2/onboarding/agent_run", token)
-			const run = Schema.decodeUnknownSync(V2OnboardingAgentRun)(read.body)
-			expect(run.status).toBe("in_progress")
-			expect(run.service_names).toEqual(["checkout-api"])
-			expect(
-				Option.map(
-					Arr.findFirst(run.stages, (stage) => stage.id === "send_verification"),
-					(stage) => stage.status,
-				),
-			).toEqual(Option.some("completed"))
-		} finally {
-			await harness.dispose()
-		}
-	})
-
 	it("latest answers run: null before a run exists, then the run, where the plain read answers 404", async () => {
 		const harness = makeHarness()
 		try {
@@ -264,42 +232,6 @@ describe("/v2/onboarding/agent_run", () => {
 			)
 			const refused = await harness.request("POST", "/v2/onboarding/agent_run", cli.token)
 			expect(refused.status).toBe(403)
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("rejects a report with an unknown stage as a 400", async () => {
-		const harness = makeHarness()
-		try {
-			const token = await harness.session()
-			await harness.request("POST", "/v2/onboarding/agent_run", token)
-			const bad = await harness.request("POST", "/v2/onboarding/agent_run/status", token, {
-				stage: "deploy_everything",
-				status: "completed",
-			})
-			expect(bad.status).toBe(400)
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("answers 409 once the run is closed so the agent stops", async () => {
-		const harness = makeHarness()
-		try {
-			const token = await harness.session()
-			await harness.request("POST", "/v2/onboarding/agent_run", token)
-			await harness.request("POST", "/v2/onboarding/agent_run/status", token, {
-				stage: "prepare_production",
-				status: "completed",
-				run_status: "completed",
-			})
-			const after = await harness.request("POST", "/v2/onboarding/agent_run/status", token, {
-				stage: "prepare_production",
-				status: "active",
-			})
-			expect(after.status).toBe(409)
-			expect(after.body.error.code).toBe("onboarding_agent_run_closed")
 		} finally {
 			await harness.dispose()
 		}

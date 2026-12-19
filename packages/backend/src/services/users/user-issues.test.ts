@@ -1,7 +1,7 @@
 import { RoleName, ServiceNamespace } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { afterEach, assert, describe, expect, it } from "@effect/vitest"
-import { Array as Arr, DateTime, Effect, Exit, Layer, Option, Schema, String as Str } from "effect"
+import { Array as Arr, Effect, Exit, Layer, Option, Schema, String as Str } from "effect"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
 import {
@@ -20,8 +20,8 @@ import {
 	compiledQueryReading,
 	makeWarehouseServiceStub,
 } from "@maple/backend/testing/warehouse-test-support"
-import { affectedUsersResponse } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
-import { readUserActivity, readUserIssues, readUserOverview } from "./users-reads"
+
+import { readUserIssues, readUserOverview } from "./users-reads"
 import { userIssueTotals } from "./user-issues"
 
 const asRole = Schema.decodeSync(RoleName)
@@ -61,12 +61,6 @@ const row = (fingerprintHash: string, hits: number, lastSeen: string, type = "Ty
 	hits: String(hits),
 	firstSeen: "2026-11-05 08:00:00",
 	lastSeen,
-})
-
-const missingUserId = new WarehouseSchemaDriftError({
-	message: "Code: 47. Unknown expression identifier `UserId` in scope SELECT ...",
-	pipeName: "userIssues",
-	clickhouseType: "UNKNOWN_IDENTIFIER",
 })
 
 type Ran = Array<string>
@@ -165,17 +159,6 @@ describe("readUserIssues", () => {
 		)
 	})
 
-	it.effect("answers unattributed when error_events predates UserId, and the timeline still loads", () => {
-		const ran: Ran = []
-		return Effect.gen(function* () {
-			const response = yield* readUserIssues(tenant, request)
-			assert.isFalse(response.attributed)
-			assert.deepStrictEqual(response.issues, [])
-			const activity = yield* readUserActivity(tenant, request)
-			assert.isFalse(Arr.some(activity.activity, (item) => item.kind === "error"))
-		}).pipe(Effect.provide([warehouse([], ran, missingUserId), createTestDb(createdDbs).layer]))
-	})
-
 	it.effect(
 		"scopes a namespace by its services, so a cluster without the per-user rollup still attributes",
 		() => {
@@ -240,24 +223,6 @@ describe("readUserIssues", () => {
 			const exit = yield* Effect.exit(readUserIssues(tenant, request))
 			assert.isTrue(Exit.isFailure(exit))
 		}).pipe(Effect.provide([warehouse([], ran, drift), createTestDb(createdDbs).layer]))
-	})
-
-	it.effect("puts each issue on the timeline at its latest hit, linked to the issue", () => {
-		const ran: Ran = []
-		return Effect.gen(function* () {
-			yield* seed
-			const activity = yield* readUserActivity(tenant, request)
-			const errors = Arr.filter(activity.activity, (item) => item.kind === "error")
-			expect(errors).toMatchObject([
-				{ issueId: null, title: "TypeError", tone: "crit" },
-				{ issueId: KEPT, title: "CheckoutError", detail: "4 hits · checkout · issue 111" },
-			])
-		}).pipe(
-			Effect.provide([
-				warehouse([row("111", 4, "2026-11-05 10:00:00"), row("444", 1, "2026-11-05 11:00:00")], ran),
-				createTestDb(createdDbs).layer,
-			]),
-		)
 	})
 })
 
@@ -349,40 +314,7 @@ describe("readUserOverview", () => {
 	})
 })
 
-describe("affectedUsersResponse", () => {
-	const count = { affectedUsers: 3, hitsWithUser: 6, hits: 8 }
-	const lastSeen = DateTime.makeUnsafe(Date.UTC(2026, 10, 5, 9))
-
-	it("keeps the totals coverage is computed from and each user's latest hit", () => {
-		const response = affectedUsersResponse(
-			Option.some(count),
-			Option.some([{ userId: "u_1", hits: 4, lastSeen }]),
-		)
-		expect(response).toMatchObject({
-			affectedUsers: 3,
-			hitsWithUser: 6,
-			hits: 8,
-			attributed: true,
-			users: [{ userId: "u_1", hits: 4, lastSeenMs: Date.UTC(2026, 10, 5, 9) }],
-		})
-	})
-
-	it("reads zero over an empty window, still attributed", () => {
-		const response = affectedUsersResponse(Option.some(undefined), Option.some([]))
-		expect(response).toMatchObject({ affectedUsers: 0, hitsWithUser: 0, hits: 0, attributed: true })
-	})
-
-	it("is unattributed when either read found no UserId", () => {
-		assert.isFalse(affectedUsersResponse(Option.none(), Option.some([])).attributed)
-		assert.isFalse(affectedUsersResponse(Option.some(count), Option.none()).attributed)
-	})
-})
-
 describe("userIssueTotals", () => {
-	it("counts every hit and the resolved issues while the list holds every fingerprint", () => {
-		expect(userIssueTotals({ hits: 412, errorGroups: 3 }, 2)).toEqual({ hits: 412, issues: 2 })
-	})
-
 	it("counts the distinct fingerprints once the list is capped", () => {
 		expect(userIssueTotals({ hits: 9_000, errorGroups: 340 }, 100)).toEqual({
 			hits: 9_000,

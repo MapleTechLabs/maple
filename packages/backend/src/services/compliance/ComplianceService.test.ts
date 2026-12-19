@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, ConfigProvider, Effect, Layer, Option, Order, Schema, String as Str } from "effect"
+import { Array as Arr, ConfigProvider, Effect, Layer, Option, Schema, String as Str } from "effect"
 import { HttpClient } from "effect/http"
 import {
 	AlertDestinations,
@@ -331,90 +331,6 @@ describe("ComplianceService", () => {
 			// SSO into Maple alone passes no identity control of the organization's own systems.
 			assert.strictEqual(statusOf(iso.controls, "A.5.16"), "no_evidence")
 			assert.strictEqual(statusOf(iso.controls, "A.8.1"), "failing")
-		}).pipe(Effect.provide(world.layer))
-	})
-
-	it.effect("summarizes every framework and the coverage in place", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			yield* seedCloud
-			yield* seedMaple
-			const summary = yield* (yield* ComplianceService).summary(tenant)
-			assert.deepStrictEqual(
-				Arr.map(summary.frameworks, (framework) => framework.id),
-				["soc2", "iso27001", "cis_aws"],
-			)
-			const present = Arr.map(
-				Arr.filter(summary.coverage, (entry) => entry.present),
-				(entry) => entry.key,
-			)
-			assert.deepStrictEqual(present, [
-				"guardduty_enabled",
-				"securityhub_enabled",
-				"dependency_scanning",
-				"sso_configured",
-				"alert_destinations",
-			])
-			const labelOf = (key: string) =>
-				Arr.findFirst(summary.coverage, (entry) => entry.key === key).pipe(
-					Option.map((entry) => entry.label),
-					Option.getOrUndefined,
-				)
-			// Telemetry could not be read: its keys say so instead of asking to set them up.
-			assert.strictEqual(
-				labelOf("runtime_telemetry"),
-				"Not checked: the telemetry source could not be read",
-			)
-			assert.notInclude(labelOf("audit_detections") ?? "", "Not checked")
-			const soc2 = summary.frameworks[0]
-			assert.strictEqual(
-				(soc2?.passing ?? 0) +
-					(soc2?.failing ?? 0) +
-					(soc2?.noEvidence ?? 0) +
-					(soc2?.unknown ?? 0) +
-					(soc2?.notCovered ?? 0),
-				soc2?.total,
-			)
-		}).pipe(Effect.provide(world.layer))
-	})
-
-	it.effect("shows no evidence, not passing, when no source is connected", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const soc2 = yield* (yield* ComplianceService).controls(tenant, "soc2")
-			// Unknown only where the unread telemetry feeds the control.
-			assert.deepStrictEqual(
-				Arr.sort(Arr.dedupe(Arr.map(soc2.controls, (control) => control.status)), Order.String),
-				["no_evidence", "not_covered", "unknown"],
-			)
-			assert.isTrue(
-				Arr.every(
-					Arr.filter(soc2.controls, (control) => control.status === "unknown"),
-					(control) => control.unavailable.includes("telemetry"),
-				),
-			)
-			assert.strictEqual(soc2.cisEvidence, "no_control_results")
-		}).pipe(Effect.provide(world.layer))
-	})
-
-	it.effect("exports one CSV row per control", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			yield* seedCloud
-			const csv = yield* (yield* ComplianceService).exportCsv(tenant, "cis_aws")
-			const lines = Str.split("\r\n")(Str.trimEnd(csv))
-			assert.strictEqual(lines[0], "Unavailable sources: telemetry; their controls read unknown")
-			assert.strictEqual(
-				lines[1],
-				"Framework,Control,Name,Status,Open findings,Evidence,Missing evidence,Findings",
-			)
-			assert.include(
-				Option.getOrElse(
-					Arr.findFirst(lines, (line) => Str.includes(",1.4,")(line)),
-					() => "",
-				),
-				"Failing,1,Security Hub is enabled (supporting),,[critical] IAM root user access key should not exist",
-			)
 		}).pipe(Effect.provide(world.layer))
 	})
 

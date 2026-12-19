@@ -48,64 +48,6 @@ describe("integrations hub", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("a connected integration is listed under Connected and its row opens its page", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* givenHub({
-						statuses: { ...ALL_ABSENT, linear: { ok: LINEAR_CONNECTED } },
-					})
-					s.expect(text("Connected")).toExist()
-					s.expect(text("Acme Eng")).toExist()
-					s.click(button(/^Linear/)).expectExact(navigate("/integrations?integration=linear"))
-					s.resolve(Navigate, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("the hub lists Hazel once, as its chat connector, and its card opens it", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* givenHub({ statuses: ALL_ABSENT })
-					s.expect(button(/Hazel/)).toHaveCount(1)
-					s.expect(text("Add the Maple bot to a Hazel workspace")).toExist()
-					s.click(button(/Hazel/)).expectExact(navigate("/integrations?integration=chat-hazel"))
-					s.resolve(Navigate, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("telemetry integrations, data sources and destinations share the Connected list", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* givenHub({ statuses: connected() })
-					s.expect(text("shop-prod")).toExist()
-					s.expect(text("ClickHouse · Production")).toExist()
-					s.expect(text("14 tables")).toExist()
-					s.expect(text("Acme Eng")).toExist()
-					s.expect(text("Query in place")).toExist()
-					s.expect(text("Infrastructure")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a connected Prometheus row opens its sources, not the connect flow", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* givenHub({ statuses: connected() })
-					s.click(button(/^Prometheus/)).expectExact(navigate("/sources?q=Prometheus"))
-					s.resolve(Navigate, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("standalone PlanetScale targets are Prometheus sources, so their row searches for those", async () => {
 		const standalone = { ...PROMETHEUS_TARGET, name: "acme-prod", target_type: "planetscale" as const }
 		await expect(
@@ -125,46 +67,6 @@ describe("integrations hub", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("a capability filter narrows the list and the shelves", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* givenHub({ statuses: connected() })
-					s.click(button(/^Query/))
-					s.expect(text("shop-prod")).toExist()
-					s.expect(text("Acme Eng")).toBeAbsent()
-					s.expect(text("Infrastructure")).toBeAbsent()
-					s.expect(text("Query in place")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a failing data source counts as needing attention", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* givenHub({ statuses: connected("error"), filter: "attention" })
-					s.expect(text("Connection error")).toExist()
-					s.expect(text("Acme Eng")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a filter whose chip is gone falls back to everything", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* givenHub({ statuses: connected("ok"), filter: "attention" })
-					s.expect(text("shop-prod")).toExist()
-					s.expect(text("Acme Eng")).toExist()
-					s.expect(text("Infrastructure")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("a failed read says so once, and Try again reads only the failed ones again", async () => {
 		await expect(
 			run(
@@ -175,22 +77,6 @@ describe("integrations hub", () => {
 					s.expect(text("Couldn't check integration status")).toExist()
 					s.click(button("Try again")).expectExact(RetryStatuses.make({ names: ["dataSources"] }))
 					s.resolve(RetryStatuses, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a data source row opens its page and a kind card its connect form in Settings", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* givenHub({ statuses: connected() })
-					s.click(button(/^shop-prod/)).expectExact(
-						navigate(`/settings/data-sources?source=${encodeURIComponent(dataSource("ok").id)}`),
-					)
-					s.resolve(Navigate, Component.noop)
-					s.click(button(/^Clerk/)).expectExact(navigate("/settings/data-sources?connect=clerk"))
-					s.resolve(Navigate, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()

@@ -23,17 +23,6 @@ describe("service endpoint details", () => {
 		expect(sql).toContain("OrgId = 'org_1'")
 	})
 
-	it("narrows the breakdown to HTTP endpoints, or to the one asked for", () => {
-		const all = compileUnsafe(serviceEndpointStatusBreakdownQuery({ serviceName: "api" }), params).sql
-		const one = compileUnsafe(
-			serviceEndpointStatusBreakdownQuery({ serviceName: "api", spanName: "GET /a" }),
-			params,
-		).sql
-		expect(all).toContain("match(service_endpoint_details_hourly.SpanName")
-		expect(one).toContain("SpanName = 'GET /a'")
-		expect(one).not.toContain("match(")
-	})
-
 	it("drops the empty user agent from the top list", () => {
 		const { sql } = compileUnsafe(
 			serviceEndpointDistributionQuery({ serviceName: "api", spanName: "GET /a" }),

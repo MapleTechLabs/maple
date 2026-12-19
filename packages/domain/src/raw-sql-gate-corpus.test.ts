@@ -32,13 +32,11 @@ const RULES = [
 ] as const
 
 describe("raw SQL gate seed corpus", () => {
-	it.each(Arr.map(corpus, (entry) => [entry.verdict, entry.rule, entry.why, entry] as const))(
-		"%s %s: %s",
-		(_verdict, _rule, _why, entry) => {
-			const issue = rawSqlIssue(entry.sql)
-			expect(issue === null ? "allow" : "reject").toBe(entry.verdict)
-		},
-	)
+	it("matches the expected verdict for every seed", () => {
+		for (const { rule, sql, why, verdict } of corpus) {
+			expect(rawSqlIssue(sql) === null ? "allow" : "reject", `${rule}: ${why} — ${sql}`).toBe(verdict)
+		}
+	})
 
 	// Known failures the ClickHouse-parser reference found (apps/cli/test/raw-sql-gate-reference.test.ts).
 	// The policy refuses these; the gate accepts them. Each fails at the server, which has no such

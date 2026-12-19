@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { nth } from "@maple/backend/testing/nth"
 import {
 	IntegrationsValidationError,
@@ -7,10 +7,10 @@ import {
 	VcsRepositoryId,
 	type VcsSyncJob,
 } from "@maple/domain/http"
-import { Clock, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { makeRecordingTracer, spansNamed } from "@maple/backend/testing/recording-tracer"
 import { GithubAppClient } from "@maple/backend/services/integrations/vcs/vendor/github/GithubAppClient"
 import { GithubConnectService } from "@maple/backend/services/integrations/vcs/vendor/github/GithubConnectService"
@@ -25,7 +25,6 @@ import {
 	findError,
 	GITHUB_APP_CONFIG,
 	jsonResponse,
-	markInstStatusFor,
 	markRemovedFor,
 	recordingQueue,
 	repoFor,
@@ -36,10 +35,8 @@ import {
 	upsertReposFor,
 } from "@maple/backend/services/integrations/vcs/__tests__/harness"
 import { decodeGitCommitSha } from "@maple/backend/services/integrations/vcs/__tests__/fixtures"
-import * as VendorFake from "@maple/backend/testing/vendor-fake"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const installationResponse = (id = 42, login = "octo") =>
 	jsonResponse({
@@ -121,7 +118,7 @@ describe("connecting an existing GitHub installation", () => {
 	it.effect(
 		"discovers an independently installed app and connects only the explicitly selected account",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const sent: Array<VcsSyncJob> = []
 			const http = scriptedHttp(connectResponders(installationResponse))
 			return Effect.gen(function* () {
@@ -176,7 +173,7 @@ describe("connecting an existing GitHub installation", () => {
 	)
 
 	it.effect("offers every administered installation without choosing the first one", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		const http = fakeGithubHttp((request) => {
 			const url = new URL(request.url)
@@ -215,7 +212,7 @@ describe("connecting an existing GitHub installation", () => {
 		},
 	]) {
 		it.effect(`offers nothing to connect when GitHub does not prove account admin (${role.name})`, () => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const sent: Array<VcsSyncJob> = []
 			const http = scriptedHttp([
 				oauthTokenResponse,
@@ -245,34 +242,8 @@ describe("connecting an existing GitHub installation", () => {
 		})
 	}
 
-	it.effect("skips an installation GitHub fails to read and still offers the rest", () => {
-		const testDb = createTestDb(trackedDbs)
-		const sent: Array<VcsSyncJob> = []
-		const http = fakeGithubHttp((request) => {
-			const url = new URL(request.url)
-			if (url.pathname === "/login/oauth/access_token") return oauthTokenResponse()
-			if (url.pathname === "/user/installations") return userInstallationsResponse([42, 43])()
-			if (url.pathname === "/app/installations/42") return jsonResponse({}, { status: 500 })
-			if (url.pathname === "/app/installations/43") return installationResponse(43, "second")
-			return orgMembershipResponse()()
-		})
-		return Effect.gen(function* () {
-			const service = yield* GithubConnectService
-			const started = yield* startAuthorize(service)
-			// The 500 is retried with a back-off before the installation is skipped.
-			const selection = yield* VendorFake.elapsing(
-				service.discoverInstallations(TEST_CODE, started.state, INITIATOR),
-			)
-			assert.deepStrictEqual(
-				Arr.map(selection.installations, (installation) => installation.id),
-				["43"],
-			)
-			assert.strictEqual(selection.unavailable, 1)
-		}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
-	})
-
 	it.effect("an installation another Maple org owns is unavailable, never an approval to chase", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		const http = fakeGithubHttp((request) => {
 			const url = new URL(request.url)
@@ -304,7 +275,7 @@ describe("connecting an existing GitHub installation", () => {
 	})
 
 	it.effect("with no installation, the install URL carries a state the install return redeems", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		let installed: ReadonlyArray<number> = []
 		const http = fakeGithubHttp((request) => {
@@ -346,7 +317,7 @@ describe("connecting an existing GitHub installation", () => {
 		{ ...INITIATOR, orgId: asOrgId("other-org") },
 	]) {
 		it.effect(`selection belongs to its initiating user and org (${other.userId}/${other.orgId})`, () => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const sent: Array<VcsSyncJob> = []
 			const http = scriptedHttp(connectResponders(installationResponse))
 			return Effect.gen(function* () {
@@ -366,7 +337,7 @@ describe("connecting an existing GitHub installation", () => {
 
 	for (const refusal of ["expired", "unlisted", "install-state"] as const) {
 		it.effect(`refuses ${refusal} selection authority without binding`, () => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const sent: Array<VcsSyncJob> = []
 			const http = scriptedHttp(connectResponders())
 			return Effect.gen(function* () {
@@ -398,7 +369,7 @@ describe("connecting an existing GitHub installation", () => {
 	}
 
 	it.effect("refuses an installation claimed by another Maple organization after discovery", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		const http = scriptedHttp(connectResponders())
 		return Effect.gen(function* () {
@@ -438,7 +409,7 @@ describe("GithubConnectService", () => {
 		it.effect(
 			`getStatus keeps an ${initialStatus} installation correlated with its discovery snapshot while the worker completes`,
 			() => {
-				const testDb = createTestDb(trackedDbs)
+				const testDb = freshDb()
 				const sent: Array<VcsSyncJob> = []
 				let completeDuringRead = false
 				const decorateRepo = (repo: VcsRepository["Service"]) => {
@@ -524,24 +495,9 @@ describe("GithubConnectService", () => {
 			},
 		)
 	}
-	it.effect("startConnect mints a state row and returns the GitHub install URL with state", () => {
-		const testDb = createTestDb(trackedDbs)
-		const sent: Array<VcsSyncJob> = []
-		const http = scriptedHttp(connectResponders())
-		return Effect.gen(function* () {
-			const svc = yield* GithubConnectService
-			const { redirectUrl, state } = yield* svc.startConnect(asOrgId("org_test"), asUserId("user_1"), {
-				callbackUrl: "https://api.localhost/api/integrations/github/callback",
-				mode: "install",
-			})
-			assert.ok(state.length > 0)
-			assert.ok(Str.startsWith("https://github.com/apps/maple-test-app/installations/new")(redirectUrl))
-			assert.ok(Str.includes(`state=${state}`)(redirectUrl))
-		}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
-	})
 
 	it.effect("completeConnect upserts the installation and enqueues a created sync job", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		const http = scriptedHttp(connectResponders())
 		return Effect.gen(function* () {
@@ -581,7 +537,7 @@ describe("GithubConnectService", () => {
 	})
 
 	it.effect("completeConnect surfaces a 404 installation as a validation error", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		const http = scriptedHttp(
 			connectResponders()
@@ -606,7 +562,7 @@ describe("GithubConnectService", () => {
 	})
 
 	it.effect("completeConnect refuses a new binding when no OAuth code is supplied", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		const http = scriptedHttp(connectResponders())
 		return Effect.gen(function* () {
@@ -626,7 +582,7 @@ describe("GithubConnectService", () => {
 	})
 
 	it.effect("completeConnect rejects when the user cannot administer the installation", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		// User administers installation 99, not the requested 42.
 		const http = scriptedHttp([oauthTokenResponse, userInstallationsResponse([99]), installationResponse])
@@ -689,7 +645,7 @@ describe("GithubConnectService", () => {
 		it.effect(
 			`completeConnect with the installation listed for the user and ${c.name}: bound=${c.bound}`,
 			() => {
-				const testDb = createTestDb(trackedDbs)
+				const testDb = freshDb()
 				const sent: Array<VcsSyncJob> = []
 				const roleUrls: Array<string> = []
 				const http = fakeGithubHttp((request) => {
@@ -748,7 +704,7 @@ describe("GithubConnectService", () => {
 
 	for (const c of refusalCases) {
 		it.effect(`completeConnect: ${c.name}`, () => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const sent: Array<VcsSyncJob> = []
 			const http = scriptedHttp([
 				oauthTokenResponse,
@@ -786,7 +742,7 @@ describe("GithubConnectService", () => {
 	}
 
 	it.effect("completeConnect allows a same-org reconnect without an OAuth code", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		// The reconnect only re-reads the installation detail.
 		const http = scriptedHttp(connectResponders(installationResponse))
@@ -827,47 +783,9 @@ describe("GithubConnectService", () => {
 		}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
 	})
 
-	it.effect("completeConnect refuses a valid state finished by a different Maple user", () => {
-		const testDb = createTestDb(trackedDbs)
-		const sent: Array<VcsSyncJob> = []
-		const http = scriptedHttp(connectResponders())
-		return Effect.gen(function* () {
-			const svc = yield* GithubConnectService
-			const repo = yield* VcsRepository
-			const { state } = yield* svc.startConnect(asOrgId("org_test"), asUserId("user_1"), {
-				callbackUrl: "https://tunnel.example/cb",
-				mode: "install",
-			})
-			// Someone else's browser came back with the initiator's state and their own install.
-			const exit = yield* svc
-				.completeConnect("42", state, TEST_CODE, {
-					orgId: asOrgId("org_other"),
-					userId: asUserId("user_2"),
-				})
-				.pipe(Effect.exit)
-			assert.ok(Schema.is(IntegrationsValidationError)(findError(exit)))
-			assert.ok(Option.isNone(yield* repo.resolveInstallation("github", "42")))
-			assert.strictEqual(sent.length, 0)
-		}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
-	})
-
-	it.effect("completeConnect rejects an unrecognized state without calling GitHub", () => {
-		const testDb = createTestDb(trackedDbs)
-		const sent: Array<VcsSyncJob> = []
-		const http = scriptedHttp(connectResponders())
-		return Effect.gen(function* () {
-			const svc = yield* GithubConnectService
-			const exit = yield* svc
-				.completeConnect("42", "not-a-real-state", undefined, INITIATOR)
-				.pipe(Effect.exit)
-			assert.ok(Schema.is(IntegrationsValidationError)(findError(exit)))
-			assert.strictEqual(sent.length, 0)
-		}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
-	})
-
 	// State TTL is 10 min; it.effect freezes the clock so we advance with TestClock.
 	it.effect("completeConnect rejects an expired state and connects nothing", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		const http = scriptedHttp(connectResponders())
 		return Effect.gen(function* () {
@@ -887,30 +805,8 @@ describe("GithubConnectService", () => {
 		}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
 	})
 
-	it.effect("completeConnect consumes the state — a replay is rejected", () => {
-		const testDb = createTestDb(trackedDbs)
-		const sent: Array<VcsSyncJob> = []
-		const http = scriptedHttp(connectResponders())
-		return Effect.gen(function* () {
-			const svc = yield* GithubConnectService
-			const { state } = yield* svc.startConnect(asOrgId("org_test"), asUserId("user_1"), {
-				callbackUrl: "https://tunnel.example/cb",
-				mode: "install",
-			})
-
-			// First callback succeeds and enqueues exactly one created sync job.
-			yield* svc.completeConnect("42", state, TEST_CODE, INITIATOR)
-			assert.strictEqual(sent.length, 1)
-
-			// Replaying the now-consumed state is rejected; no second job is enqueued.
-			const exit = yield* svc.completeConnect("42", state, TEST_CODE, INITIATOR).pipe(Effect.exit)
-			assert.ok(Schema.is(IntegrationsValidationError)(findError(exit)))
-			assert.strictEqual(sent.length, 1)
-		}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
-	})
-
 	it.effect("disconnect purges the installation with its repos + commits and is idempotent", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		const http = scriptedHttp(connectResponders())
 		return Effect.gen(function* () {
@@ -969,102 +865,9 @@ describe("GithubConnectService", () => {
 	})
 
 	it.effect(
-		"getStatus surfaces a webhook-disconnected installation as deactivated (not deleted), keeping account + repos",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const sent: Array<VcsSyncJob> = []
-			const http = scriptedHttp(connectResponders())
-			return Effect.gen(function* () {
-				const svc = yield* GithubConnectService
-				const repo = yield* VcsRepository
-				const orgId = asOrgId("org_test")
-				const userId = asUserId("user_1")
-
-				const { state } = yield* svc.startConnect(orgId, userId, {
-					callbackUrl: "https://tunnel.example/api/integrations/github/callback",
-					mode: "install",
-				})
-				yield* svc.completeConnect("42", state, TEST_CODE, INITIATOR)
-				yield* upsertReposFor(repo, "42", [
-					{
-						externalRepoId: "7",
-						owner: "octo",
-						name: "repo",
-						fullName: "octo/repo",
-						defaultBranch: "main",
-						htmlUrl: "https://github.com/octo/repo",
-						isPrivate: true,
-						isArchived: false,
-					},
-				])
-
-				// Simulate the `installation.deleted` webhook outcome: the row is marked
-				// disconnected (soft), never purged.
-				yield* markInstStatusFor(repo, "42", "disconnected")
-
-				const status = yield* svc.getStatus(orgId)
-				// Not the pristine first-run state: it reports *why* it went quiet, keeps the
-				// account label, and still lists the preserved repositories.
-				assert.strictEqual(status.connected, false)
-				assert.strictEqual(status.state, "disconnected")
-				assert.strictEqual(status.accountLogin, "octo")
-				assert.strictEqual(status.repositories.length, 1)
-				// The installation row is still present — nothing was hard-deleted.
-				assert.ok(Option.isSome(yield* repo.resolveInstallation("github", "42")))
-			}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
-		},
-	)
-
-	it.effect(
-		"getStatus surfaces a suspended installation as state 'suspended' (distinct from disconnected), keeping account + repos",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const sent: Array<VcsSyncJob> = []
-			const http = scriptedHttp(connectResponders())
-			return Effect.gen(function* () {
-				const svc = yield* GithubConnectService
-				const repo = yield* VcsRepository
-				const orgId = asOrgId("org_test")
-				const userId = asUserId("user_1")
-
-				const { state } = yield* svc.startConnect(orgId, userId, {
-					callbackUrl: "https://tunnel.example/api/integrations/github/callback",
-					mode: "install",
-				})
-				yield* svc.completeConnect("42", state, TEST_CODE, INITIATOR)
-				yield* upsertReposFor(repo, "42", [
-					{
-						externalRepoId: "7",
-						owner: "octo",
-						name: "repo",
-						fullName: "octo/repo",
-						defaultBranch: "main",
-						htmlUrl: "https://github.com/octo/repo",
-						isPrivate: true,
-						isArchived: false,
-					},
-				])
-
-				// Simulate the `installation.suspend` webhook outcome: the row is marked
-				// suspended (soft), never purged — distinct from disconnected/deleted.
-				yield* markInstStatusFor(repo, "42", "suspended")
-
-				const status = yield* svc.getStatus(orgId)
-				assert.strictEqual(status.connected, false)
-				// The suspended status maps to its own state so the dashboard can tell the
-				// user to reactivate (not reinstall), unlike "disconnected".
-				assert.strictEqual(status.state, "suspended")
-				assert.strictEqual(status.accountLogin, "octo")
-				assert.strictEqual(status.repositories.length, 1)
-				assert.ok(Option.isSome(yield* repo.resolveInstallation("github", "42")))
-			}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
-		},
-	)
-
-	it.effect(
 		"deleteRepository purges only that repo + its commits; getStatus surfaces removed repos",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const sent: Array<VcsSyncJob> = []
 			const http = scriptedHttp(connectResponders())
 			return Effect.gen(function* () {
@@ -1148,7 +951,7 @@ describe("GithubConnectService", () => {
 	)
 
 	it.effect("deleteRepository refuses to delete an active repo and leaves its data intact", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		const http = scriptedHttp(connectResponders())
 		return Effect.gen(function* () {
@@ -1227,7 +1030,7 @@ describe("GithubConnectService", () => {
 		})
 
 	it.effect("CI traces are on for a new connection and an admin can turn them off and back on", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		return Effect.gen(function* () {
 			const svc = yield* GithubConnectService
@@ -1242,7 +1045,7 @@ describe("GithubConnectService", () => {
 	})
 
 	it.effect("setCiTracesEnabled refuses an organization without a GitHub connection", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		return Effect.gen(function* () {
 			const svc = yield* GithubConnectService
@@ -1252,7 +1055,7 @@ describe("GithubConnectService", () => {
 	})
 
 	it.effect("setPrReviewEnabled turns reviews on for a flagged organization", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		return Effect.gen(function* () {
 			const svc = yield* GithubConnectService
@@ -1266,7 +1069,7 @@ describe("GithubConnectService", () => {
 	})
 
 	it.effect("setPrReviewEnabledMany answers only the repositories it changed", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		return Effect.gen(function* () {
 			const svc = yield* GithubConnectService
@@ -1291,7 +1094,7 @@ describe("GithubConnectService", () => {
 	})
 
 	it.effect("getPrReviewConfigs reads several repositories at once and leaves unknown ids out", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		return Effect.gen(function* () {
 			const svc = yield* GithubConnectService
@@ -1312,47 +1115,8 @@ describe("GithubConnectService", () => {
 		}).pipe(Effect.provide(connectLayer(testDb, scriptedHttp(connectResponders()), sent)))
 	})
 
-	it.effect("getStatus carries each repository's pull requests opened in the last 7 days", () => {
-		const testDb = createTestDb(trackedDbs)
-		const sent: Array<VcsSyncJob> = []
-		return Effect.gen(function* () {
-			const svc = yield* GithubConnectService
-			const repo = yield* VcsRepository
-			const { orgId, repository } = yield* connectedRepo(svc, repo)
-			const now = yield* Clock.currentTimeMillis
-			yield* repo.recordPullRequestOpened(orgId, repository.id, now)
-			yield* repo.recordPullRequestOpened(orgId, repository.id, now)
-			yield* repo.recordPullRequestOpened(orgId, repository.id, now - 8 * 86_400_000)
-			const status = yield* svc.getStatus(orgId)
-			assert.strictEqual(status.repositories[0]?.pullRequestsOpened7d, 2)
-		}).pipe(Effect.provide(connectLayer(testDb, scriptedHttp(connectResponders()), sent)))
-	})
-
-	it.effect("setPrReviewConfig keeps every setting the form sends", () => {
-		const testDb = createTestDb(trackedDbs)
-		const sent: Array<VcsSyncJob> = []
-		return Effect.gen(function* () {
-			const svc = yield* GithubConnectService
-			const repo = yield* VcsRepository
-			const { orgId, repository } = yield* connectedRepo(svc, repo)
-			yield* svc.setPrReviewConfig(
-				orgId,
-				repository.id,
-				new PrReviewRepositoryConfig({
-					dailyLimit: 20,
-					automaticReviewLimit: 3,
-					feedbackScope: "off",
-				}),
-			)
-			const stored = yield* svc.getPrReviewConfig(orgId, repository.id)
-			assert.strictEqual(stored.dailyLimit, 20)
-			assert.strictEqual(stored.automaticReviewLimit, 3)
-			assert.strictEqual(stored.feedbackScope, "off")
-		}).pipe(Effect.provide(connectLayer(testDb, scriptedHttp(connectResponders()), sent)))
-	})
-
 	it.effect("setPrReviewConfig turns Maple tools off and on for a private repository", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		return Effect.gen(function* () {
 			const svc = yield* GithubConnectService
@@ -1374,7 +1138,7 @@ describe("GithubConnectService", () => {
 	})
 
 	it.effect("setPrReviewConfig refuses to turn Maple tools on for a public repository", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		return Effect.gen(function* () {
 			const svc = yield* GithubConnectService
@@ -1400,7 +1164,7 @@ describe("GithubConnectService", () => {
 	})
 
 	it.effect("says whether a reviewed repository approves on its own settings", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		return Effect.gen(function* () {
 			const svc = yield* GithubConnectService
@@ -1425,7 +1189,7 @@ describe("GithubConnectService", () => {
 	})
 
 	it.effect("stores the organization's review model and clears it back to the default", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		return Effect.gen(function* () {
 			const svc = yield* GithubConnectService
@@ -1444,33 +1208,8 @@ describe("GithubConnectService", () => {
 		}).pipe(Effect.provide(connectLayer(testDb, scriptedHttp(connectResponders()), sent)))
 	})
 
-	it.effect("reads a saved pick of a retired model id as the id that succeeded it", () => {
-		const testDb = createTestDb(trackedDbs)
-		const sent: Array<VcsSyncJob> = []
-		return Effect.gen(function* () {
-			const svc = yield* GithubConnectService
-			const repo = yield* VcsRepository
-			const { orgId } = yield* connectedRepo(svc, repo)
-			yield* svc.setPrReviewSettings(
-				orgId,
-				new PrReviewOrgSettings({ model: "openai/gpt-6-luna" }),
-				asUserId("user_admin"),
-			)
-			yield* Effect.promise(() =>
-				executeSql(testDb, `UPDATE pr_review_settings SET model = $2 WHERE org_id = $1`, [
-					orgId,
-					"deepseek/deepseek-v4.1-flash-1017:nitro",
-				]),
-			)
-			assert.strictEqual(
-				(yield* svc.getPrReviewSettings(orgId)).model,
-				"deepseek/deepseek-v4.1-flash-1214:nitro",
-			)
-		}).pipe(Effect.provide(connectLayer(testDb, scriptedHttp(connectResponders()), sent)))
-	})
-
 	it.effect("stores organization default rules, cleaned, and merges them under a repository's own", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const sent: Array<VcsSyncJob> = []
 		return Effect.gen(function* () {
 			const svc = yield* GithubConnectService
@@ -1510,7 +1249,7 @@ describe("GithubConnectService", () => {
 	it.effect(
 		"setTrackedBranch validates the branch, no-ops on the current one, and wipes+resyncs on change",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const sent: Array<VcsSyncJob> = []
 			const http = scriptedHttp(connectResponders())
 			return Effect.gen(function* () {

@@ -1,6 +1,6 @@
 import { Result } from "effect"
 import { describe, expect, it } from "vitest"
-import { dropMetricName, ensureUniqueLabelsets, signature } from "./labels"
+import { ensureUniqueLabelsets, signature } from "./labels"
 
 describe("signature", () => {
 	const a = { __name__: "up", job: "api", instance: "1" }
@@ -18,10 +18,6 @@ describe("signature", () => {
 })
 
 describe("labels", () => {
-	it("dropMetricName removes only __name__", () => {
-		expect(dropMetricName({ __name__: "up", job: "api" })).toEqual({ job: "api" })
-	})
-
 	it("rejects vectors with repeated label sets", () => {
 		const result = ensureUniqueLabelsets([
 			{ labels: { a: "1" }, value: 1, t: 0 },

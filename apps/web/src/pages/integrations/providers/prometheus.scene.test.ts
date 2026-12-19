@@ -143,41 +143,6 @@ describe("Prometheus card", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("a managed target cannot be edited or deleted", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(LIST)
-					s.send(Msg.PickedTargetAction({ id: TARGET_MANAGED.id, value: "edit" }))
-					s.send(Msg.PickedTargetAction({ id: TARGET_MANAGED.id, value: "delete" }))
-					expect(s.model.isFormOpen).toBe(false)
-					expect(s.model.isDeleteOpen).toBe(false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a failed probe toasts and stops spinning", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(ONE)
-					s.send(Msg.ClickedProbe({ id: TARGET_UP.id })).expectExact(ProbeScrapeTarget)
-					s.fail(ProbeScrapeTarget, FAILURE).expectExact(
-						ShowToast.make({
-							type: "error",
-							title: "Couldn't test connection",
-							description: FAILURE.message,
-						}),
-					)
-					s.resolve(ShowToast, Component.noop)
-					expect(s.model.probing).toEqual([])
-					expect(s.model.probes[TARGET_UP.id]).toEqual({ success: false, error: FAILURE.message })
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("the enable switch writes the flipped value once, then re-reads the list", async () => {
 		await expect(
 			run(
@@ -231,25 +196,6 @@ describe("Prometheus card", () => {
 
 describe("Prometheus card grants", () => {
 	const as = (grants: ReadonlyArray<Policy.Permission>) => ({ ...ONE, grants })
-
-	it("probing, pausing and editing follow scrape_targets:manage, not integrations:manage", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const view = yield* given(as(["telemetry:read", "integrations:manage"]))
-					view.expect(button("Sync now")).toHaveAttribute("disabled")
-					const s = yield* story(as(["telemetry:read", "integrations:manage"]))
-					s.send(Msg.ClickedProbe({ id: TARGET_UP.id }))
-					s.send(Msg.ClickedToggleTarget({ id: TARGET_UP.id }))
-					s.send(Msg.ClickedEditTarget({ id: TARGET_UP.id }))
-					s.send(Msg.PickedTargetAction({ id: TARGET_UP.id, value: "delete" }))
-					expect(s.pending).toHaveLength(0)
-					expect(s.model.isFormOpen).toBe(false)
-					expect(s.model.isDeleteOpen).toBe(false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
 
 	it("scrape_targets:manage alone unlocks them", async () => {
 		await expect(

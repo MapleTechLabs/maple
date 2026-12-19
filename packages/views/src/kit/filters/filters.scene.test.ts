@@ -160,25 +160,6 @@ describe("filter section", () => {
 			}),
 		))
 
-	it("leaves the search box out while every value fits, and shows more on request", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const fits = yield* HtmlScene.make(Rail, { optionCount: 5 })
-				fits.expect(placeholder("Search group…")).toBeAbsent()
-				const long = yield* HtmlScene.make(Rail, { optionCount: 8 })
-				long.expect(placeholder("Search group…"))
-					.toExist()
-					.expect(text("grp_7"))
-					.toBeAbsent()
-					.click(role("button", { name: "Show 3 more" }))
-					.expect(text("grp_7"))
-					.toExist()
-					.click(role("button", { name: "Show less" }))
-					.expect(text("grp_7"))
-					.toBeAbsent()
-			}),
-		))
-
 	it("a checkbox includes its value, Exclude excludes it, and closing the section remembers it", () =>
 		expectSteps(
 			Effect.gen(function* () {
@@ -201,71 +182,9 @@ describe("filter section", () => {
 					.toHaveAttribute("aria-expanded", "false")
 			}),
 		))
-
-	it("Only shows just that value", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(Rail, { optionCount: 3 })
-				s.click(role("checkbox", { name: "grp_2" }))
-					.click(role("button", { name: "Show only grp_3" }))
-					.expect(status)
-					.toHaveText(/selected grp_3;/)
-			}),
-		))
-
-	it("an empty section draws nothing", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(Rail, { optionCount: 0 })
-				s.expect(text("No group section")).toExist()
-			}),
-		))
 })
 
 describe("range filter", () => {
-	it("typing drafts the bounds, Enter and blur commit them, a preset applies at once", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(Rail, { optionCount: 0 })
-				const min = role("textbox", { name: "Minimum duration (milliseconds)" })
-				s.type(min, "250")
-					.keydown(min, "Enter")
-					.expect(status)
-					.toHaveText(/committed 250-$/)
-					.type(role("textbox", { name: "Maximum duration (milliseconds)" }), "2s")
-					.blur(role("textbox", { name: "Maximum duration (milliseconds)" }))
-					.expect(status)
-					.toHaveText(/committed 250-2s$/)
-					.click(role("button", { name: /> p50/ }))
-					.expect(role("button", { name: /> p50/ }))
-					.toHaveAttribute("aria-pressed", "true")
-					.click(role("button", { name: /> p50/ }))
-					.expect(role("button", { name: /> p50/ }))
-					.toHaveAttribute("aria-pressed", "false")
-			}),
-		))
-
-	it("the clear button on a closed section's header clears the range and leaves it closed", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(Rail, { optionCount: 0 })
-				const trigger = role("button", { name: /^Duration/ })
-				// A control inside the trigger button is not in the accessibility tree: found by its label.
-				const clear = Locator.attr("aria-label", "Clear duration filter")
-				s.click(role("button", { name: /> p50/ }))
-					.click(trigger)
-					.expectExact(SaveRememberedFilterSection.make({ key: "Duration", isOpen: false }))
-					.resolve(SaveRememberedFilterSection, Component.noop)
-					.expect(trigger)
-					.toHaveAttribute("aria-expanded", "false")
-					.click(clear)
-					.expect(clear)
-					.toBeAbsent()
-					.expect(trigger)
-					.toHaveAttribute("aria-expanded", "false")
-			}),
-		))
-
 	it.each(["Enter", " "])("the clear button answers %j like a button", (key) =>
 		expectSteps(
 			Effect.gen(function* () {

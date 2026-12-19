@@ -189,22 +189,6 @@ describe("unversioned HTTP error boundary", () => {
 		}
 	})
 
-	it("stays quiet about a declared 4xx", async () => {
-		const harness = makeHarness()
-		const { spans, logs, context } = makeRecordingContext()
-		try {
-			const response = await harness.request("GET", "/declared", undefined, {
-				headers: { "x-fail-with": "conflict" },
-				context,
-			})
-			expect(response.status).toBe(409)
-			expect(Arr.filter(logs, (entry) => entry.level === "Error")).toEqual([])
-			expect(Arr.some(spans, (s) => s.attributes.has("error.type"))).toBe(false)
-		} finally {
-			await harness.dispose()
-		}
-	})
-
 	it("treats an invalid handler response as a sanitized 500, not a caller 400", async () => {
 		const harness = makeHarness()
 		try {

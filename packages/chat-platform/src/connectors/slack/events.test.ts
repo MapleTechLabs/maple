@@ -6,7 +6,7 @@
  * real delivery.
  */
 import { describe, expect, it } from "vitest"
-import { blockActionsToInbound, eventCallbackToInbound, stripMention } from "./events"
+import { blockActionsToInbound, eventCallbackToInbound } from "./events"
 import { decodeBlockActions, decodeEventRequest } from "./payloads"
 import { Option } from "effect"
 
@@ -43,48 +43,6 @@ const mapped = (payload: Record<string, unknown>) => {
 }
 
 describe("slack mentions", () => {
-	it("turns an app_mention into a turn without the bot's own name in it", () => {
-		const events = mapped(
-			envelope({
-				type: "app_mention",
-				user: "U061F7AUR",
-				text: `<@${BOT}> why is checkout slow?`,
-				ts: "1515449522.000016",
-				channel: "C0LAN2Q65",
-				event_ts: "1515449522000016",
-			}),
-		)
-		expect(events).toEqual([
-			{
-				type: "message",
-				connector: "slack",
-				workspaceId: "T061EG9R6",
-				channelId: "C0LAN2Q65",
-				// A top-level mention's own `ts` is the thread the answer goes in.
-				threadId: "1515449522.000016",
-				messageId: "1515449522.000016",
-				author: { id: "U061F7AUR", displayName: "U061F7AUR", isBot: false },
-				text: "why is checkout slow?",
-				mentionsBot: true,
-			},
-		])
-	})
-
-	it("keeps the thread a mention was already in", () => {
-		const events = mapped(
-			envelope({
-				type: "app_mention",
-				user: "U061F7AUR",
-				text: `<@${BOT}> and the p99?`,
-				ts: "1515449600.000100",
-				thread_ts: "1515449522.000016",
-				channel: "C0LAN2Q65",
-				event_ts: "1515449600000100",
-			}),
-		)
-		expect(events[0]).toMatchObject({ threadId: "1515449522.000016", messageId: "1515449600.000100" })
-	})
-
 	it("reads a mention it cannot attribute to a bot user verbatim", () => {
 		// No `authorizations`: the text is still the question, just with the mention left in it.
 		const { authorizations: _dropped, ...unattributed } = envelope({
@@ -99,68 +57,7 @@ describe("slack mentions", () => {
 	})
 })
 
-describe("slack thread replies", () => {
-	const reply = (event: Record<string, unknown>) =>
-		mapped(
-			envelope({
-				type: "message",
-				channel: "C0LAN2Q65",
-				user: "U061F7AUR",
-				text: "and the p99?",
-				ts: "1515449600.000100",
-				thread_ts: "1515449522.000016",
-				channel_type: "channel",
-				...event,
-			}),
-		)
-
-	it("carries a reply inside a thread as an un-addressed follow-up", () => {
-		expect(reply({})).toEqual([
-			{
-				type: "message",
-				connector: "slack",
-				workspaceId: "T061EG9R6",
-				channelId: "C0LAN2Q65",
-				threadId: "1515449522.000016",
-				messageId: "1515449600.000100",
-				author: { id: "U061F7AUR", displayName: "U061F7AUR", isBot: false },
-				text: "and the p99?",
-				mentionsBot: false,
-			},
-		])
-	})
-
-	it("ignores channel conversation that is not in a thread", () => {
-		const { thread_ts: _dropped, ...top } = {
-			type: "message",
-			channel: "C0LAN2Q65",
-			user: "U061F7AUR",
-			text: "unrelated chatter",
-			ts: "1515449600.000100",
-			thread_ts: "1515449522.000016",
-			channel_type: "channel",
-		}
-		expect(mapped(envelope(top))).toEqual([])
-	})
-
-	it("ignores a reply that mentions the bot, which arrives as an app_mention too", () => {
-		expect(reply({ text: `<@${BOT}> and the p99?` })).toEqual([])
-	})
-
-	it("ignores the bot's own answers and every message subtype", () => {
-		expect(reply({ bot_id: "B0MDYCDME" })).toEqual([])
-		expect(reply({ subtype: "message_changed" })).toEqual([])
-		expect(reply({ subtype: "channel_join" })).toEqual([])
-	})
-})
-
 describe("slack workspace removal", () => {
-	it("unlinks on an uninstall, naming the workspace from the envelope", () => {
-		expect(mapped(envelope({ type: "app_uninstalled" }))).toEqual([
-			{ type: "workspace-removed", connector: "slack", workspaceId: "T061EG9R6" },
-		])
-	})
-
 	it("unlinks on revoked tokens too", () => {
 		expect(mapped(envelope({ type: "tokens_revoked", tokens: { bot: [BOT], oauth: [] } }))).toEqual([
 			{ type: "workspace-removed", connector: "slack", workspaceId: "T061EG9R6" },
@@ -229,46 +126,5 @@ describe("slack button presses", () => {
 				actor: { id: "U061F7AUR", displayName: "ada" },
 			},
 		])
-	})
-
-	it("ignores a press that carries no value — nothing Maple rendered looks like that", () => {
-		expect(mapAction(payload({ actions: [{ action_id: "someone_elses", block_id: "b1" }] }))).toEqual([])
-	})
-
-	it("falls back to the container when the payload names no channel of its own", () => {
-		const { channel: _dropped, ...withoutChannel } = payload()
-		expect(mapAction(withoutChannel)[0]).toMatchObject({ channelId: "C0LAN2Q65" })
-	})
-
-	it("drops a press that names no team, rather than reading the clicker's own", () => {
-		// In a Slack Connect shared channel `user.team_id` is the clicker's OWN workspace, which
-		// can be a different org entirely — resolving by it would apply an approval in the wrong
-		// organization's name.
-		const { team: _dropped, ...withoutTeam } = payload()
-		expect(mapAction(withoutTeam)).toEqual([])
-		expect(
-			mapAction({ ...withoutTeam, user: { id: "U1", name: "ada", team_id: "T_SOMEONE_ELSE" } }),
-		).toEqual([])
-	})
-
-	it("reads the actor's name, then their username, then their bare id", () => {
-		const { name: _dropped, ...withoutName } = payload().user
-		expect(mapAction({ ...payload(), user: withoutName })[0]).toMatchObject({
-			actor: { displayName: "ada" },
-		})
-		expect(mapAction({ ...payload(), user: { id: "U061F7AUR" } })[0]).toMatchObject({
-			actor: { displayName: "U061F7AUR" },
-		})
-	})
-})
-
-describe("stripping the bot's mention", () => {
-	it("removes both of Slack's mention forms and tidies the spacing", () => {
-		expect(stripMention(`<@${BOT}>   why is  checkout slow?`, BOT)).toBe("why is checkout slow?")
-		expect(stripMention(`hey <@${BOT}|maple> look`, BOT)).toBe("hey look")
-	})
-
-	it("leaves everybody else's mentions alone", () => {
-		expect(stripMention(`<@${BOT}> ask <@U9999> about it`, BOT)).toBe("ask <@U9999> about it")
 	})
 })

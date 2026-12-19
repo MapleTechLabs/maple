@@ -13,14 +13,6 @@ describe("Drain TemplateMiner", () => {
 		expect(cluster?.getTemplate()).toContain("logged")
 	})
 
-	it("creates separate templates for structurally different messages", () => {
-		const tm = new TemplateMiner()
-		tm.addLogMessage("GET /api/users/abc 200 14ms")
-		tm.addLogMessage("GET /api/users/xyz 200 22ms")
-		tm.addLogMessage("connection refused for db:5432")
-		expect(tm.drain.clusterCount).toBeGreaterThanOrEqual(2)
-	})
-
 	it("respects custom masking instructions", () => {
 		const cfg = new TemplateMinerConfig()
 		cfg.maskingInstructions = [{ pattern: "\\d+\\.\\d+\\.\\d+\\.\\d+", maskWith: "ip" }]

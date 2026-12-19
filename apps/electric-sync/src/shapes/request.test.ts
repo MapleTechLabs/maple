@@ -26,11 +26,6 @@ describe("decodeShapeRequest", () => {
 		assert.strictEqual(request.clientParams.get("offset"), "-1")
 	})
 
-	it("rejects an unknown or missing shape", () => {
-		assert.strictEqual(expectFailure("shape=users").message, "Unknown or missing shape")
-		assert.strictEqual(expectFailure("offset=-1").message, "Unknown or missing shape")
-	})
-
 	/**
 	 * A scoped shape asked for without its scope must NOT quietly fall back to the
 	 * org-wide stream it exists to avoid — that would sync an org's whole

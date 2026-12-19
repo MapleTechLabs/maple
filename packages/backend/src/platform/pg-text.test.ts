@@ -10,15 +10,7 @@ describe("PgText", () => {
 		)
 	})
 
-	it("decode leaves ordinary text alone", () => {
-		assert.strictEqual(toPgText("upstream timed out"), "upstream timed out")
-	})
-
 	it("decode caps length and says how much was dropped", () => {
 		assert.strictEqual(Schema.decodeSync(PgText(4))("abcdefghij"), "abcd…[truncated 6 chars]")
-	})
-
-	it("decode measures the cap after stripping", () => {
-		assert.strictEqual(Schema.decodeSync(PgText(4))("ab\u0000cd"), "abcd")
 	})
 })

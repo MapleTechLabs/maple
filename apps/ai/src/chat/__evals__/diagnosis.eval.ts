@@ -97,7 +97,7 @@ const diagnose = (input: string) => {
 		},
 	])
 	return LanguageModel.generateObject({ prompt, schema: Report, objectName: "diagnosis" }).pipe(
-		Effect.map((response) => ({ output: encodeReport(response.value), toolCalls: [] })),
+		Effect.map((response) => ({ output: encodeReport(response.value) })),
 		Effect.provide(modelLayer()),
 		Effect.runPromise,
 	)

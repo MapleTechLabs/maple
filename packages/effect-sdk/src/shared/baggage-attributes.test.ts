@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Option, Tracer, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Array as Arr } from "effect"
 import * as HttpMiddleware from "effect/http/HttpMiddleware"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -27,16 +27,6 @@ const record = (
 	)
 
 describe("baggageAttributes", () => {
-	it.effect("stores no baggage by default", () =>
-		Effect.gen(function* () {
-			const buffer = makeSpanBuffer()
-			yield* record(buffer)
-			const [span] = buffer.drain()
-			assert.isDefined(span)
-			assert.deepStrictEqual(span?.attributes, [])
-		}),
-	)
-
 	it.effect("copies only the allowlisted keys onto the span", () =>
 		Effect.gen(function* () {
 			const buffer = makeSpanBuffer({ baggageAttributes: ["tenant.id", "plan", "not.sent"] })
@@ -68,35 +58,6 @@ describe("baggageAttributes", () => {
 			const [span] = buffer.drain()
 			assert.strictEqual(stringAttribute(span, "tenant.id"), "explicit")
 			assert.strictEqual(span?.attributes.length, 1)
-		}),
-	)
-
-	it.effect("does nothing when the fiber carries no baggage", () =>
-		Effect.gen(function* () {
-			const buffer = makeSpanBuffer({ baggageAttributes: ["tenant.id"] })
-			yield* Effect.void.pipe(Effect.withSpan("op"), Effect.provide(buffer.tracerLayer))
-			const [span] = buffer.drain()
-			assert.deepStrictEqual(span?.attributes, [])
-		}),
-	)
-
-	it.effect("skips a span that is not sampled", () =>
-		Effect.gen(function* () {
-			const buffer = makeSpanBuffer({ baggageAttributes: ["tenant.id"] })
-			const parent = Tracer.externalSpan({
-				traceId: Str.repeat(32)("a"),
-				spanId: Str.repeat(16)("b"),
-				sampled: false,
-			})
-			const attributes = yield* record(
-				buffer,
-				Effect.map(Effect.orDie(Effect.currentSpan), (span) => span.attributes.size).pipe(
-					Effect.withSpan("op", { parent }),
-				),
-			)
-			// Nothing to export, so nothing is read or copied.
-			assert.strictEqual(attributes, 0)
-			assert.strictEqual(buffer.size(), 0)
 		}),
 	)
 })

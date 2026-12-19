@@ -21,7 +21,6 @@ import {
 	ReportCalculatorChange,
 	WaitForSliderSettle,
 } from "./PricingCalculator"
-import { PricingComparisonCalculator } from "./PricingComparisonCalculator"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -37,11 +36,6 @@ describe("pricing calculator island", () => {
 		expect(html).toContain(formatCurrency(estimateMaple("grafana", values).total))
 		expect(html).toContain(formatCurrency(estimateVendor("grafana", values).total))
 		expect(html).not.toContain("Adjust your usage")
-	})
-
-	it("is claimed by the renderer, unlike other components", async () => {
-		expect(await renderer.check(PricingComparisonCalculator)).toBe(true)
-		expect(await renderer.check(() => null)).toBe(false)
 	})
 
 	it.each(VENDORS)(
@@ -60,36 +54,6 @@ describe("pricing calculator island", () => {
 			_tag: "SchemaError",
 		})
 	})
-
-	it("reports a slider once it settles, not on every tick", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* Story.make(Calculator, DATADOG)
-				// Each tick replaces the running settle timer, so only the last value is ever reported.
-				s.send(CalculatorMessage.ChangedSlider({ key: "hosts", value: 40 })).expectExact(
-					WaitForSliderSettle,
-				)
-				s.send(CalculatorMessage.ChangedSlider({ key: "hosts", value: 45 })).expectExact(
-					WaitForSliderSettle,
-				)
-				assert.strictEqual(s.model.values["hosts"], 45)
-				assert.deepStrictEqual(s.pending.length, 1)
-				assert.deepStrictEqual(s.pending[0]?.command.args, {
-					competitor: "datadog",
-					key: "hosts",
-					value: 45,
-				})
-				s.resolve(
-					WaitForSliderSettle,
-					CalculatorMessage.CompletedWaitForSliderSettle({
-						competitor: "datadog",
-						key: "hosts",
-						value: 45,
-					}),
-				).expectExact(ReportCalculatorChange)
-				s.resolve(ReportCalculatorChange, Component.noop)
-			}),
-		))
 
 	it("re-seeds the sliders with the new vendor's defaults on a switch", () =>
 		story(

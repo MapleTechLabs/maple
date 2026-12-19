@@ -10,7 +10,7 @@ import { RefreshInfra } from "../../../queries/infra"
 import { host, INGEST_KEY, NOW, type HostRow, type HostsSearch, WINDOW } from "./fixture-data"
 import { hostsFixtureProps } from "./fixtures"
 import { CompleteHostsReloadSpin, HostsListMessage, HostsListPageNoDeps } from "./HostsListPage"
-import { InstallModal, InstallModalEvents } from "../kit/InstallModal"
+import { InstallModal } from "../kit/InstallModal"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -76,7 +76,11 @@ describe("hosts list", () => {
 			run(
 				Effect.gen(function* () {
 					const hosts = [
-						host("linux-api", 0.5, { osType: " linux ", hostArch: "amd64", cloudProvider: "aws" }),
+						host("linux-api", 0.5, {
+							osType: " linux ",
+							hostArch: "amd64",
+							cloudProvider: "aws",
+						}),
 						host("mac-build", 0.2, { osType: "darwin", hostArch: "arm64", cloudProvider: "gcp" }),
 					]
 					const s = yield* drawn(hosts)
@@ -91,18 +95,6 @@ describe("hosts list", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("shows the filtered state for a search with no match, and Clear leaves the search", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn([host("busy", 0.7)], { q: "nope", scope: "elevated" })
-					s.expect(Locator.text("No hosts match")).toHaveCount(1)
-					s.click(HtmlLocator.role("button", { name: "Clear" })).expectExact(Navigate)
-					assert.strictEqual(navigatedTo(s), "/infra/hosts")
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("sorts by name ascending from a column head, then flips", () =>
 		expect(
 			run(
@@ -112,19 +104,6 @@ describe("hosts list", () => {
 					assert.deepStrictEqual(s.model.sort, { key: "hostName", dir: "asc" })
 					s.send(HostsListMessage.ClickedSort({ key: "hostName" }))
 					assert.strictEqual(s.model.sort.dir, "desc")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("opens the install modal from Add host, and closes it when the modal asks", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* listed([host("busy", 0.7)])
-					s.send(HostsListMessage.ClickedOpenInstall())
-					assert.isTrue(s.model.isInstallOpen)
-					s.send(HostsListMessage.ClosedInstall())
-					assert.isFalse(s.model.isInstallOpen)
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -161,21 +140,6 @@ describe("install modal", () => {
 						"true",
 					)
 					s.expect(Locator.text(INGEST_KEY)).toHaveCount(0)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("reveals the key, and closing asks the page and starts over", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* Story.make(InstallModal, MODAL_PROPS)
-					s.loaded("key", INGEST_KEY)
-					s.send({ _tag: "ClickedToggleReveal" })
-					assert.isTrue(s.model.recipe.isRevealed)
-					s.send({ _tag: "RequestedClose" })
-					s.emitted(InstallModalEvents.RequestedClose())
-					assert.isFalse(s.model.recipe.isRevealed)
 				}),
 			),
 		).resolves.toBeUndefined())

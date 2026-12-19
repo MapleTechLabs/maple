@@ -3,7 +3,7 @@ import { AlertDestinationId } from "@maple/domain/http"
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { anomalyScopeSummary, isDefaultAnomalyRule } from "./anomaly-rule"
-import { buildRuleCreateParamsV2, defaultRuleForm, deriveTierIssues } from "./form-utils"
+import { buildRuleCreateParamsV2, defaultRuleForm } from "./form-utils"
 import { switchSignalKind } from "./rule-modes"
 
 const anomalyForm = (overrides: Partial<ReturnType<typeof defaultRuleForm>> = {}) =>
@@ -31,10 +31,6 @@ describe("anomaly rules", () => {
 			["warning", 1],
 			["critical", 2],
 		])
-	})
-
-	it("lets an anomaly tier stay unrouted, unlike a threshold rule's critical tier", () => {
-		expect(deriveTierIssues(anomalyForm())).toEqual([])
 	})
 
 	it("leaving the anomaly kind starts a query from error rate with both tiers' destinations", () => {

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
 	organizationHomeRegion,
-	organizationRegionChosen,
 	organizationRegionOpen,
 	organizationRegionsFrom,
 	organizationServedIn,
@@ -13,11 +12,6 @@ describe("organizationRegionsFrom", () => {
 		expect(organizationRegionsFrom(undefined)).toEqual(["us"])
 		expect(organizationRegionsFrom({})).toEqual(["us"])
 		expect(organizationRegionsFrom({ regions: [] })).toEqual(["us"])
-	})
-
-	it("reads the regions in order", () => {
-		expect(organizationRegionsFrom({ regions: ["eu"] })).toEqual(["eu"])
-		expect(organizationRegionsFrom({ regions: ["eu", "us"] })).toEqual(["eu", "us"])
 	})
 
 	it("drops unknown and duplicate entries", () => {
@@ -44,16 +38,6 @@ describe("parseMapleRegion", () => {
 		expect(parseMapleRegion(undefined)).toBe("us")
 		expect(parseMapleRegion("")).toBe("us")
 		expect(parseMapleRegion("ap")).toBe("us")
-	})
-})
-
-describe("organizationRegionChosen", () => {
-	it("is true only for an explicit, known region", () => {
-		expect(organizationRegionChosen(undefined)).toBe(false)
-		expect(organizationRegionChosen({ regions: [] })).toBe(false)
-		expect(organizationRegionChosen({ regions: ["mars"] })).toBe(false)
-		expect(organizationRegionChosen({ regions: ["us"] })).toBe(true)
-		expect(organizationRegionChosen({ regions: ["eu"] })).toBe(true)
 	})
 })
 

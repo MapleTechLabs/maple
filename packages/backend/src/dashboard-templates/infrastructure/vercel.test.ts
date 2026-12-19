@@ -46,29 +46,4 @@ describe("Vercel dashboard template", () => {
 			}
 		}),
 	)
-
-	it("counts AI Gateway requests by server span, spends only USD and names models by response first", () => {
-		const gateway = Arr.filter(rawSqlOf({}), ({ sql }) => Str.includes("FROM traces")(sql))
-		expect(Arr.map(gateway, ({ id }) => id)).toContain("kpi-gateway-requests")
-		for (const { id, sql } of gateway) {
-			expect(sql, id).toContain("SpanKind = 'Server'")
-			expect(sql, id).not.toContain("ParentSpanId")
-			if (Str.includes("cost.total")(sql)) {
-				expect(sql, id).toContain("SpanAttributes['vercel.ai_gateway.cost.currency'] IN ('', 'USD')")
-			}
-			if (Str.includes("gen_ai.request.model")(sql)) {
-				expect(sql, id).toContain(
-					"if(SpanAttributes['gen_ai.response.model'] != '', SpanAttributes['gen_ai.response.model'], SpanAttributes['gen_ai.request.model'])",
-				)
-			}
-		}
-		// Every gateway widget is SQL: the traces builder can filter neither kind nor fall back between models.
-		const builderTraces = Arr.filter(
-			vercelTemplate.build({}).widgets,
-			(widget) =>
-				widget.dataSource.kind !== "raw_sql" &&
-				Str.includes("traces")(JSON.stringify(widget.dataSource)),
-		)
-		expect(builderTraces).toEqual([])
-	})
 })

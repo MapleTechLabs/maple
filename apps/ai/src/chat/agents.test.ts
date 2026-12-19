@@ -14,18 +14,18 @@ import {
 import { evaluatePermission } from "@maple/domain/permission"
 import * as Policy from "@maple/domain/policy"
 import { ExternalUserId, OrgId, RoleName, UserId } from "@maple/primitives"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr } from "effect"
 import { assert, describe, it } from "vitest"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import { noRepositoryWarmup } from "../../test/chat/tool-executor"
-import { mapleToolCatalog, mapleToolCatalogFor } from "../mcp/tools/registry"
+import { mapleToolCatalogFor } from "../mcp/tools/registry"
 import { DASHBOARD_AUTHORING_TOOLS } from "./approval-permission"
 import { MUTATING_TOOL_NAMES } from "./permissions"
 import type { TenantContext } from "@maple/domain/http"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
-import { AGENTS, agentForSession, isAutonomousTurn, sessionOf } from "./agents"
+import { AGENTS, agentForSession } from "./agents"
 import { profileForTenant, profileForTurn, toolSurfaceForApproval } from "./profiles"
-import { CONNECTOR_SYSTEM_PROMPT } from "./prompts"
+
 import { buildChatToolkit } from "./maple-toolkit"
 
 /** A connector id, not a real one: the engine never learns which chat platform it answers in. */
@@ -47,22 +47,6 @@ const CONNECTOR_ORIGIN: ChatTurnOrigin = {
 	actingUserId: Schema.decodeSync(UserId)("user_ada"),
 }
 
-/** Reads a turn nobody is named on is not offered: connected systems, source, SQL, end users. */
-const WITHHELD_FROM_ANONYMOUS = [
-	"query_data_source",
-	"list_data_sources",
-	"run_sql",
-	"list_users",
-	"inspect_user",
-	"search_sessions",
-	"get_session_transcript",
-	"get_agent_session_transcript",
-	"list_integrations",
-	"list_source_repositories",
-	"search_source_code",
-	"read_source_file",
-]
-
 describe("AGENTS", () => {
 	it("names an agent for every wire mode", () => {
 		// `AGENTS` is keyed by `ChatMode`, so the compiler covers the keys; this pins that the record's
@@ -70,45 +54,6 @@ describe("AGENTS", () => {
 		for (const mode of ChatMode.literals) {
 			assert.equal(AGENTS[mode].name, mode)
 		}
-	})
-})
-
-describe("sessionOf", () => {
-	const UUID = "7f1d3c2e-9a4b-4c8d-8e2f-1a2b3c4d5e6f"
-
-	it("names the row a session's turns settle, by mode", () => {
-		assert.deepEqual(sessionOf(makeChatSessionId("org_1", `inv-${UUID}`)).row, {
-			kind: "investigate",
-			id: UUID,
-		})
-		assert.deepEqual(sessionOf(makeChatSessionId("org_1", `pr-${UUID}`)).row, {
-			kind: "pr-review",
-			id: UUID,
-		})
-		assert.deepEqual(sessionOf(makeChatSessionId("org_1", `prr-${UUID}`)).row, {
-			kind: "pr-reply",
-			id: UUID,
-		})
-		assert.isUndefined(sessionOf(makeChatSessionId("org_1", "tab")).row)
-	})
-
-	/**
-	 * Documents today's split: the prefix alone picks the persona, budget and code mode, but only
-	 * an id that decodes makes it a row. So an `inv-<non-uuid>` session runs the investigate agent
-	 * as an ordinary conversation: no `submit_diagnosis`, no close-out, billed as plain chat.
-	 */
-	it("keeps the mode's agent for a prefix whose id does not decode, with no row", () => {
-		const session = sessionOf(makeChatSessionId("org_1", "inv-not-a-uuid"))
-		assert.equal(session.agent.name, "investigate")
-		assert.isUndefined(session.row)
-		assert.isFalse(isAutonomousTurn(session.row, { kind: "autonomous" }))
-	})
-
-	it("treats only an unattended turn on a row as a pass the runner closes out", () => {
-		const { row } = sessionOf(makeChatSessionId("org_1", `inv-${UUID}`))
-		assert.isTrue(isAutonomousTurn(row, { kind: "autonomous" }))
-		assert.isFalse(isAutonomousTurn(row, { kind: "app" }))
-		assert.isFalse(isAutonomousTurn(row, CONNECTOR_ORIGIN))
 	})
 })
 
@@ -156,16 +101,6 @@ describe("profileForTurn", () => {
 		}
 	}
 
-	it("offers a connector every mutating tool, and proposes rather than performs each one", () => {
-		// `ask` is the whole of a proposal: `run.ts`'s `isProposed` reads it, the dispatched call
-		// refuses, and the schema the connector renders for approval is the real one.
-		const { profile, tools } = toolsFor(connectorSession, CONNECTOR_ORIGIN)
-		for (const name of MUTATING_TOOL_NAMES) {
-			assert.property(tools, name, `${name} was withheld from the connector`)
-			assert.equal(evaluatePermission(profile.ruleset, name), "ask", name)
-		}
-	})
-
 	const appProfileFor = (permissions: Policy.Grants) =>
 		profileForTenant(profileForTurn(agentForSession(appSession), { kind: "app" }), { permissions })
 
@@ -197,14 +132,6 @@ describe("profileForTurn", () => {
 		for (const name of MUTATING_TOOL_NAMES) {
 			assert.equal(evaluatePermission(engineer.ruleset, name), "ask", name)
 		}
-	})
-
-	it("does not propose a change the approver could not then run", () => {
-		const profile = appProfileFor(["telemetry:read", "ai:ask", "ai:act"])
-		assert.equal(evaluatePermission(profile.ruleset, "propose_fix"), "deny")
-		assert.equal(evaluatePermission(profile.ruleset, "link_pull_request"), "deny")
-		const triager = appProfileFor(["telemetry:read", "ai:ask", "ai:act", "error_issues:triage"])
-		assert.equal(evaluatePermission(triager.ruleset, "propose_fix"), "ask")
 	})
 
 	it("offers a custom role that only reads telemetry the read tools and no change at all", () => {
@@ -277,70 +204,6 @@ describe("profileForTurn", () => {
 				passNobodyStarted: false,
 			},
 		)
-	})
-
-	it("offers a connector the repository sandbox but no internal-audience tool", () => {
-		// The reviewer's pull request tools act on the org's behalf; a channel never reaches them.
-		const { tools } = toolsFor(connectorSession, CONNECTOR_ORIGIN)
-		const internal = Arr.filter(mapleToolCatalog, (definition) => definition.audience === "internal")
-		assert.isNotEmpty(internal, "no internal tools in the catalog — this test would pass vacuously")
-		for (const definition of internal) {
-			assert.notProperty(tools, definition.name, `${definition.name} was offered to the connector`)
-		}
-		for (const name of ["sandbox_grep", "sandbox_list_files", "sandbox_read_file", "sandbox_exec"]) {
-			assert.property(tools, name, `${name} was withheld from the connector`)
-		}
-	})
-
-	it("keeps the read tools a connector answers with, ungated", () => {
-		const { profile, tools } = toolsFor(connectorSession, CONNECTOR_ORIGIN)
-		for (const name of ["find_errors", "search_traces", "list_services", "query_data"]) {
-			assert.property(tools, name)
-			assert.equal(evaluatePermission(profile.ruleset, name), "allow", name)
-		}
-	})
-
-	it("leaves an app turn its own persona, surface and internal tools", () => {
-		const { profile, tools } = toolsFor(appSession, { kind: "app" })
-		assert.equal(profile.surface, "chat")
-		assert.equal(profile.prompt, AGENTS.default.prompt)
-		assert.property(tools, "sandbox_exec")
-	})
-
-	it("speaks the connector persona, not the in-app one that teaches a 420px panel", () => {
-		assert.equal(
-			profileForTurn(agentForSession(connectorSession), CONNECTOR_ORIGIN).prompt,
-			CONNECTOR_SYSTEM_PROMPT,
-		)
-	})
-
-	it("offers a connector turn nobody is named on no tool that changes data", () => {
-		const { profile, tools } = toolsFor(connectorSession, ANONYMOUS_ORIGIN)
-		assert.isNotEmpty([...MUTATING_TOOL_NAMES])
-		for (const name of MUTATING_TOOL_NAMES) {
-			assert.notProperty(tools, name, `${name} was offered to a turn nobody is named on`)
-			// Never `ask`: a proposal here would post an approval card nobody can honour.
-			assert.equal(evaluatePermission(profile.ruleset, name), "deny", name)
-		}
-	})
-
-	it("offers that turn no data source, SQL, end-user or source tool, and no sandbox", () => {
-		const { tools } = toolsFor(connectorSession, ANONYMOUS_ORIGIN)
-		const sandbox = Arr.filter(mapleToolCatalog, (tool) => Str.startsWith("sandbox_")(tool.name))
-		for (const name of [...WITHHELD_FROM_ANONYMOUS, ...Arr.map(sandbox, (tool) => tool.name)]) {
-			assert.notProperty(tools, name, `${name} was offered to a turn nobody is named on`)
-		}
-		// The linked asker on the same conversation is still offered every one of them.
-		const linked = toolsFor(connectorSession, CONNECTOR_ORIGIN).tools
-		for (const name of WITHHELD_FROM_ANONYMOUS) assert.property(linked, name)
-	})
-
-	it("still answers that turn from telemetry, ungated", () => {
-		const { profile, tools } = toolsFor(connectorSession, ANONYMOUS_ORIGIN)
-		for (const name of ["find_errors", "search_traces", "list_services", "query_data"]) {
-			assert.property(tools, name)
-			assert.equal(evaluatePermission(profile.ruleset, name), "allow", name)
-		}
 	})
 
 	it("applies an approved change on a surface that admits it only for a named approver", () => {

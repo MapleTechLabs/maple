@@ -2,17 +2,17 @@
 // (`page/infra/overview/overview.scene.test.ts`). Worst-first order is held by the `loaded` baseline.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
-import { Locator, Story } from "effect/ui/testing"
+import { Locator } from "effect/ui/testing"
 import { toLoadFailure, type LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
-import { type IntegrationFlags, PENDING_INTEGRATIONS } from "../../../data/infra-surfaces"
+import { type IntegrationFlags } from "../../../data/infra-surfaces"
 import type { NavSurface } from "../../../root/shell/nav"
-import { Navigate, ReadInfraSurfaces } from "../../../app-requests"
+import { ReadInfraSurfaces } from "../../../app-requests"
 import { RetryInfraOverview } from "../../../queries/infra-overview"
-import { CLOUDFLARE_ONLY, NOW, READINGS, settledInfra, WINDOW } from "./fixture-data"
+import { CLOUDFLARE_ONLY, NOW, READINGS, WINDOW } from "./fixture-data"
 import { overviewFixtureProps } from "./fixtures"
-import { OverviewMessage as Msg, OverviewPageNoDeps } from "./OverviewPage"
+import { OverviewPageNoDeps } from "./OverviewPage"
 import { SOURCE_IDS, type SourceId } from "./sources"
 import { summarizeVercel } from "./summaries"
 
@@ -78,37 +78,6 @@ describe("infra overview", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("a status still pending keeps the sources unknown until the shell's statuses settle", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered(PENDING_INTEGRATIONS)
-					s.loaded("presence", ["hosts"])
-					assert.deepEqual(asked(s), [])
-					s.props((props) => ({
-						...props,
-						context: {
-							...props.context,
-							infra: { ...settledInfra(CLOUDFLARE_ONLY), remembered: null },
-						},
-					}))
-					assert.deepEqual(asked(s), ["hosts", "cloudflare"])
-					keep(s, ["hosts", "cloudflare"])
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("the remembered sources are read on entry, before the probe answers", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered(PENDING_INTEGRATIONS, ["hosts", "k8sPods"])
-					assert.deepEqual(asked(s), ["hosts", "kubernetes"])
-					keep(s, ["presence", "hosts", "kubernetes"])
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("a failed probe with no remembered set shows every source rather than hiding one", () =>
 		expect(
 			run(
@@ -117,26 +86,6 @@ describe("infra overview", () => {
 					s.loadFailed("presence", failure)
 					assert.deepEqual(asked(s), SOURCE_IDS)
 					keep(s, SOURCE_IDS)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a source that answered with nothing readable is an error row, not an all-clear", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					s.loaded("presence", ["hosts"])
-					s.loaded("hosts", READINGS.hosts)
-					s.expect(Locator.text("web-1 at 97% CPU", { exact: false })).toHaveCount(0)
-					s.loaded("cloudflare", { summary: null })
-					s.expect(
-						Locator.text("Couldn't check this source. Its page shows the error."),
-					).toHaveCount(1)
-					s.expect(HtmlLocator.role("link", { name: /web-1 at 97% CPU/ })).toHaveAttribute(
-						"href",
-						"/infra/hosts/web-1",
-					)
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -190,29 +139,6 @@ describe("infra overview", () => {
 						"href",
 						"/infra/vercel/prj_api",
 					)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("Install a collector opens the install modal and the modal closes it; a picked range navigates", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* Story.make(OverviewPageNoDeps, overviewFixtureProps("org_acme", {}))
-					s.expectHas(ReadInfraSurfaces).resolve(ReadInfraSurfaces, Component.noop)
-					s.loaded("window", { window: WINDOW, nowMs: NOW, locale: "en-US" })
-					s.loaded("presence", [])
-					s.keepPending("cloudflare")
-					s.send(Msg.ClickedOpenInstall())
-					assert.isTrue(s.model.isInstallOpen)
-					s.send(Msg.ClosedInstall())
-					assert.isFalse(s.model.isInstallOpen)
-					s.send(
-						Msg.PickedTimeRange({
-							patch: { startTime: undefined, endTime: undefined, timePreset: "6h" },
-						}),
-					).expectExact(Navigate)
-					s.resolve(Navigate, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined())

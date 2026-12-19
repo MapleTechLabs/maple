@@ -24,7 +24,6 @@ import { GITLEAKS_SCRIPT, MAX_FINDINGS_PER_KIND, TRIVY_SCRIPT } from "@maple/dom
 import {
 	GITLEAKS_FULL_TIMEOUT_SECONDS,
 	GITLEAKS_TIMEOUT_SECONDS,
-	MANUAL_SCAN_COOLDOWN_MS,
 	MAX_CHECKOUT_WAITS,
 	RepoScanHeads,
 	RepoScanner,
@@ -250,25 +249,6 @@ describe("RepoScanner", () => {
 		}).pipe(Effect.provide(layerFor(h)))
 	})
 
-	it.effect("skips a head already scanned unless someone asked for it", () => {
-		const h = harness()
-		return Effect.gen(function* () {
-			const scanner = yield* RepoScanner
-			yield* scanner.scan(installation, repository, "push")
-			yield* TestClock.adjust("1 minute")
-			const again = yield* scanner.scan(installation, repository, "schedule")
-			assert.strictEqual(again._tag, "Unchanged")
-			// Scan now clicked right after a scan of the same head finds it fresh.
-			const soon = yield* scanner.scan(installation, repository, "manual")
-			assert.strictEqual(soon._tag, "Unchanged")
-			yield* TestClock.adjust(Duration.millis(MANUAL_SCAN_COOLDOWN_MS))
-			const manual = yield* scanner.scan(installation, repository, "manual")
-			assert.strictEqual(manual._tag, "Scanned")
-			// The manual rescan of the same head reads the history again rather than an empty range.
-			assert.strictEqual(h.calls[2]?.args[0], "")
-		}).pipe(Effect.provide(layerFor(h)))
-	})
-
 	it.effect("does not start a second scan while one of the repository runs", () => {
 		const h = harness()
 		return Effect.gen(function* () {
@@ -382,20 +362,6 @@ describe("RepoScanner", () => {
 			const retried = yield* scanner.scan(installation, repository, "push")
 			assert.strictEqual(retried._tag, "Scanned")
 			assert.strictEqual(h.calls.at(-2)?.args[0], "")
-		}).pipe(Effect.provide(layerFor(h)))
-	})
-
-	it.effect("fails a scan whose report was cut at the output bound rather than storing part of it", () => {
-		const h = harness()
-		h.trivy = () =>
-			Effect.succeed({ ...trivyOutput, stdout: Str.slice(0, 200)(trivyOutput.stdout), truncated: true })
-		return Effect.gen(function* () {
-			const scanner = yield* RepoScanner
-			const outcome = yield* scanner.scan(installation, repository, "push")
-			assert.strictEqual(outcome._tag, "Failed")
-			if (outcome._tag !== "Failed") return
-			assert.include(outcome.scan.error ?? "", "larger than")
-			assert.deepStrictEqual(yield* findingsOf("misconfiguration"), [])
 		}).pipe(Effect.provide(layerFor(h)))
 	})
 

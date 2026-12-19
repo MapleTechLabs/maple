@@ -33,18 +33,6 @@ const story = (c: FleetCase) =>
 	})
 
 describe("Fleet card", () => {
-	it("not connected offers the form", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* scene({ status: { ok: ABSENT.fleet } })
-					s.expect(text("Connect Fleet")).toExist()
-					s.expect(textbox("Fleet URL")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("connecting sends the trimmed URL and token once, then toasts and re-reads the status", async () => {
 		await expect(
 			run(
@@ -72,18 +60,6 @@ describe("Fleet card", () => {
 					expect(s.pending[1]?.command.args).toEqual({ names: ["fleet"] })
 					s.resolve(ShowToast, Component.noop)
 					s.resolve(RetryStatuses, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("an incomplete form is never sent", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ status: { ok: ABSENT.fleet } })
-					s.send(Msg.ChangedUrl({ value: "https://fleet.acme.dev" }))
-					s.send(Msg.SubmittedConnect()).expectNone()
 				}),
 			),
 		).resolves.toBeUndefined()

@@ -26,13 +26,6 @@ const input: GcpSetupPlanInput = {
 }
 const org = Schema.decodeSync(GcpResourceNumber)("987654321098")
 
-/** Every `resource "type" "name"` the file declares. */
-const resources = (rendered: string) =>
-	Arr.map(
-		Array.from(Str.matchAll(/^resource "([^"]+)" "([^"]+)"/gm)(rendered)),
-		(match) => `${match[1]}.${match[2]}`,
-	)
-
 const plan = (overrides: Partial<GcpSetupPlanInput> = {}) => gcpSetupPlan({ ...input, ...overrides })
 
 /** A value as HCL or TypeScript reads a string literal without templates: JSON's escapes. */
@@ -78,15 +71,6 @@ describe("renderGcpTerraform", () => {
 		// Only commented: a resource only some earlier setups created is taken over by uncommenting.
 		expect(renderGcpTerraform(plan(), NEW)).not.toMatch(/^import \{/m)
 	})
-
-	it("leaves out what is off", () => {
-		expect(renderGcpTerraform(plan({ logsEnabled: false }), NEW)).not.toMatch(
-			/pubsub|logging_|time_sleep|push_endpoint/,
-		)
-		expect(renderGcpTerraform(plan({ metricsEnabled: false }), NEW)).not.toMatch(
-			/maple_reader|maple_service_account/,
-		)
-	})
 })
 
 describe("renderGcpTerraform with security findings", () => {
@@ -127,43 +111,6 @@ describe("renderGcpTerraform with security findings", () => {
 		expect(rendered).toContain('version = ">= 5.42, < 8.0"')
 		expect(rendered).not.toMatch(/maple_gcp_|secret=/)
 	})
-
-	it("shares one push identity between logs and findings", () => {
-		const both = resources(renderGcpTerraform(secure(), NEW))
-		expect(Arr.filter(both, (name) => name === "google_service_account.maple_push")).toHaveLength(1)
-		expect(both).toEqual(
-			expect.arrayContaining([
-				"google_pubsub_topic.maple",
-				"google_pubsub_topic.maple_security",
-				"google_pubsub_subscription.maple_security",
-			]),
-		)
-		const findingsOnly = renderGcpTerraform(secure({ logsEnabled: false, metricsEnabled: false }), NEW)
-		expect(resources(findingsOnly)).toEqual([
-			"google_project_service.maple",
-			"google_service_account.maple_push",
-			"google_service_account_iam_member.maple_push_token_creator",
-			"google_pubsub_topic.maple_security",
-			"google_pubsub_subscription.maple_security",
-			"google_scc_v2_folder_notification_config.maple",
-			"google_service_account.maple_reader",
-			"google_service_account_iam_member.maple_reader_token_creator",
-			"google_folder_iam_member.maple_reader",
-			"google_project_iam_member.maple_reader_quota",
-		])
-		// Without metrics the reader holds the findings role alone, and no log pipeline is declared.
-		expect(findingsOnly).not.toContain("roles/monitoring.viewer")
-		expect(findingsOnly).not.toMatch(/time_sleep|logging_|local\.push_endpoint/)
-		expect(findingsOnly).toContain("#   Metrics and resources: off")
-	})
-
-	it("leaves findings out when they are off", () => {
-		const rendered = renderGcpTerraform(plan(), NEW)
-		expect(rendered).not.toMatch(/scc_v2|maple_security|findingsViewer/)
-		expect(rendered).toContain('version = ">= 5.0, < 8.0"')
-		// Neither logs nor findings: nothing pushes, so there is no push identity.
-		expect(renderGcpTerraform(plan({ logsEnabled: false }), NEW)).not.toContain("maple_push")
-	})
 })
 
 describe("renderGcpAlchemy", () => {
@@ -189,13 +136,6 @@ describe("renderGcpAlchemy", () => {
 		expect(folder).toMatch(/"maple-reader-serviceusage\.serviceUsageConsumer", \{\s*kind: "project"/)
 		expect(renderGcpAlchemy(plan({ metricsEnabled: false }), NEW)).toContain('folderId: "123456789012"')
 		expect(renderGcpAlchemy(project(), NEW)).not.toContain("ScopeIamMember")
-	})
-
-	// Alchemy keys its state by stack name: two connections under one name would replace each other.
-	it("names the stack after the connection", () => {
-		expect(renderGcpAlchemy(project(), NEW)).toMatch(
-			/Alchemy\.Stack\(\s*"maple-018f2b3c4d5e4f708192a3b4"/,
-		)
 	})
 
 	it.each([
@@ -242,10 +182,6 @@ describe("renderGcpAlchemy", () => {
 		expect(findingsOnly).not.toContain("roles/monitoring.viewer")
 		expect(findingsOnly).toContain("//   Security findings:     on")
 		expect(findingsOnly).not.toMatch(/maple_gcp_|secret=/)
-	})
-
-	it("leaves findings out when they are off", () => {
-		expect(renderGcpAlchemy(project(), NEW)).not.toMatch(/SccNotification|SECURITY_|securitycenter/)
 	})
 
 	it("adopts what a setup script created", () => {

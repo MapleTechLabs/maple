@@ -4,8 +4,6 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { InfraContainerSearch } from "../../../route/search"
 
-export { NOW, WINDOW } from "../hosts-list/fixture-data"
-
 export type ContainerSummary = ContainerDetailSummaryResponse["data"]
 export type ContainerDetailSearch = typeof InfraContainerSearch.Type
 export type ContainerMetric = "cpu" | "memory_percent" | "memory_bytes" | "network" | "disk_io"

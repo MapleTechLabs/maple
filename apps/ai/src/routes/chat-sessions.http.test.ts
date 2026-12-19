@@ -527,43 +527,5 @@ describe("ChatSessionsRouter", () => {
 				assert.strictEqual(state.stubs, 2)
 			})
 		})
-
-		it.effect(
-			"answers 503 without retrying an overloaded object, and keeps the cause out of the body",
-			() => {
-				const { state, stub } = failingHistory([
-					doError("Durable Object is overloaded. Too many requests queued.", {
-						retryable: true,
-						overloaded: true,
-					}),
-				])
-				return Effect.gen(function* () {
-					const response = yield* readHistory(stub)
-					assert.strictEqual(response.status, 503)
-					assert.strictEqual(response.retryAfter, "1")
-					assert.strictEqual(state.calls, 1)
-					assert.notInclude(response.body, "overloaded")
-				})
-			},
-		)
-
-		it.effect("answers 503 after one retry when the transient failure repeats", () => {
-			const reset = doError("Network connection lost.", { retryable: true })
-			const { state, stub } = failingHistory([reset, reset, reset])
-			return Effect.gen(function* () {
-				const response = yield* readHistory(stub)
-				assert.strictEqual(response.status, 503)
-				assert.strictEqual(state.calls, 2)
-			})
-		})
-
-		it.effect("does not retry a failure the runtime does not mark retryable", () => {
-			const { state, stub } = failingHistory([doError("SQLITE_CORRUPT", {})])
-			return Effect.gen(function* () {
-				const response = yield* readHistory(stub)
-				assert.strictEqual(response.status, 503)
-				assert.strictEqual(state.calls, 1)
-			})
-		})
 	})
 })

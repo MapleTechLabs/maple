@@ -53,6 +53,7 @@ describe("dashboard template query specs", () => {
 		params: TemplateParameterValues,
 		variant: string,
 	) {
+		let checked = 0
 		const built = template.build(params)
 		for (const widget of built.widgets) {
 			const dataSource = widget.dataSource
@@ -71,38 +72,22 @@ describe("dashboard template query specs", () => {
 				const label = `${template.id}/${widget.id}/${query.name} (${variant})`
 				expect(result.query, `${label}: ${result.error ?? ""}`).not.toBeNull()
 				expect(result.warnings, label).toEqual([])
+				checked++
 			}
 		}
+		return checked
 	}
 
-	for (const template of DASHBOARD_TEMPLATES) {
-		it(`${template.id} query-builder widgets lower to valid query specs`, () => {
-			expectTemplateLowers(template, sampleParams(template), "required params")
-			// Second pass with every optional param filled: scoping params must
-			// emit where clauses the engine actually honors — an ignored filter
-			// surfaces as a warning and fails here.
+	it("lowers every template with required and optional parameters", () => {
+		let checked = 0
+		for (const template of DASHBOARD_TEMPLATES) {
+			checked += expectTemplateLowers(template, sampleParams(template), "required params")
 			if (Arr.some(template.parameters, (p) => !p.required)) {
 				expectTemplateLowers(template, allParams(template), "all params")
 			}
-		})
-	}
-
-	// If the query-builder result shapes are ever renamed, the loop above would
-	// silently skip everything and the guard would pass vacuously. Recount here
-	// (template building is pure) instead of sharing a mutable counter across
-	// tests — that breaks under shuffle, sharding, and `it.only`.
-	it("exercises at least one query-builder widget across templates", () => {
-		let queryBuilderQueries = 0
-		for (const template of DASHBOARD_TEMPLATES) {
-			const built = template.build(sampleParams(template))
-			for (const widget of built.widgets) {
-				const dataSource = widget.dataSource
-				if (dataSource.kind !== "query") continue
-				if (!specBuilderFor(dataSource.resultShape)) continue
-				queryBuilderQueries += dataSource.queries.length
-			}
 		}
-		expect(queryBuilderQueries).toBeGreaterThan(0)
+		// A renamed result shape must not silently skip the entire catalog.
+		expect(checked).toBeGreaterThan(0)
 	})
 
 	// `unit` is an open string on the wire, so a misspelling doesn't fail validation — it falls

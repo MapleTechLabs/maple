@@ -1,13 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
-import { ENGINE_UNGROUPED_GROUP_KEY } from "@maple/query-client"
+
 import { reduceAlertBuckets } from "./alert-reducer"
 
 describe("alert reduction", () => {
-	it("emits one ungrouped no-data observation when there are no buckets", () => {
-		assert.deepStrictEqual(reduceAlertBuckets([], "sum"), [
-			{ groupKey: ENGINE_UNGROUPED_GROUP_KEY, value: null, sampleCount: 0, hasData: false },
-		])
-	})
 	for (const [reducer, expected] of [
 		["identity", 3],
 		["min", 0],

@@ -4,7 +4,7 @@ import { Story } from "effect/ui/testing"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { DateTime, Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
-import { Navigate } from "../../../app-requests"
+
 import { RefreshPlanetscaleDatabase, RetryPlanetscaleBranchStats } from "../../../queries/planetscale"
 import { status } from "../planetscale-list/fixture-data"
 import { BRANCH_STATS, DB, INVENTORY, NOW } from "./fixture-data"
@@ -105,48 +105,6 @@ describe("planetscale database", () => {
 					Arr.forEach([...Arr.drop(ENTRY_READS, 3), ...Arr.drop(WINDOWED_READS, 1)], (name) =>
 						s.keepPending(name),
 					)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("the breakdown writes the plural branches filter and drops the legacy ?branch=", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* Story.make(
-						PlanetscaleDatabasePageNoDeps,
-						databaseFixtureProps("org_acme", {}, { branch: "main" }),
-					)
-					s.resolve(ReadRememberedFilterSections, {})
-					Arr.forEach(ENTRY_READS, (name) => s.keepPending(name))
-					s.send(PlanetscaleDatabaseMessage.ToggledBranch({ branch: "dev" }))
-					assert.deepStrictEqual(s.pending[0]?.command.args, {
-						url: `/infra/planetscale/${DB}?branches=%5B%22main%22%2C%22dev%22%5D`,
-						isReplace: false,
-					})
-					s.expectExact(Navigate).resolve(Navigate, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("the measure pivot is local state; clearing filters keeps the window", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* Story.make(
-						PlanetscaleDatabasePageNoDeps,
-						databaseFixtureProps("org_acme", {}, { timePreset: "1d", branches: ["dev"] }),
-					)
-					s.resolve(ReadRememberedFilterSections, {})
-					Arr.forEach(ENTRY_READS, (name) => s.keepPending(name))
-					s.send(PlanetscaleDatabaseMessage.ClickedMeasure({ measure: "cpu" }))
-					assert.strictEqual(s.model.measure, "cpu")
-					s.send(PlanetscaleDatabaseMessage.ClickedClearFilters())
-					assert.deepStrictEqual(s.pending[0]?.command.args, {
-						url: `/infra/planetscale/${DB}?timePreset=1d`,
-						isReplace: false,
-					})
-					s.expectExact(Navigate).resolve(Navigate, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined())

@@ -176,22 +176,6 @@ const scopeArgs = (
 /** The scope a heatmap pick belongs to: another scope is other cells. */
 const scopeKeyOf = (args: DraftArgs) => encodeJson(args)
 
-/** A heatmap pick of `cellKey` made on `props` under `window` over the catalog `rows` (a lab or test state). */
-export const pickedCellSeed = (
-	props: MetricDetailProps,
-	window: ResolvedWindow,
-	rows: ReadonlyArray<MetricRow>,
-	cellKey: string,
-): Partial<MetricDetailModel> => {
-	const summary = summarizeCatalogRows(rows, props.metricName, props.search.type)
-	return summary === null
-		? {}
-		: {
-				selectedCell: cellKey,
-				selectedScope: scopeKeyOf(scopeArgs(props.context.orgId, window, summary, props.search)),
-			}
-}
-
 /** The metric over the window, for the reads the filters do not narrow: its keys and its scopes. */
 const catalogArgs = (
 	props: MetricDetailProps,
@@ -815,10 +799,6 @@ const openedDashboard = (dashboardId: string, isBehind: boolean) =>
 	})
 
 export const MetricDetailPageNoDeps = MetricDetailDef.make(metricDetailImpl)
-
-/** The page entered with `seed` over its entry Model (a lab or parity state). */
-export const seededMetricDetailPage = (seed: Partial<MetricDetailModel>) =>
-	MetricDetailDef.make({ ...metricDetailImpl, init: ($) => $.set({ ...entryModel($.props), ...seed }) })
 
 export const metricDetailLayers = [
 	ResolveMetricsWindow.layer,

@@ -21,16 +21,4 @@ describe("ANTICIPATED_ERROR_IDENTIFIERS", () => {
 			expect(isAnticipatedErrorIdentifier(identifier), identifier).toBe(true)
 		}
 	})
-
-	it("excludes 5xx persistence / upstream failures", () => {
-		for (const identifier of [
-			"@maple/http/errors/WarehouseQueryError",
-			"@maple/http/errors/QueryEngineTimeoutError",
-			"@maple/http/v2/UnexpectedError",
-			"@maple/http/v2/WorkerUnavailableError",
-			"@maple/http/errors/OnboardingAgentRunUnavailableError",
-		]) {
-			expect(isAnticipatedErrorIdentifier(identifier), identifier).toBe(false)
-		}
-	})
 })

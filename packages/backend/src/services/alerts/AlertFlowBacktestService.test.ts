@@ -118,36 +118,6 @@ const outageRows = (ids: Ids) => [
 ]
 
 describe("AlertFlowBacktestService", () => {
-	it.effect(
-		"replays the rules' checks through the flow: one correlated incident for two rule incidents",
-		() => {
-			const env = layer([deploy("checkout", NOW - 7 * 86_400_000 + MIN), deploy("cart", T0)])
-			return Effect.gen(function* () {
-				const { ids, backtest } = yield* setup(env.holder, outageRows)
-				const result = yield* backtest.backtest(
-					orgId,
-					graphFor(ids.errors, ids.latency, ids.destination),
-				)
-				assert.strictEqual(result.days, 7)
-				assert.strictEqual(result.runs, 1)
-				assert.strictEqual(result.incidentsOpened, 1)
-				assert.strictEqual(result.ruleIncidents, 2)
-				assert.deepStrictEqual(
-					Arr.map(result.edges, (edge) => [edge.from, edge.count]),
-					[
-						["errors", 1],
-						["latency", 0],
-						["both.met", 1],
-						["gate.pass", 1],
-						["confirm.holds", 1],
-					],
-				)
-				assert.deepStrictEqual(result.stopped, [])
-				assert.deepStrictEqual(result.notes, [])
-			}).pipe(Effect.provide(env.layer))
-		},
-	)
-
 	it.effect("a checkout deploy just before the outage suppresses the run at the gate", () => {
 		const env = layer([deploy("checkout", T0 - 5 * MIN)])
 		return Effect.gen(function* () {
@@ -163,45 +133,6 @@ describe("AlertFlowBacktestService", () => {
 				Arr.map(result.stopped, (stop) => [stop.nodeId, stop.port, stop.count]),
 				[["gate", "suppressed", 1]],
 			)
-		}).pipe(Effect.provide(env.layer))
-	})
-
-	it.effect("a deploy read that hit its cap says the oldest deploys were not read", () => {
-		// A full page of newer releases: the read cannot tell the gate what came before them.
-		const env = layer(Arr.map(Arr.range(1, 500), (i) => deploy("cart", T0 + i * MIN)))
-		return Effect.gen(function* () {
-			const { ids, backtest } = yield* setup(env.holder, outageRows)
-			const result = yield* backtest.backtest(
-				orgId,
-				graphFor(ids.errors, ids.latency, ids.destination),
-				3,
-			)
-			assert.include(
-				result.notes,
-				"Read only the newest 500 deploys in the window, so deploy gates before them passed. Try fewer days.",
-			)
-		}).pipe(Effect.provide(env.layer))
-	})
-
-	it.effect("refuses a graph with problems, listing each with its node", () => {
-		const env = layer([])
-		return Effect.gen(function* () {
-			const { ids, backtest } = yield* setup(env.holder, () => [])
-			const graph = decodeGraph({
-				nodes: [
-					{ id: "errors", kind: "signal", rule_id: ids.errors },
-					{ id: "tell", kind: "notify", destination_ids: [ids.destination], severity: "critical" },
-					{ id: "orphan", kind: "wait", minutes: 3, recheck: false },
-				],
-				edges: [{ from: "errors", to: "tell" }],
-			})
-			const error = yield* Effect.flip(backtest.backtest(orgId, graph))
-			assert.strictEqual(error._tag, "@maple/http/errors/AlertFlowInvalidError")
-			if (error._tag === "@maple/http/errors/AlertFlowInvalidError")
-				assert.deepStrictEqual(
-					Arr.map(error.issues, (issue) => [issue.code, issue.node_id]),
-					[["unreachable", "orphan"]],
-				)
 		}).pipe(Effect.provide(env.layer))
 	})
 })

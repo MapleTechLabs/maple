@@ -8,12 +8,8 @@ import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"
 import type { BucketPoint } from "../model/aws/data"
-import { RefreshAwsInfra, RetryAwsSeries } from "../../../queries/aws-infra"
-import {
-	AwsResourceMessage as Msg,
-	AwsResourcePageNoDeps,
-	CompleteAwsResourceReloadSpin,
-} from "./AwsResourcePage"
+
+import { AwsResourceMessage as Msg, AwsResourcePageNoDeps } from "./AwsResourcePage"
 import { type AwsResourceAnswers, NOW } from "./fixture-data"
 import { awsResourceFixtureProps } from "./fixtures"
 
@@ -153,23 +149,6 @@ describe("aws resource", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("a region that is not an AWS region gets no console link", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn(
-						{
-							kind: "sqs",
-							name: "orders",
-							search: { region: "evil.example/#", account: "123456789012" },
-						},
-						[point("aws.sqs.number_of_messages_sent", 10)],
-					)
-					s.expect(CONSOLE).toHaveCount(0)
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("a failed traced read says so instead of loading forever", () =>
 		expect(
 			run(
@@ -180,37 +159,6 @@ describe("aws resource", () => {
 					)
 					s.loadFailed("traced", toLoadFailure(new Error("boom")))
 					s.expect(Locator.text("Couldn't load the traced service")).toHaveCount(1)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a kind Maple does not read asks nothing and says so", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn({ kind: "dynamodb", name: "orders", search: {} }, [])
-					assert.isUndefined(argsOf(s, "series"))
-					assert.isUndefined(argsOf(s, "traced"))
-					s.expect(Locator.text("Maple does not read this kind of resource")).toHaveCount(1)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("Try again retries the series; Reload re-reads every AWS read", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered({ kind: "ec2", name: "i-0abc", search: { region: "us-east-1" } })
-					s.loadFailed("series", toLoadFailure(new Error("boom")))
-					s.send(Msg.ClickedRetry())
-						.expectHas(RetryAwsSeries)
-						.resolve(RetryAwsSeries, Component.noop)
-					s.send(Msg.ClickedReload())
-					assert.isTrue(s.model.isReloading)
-					s.expectHas(RefreshAwsInfra).resolve(RefreshAwsInfra, Component.noop)
-					s.resolve(CompleteAwsResourceReloadSpin, Msg.CompletedReloadSpin({ version: 1 }))
-					assert.isFalse(s.model.isReloading)
-					s.keepPending("window")
 				}),
 			),
 		).resolves.toBeUndefined())

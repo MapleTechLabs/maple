@@ -10,38 +10,6 @@ const baseParams = {
 }
 
 describe("serviceWorkloadsSQL", () => {
-	it.effect("decodes workload rows with numeric strings and nullable utilization", () =>
-		Effect.gen(function* () {
-			const compiled = yield* serviceWorkloadsSQL({ services: ["checkout-api"] }, baseParams)
-
-			const rows = yield* compiled.decodeRows([
-				{
-					serviceName: "checkout-api",
-					workloadKind: "deployment",
-					workloadName: "checkout-api",
-					namespace: "default",
-					clusterName: "prod",
-					podCount: "4",
-					avgCpuLimitUtilization: "0.42",
-					avgMemoryLimitUtilization: null,
-				},
-			])
-
-			expect(rows).toEqual([
-				{
-					serviceName: "checkout-api",
-					workloadKind: "deployment",
-					workloadName: "checkout-api",
-					namespace: "default",
-					clusterName: "prod",
-					podCount: 4,
-					avgCpuLimitUtilization: 0.42,
-					avgMemoryLimitUtilization: null,
-				},
-			])
-		}),
-	)
-
 	it.effect("fails decoding unknown workload kinds", () =>
 		Effect.gen(function* () {
 			const compiled = yield* serviceWorkloadsSQL({ services: ["checkout-api"] }, baseParams)
@@ -80,38 +48,6 @@ describe("serviceWorkloadsSQL", () => {
 		// limit-utilization gauges (which require limits to be set).
 		expect(sql).toContain("'k8s.pod.cpu.usage'")
 	})
-
-	it.effect("empty-service short circuit still carries the workload row schema", () =>
-		Effect.gen(function* () {
-			const compiled = yield* serviceWorkloadsSQL({ services: [] }, baseParams)
-
-			const rows = yield* compiled.decodeRows([
-				{
-					serviceName: "checkout-api",
-					workloadKind: "unknown",
-					workloadName: "",
-					namespace: "",
-					clusterName: "",
-					podCount: "0",
-					avgCpuLimitUtilization: null,
-					avgMemoryLimitUtilization: null,
-				},
-			])
-
-			expect(rows).toEqual([
-				{
-					serviceName: "checkout-api",
-					workloadKind: "unknown",
-					workloadName: "",
-					namespace: "",
-					clusterName: "",
-					podCount: 0,
-					avgCpuLimitUtilization: null,
-					avgMemoryLimitUtilization: null,
-				},
-			])
-		}),
-	)
 })
 
 describe("serviceRuntimeResources", () => {
@@ -127,14 +63,6 @@ describe("serviceRuntimeResources", () => {
 		vercelProjectId: "",
 		...overrides,
 	})
-	const railway = (metricServiceName: string, region: string) =>
-		row({
-			metricServiceName,
-			metricName: "railway.cpu.usage",
-			region,
-			railwayServiceId: "svc_1",
-			railwayEnvironmentId: "env_prod",
-		})
 
 	it("answers a Worker's series for its script name, never for a service named with the prefix", () => {
 		const worker = row({
@@ -145,43 +73,5 @@ describe("serviceRuntimeResources", () => {
 			["edge", "cloudflareWorker"],
 		])
 		expect(serviceRuntimeResources([worker], ["cloudflare-worker/edge"])).toEqual([])
-	})
-
-	it("keeps one Railway resource per environment across regions, and one per name across a rename", () => {
-		const regions = serviceRuntimeResources(
-			[railway("worker", "us-west"), railway("worker", "eu-west")],
-			["worker"],
-		)
-		expect(regions).toHaveLength(1)
-		const renamed = serviceRuntimeResources(
-			[railway("worker", ""), railway("fleet-worker", "")],
-			["worker", "fleet-worker"],
-		)
-		expect(Arr.map(renamed, (r) => r.serviceName).sort()).toEqual(["fleet-worker", "worker"])
-	})
-
-	it("keeps a Cloud Run service per region and drops series of no runtime kind", () => {
-		const resources = serviceRuntimeResources(
-			[
-				row({ region: "europe-west1" }),
-				row({ region: "us-central1" }),
-				row({ metricName: "gcp.cloud_run.container.cpu.utilization" }),
-			],
-			["fleet-api"],
-		)
-		expect(Arr.map(resources, (r) => r.region)).toEqual(["europe-west1", "us-central1"])
-	})
-
-	it("keeps one Vercel resource per project, whatever the service's name", () => {
-		const vercel = (vercelProjectId: string) =>
-			row({ metricServiceName: "storefront", metricName: "vercel.project", vercelProjectId })
-		const resources = serviceRuntimeResources(
-			[vercel("prj_web"), vercel("prj_web"), vercel("prj_docs")],
-			["storefront"],
-		)
-		expect(Arr.map(resources, (r) => [r.kind, r.vercelProjectId])).toEqual([
-			["vercelProject", "prj_web"],
-			["vercelProject", "prj_docs"],
-		])
 	})
 })

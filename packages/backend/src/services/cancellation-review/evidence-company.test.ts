@@ -161,37 +161,46 @@ describe("withoutPersonalNames", () => {
 			).toEqual({ ...billing, name: null, nameIsPersonal: true })
 		})
 
-		it.each([
-			["the org name", "Rocket Team", "Rocket Labs Ltd"],
-			["a company domain", null, "Acme Inc"],
-		])("keeps a Stripe name sharing a word with %s", (_, orgName, name) => {
-			expect(
-				withoutPersonalNames({ orgName, billing: { ...billing, name }, homepage: null }, partial, [
-					"acme.io",
-				]).billing,
-			).toEqual({ ...billing, name })
+		it("retains company names that overlap with a personal name", () => {
+			for (const [label, orgName, name] of [
+				["the org name", "Rocket Team", "Rocket Labs Ltd"],
+				["a company domain", null, "Acme Inc"],
+			] as const) {
+				expect(
+					withoutPersonalNames(
+						{ orgName, billing: { ...billing, name }, homepage: null },
+						partial,
+						["acme.io"],
+					).billing,
+					label,
+				).toEqual({ ...billing, name })
+			}
 		})
 	})
 })
 
 describe("isFetchableHost", () => {
-	it.each(["acme.io", "www.acme.co.uk", "xn--bcher-kva.example.de"])("allows %s", (host) => {
-		expect(isFetchableHost(host)).toBe(true)
+	it("allows public hosts", () => {
+		for (const host of ["acme.io", "www.acme.co.uk", "xn--bcher-kva.example.de"]) {
+			expect(isFetchableHost(host), String(host)).toBe(true)
+		}
 	})
 
-	it.each([
-		"localhost",
-		"intranet",
-		"10.0.0.1",
-		"[::1]",
-		"app.localhost",
-		"acme.internal",
-		"example.com",
-		// Wildcard DNS: the name spells the address it resolves to, a private one here.
-		"10.0.0.1.nip.io",
-		"acme.127.0.0.1.sslip.io",
-	])("refuses %s", (host) => {
-		expect(isFetchableHost(host)).toBe(false)
+	it("refuses unsafe hosts", () => {
+		for (const host of [
+			"localhost",
+			"intranet",
+			"10.0.0.1",
+			"[::1]",
+			"app.localhost",
+			"acme.internal",
+			"example.com",
+			// Wildcard DNS: the name spells the address it resolves to, a private one here.
+			"10.0.0.1.nip.io",
+			"acme.127.0.0.1.sslip.io",
+		]) {
+			expect(isFetchableHost(host), String(host)).toBe(false)
+		}
 	})
 })
 
@@ -226,17 +235,19 @@ describe("homepageOf", () => {
 
 describe("homepageOf on a hostile page", () => {
 	// Each of these took seconds with unbounded patterns; the default test timeout is the bound.
-	it.each([
-		["one huge meta tag", `<head><meta ${Str.repeat(200_000)("a")}</head>`],
-		["unclosed meta tags", `<head>${Str.repeat(40_000)("<meta a=")}</head>`],
-		["an unspaced title", `<title>${Str.repeat(200_000)("a")}</title>`],
-		["an address-like title", `<title>${Str.repeat(70_000)("a@b")}</title>`],
-		["unclosed entities", `<head><title>${Str.repeat(100_000)("&a")}</title></head>`],
-		["a long unspaced description", `<meta name="description" content="${Str.repeat(600)("a@b")}">`],
-	])("reads %s without blowing up", (_, page) => {
-		const homepage = homepageOf("acme.io", page, "acme.io")
-		expect((homepage.title ?? "").length).toBeLessThanOrEqual(200)
-		expect((homepage.description ?? "").length).toBeLessThanOrEqual(200)
+	it("tolerates unusual homepage markup", () => {
+		for (const [label, page] of [
+			["one huge meta tag", `<head><meta ${Str.repeat(200_000)("a")}</head>`],
+			["unclosed meta tags", `<head>${Str.repeat(40_000)("<meta a=")}</head>`],
+			["an unspaced title", `<title>${Str.repeat(200_000)("a")}</title>`],
+			["an address-like title", `<title>${Str.repeat(70_000)("a@b")}</title>`],
+			["unclosed entities", `<head><title>${Str.repeat(100_000)("&a")}</title></head>`],
+			["a long unspaced description", `<meta name="description" content="${Str.repeat(600)("a@b")}">`],
+		] as const) {
+			const homepage = homepageOf("acme.io", page, "acme.io")
+			expect((homepage.title ?? "").length, label).toBeLessThanOrEqual(200)
+			expect((homepage.description ?? "").length, label).toBeLessThanOrEqual(200)
+		}
 	})
 })
 

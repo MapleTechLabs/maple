@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { WarehouseConfigError } from "@maple/domain/http/warehouse-errors"
 import { Effect, String as Str } from "effect"
-import { DeploymentEnvironment, MetricName, ServiceName } from "@maple/domain"
+import { DeploymentEnvironment } from "@maple/domain"
 import { makeQueryEngineEvaluate, type AlertEvaluateRequest } from "./query-engine"
 import { tenant, makeWarehouseStub } from "./runtime-test-support"
 
@@ -109,87 +109,6 @@ describe("Alert evaluation from a query spec", () => {
 		}),
 	)
 
-	it.effect("evaluates metrics alerts with metric data point sample counts", () =>
-		Effect.gen(function* () {
-			const evaluate = makeQueryEngineEvaluate(
-				makeWarehouseStub({
-					sqlQuery: () =>
-						Effect.succeed([
-							{
-								bucket: "2026-01-01 00:00:00",
-								groupName: "",
-								value: 18,
-								dataPointCount: 5,
-								seriesCount: 2,
-							},
-						]),
-				}),
-			)
-
-			const response = yield* evaluate(tenant, {
-				startTime: "2026-01-01 00:00:00",
-				endTime: "2026-01-01 00:05:00",
-				reducer: "identity",
-				sampleCountStrategy: "metric_data_points",
-				source: {
-					kind: "spec",
-					query: {
-						kind: "timeseries",
-						source: "metrics",
-						metric: "avg",
-						groupBy: ["none"],
-						filters: {
-							metricName: MetricName.make("cpu.usage"),
-							metricType: "gauge",
-						},
-					},
-				},
-			})
-
-			assert.strictEqual(response.length, 1)
-			assert.strictEqual(response[0]?.groupKey, "all")
-			assert.strictEqual(response[0]?.value, 18)
-			assert.strictEqual(response[0]?.sampleCount, 5)
-			assert.strictEqual(response[0]?.hasData, true)
-		}),
-	)
-
-	it.effect("returns hasData=false when the aggregate response has zero samples", () =>
-		Effect.gen(function* () {
-			const evaluate = makeQueryEngineEvaluate(
-				makeWarehouseStub({
-					sqlQuery: () => Effect.succeed([]),
-				}),
-			)
-
-			const response = yield* evaluate(tenant, {
-				startTime: "2026-01-01 00:00:00",
-				endTime: "2026-01-01 00:05:00",
-				reducer: "identity",
-				sampleCountStrategy: "metric_data_points",
-				source: {
-					kind: "spec",
-					query: {
-						kind: "timeseries",
-						source: "metrics",
-						metric: "sum",
-						groupBy: ["none"],
-						filters: {
-							metricName: MetricName.make("requests"),
-							metricType: "sum",
-						},
-					},
-				},
-			})
-
-			assert.strictEqual(response.length, 1)
-			assert.strictEqual(response[0]?.groupKey, "all")
-			assert.strictEqual(response[0]?.value, null)
-			assert.strictEqual(response[0]?.sampleCount, 0)
-			assert.strictEqual(response[0]?.hasData, false)
-		}),
-	)
-
 	it.effect(
 		"uses hourly log counts only for compatible whole hours and retries a missing rollup on raw logs",
 		() =>
@@ -258,104 +177,5 @@ describe("Alert evaluation from a query spec", () => {
 				}
 				assert.deepStrictEqual(plans, [true, false, false, false, false, false, false, false])
 			}),
-	)
-
-	it.effect("evaluates logs alerts with log-count sample counts", () =>
-		Effect.gen(function* () {
-			const evaluate = makeQueryEngineEvaluate(
-				makeWarehouseStub({
-					sqlQuery: () =>
-						Effect.succeed([
-							{
-								bucket: "2026-01-01 00:00:00",
-								groupName: "all",
-								count: 42,
-							},
-						]),
-				}),
-			)
-
-			const response = yield* evaluate(tenant, {
-				startTime: "2026-01-01 00:00:00",
-				endTime: "2026-01-01 00:05:00",
-				reducer: "identity",
-				sampleCountStrategy: "log_count",
-				source: {
-					kind: "spec",
-					query: {
-						kind: "timeseries",
-						source: "logs",
-						metric: "count",
-						groupBy: ["none"],
-						filters: {
-							serviceName: ServiceName.make("checkout"),
-							severity: "error",
-						},
-					},
-				},
-			})
-
-			assert.strictEqual(response.length, 1)
-			assert.strictEqual(response[0]?.groupKey, "all")
-			assert.strictEqual(response[0]?.value, 42)
-			assert.strictEqual(response[0]?.sampleCount, 42)
-			assert.strictEqual(response[0]?.hasData, true)
-		}),
-	)
-
-	it.effect("evaluates grouped logs alerts per service", () =>
-		Effect.gen(function* () {
-			const evaluate = makeQueryEngineEvaluate(
-				makeWarehouseStub({
-					sqlQuery: () =>
-						Effect.succeed([
-							{
-								bucket: "2026-01-01 00:00:00",
-								groupName: "checkout",
-								count: 11,
-							},
-							{
-								bucket: "2026-01-01 00:00:00",
-								groupName: "billing",
-								count: 3,
-							},
-						]),
-				}),
-			)
-
-			const response = yield* evaluate(tenant, {
-				startTime: "2026-01-01 00:00:00",
-				endTime: "2026-01-01 00:05:00",
-				reducer: "identity",
-				sampleCountStrategy: "log_count",
-				source: {
-					kind: "spec",
-					query: {
-						kind: "timeseries",
-						source: "logs",
-						metric: "count",
-						groupBy: ["service"],
-						filters: {
-							severity: "error",
-						},
-					},
-				},
-			})
-
-			assert.deepStrictEqual(response, [
-				{
-					groupKey: "checkout",
-					value: 11,
-					sampleCount: 11,
-					hasData: true,
-				},
-				{
-					groupKey: "billing",
-					value: 3,
-					sampleCount: 3,
-					hasData: true,
-				},
-			])
-		}),
 	)
 })

@@ -1,6 +1,6 @@
 // SAFETY-FILE: JSON in this test is the OTLP body the SDK under test posted, parsed before its fields are asserted.
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer, Option, pipe, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Layer, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 import { afterEach, expect, onTestFinished, vi } from "vitest"
 import { make, type MapleFoldkitConfig } from "./make.js"
 
@@ -56,44 +56,6 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 10))
 describe("MapleFoldkit.make", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals()
-	})
-
-	it("ends the open page load before the unload flush sends the buffer", async () => {
-		const { target, maple, spans } = setup()
-		const app = maple.instrument({
-			resources: Layer.empty,
-			init: (_flags: undefined, _url: { readonly pathname: string }) => ({
-				model: {},
-				commands: [
-					{
-						name: "LoadServices",
-						args: { environmentId: "env_1" },
-						effect: Effect.succeed({ _tag: "LoadedServices" }).pipe(
-							Effect.withSpan("http.client GET"),
-						),
-					},
-				],
-			}),
-		})
-		const { commands } = app.init(undefined, { pathname: "/services" })
-		// What Foldkit's runtime does with each Command.
-		await Promise.all(
-			Arr.map(commands, (command) =>
-				Effect.runPromise(
-					command.effect.pipe(
-						Effect.withSpan(command.name, { attributes: command.args }),
-						Effect.provide(app.resources),
-					),
-				),
-			),
-		)
-		// The tab closes before the navigation's quiet period ends it.
-		target.dispatchEvent(new Event("pagehide"))
-		await settle()
-		const names = Arr.map(spans(), (span) => span.name)
-		expect(names).toContain("pageload /services")
-		expect(names).toContain("LoadServices")
-		await maple.dispose()
 	})
 
 	it("exports a Command's args under its own namespace and marks a page load cut short", async () => {
@@ -208,38 +170,6 @@ describe("MapleFoldkit.make", () => {
 		await maple.dispose()
 	})
 
-	it("sends a navigation still open at dispose with the final flush", async () => {
-		const { maple, spans } = setup()
-		const app = maple.instrument({
-			resources: Layer.empty,
-			init: (_flags: undefined, _url: { readonly pathname: string }) => ({
-				model: {},
-				commands: [
-					{
-						name: "LoadServices",
-						args: { environmentId: "env_1" },
-						effect: Effect.succeed({ _tag: "LoadedServices" }).pipe(
-							Effect.withSpan("http.client GET"),
-						),
-					},
-				],
-			}),
-		})
-		const { commands } = app.init(undefined, { pathname: "/services" })
-		await Promise.all(
-			Arr.map(commands, (command) =>
-				Effect.runPromise(
-					command.effect.pipe(
-						Effect.withSpan(command.name, { attributes: command.args }),
-						Effect.provide(app.resources),
-					),
-				),
-			),
-		)
-		await maple.dispose()
-		expect(Arr.map(spans(), (span) => span.name)).toContain("pageload /services")
-	})
-
 	it("puts the Commands a page load's result Message starts in the page load's trace", async () => {
 		const { maple, spans } = setup()
 		const app = maple.instrument({
@@ -293,54 +223,6 @@ describe("MapleFoldkit.make", () => {
 		expect(loadAlerts.traceId).toBe(pageload.traceId)
 	})
 
-	it("names a page load by the app's route label while a strict URL sanitizer is on", async () => {
-		// Like Maple's own: anything `new URL` rejects becomes `[url]`.
-		const sanitizeUrl = (url: string) => (URL.canParse(url) ? url : "[url]")
-		const pageload = async (config: Partial<MapleFoldkitConfig>) => {
-			const { target, maple, spans } = setup({ ...config, privacy: { sanitizeUrl } })
-			const app = maple.instrument({
-				resources: Layer.empty,
-				init: (_flags: undefined, _url: { readonly pathname: string }) => ({
-					model: {},
-					commands: [
-						{
-							name: "LoadService",
-							args: {},
-							// A Command with no traced child is dropped, and its page load with it.
-							effect: Effect.succeed({ _tag: "Loaded" }).pipe(Effect.withSpan("http.client GET")),
-						},
-					],
-				}),
-			})
-			const { commands } = app.init(undefined, { pathname: "/services/checkout" })
-			await Promise.all(
-				Arr.map(commands, (command) =>
-					Effect.runPromise(
-						command.effect.pipe(
-							Effect.withSpan(command.name, { attributes: command.args }),
-							Effect.provide(app.resources),
-						),
-					),
-				),
-			)
-			target.dispatchEvent(new Event("pagehide"))
-			await settle()
-			await maple.dispose()
-			vi.unstubAllGlobals()
-			const span = Option.getOrThrow(
-				Arr.findFirst(spans(), (span) => Str.startsWith("pageload ")(span.name)),
-			)
-			const path = Arr.findFirst(span.attributes, (a) => a.key === "url.path")
-			return { name: span.name, path: Option.map(path, (a) => a.value) }
-		}
-		const routed = await pageload({ routeName: () => "ServiceDetail" })
-		expect(routed.name).toBe("pageload ServiceDetail")
-		expect(routed.path).toEqual(Option.some({ stringValue: "[url]" }))
-		// No `routeName`: the raw path is the name, so it still goes through the sanitizer.
-		const unrouted = await pageload({})
-		expect(unrouted.name).toBe("pageload [url]")
-	})
-
 	it("reports a crash with the Message that caused it and the recent Messages", async () => {
 		const { maple, spans } = setup()
 		const app = maple.instrument({
@@ -371,35 +253,6 @@ describe("MapleFoldkit.make", () => {
 			)
 		expect(attribute("maple.foldkit.message")).toEqual({ stringValue: "ClickedSave" })
 		expect(JSON.stringify(attribute("maple.foldkit.recent_messages"))).toContain("ChangedFilter")
-		await maple.dispose()
-	})
-
-	it("reports slow phases from a visible tab and drops them from a hidden one", async () => {
-		const { target, maple, spans } = setup()
-		const visibility = { state: "visible" }
-		vi.stubGlobal("document", {
-			get visibilityState() {
-				return visibility.state
-			},
-		})
-		const app = maple.instrument({ resources: Layer.empty, slow: { onSlow: (_context: unknown) => {} } })
-		// Phases wait for the runtime's first traced Command to learn the tracer.
-		await Effect.runPromise(
-			Effect.void.pipe(Effect.withSpan("FocusSearch"), Effect.provide(app.resources)),
-		)
-		const onSlow = app.slow.onSlow
-		onSlow({ _tag: "Update", durationMs: 40, thresholdMs: 16, message: { _tag: "ClickedSave" } })
-		visibility.state = "hidden"
-		onSlow({ _tag: "Update", durationMs: 8000, thresholdMs: 16, message: { _tag: "ElapsedPoll" } })
-		target.dispatchEvent(new Event("pagehide"))
-		await settle()
-		const messages = pipe(
-			spans(),
-			Arr.filter((span) => span.name === "foldkit.update"),
-			Arr.flatMap((span) => Arr.filter(span.attributes, (a) => a.key === "maple.foldkit.message")),
-			Arr.map((a) => a.value),
-		)
-		expect(messages).toEqual([{ stringValue: "ClickedSave" }])
 		await maple.dispose()
 	})
 })

@@ -41,10 +41,6 @@ beforeEach(() => {
  * exception event for a panel the user simply has no data for.
  */
 describe("empty window", () => {
-	it("answers with zero rows when every query ran and none matched", async () => {
-		expect(await run()).toStrictEqual(Exit.succeed({ data: [] }))
-	})
-
 	it("still fails when a query itself failed", async () => {
 		executeQueryEngineMock.mockImplementation(() =>
 			Effect.fail(

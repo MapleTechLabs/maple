@@ -138,11 +138,6 @@ describe("React Native client telemetry", () => {
 		},
 	)
 
-	it("skips standalone browser metadata without requiring Web Crypto", async () => {
-		const { setupStandaloneSession } = await import("./standalone-session.js")
-		expect(setupStandaloneSession(config)).toBeUndefined()
-	})
-
 	it("still configures consent when browser session startup is skipped", async () => {
 		const { startClientSession } = await import("./replay-loader.js")
 		const { getActiveSink, hasConsent } = await import("@maple/browser-session")

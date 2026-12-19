@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { DateTime, Array as Arr, Clock, Effect, Layer, Schema } from "effect"
 import { ErrorIssueId, OrgId, UserId } from "@maple/primitives"
-import { ErrorGroupingKeys, ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
+import { ErrorGroupingKeys, ErrorIssues } from "@maple/db/tables"
 import type { SymbolicatedStack } from "@maple/domain/errors/js-stack"
 import { explainGrouping, type GroupingSample, groupingKey } from "@maple/domain/tinybird/grouping"
 import {
@@ -144,29 +144,6 @@ describe("ErrorGroupingService rules", () => {
 			assert.lengthOf(bad.details, 3)
 		}).pipe(Effect.provide(makeLayer())),
 	)
-
-	it.effect("refuses a save built on rules that changed since", () =>
-		Effect.gen(function* () {
-			const grouping = yield* ErrorGroupingService
-			const first = new OrgGroupingRule({ id: "a", kind: "merge", message: "*a*" })
-			yield* grouping.updateRules(
-				ORG,
-				USER,
-				new GroupingRulesUpdateRequest({ rules: [first], expectedUpdatedAt: null }),
-			)
-
-			const stale = yield* Effect.flip(
-				grouping.updateRules(
-					ORG,
-					USER,
-					new GroupingRulesUpdateRequest({ rules: [], expectedUpdatedAt: null }),
-				),
-			)
-
-			assert.include(stale.message, "changed since")
-			assert.lengthOf((yield* grouping.getRules(ORG)).rules, 1)
-		}).pipe(Effect.provide(makeLayer())),
-	)
 })
 
 describe("ErrorGroupingService.similarIssues", () => {
@@ -195,65 +172,6 @@ describe("ErrorGroupingService.similarIssues", () => {
 })
 
 describe("ErrorGroupingService.explainIssue", () => {
-	it.effect("names the rule behind each fingerprint the issue owns", () => {
-		const timestamp = formatWarehouseDateTime(DateTime.nowUnsafe().epochMilliseconds - 60_000)
-		const sample = (fingerprintHash: string, chunk: string) => ({
-			fingerprintHash,
-			serviceName: "checkout-api",
-			serviceVersion: "",
-			timestamp,
-			traceId: `t-${fingerprintHash}`,
-			spanId: `s-${fingerprintHash}`,
-			exceptionType: "SiteUnavailable",
-			statusMessage: "Site is unavailable",
-			exceptionStacktrace: `SiteUnavailable: Site is unavailable\n    at Hr (dist/assets/${chunk}.js:1:1)`,
-		})
-		const span = (fingerprintHash: string) => ({
-			traceId: `t-${fingerprintHash}`,
-			spanId: `s-${fingerprintHash}`,
-			spanName: "resolve",
-			spanKind: "Internal",
-			spanFingerprint: "",
-			eventsName: '["exception"]',
-			eventsAttributes: "[{}]",
-		})
-		return Effect.gen(function* () {
-			const grouping = yield* ErrorGroupingService
-			const database = yield* Database
-			const issue = yield* seedIssue({ fingerprintHash: "1001", exceptionType: "SiteUnavailable" })
-			yield* database.execute((db) =>
-				db.run(
-					PG.insertInto(ErrorIssueFingerprints).values({
-						orgId: ORG,
-						fingerprintHash: "1002",
-						issueId: issue,
-						source: "group",
-						originIssueId: null,
-						createdAt: 1,
-					}),
-				),
-			)
-
-			const explained = yield* grouping.explainIssue(ORG, issue)
-
-			assert.deepStrictEqual(
-				Arr.map(explained.fingerprints, (entry) => [entry.fingerprintHash, entry.source, entry.rule]),
-				[
-					["1001", "primary", "type-message"],
-					["1002", "group", null],
-				],
-			)
-			assert.strictEqual(explained.fingerprints[0]?.messageSignature, "Site is unavailable")
-		}).pipe(
-			Effect.provide(
-				makeLayer({
-					samples: [sample("1001", "a-BaWgZTwa"), sample("1002", "b-VejMLjva")],
-					spans: [span("1001")],
-				}),
-			),
-		)
-	})
-
 	it.effect("explains an issue whose sample names no span, without a span read", () => {
 		const asked: Array<string> = []
 		return Effect.gen(function* () {

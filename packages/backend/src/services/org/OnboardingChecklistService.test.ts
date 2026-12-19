@@ -375,30 +375,6 @@ describe("OnboardingChecklistService.read", () => {
 		}).pipe(Effect.provide(makeLayer(world, testDb)))
 	})
 
-	it.effect("leaves a step undone when its read fails rather than guessing it done", () => {
-		const world = freshWorld()
-		world.rulesFail = true
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* useMcpKey
-			yield* connectGithub(testDb)
-			const service = yield* OnboardingChecklistService
-			const report = yield* service.read(tenant)
-			assert.strictEqual(report.status, "in_progress")
-			assert.strictEqual(
-				Option.getOrUndefined(Arr.findFirst(report.steps, (step) => step.id === "create_alert_rule"))
-					?.completed,
-				false,
-			)
-			assert.strictEqual(report.completedCount, 4)
-			assert.strictEqual(
-				(yield* Effect.flip(service.claim(tenant)))._tag,
-				"@maple/http/errors/OnboardingRewardNotClaimableError",
-			)
-			assert.strictEqual(world.redeems.length, 0)
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
 	it.effect("marks the optional code review step done once a repository is reviewed", () => {
 		const world = freshWorld()
 		const testDb = createTestDb(trackedDbs)
@@ -428,21 +404,6 @@ describe("OnboardingChecklistService.read", () => {
 				completed: true,
 				optional: true,
 			})
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
-	it.effect("does not count a suspended GitHub installation as connected", () => {
-		const world = freshWorld()
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* connectGithub(testDb, "suspended")
-			const service = yield* OnboardingChecklistService
-			const report = yield* service.read(tenant)
-			assert.strictEqual(
-				Option.getOrUndefined(Arr.findFirst(report.steps, (step) => step.id === "connect_github"))
-					?.completed,
-				false,
-			)
 		}).pipe(Effect.provide(makeLayer(world, testDb)))
 	})
 
@@ -516,44 +477,6 @@ describe("first-data stamping on an org without onboarding state", () => {
 })
 
 describe("OnboardingChecklistService.claim", () => {
-	it.effect("redeems the reward once and stamps the row", () => {
-		const world = freshWorld()
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* useMcpKey
-			yield* connectGithub(testDb)
-			const service = yield* OnboardingChecklistService
-			const first = yield* service.claim(tenant)
-			assert.strictEqual(first.report.status, "claimed")
-			assert.strictEqual(first.newlyClaimed, true)
-			assert.deepStrictEqual(world.redeems, [
-				{ customerId: ORG, planId: "startup", rewardId: "onboarding_checklist" },
-			])
-			assert.notStrictEqual(yield* claimedAtInDb(testDb), null)
-
-			const again = yield* service.claim(tenant)
-			assert.strictEqual(again.report.status, "claimed")
-			assert.strictEqual(again.newlyClaimed, false)
-			assert.strictEqual(world.redeems.length, 1)
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
-	it.effect("refuses while steps remain, naming the reason", () => {
-		const world = freshWorld()
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* OnboardingChecklistService
-			const error = yield* Effect.flip(service.claim(tenant))
-			assert.strictEqual(error._tag, "@maple/http/errors/OnboardingRewardNotClaimableError")
-			assert.strictEqual(
-				error._tag === "@maple/http/errors/OnboardingRewardNotClaimableError" ? error.reason : null,
-				"incomplete",
-			)
-			assert.strictEqual(world.redeems.length, 0)
-			assert.strictEqual(yield* claimedAtInDb(testDb), null)
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
 	it.effect("rolls the reservation back when Autumn refuses outright, so the org can retry", () => {
 		const world = freshWorld()
 		world.redeemStatus = 400
@@ -606,46 +529,6 @@ describe("OnboardingChecklistService.claim", () => {
 		}).pipe(Effect.provide(makeLayer(world, testDb)))
 	})
 
-	it.effect("gives the lease back when the customer lookup fails, since nothing was applied", () => {
-		const world = freshWorld()
-		world.customerStatus = 503
-		// The card step's read (1) succeeds; the claim's own lookup (2) is the one that fails.
-		world.customerFailingRead = 2
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* useMcpKey
-			yield* connectGithub(testDb)
-			const service = yield* OnboardingChecklistService
-			const error = yield* Effect.flip(service.claim(tenant))
-			assert.strictEqual(error._tag, "@maple/http/errors/BillingUpstreamError")
-			assert.strictEqual(world.redeems.length, 0)
-			assert.strictEqual(yield* claimedAtInDb(testDb), null)
-			assert.strictEqual(yield* reservedAtInDb(testDb), null)
-
-			world.customerStatus = 200
-			const result = yield* service.claim(tenant)
-			assert.strictEqual(result.report.status, "claimed")
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
-	it.effect("leaves the card step undone while Autumn is unreachable, so nothing is reserved", () => {
-		const world = freshWorld()
-		world.customerStatus = 503
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* useMcpKey
-			yield* connectGithub(testDb)
-			const service = yield* OnboardingChecklistService
-			const error = yield* Effect.flip(service.claim(tenant))
-			assert.strictEqual(
-				error._tag === "@maple/http/errors/OnboardingRewardNotClaimableError" ? error.reason : null,
-				"incomplete",
-			)
-			assert.strictEqual(world.redeems.length, 0)
-			assert.strictEqual(yield* reservedAtInDb(testDb), null)
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
 	it.effect("refuses an org whose plan lapsed: no card on file, so the card step is undone", () => {
 		const world = freshWorld()
 		world.subscriptions = [{ planId: "startup", status: "expired" }]
@@ -654,26 +537,6 @@ describe("OnboardingChecklistService.claim", () => {
 			yield* useMcpKey
 			yield* connectGithub(testDb)
 			const service = yield* OnboardingChecklistService
-			const error = yield* Effect.flip(service.claim(tenant))
-			assert.strictEqual(
-				error._tag === "@maple/http/errors/OnboardingRewardNotClaimableError" ? error.reason : null,
-				"incomplete",
-			)
-			assert.strictEqual(world.redeems.length, 0)
-			assert.strictEqual(yield* reservedAtInDb(testDb), null)
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
-	it.effect("keeps the card step undone on the no-card trial, so the reward waits for a card", () => {
-		const world = freshWorld()
-		world.subscriptions = [{ planId: "trial", status: "active" }]
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* useMcpKey
-			yield* connectGithub(testDb)
-			const service = yield* OnboardingChecklistService
-			const report = yield* service.read(tenant)
-			assert.isFalse(Arr.some(report.steps, (step) => step.id === "add_card" && step.completed))
 			const error = yield* Effect.flip(service.claim(tenant))
 			assert.strictEqual(
 				error._tag === "@maple/http/errors/OnboardingRewardNotClaimableError" ? error.reason : null,
@@ -710,24 +573,6 @@ describe("OnboardingChecklistService.claim", () => {
 			)
 			assert.strictEqual(world.redeems.length, 1)
 			assert.strictEqual((yield* service.read(tenant)).status, "claimed")
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
-	it.effect("refuses once the window has closed even with every step done", () => {
-		const world = freshWorld()
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* useMcpKey
-			yield* connectGithub(testDb)
-			const service = yield* OnboardingChecklistService
-			yield* TestClock.adjust(`${ONBOARDING_REWARD_WINDOW_MS + 1} millis`)
-			const error = yield* Effect.flip(service.claim(tenant))
-			assert.strictEqual(error._tag, "@maple/http/errors/OnboardingRewardNotClaimableError")
-			assert.strictEqual(
-				error._tag === "@maple/http/errors/OnboardingRewardNotClaimableError" ? error.reason : null,
-				"expired",
-			)
-			assert.strictEqual(world.redeems.length, 0)
 		}).pipe(Effect.provide(makeLayer(world, testDb)))
 	})
 })

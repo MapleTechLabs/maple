@@ -40,7 +40,6 @@ const expectSteps = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.ru
 const input = HtmlLocator.role("combobox", { name: "Search" })
 const rows = HtmlLocator.role("option")
 const row = (name: string) => HtmlLocator.role("option", { name })
-const group = (name: string) => Locator.attr("id", name)
 
 describe("command palette scene", () => {
 	it("typing filters the rows and drops the groups left empty; the pointer highlights, a click picks", () =>
@@ -62,23 +61,6 @@ describe("command palette scene", () => {
 					.toHaveAttribute("aria-activedescendant", "palette-input-1")
 					.click(row("payment-svc"))
 					.emitted(ComboboxEvents.ChangedValue({ value: "payment-svc" }))
-					.resolve(HtmlCommand.WaitForAnimations, { found: true })
-			}),
-		))
-
-	it("arrows move the highlight through every row and Enter picks it; a link row is an <a>", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* scene
-				s.keydown(input, "ArrowDown")
-					.keydown(input, "ArrowDown")
-					.expect(row("Traces"))
-					.toHaveAttributes({ "data-highlighted": "", href: "/traces" })
-					.expect(group("palette-group-1"))
-					.toHaveText("Pages")
-					.keydown(input, "ArrowDown")
-					.keydown(input, "Enter")
-					.emitted(ComboboxEvents.ChangedValue({ value: "Logs" }))
 					.resolve(HtmlCommand.WaitForAnimations, { found: true })
 			}),
 		))

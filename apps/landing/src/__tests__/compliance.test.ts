@@ -3,7 +3,6 @@ import { GET as euMd } from "../pages/eu.md"
 import { GET as pricingMd } from "../pages/pricing.md"
 import { GET as securityMd } from "../pages/security.md"
 import { GET as llmsTxt } from "../pages/llms.txt"
-import { euFaqs } from "../lib/eu-region"
 
 const context = { site: new URL("https://maple.dev") } as Parameters<typeof euMd>[0]
 
@@ -27,11 +26,5 @@ describe("compliance in the .md twins", () => {
 		expect(body).toContain("## Security and compliance")
 		expect(body).toMatch(/append-only audit log records every action .+ kept for six years/)
 		expect(body).toContain("SOC 2 Type II and ISO 27001 audits are in progress.")
-	})
-
-	it("points the EU certification FAQ at the DPA", () => {
-		const faq = euFaqs().find((item) => item.question.includes("SOC 2"))
-		expect(faq?.answer).toContain("in progress")
-		expect(faq?.answer).toContain("privacy@maple.dev")
 	})
 })

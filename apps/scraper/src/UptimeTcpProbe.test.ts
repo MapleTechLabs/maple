@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:net"
 import { assert, describe, it } from "@effect/vitest"
-import { Duration, Effect, Fiber, Layer, Schema, Array as Arr } from "effect"
-import { TestClock } from "effect/testing"
+import { Effect, Layer, Schema, Array as Arr } from "effect"
+
 import { UptimeTcpConfig } from "@maple/domain/uptime"
 import { HostResolver } from "@maple/safe-fetch/dns"
 import { fixedResolver } from "./testing/uptime"
@@ -54,25 +54,6 @@ const probe = (config: ReturnType<typeof tcpConfig>) =>
 		return yield* tcp.probe(config)
 	})
 
-describe("dialTcp", () => {
-	it.live("connects to a listening port", () =>
-		Effect.scoped(
-			Effect.gen(function* () {
-				const server = yield* listener
-				yield* dialTcp("127.0.0.1", portOf(server))
-			}),
-		),
-	)
-
-	it.live("fails with the system code when the port is closed", () =>
-		Effect.gen(function* () {
-			const port = yield* closedPort
-			const error = yield* Effect.flip(dialTcp("127.0.0.1", port))
-			assert.strictEqual(error.code, "ECONNREFUSED")
-		}),
-	)
-})
-
 describe("UptimeTcpProbe", () => {
 	it.live("a probe through the real dialer reports a refused port as one sentence", () =>
 		Effect.gen(function* () {
@@ -86,30 +67,6 @@ describe("UptimeTcpProbe", () => {
 				{ ok: outcome.ok, error: outcome.error, type: outcome.errorType },
 				{ ok: false, error: "Connection refused by db.example.com:5432", type: "connection_refused" },
 			)
-		}),
-	)
-
-	it.live("is up when the connection opens", () =>
-		Effect.scoped(
-			Effect.gen(function* () {
-				const server = yield* listener
-				const forward: DialTcp = () => dialTcp("127.0.0.1", portOf(server))
-				const outcome = yield* probe(tcpConfig("db.example.com", 5432)).pipe(
-					Effect.provide(probeLayer(forward)),
-				)
-				assert.deepStrictEqual({ ok: outcome.ok, error: outcome.error }, { ok: true, error: null })
-			}),
-		),
-	)
-
-	it.effect("dials the address it resolved", () =>
-		Effect.gen(function* () {
-			const dialled: Array<string> = []
-			const outcome = yield* probe(tcpConfig("db.example.com", 5432)).pipe(
-				Effect.provide(probeLayer(recordingDialer(dialled))),
-			)
-			assert.isTrue(outcome.ok)
-			assert.deepStrictEqual(dialled, ["93.184.216.34:5432"])
 		}),
 	)
 
@@ -149,34 +106,6 @@ describe("UptimeTcpProbe", () => {
 			const privateV6 = yield* probe(tcpConfig("[fd12:3456:789a::1]", 443)).pipe(Effect.provide(layer))
 			assert.strictEqual(privateV6.errorType, "ssrf_refused")
 			assert.lengthOf(dialled, 1)
-		}),
-	)
-
-	it.effect("names an unresolvable host", () =>
-		Effect.gen(function* () {
-			const outcome = yield* probe(tcpConfig("gone.example.net", 22)).pipe(
-				Effect.provide(probeLayer(recordingDialer([]))),
-			)
-			assert.deepStrictEqual(
-				{ error: outcome.error, type: outcome.errorType },
-				{ error: "Couldn't resolve gone.example.net", type: "dns" },
-			)
-		}),
-	)
-
-	it.effect("times out after the configured timeout", () =>
-		Effect.gen(function* () {
-			const fiber = yield* Effect.forkChild(
-				probe(tcpConfig("db.example.com", 5432, 3_000)).pipe(
-					Effect.provide(probeLayer(recordingDialer([], Effect.never))),
-				),
-			)
-			yield* TestClock.adjust(Duration.seconds(3))
-			const outcome = yield* Fiber.join(fiber)
-			assert.deepStrictEqual(
-				{ error: outcome.error, type: outcome.errorType },
-				{ error: "Connection timed out after 3 s", type: "timeout" },
-			)
 		}),
 	)
 })

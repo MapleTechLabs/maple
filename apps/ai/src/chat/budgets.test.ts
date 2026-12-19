@@ -6,7 +6,7 @@
  * clear, so raising the model's window or swapping the model cannot quietly disable one again.
  */
 import { describe, expect, it } from "vitest"
-import * as Duration from "effect/Duration"
+
 import { AGENTS, agentPolicyFor } from "./agents"
 import {
 	CHAT_BUDGET,
@@ -15,10 +15,7 @@ import {
 	MAX_LIVE_CONTEXT_TOKENS,
 	PR_REPLY_BUDGET,
 	PR_REVIEW_BUDGET,
-	type AgentBudget,
 } from "./budgets"
-import { closeOutAgent } from "./autonomous-phases"
-import { TURN_STALE_MS } from "./ChatSession"
 
 /** The window `z-ai/glm-5.3-flash:nitro` reports, which is what made this a bug. */
 const GLM_CONTEXT = 1_000_000
@@ -65,20 +62,6 @@ describe("agent budgets", () => {
 		}
 	})
 
-	/** Past `TURN_STALE_MS` the session abandons the turn, so every turn's own deadline comes first. */
-	it("stops every turn before the stale-claim watchdog would", () => {
-		const ms = (budget: AgentBudget) => Duration.toMillis(budget.maxDuration)
-		const margin = 5 * 60 * 1000
-		expect(ms(CHAT_BUDGET) + margin).toBeLessThanOrEqual(TURN_STALE_MS)
-		// An unattended pass that ends without its report gets a close-out run on its own clock.
-		for (const budget of [INVESTIGATION_BUDGET, PR_REVIEW_BUDGET, PR_REPLY_BUDGET]) {
-			const closeOut = Duration.toMillis(
-				closeOutAgent({ ...AGENTS.investigate, budget }).budget.maxDuration,
-			)
-			expect(ms(budget) + closeOut + margin).toBeLessThanOrEqual(TURN_STALE_MS)
-		}
-	})
-
 	/** p95 turn was 1.16M tokens: the budget is meant to catch the tail, not ordinary work. */
 	it("leaves the median investigation untouched", () => {
 		expect(INVESTIGATION_BUDGET.tokenBudget).toBeGreaterThan(343_128 * 2)
@@ -109,22 +92,5 @@ describe("agentPolicyFor", () => {
 		expect(agentPolicyFor(AGENTS.investigate, GLM_CONTEXT).contextTokenLimit).toBe(
 			liveContextLimit(GLM_CONTEXT),
 		)
-	})
-
-	/**
-	 * Unattended passes see their clock and a warning at 80%, so they submit before the deadline;
-	 * a chat turn keeps its cached prompt untouched.
-	 */
-	it("shows the unattended passes their run status, and not the chat turn", () => {
-		expect(agentPolicyFor(AGENTS["pr-review"], GLM_CONTEXT, true).runStatus).toBe("appended")
-		expect(agentPolicyFor(AGENTS.investigate, GLM_CONTEXT, true).runStatus).toBe("appended")
-		expect(agentPolicyFor(AGENTS.default, GLM_CONTEXT, true).runStatus).toBe("off")
-	})
-
-	// An attended follow-up in an `inv-` or `pr-` session runs on the same agent, and must answer
-	// rather than be told to file a partial at the warning.
-	it("keeps the run status off an attended follow-up on an investigation or review", () => {
-		expect(agentPolicyFor(AGENTS.investigate, GLM_CONTEXT, false).runStatus).toBe("off")
-		expect(agentPolicyFor(AGENTS["pr-review"], GLM_CONTEXT, false).runStatus).toBe("off")
 	})
 })

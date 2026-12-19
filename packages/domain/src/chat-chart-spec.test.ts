@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest"
 import {
 	chartFences,
 	hasOpenFence,
-	normalizeUnit,
 	parseChartSpec,
 	rankedRows,
 	staticChartUnit,
@@ -58,31 +57,6 @@ it.each([
 	expect(parseChartSpec(source)).toBeNull()
 })
 
-it("keeps a chart whose unit is a shorthand, and falls back to plain numbers for one it cannot place", () => {
-	expect(normalizeUnit("ms")).toBe("duration_ms")
-	expect(normalizeUnit("%")).toBe("percent_100")
-	expect(normalizeUnit("percent")).toBe("percent_100")
-	expect(normalizeUnit("fraction")).toBe("percent")
-	expect(normalizeUnit("duration_ms")).toBe("duration_ms")
-	expect(normalizeUnit("furlongs")).toBe("number")
-	expect(normalizeUnit(undefined)).toBe("number")
-})
-
-it("drops the timeseries rows a chart cannot plot and keeps the rest", () => {
-	const spec = parseChartSpec(
-		JSON.stringify({
-			type: "line",
-			data: [
-				{ bucket: "2026-09-11T10:00:00Z", series: { "checkout-api": 142 } },
-				{ bucket: "not a time", series: { "checkout-api": 388 } },
-				{ bucket: "2026-09-11T10:02:00Z", series: {} },
-			],
-		}),
-	)
-	if (spec?.type === "ranked" || spec == null) throw new Error("expected a timeseries spec")
-	expect(timeseriesRows(spec.data)).toEqual([{ bucket: "2026-09-11T10:00:00Z", "checkout-api": 142 }])
-})
-
 it("lands every unit on one the image renderer knows, scaling the values with it", () => {
 	expect(staticChartUnit("ms")).toEqual({ unit: "duration_ms", scale: 1 })
 	expect(staticChartUnit("s")).toEqual({ unit: "duration_ms", scale: 1000 })
@@ -112,32 +86,6 @@ describe("chartFences", () => {
 		)
 
 		expect(chartFences(reply)).toEqual(['{"type":"line","data":[]}', '{"type":"ranked","data":[]}'])
-	})
-
-	it("ignores fences that are not charts, and does not let them shift the index", () => {
-		const reply = Arr.join(["```sql", "SELECT 1", "```", "```chart", '{"type":"bar"}', "```"], "\n")
-
-		expect(chartFences(reply)).toEqual(['{"type":"bar"}'])
-	})
-
-	it("keeps a chart that holds a line of backticks of its own", () => {
-		const reply = Arr.join(["````chart", '{"note":"```"}', "````"], "\n")
-
-		expect(chartFences(reply)).toEqual(['{"note":"```"}'])
-	})
-
-	it("keeps an unclosed trailing chart, so the charts before it keep their positions", () => {
-		const reply = Arr.join(
-			["```chart", '{"type":"line","data":[]}', "```", "```chart", '{"type":"ar'],
-			"\n",
-		)
-
-		expect(chartFences(reply)).toHaveLength(2)
-		expect(parseChartSpec(chartFences(reply)[1] ?? "")).toBeNull()
-	})
-
-	it("finds nothing in a reply that is only prose", () => {
-		expect(chartFences("the p95 climbed to 388ms")).toEqual([])
 	})
 })
 

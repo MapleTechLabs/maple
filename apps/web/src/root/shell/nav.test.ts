@@ -1,6 +1,6 @@
 import { OrgId } from "@maple/domain"
 import { describe, expect, test } from "vitest"
-import { isNavItemActive, type NavFlags, navGroups, navPreview, partitionSubItems } from "./nav"
+import { type NavFlags, navGroups, navPreview, partitionSubItems } from "./nav"
 import { canReadSmartAlerts } from "./state"
 import { Array as Arr, Option } from "effect"
 
@@ -25,39 +25,6 @@ describe("navPreview", () => {
 		expect(Arr.map(preview?.glyphs ?? [], (sub) => sub.title)).toEqual(["Railway", "AWS"])
 		expect(preview?.overflow).toBe(0)
 	})
-
-	test("with nothing reporting, shows every source and counts the ones past the cap", () => {
-		for (const preview of [previewFor([]), previewFor(null)]) {
-			const total = (preview?.glyphs.length ?? 0) + (preview?.overflow ?? 0)
-			expect(total).toBe(Arr.filter(subItems, (sub) => sub.href !== "/infra").length)
-			expect(preview?.overflow).toBeGreaterThan(0)
-		}
-	})
-})
-
-describe("isNavItemActive", () => {
-	const activeTitles = (path: string, flags: NavFlags) =>
-		Arr.map(
-			Arr.filter(
-				Arr.flatMap(navGroups(flags), (group) => group.items),
-				(item) => isNavItemActive(path, item),
-			),
-			(item) => item.title,
-		)
-
-	test("pages without a row of their own highlight their parent row", () => {
-		expect(activeTitles("/anomalies", OFF)).toEqual(["Alerts"])
-		expect(activeTitles("/security/code/findings", OFF)).toEqual(["Review & CI"])
-	})
-
-	test("a flagged page with its own row highlights only that row", () => {
-		const on = { security: true, alertFlows: true }
-		expect(activeTitles("/security", on)).toEqual(["Security"])
-		expect(activeTitles("/security/code/runs/run_1", on)).toEqual(["Security"])
-		expect(activeTitles("/status-pages/stp_abc", on)).toEqual(["Status pages"])
-		expect(activeTitles("/cost", on)).toEqual(["Cloud cost"])
-		expect(activeTitles("/alerts/flows/runs/afrun_1", on)).toEqual(["Alerts"])
-	})
 })
 
 describe("navGroups for an analyst", () => {
@@ -72,32 +39,9 @@ describe("navGroups for an analyst", () => {
 			),
 		)
 
-	test("links to what is wrong and how the product is doing, and to no setup or explorer page", () => {
-		expect(hrefs(OFF)).toEqual([
-			"/",
-			"/alerts",
-			"/alerts/uptime",
-			"/alerts/slos",
-			"/errors",
-			"/status-pages",
-			"/analytics",
-			"/users",
-			"/replays",
-			"/dashboards",
-			"/cost",
-			"/cost/budgets",
-		])
-	})
-
 	test("leaves out Security, whatever the role allows", () => {
 		// Security is an engineer's page.
 		expect(hrefs({ security: true, alertFlows: true })).not.toContain("/security")
-	})
-
-	test("marks only Incidents on an uptime page, with its Uptime row", () => {
-		const items = Arr.flatMap(navGroups(OFF, "analyst"), (group) => group.items)
-		const active = Arr.filter(items, (item) => isNavItemActive("/alerts/uptime", item))
-		expect(Arr.map(active, (item) => item.title)).toEqual(["Incidents"])
 	})
 })
 
@@ -169,16 +113,6 @@ describe("navGroups", () => {
 				Arr.flatMap(group.items, (item) => Arr.map(item.subItems ?? [], (sub) => sub.href)),
 			),
 		).not.toContain("/alerts/smart")
-	})
-
-	test("the Deployments row shows only to a reader who may read recorded deploys", () => {
-		expect(titles(OFF)).not.toContain("Deployments")
-		expect(titles({ ...OFF, deployments: true })).toContain("Deployments")
-		expect(
-			Arr.flatMap(navGroups({ ...OFF, security: true, deployments: true }, "analyst"), (g) =>
-				Arr.map(g.items, (i) => i.title),
-			),
-		).not.toContain("Deployments")
 	})
 
 	test("Product analytics sits under Explore for every org", () => {

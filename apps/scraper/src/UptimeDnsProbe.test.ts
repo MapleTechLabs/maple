@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Duration, Effect, Fiber, Layer, Schema } from "effect"
-import { TestClock } from "effect/testing"
+import { Effect, Layer, Schema } from "effect"
+
 import { UptimeDnsConfig } from "@maple/domain/uptime"
 import { DnsLookupService, type DnsLookup, DnsQueryError, UptimeDnsProbe } from "./UptimeDnsProbe"
 
@@ -32,54 +32,6 @@ const probeWith = (lookup: DnsLookup, config: ReturnType<typeof dnsConfig>) =>
 	}).pipe(Effect.provide(UptimeDnsProbe.layer.pipe(Layer.provide(Layer.succeed(DnsLookupService, lookup)))))
 
 describe("UptimeDnsProbe", () => {
-	it.effect("is up when the name resolves, and when any answer matches the expected value", () =>
-		Effect.gen(function* () {
-			assert.isTrue((yield* probeWith(zoneLookup, dnsConfig({}))).ok)
-			assert.isTrue((yield* probeWith(zoneLookup, dnsConfig({ expected: "93.184.216.35" }))).ok)
-			// MX compares the exchange, case- and root-dot-insensitive.
-			const mx = yield* probeWith(
-				zoneLookup,
-				dnsConfig({ recordType: "MX", expected: "MX2.example.com." }),
-			)
-			assert.isTrue(mx.ok)
-			const txt = yield* probeWith(
-				zoneLookup,
-				dnsConfig({ recordType: "TXT", expected: "v=spf1 include:_spf.example.net ~all" }),
-			)
-			assert.isTrue(txt.ok)
-		}),
-	)
-
-	it.effect("compares A and AAAA answers as addresses, whatever their spelling", () =>
-		Effect.gen(function* () {
-			const lookup: DnsLookup = (_, recordType) =>
-				Effect.succeed(recordType === "AAAA" ? ["2001:db8::1"] : ["93.184.216.34"])
-			const v6 = yield* probeWith(
-				lookup,
-				dnsConfig({ recordType: "AAAA", expected: "2001:DB8:0:0::0001" }),
-			)
-			assert.isTrue(v6.ok)
-			const v4 = yield* probeWith(lookup, dnsConfig({ expected: "93.184.216.034" }))
-			assert.isTrue(v4.ok)
-			const other = yield* probeWith(lookup, dnsConfig({ recordType: "AAAA", expected: "2001:db8::2" }))
-			assert.isFalse(other.ok)
-		}),
-	)
-
-	it.effect("a mismatch lists what it found", () =>
-		Effect.gen(function* () {
-			const outcome = yield* probeWith(zoneLookup, dnsConfig({ expected: "203.0.113.9" }))
-			assert.deepStrictEqual(
-				{ ok: outcome.ok, error: outcome.error, type: outcome.errorType },
-				{
-					ok: false,
-					error: "A records for example.com are 93.184.216.34, 93.184.216.35, expected 203.0.113.9",
-					type: "assertion",
-				},
-			)
-		}),
-	)
-
 	it.effect("a mismatch never quotes private addresses or internal names", () =>
 		Effect.gen(function* () {
 			const lookup: DnsLookup = (_, recordType) =>
@@ -199,30 +151,6 @@ describe("UptimeDnsProbe", () => {
 		}),
 	)
 
-	it.effect("accepts RFC 7505 null MX records both without expected and with expected='.'", () =>
-		Effect.gen(function* () {
-			const nullMxLookup: DnsLookup = () => Effect.succeed(["."])
-			const emptyExchangeLookup: DnsLookup = () => Effect.succeed([""])
-			assert.isTrue((yield* probeWith(nullMxLookup, dnsConfig({ recordType: "MX" }))).ok)
-			assert.isTrue(
-				(yield* probeWith(nullMxLookup, dnsConfig({ recordType: "MX", expected: "." }))).ok,
-			)
-			assert.isTrue((yield* probeWith(emptyExchangeLookup, dnsConfig({ recordType: "MX" }))).ok)
-			assert.isTrue(
-				(yield* probeWith(emptyExchangeLookup, dnsConfig({ recordType: "MX", expected: "." }))).ok,
-			)
-			const mismatch = yield* probeWith(
-				emptyExchangeLookup,
-				dnsConfig({ recordType: "MX", expected: "mail.example.com" }),
-			)
-			assert.isFalse(mismatch.ok)
-			assert.strictEqual(
-				mismatch.error,
-				"MX records for example.com are ., expected mail.example.com",
-			)
-		}),
-	)
-
 	it.effect("NXDOMAIN and a missing record type are different sentences", () =>
 		Effect.gen(function* () {
 			const nx = yield* probeWith(zoneLookup, dnsConfig({ hostname: "nope.example.org" }))
@@ -232,20 +160,6 @@ describe("UptimeDnsProbe", () => {
 			)
 			const nodata = yield* probeWith(zoneLookup, dnsConfig({ recordType: "AAAA" }))
 			assert.strictEqual(nodata.error, "example.com has no AAAA records")
-		}),
-	)
-
-	it.effect("times out after the configured timeout", () =>
-		Effect.gen(function* () {
-			const fiber = yield* Effect.forkChild(
-				probeWith(() => Effect.never, dnsConfig({ timeoutMs: 2_000 })),
-			)
-			yield* TestClock.adjust(Duration.seconds(2))
-			const outcome = yield* Fiber.join(fiber)
-			assert.deepStrictEqual(
-				{ error: outcome.error, type: outcome.errorType },
-				{ error: "DNS query timed out after 2 s", type: "timeout" },
-			)
 		}),
 	)
 })

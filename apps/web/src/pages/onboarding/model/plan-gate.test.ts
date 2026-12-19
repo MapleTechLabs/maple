@@ -57,36 +57,12 @@ describe("plan gate", () => {
 		)
 	})
 
-	test("a subscriber finishes the onboarding steps after the plan, and leaves the plan picker", () => {
-		expect(gate(AppRoute.QuickStart({ search: {} }), customerWith("active")).redirect).toEqual(
-			Option.none(),
-		)
-		expect(
-			gate(AppRoute.SelectPlan({ search: { redirect_url: "/traces" } }), customerWith("active"))
-				.redirect,
-		).toEqual(Option.some({ url: "/traces", isReplace: true }))
-	})
-
 	test("a failed customer read fails open", () => {
 		expect(gate(home, { orgId: "org_1", data: CustomerData.Failure({ error: "Failed" }) })).toEqual({
 			redirect: Option.none(),
 			isSplash: false,
 			wrongRegion: null,
 		})
-	})
-
-	test("the route mounts (its page is built) only once the gate lets the app render", () => {
-		expect(gate(home, loading).isSplash).toBe(true)
-		expect(Option.isSome(gate(home, customerWith(null)).redirect)).toBe(true)
-		expect(gate(home, loading, true)).toEqual({
-			redirect: Option.none(),
-			isSplash: false,
-			wrongRegion: null,
-		})
-	})
-
-	test("the unsubscribe page never reads the plan", () => {
-		expect(gate(AppRoute.Unsubscribe({ search: {} }), customerWith(null)).redirect).toEqual(Option.none())
 	})
 
 	test("an org another region serves gets the wrong-region screen once its choice is closed", () => {

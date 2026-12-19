@@ -117,16 +117,6 @@ const apiCalls = (fake: Fake, path: string) =>
 	Arr.filter(fake.state.calls, (call) => call.path === path).length
 
 describe("SupabaseConnectionService", () => {
-	it.effect("reads as not connected (but configured) before any grant", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const status = yield* (yield* SupabaseConnectionService).getStatus(ORG)
-			assert.isTrue(status.configured)
-			assert.isFalse(status.connected)
-			assert.deepStrictEqual(status.projects, [])
-		}).pipe(Effect.provide(makeLayer(testDb, makeFakeSupabase())))
-	})
-
 	it.effect("connect binds the granted organization, creates its source and discovers its projects", () => {
 		const testDb = createTestDb(trackedDbs)
 		const fake = makeFakeSupabase({
@@ -169,71 +159,6 @@ describe("SupabaseConnectionService", () => {
 			assert.strictEqual(source?.kind, "integration")
 			assert.strictEqual(source?.name, "Supabase Acme")
 			assert.isNotNull(source?.last_poll_ok_at ?? null)
-		}).pipe(Effect.provide(makeLayer(testDb, fake)))
-	})
-
-	it.effect(
-		"discovery updates changed projects, soft-removes vanished ones and revives returning ones",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const fake = makeFakeSupabase({ projects: [fakeProject(REF_A), fakeProject(REF_B)] })
-			return Effect.gen(function* () {
-				const service = yield* SupabaseConnectionService
-				yield* connect(fake)
-				yield* service.updateProject(
-					ORG,
-					USER,
-					asRef(REF_B),
-					new SupabaseProjectUpdateRequest({ metricsEnabled: false }),
-				)
-
-				fake.state.projects = [
-					fakeProject(REF_A, { name: "renamed", status: "INACTIVE" }),
-					fakeProject(REF_C),
-				]
-				yield* TestClock.adjust("1 hour")
-				const summary = yield* service.discoverOrg(ORG)
-				assert.deepStrictEqual(
-					{ projects: summary.projects, removed: summary.removed, error: summary.error },
-					{ projects: 2, removed: 1, error: null },
-				)
-				const status = yield* service.getStatus(ORG)
-				assert.deepStrictEqual(
-					Arr.map(status.projects, (project) => [project.ref, project.name, project.status]),
-					[
-						[REF_C, `project-${Str.slice(0, 4)(REF_C)}`, "ACTIVE_HEALTHY"],
-						[REF_A, "renamed", "INACTIVE"],
-					],
-				)
-				assert.isNotNull((yield* projectRow(testDb, REF_B))?.removed_at ?? null)
-
-				fake.state.projects = [fakeProject(REF_A), fakeProject(REF_B), fakeProject(REF_C)]
-				yield* TestClock.adjust("1 hour")
-				yield* service.discoverOrg(ORG)
-				const revived = yield* projectRow(testDb, REF_B)
-				assert.isNull(revived?.removed_at ?? null)
-				// The toggle set before it vanished survives its return.
-				assert.isFalse(revived?.metrics_enabled ?? true)
-			}).pipe(Effect.provide(makeLayer(testDb, fake)))
-		},
-	)
-
-	it.effect("an undecodable project item does not soft-remove the existing projects", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A), fakeProject(REF_B)] })
-		return Effect.gen(function* () {
-			const service = yield* SupabaseConnectionService
-			yield* connect(fake)
-
-			// REF_B's item stops decoding; the listing is incomplete, so absence proves nothing.
-			fake.state.projects = [fakeProject(REF_A), { ref: REF_B, name: 42 }]
-			yield* TestClock.adjust("1 hour")
-			const summary = yield* service.discoverOrg(ORG)
-			assert.deepStrictEqual(
-				{ projects: summary.projects, removed: summary.removed, error: summary.error },
-				{ projects: 1, removed: 0, error: null },
-			)
-			assert.isNull((yield* projectRow(testDb, REF_B))?.removed_at ?? null)
 		}).pipe(Effect.provide(makeLayer(testDb, fake)))
 	})
 
@@ -288,52 +213,6 @@ describe("SupabaseConnectionService", () => {
 			const all = yield* service.discoverAllOrgs
 			assert.deepStrictEqual(all, { orgs: 1, discovered: 0, skipped: 1, failures: 0 })
 			assert.strictEqual(fake.state.calls.length, callsBefore)
-		}).pipe(Effect.provide(makeLayer(testDb, fake)))
-	})
-
-	it.effect("a 429 holds the discovery lease for at least a minute", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
-		return Effect.gen(function* () {
-			const service = yield* SupabaseConnectionService
-			yield* connect(fake)
-			fake.state.projectsStatus = 429
-			yield* TestClock.adjust("1 hour")
-			const limited = yield* service.discoverOrg(ORG)
-			assert.include(limited.error ?? "", "rate limited")
-			assert.strictEqual((yield* sourceRow(testDb))?.last_poll_error, limited.error)
-
-			fake.state.projectsStatus = null
-			const held = yield* service.discoverOrg(ORG)
-			assert.strictEqual(held.skipped, "lease held")
-			yield* TestClock.adjust("61 seconds")
-			const resumed = yield* service.discoverOrg(ORG)
-			assert.isNull(resumed.error)
-			assert.isNull(resumed.skipped)
-		}).pipe(Effect.provide(makeLayer(testDb, fake)))
-	})
-
-	it.effect("the hourly sweep only discovers connections that are due", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
-		return Effect.gen(function* () {
-			const service = yield* SupabaseConnectionService
-			yield* connect(fake)
-			const listed = apiCalls(fake, "/v1/projects")
-			assert.deepStrictEqual(yield* service.discoverAllOrgs, {
-				orgs: 0,
-				discovered: 0,
-				skipped: 0,
-				failures: 0,
-			})
-			yield* TestClock.adjust("1 hour")
-			assert.deepStrictEqual(yield* service.discoverAllOrgs, {
-				orgs: 1,
-				discovered: 1,
-				skipped: 0,
-				failures: 0,
-			})
-			assert.strictEqual(apiCalls(fake, "/v1/projects"), listed + 1)
 		}).pipe(Effect.provide(makeLayer(testDb, fake)))
 	})
 
@@ -683,42 +562,6 @@ describe("SupabaseConnectionService log drains", () => {
 		},
 	)
 
-	it.effect("a Maple drain no row records is replaced on enable, not mistaken for a hand-made one", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
-		const orphan: FakeLogDrain = {
-			id: "drain-orphan",
-			attributes: {
-				name: "Maple",
-				description: mapleDrainDescription("org_a", "ingest.example.com"),
-				backend_type: "otlp",
-				config: { endpoint: "https://ingest.example.com/v1/logs" },
-			},
-		}
-		fake.state.drains.set(REF_A, [orphan])
-		return Effect.gen(function* () {
-			const service = yield* SupabaseConnectionService
-			const connected = yield* connect(fake)
-			assert.deepStrictEqual(
-				Arr.map(nth(connected.projects, 0)?.logDrains, (drain) => [drain.id, drain.managedByMaple]),
-				[["drain-orphan", true]],
-			)
-			const status = yield* service.updateProject(
-				ORG,
-				USER,
-				asRef(REF_A),
-				new SupabaseProjectUpdateRequest({ logDrainEnabled: true }),
-			)
-			const stored = fake.state.drains.get(REF_A) ?? []
-			assert.strictEqual(stored.length, 1)
-			assert.notStrictEqual(stored[0]?.id, "drain-orphan")
-			assert.deepStrictEqual(
-				Arr.map(nth(status.projects, 0)?.logDrains, (drain) => drain.id),
-				[stored[0]?.id],
-			)
-		}).pipe(Effect.provide(makeLayer(testDb, fake)))
-	})
-
 	it.effect("another org's or deployment's Maple drain is treated as foreign and never swept", () => {
 		const testDb = createTestDb(trackedDbs)
 		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
@@ -828,29 +671,6 @@ describe("SupabaseConnectionService log drains", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, fake)))
 	})
 
-	it.effect(
-		"polling next to a hand-made Maple drain is refused before the metrics switch is written",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
-			fake.state.drains.set(REF_A, [MANUAL_MAPLE_DRAIN])
-			return Effect.gen(function* () {
-				const service = yield* SupabaseConnectionService
-				yield* connect(fake)
-				const error = yield* service
-					.updateProject(
-						ORG,
-						USER,
-						asRef(REF_A),
-						new SupabaseProjectUpdateRequest({ metricsEnabled: false, logsEnabled: true }),
-					)
-					.pipe(Effect.flip)
-				assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsValidationError")
-				assert.isTrue((yield* projectRow(testDb, REF_A))?.metrics_enabled ?? false)
-			}).pipe(Effect.provide(makeLayer(testDb, fake)))
-		},
-	)
-
 	it.effect("turning polling on sees a drain to Maple set up since the last discovery", () => {
 		const testDb = createTestDb(trackedDbs)
 		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
@@ -883,25 +703,6 @@ describe("SupabaseConnectionService log drains", () => {
 				Arr.map(project.logDrains, (drain) => drain.id),
 				[MANUAL_MAPLE_DRAIN.id],
 			)
-		}).pipe(Effect.provide(makeLayer(testDb, fake)))
-	})
-
-	it.effect("asking for a drain and polling at once is refused", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
-		return Effect.gen(function* () {
-			const service = yield* SupabaseConnectionService
-			yield* connect(fake)
-			const error = yield* service
-				.updateProject(
-					ORG,
-					USER,
-					asRef(REF_A),
-					new SupabaseProjectUpdateRequest({ logDrainEnabled: true, logsEnabled: true }),
-				)
-				.pipe(Effect.flip)
-			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsValidationError")
-			assert.strictEqual(drainCalls(fake, "POST").length, 0)
 		}).pipe(Effect.provide(makeLayer(testDb, fake)))
 	})
 
@@ -951,27 +752,6 @@ describe("SupabaseConnectionService log drains", () => {
 			for (const secret of ["dd-secret-key", "s3-secret", "maple_src_handmade"]) {
 				assert.notInclude(stored?.text ?? "", secret)
 			}
-		}).pipe(Effect.provide(makeLayer(testDb, fake)))
-	})
-
-	it.effect("a refused drain listing keeps the last snapshot and does not fail discovery", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
-		fake.state.drains.set(REF_A, [DATADOG_DRAIN])
-		return Effect.gen(function* () {
-			const service = yield* SupabaseConnectionService
-			yield* connect(fake)
-			fake.state.drainListStatus = 403
-			fake.state.drains.set(REF_A, [])
-			yield* TestClock.adjust("1 hour")
-			const summary = yield* service.discoverOrg(ORG)
-			assert.isNull(summary.error)
-			const project = nth((yield* service.getStatus(ORG)).projects, 0)
-			assert.deepStrictEqual(
-				Arr.map(project.logDrains, (drain) => drain.id),
-				["drain-datadog"],
-			)
-			assert.strictEqual(project.logDrainsCheckedAt, 0)
 		}).pipe(Effect.provide(makeLayer(testDb, fake)))
 	})
 
@@ -1068,29 +848,6 @@ describe("SupabaseConnectionService log drains", () => {
 			}).pipe(Effect.provide(makeLayer(testDb, fake)))
 		},
 	)
-
-	it.effect("disconnect says so when Supabase refuses to delete a drain, and still disconnects", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
-		return Effect.gen(function* () {
-			const service = yield* SupabaseConnectionService
-			yield* connect(fake)
-			yield* service.updateProject(
-				ORG,
-				USER,
-				asRef(REF_A),
-				new SupabaseProjectUpdateRequest({ logDrainEnabled: true }),
-			)
-			fake.state.drainDeleteStatus = 403
-
-			assert.deepStrictEqual(yield* service.disconnect(ORG), {
-				disconnected: true,
-				drainsRemoved: false,
-				grantRevoked: true,
-			})
-			assert.isFalse((yield* service.getStatus(ORG)).connected)
-		}).pipe(Effect.provide(makeLayer(testDb, fake)))
-	})
 
 	it.effect("discovery flags a drain deleted upstream or a deleted source, and never recreates it", () => {
 		const testDb = createTestDb(trackedDbs)

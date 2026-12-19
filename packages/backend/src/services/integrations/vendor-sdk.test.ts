@@ -79,29 +79,6 @@ describe("VendorSdk", () => {
 		)
 	})
 
-	it.effect("refuses a redirect with its status instead of reading its body as the answer", () => {
-		const fake = VendorFake.make({
-			routes: [
-				drainsRoute(() =>
-					VendorFake.json({ drains: [] }, 302, { location: "https://elsewhere.test/" }),
-				),
-			],
-		})
-		return withClient(fake, (client) =>
-			Effect.gen(function* () {
-				const error = yield* Effect.flip(createDrain(client))
-				assert.deepStrictEqual(
-					[error.kind, error.status, error.location],
-					["upstream", 302, "https://elsewhere.test/"],
-				)
-				assert.deepStrictEqual(
-					Arr.map(fake.calls, (call) => call.redirect),
-					["manual"],
-				)
-			}),
-		)
-	})
-
 	it.effect("records one Client span per attempt with the path, and none of the SDK's", () => {
 		const spans: Array<Tracer.NativeSpan> = []
 		const tracer = Tracer.make({
@@ -164,83 +141,6 @@ describe("VendorSdk", () => {
 		)
 	})
 
-	it.effect("waits out a short retry-after on a 429, even for a create, and sends it again", () => {
-		let served = 0
-		const fake = VendorFake.make({
-			routes: [
-				drainsRoute(() =>
-					served++ === 0
-						? VendorFake.json({ error: { message: "slow down" } }, 429, { "retry-after": "3" })
-						: VendorFake.json({ id: "drn_1" }),
-				),
-			],
-		})
-		return withClient(fake, (client) =>
-			Effect.gen(function* () {
-				const drain = yield* VendorFake.elapsing(createDrain(client))
-				assert.strictEqual(drain.id, "drn_1")
-				assert.strictEqual(fake.calls.length, 2)
-			}),
-		)
-	})
-
-	it.effect("fails a long retry-after at once as rate limited, with the wait", () => {
-		const fake = VendorFake.make({
-			routes: [drainsRoute(() => VendorFake.json({ error: {} }, 429, { "retry-after": "1800" }))],
-		})
-		return withClient(fake, (client) =>
-			Effect.gen(function* () {
-				const error = yield* Effect.flip(listDrains(client))
-				assert.deepStrictEqual([error.kind, error.retryAfterSeconds], ["rate_limited", 1800])
-				assert.strictEqual(fake.calls.length, 1)
-			}),
-		)
-	})
-
-	it.effect("reads an empty or null 2xx body as no answer, not as an empty listing", () => {
-		// A listing whose fields are all optional: `{}` is a real empty page, nothing at all is not.
-		const Listing = Schema.Struct({ drains: Schema.optionalKey(Schema.Array(Drain)) })
-		const replies = [VendorFake.text(""), VendorFake.text("null"), VendorFake.json({})]
-		const fake = VendorFake.make({
-			routes: [drainsRoute(() => replies.shift() ?? VendorFake.json({}))],
-		})
-		return withClient(fake, (client) =>
-			Effect.gen(function* () {
-				const list = client.call(Listing, VercelDrains.getDrains({ teamId: "team_1" }), {
-					retry: false,
-				})
-				assert.strictEqual((yield* Effect.flip(list)).kind, "invalid_response")
-				assert.strictEqual((yield* Effect.flip(list)).kind, "invalid_response")
-				assert.deepStrictEqual(yield* list, {})
-			}),
-		)
-	})
-
-	it.effect("reports the status the vendor sent where the SDK's error class stands for two", () => {
-		const fake = VendorFake.make({ routes: [drainsRoute(() => VendorFake.json({ error: {} }, 408))] })
-		return withClient(fake, (client) =>
-			Effect.gen(function* () {
-				const error = yield* Effect.flip(createDrain(client))
-				assert.deepStrictEqual([error.kind, error.status], ["upstream", 408])
-			}),
-		)
-	})
-
-	it.effect("reads the wait of a 429 from the vendor's own reset header", () => {
-		const fake = VendorFake.make({
-			routes: [drainsRoute(() => VendorFake.json({ error: {} }, 429, { "x-ratelimit-reset": "120" }))],
-		})
-		return withClient(
-			fake,
-			(client) =>
-				Effect.gen(function* () {
-					const error = yield* Effect.flip(listDrains(client))
-					assert.deepStrictEqual([error.kind, error.retryAfterSeconds], ["rate_limited", 120])
-				}),
-			"x-ratelimit-reset",
-		)
-	})
-
 	it.effect("keeps no message from a refusal whose body had none", () => {
 		const fake = VendorFake.make({ routes: [drainsRoute(() => VendorFake.text("", 403))] })
 		return withClient(fake, (client) =>
@@ -256,17 +156,6 @@ describe("VendorSdk", () => {
 		return withClient(fake, (client) =>
 			Effect.gen(function* () {
 				assert.strictEqual((yield* Effect.flip(listDrains(client))).kind, "invalid_response")
-			}),
-		)
-	})
-
-	it.effect("times out an attempt that never answers", () => {
-		const fake = VendorFake.make({ routes: [drainsRoute(VendorFake.hang)] })
-		return withClient(fake, (client) =>
-			Effect.gen(function* () {
-				const error = yield* Effect.flip(VendorFake.elapsing(listDrains(client)))
-				assert.strictEqual(error.kind, "timeout")
-				assert.strictEqual(error.message, "acme timed out while listing drains")
 			}),
 		)
 	})

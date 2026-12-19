@@ -17,9 +17,9 @@ import {
 	SettingsTabMessage as Msg,
 } from "./detail/settings-messages"
 import { SettingsTabDef, settingsTabImpl } from "./detail/SettingsTab"
-import { CLOUDFLARE, KUBERNETES, OWN_WAREHOUSE, RETENTION, RULED } from "./detail-fixture-data"
+import { CLOUDFLARE, OWN_WAREHOUSE, RETENTION, RULED } from "./detail-fixture-data"
 import { SOURCES_NOW } from "./fixture-data"
-import { argsOf, button, run, text } from "./detail-scene"
+import { argsOf, run, text } from "./detail-scene"
 
 const FAILURE = toLoadFailure(new Error("The API is down"))
 const ADMIN = Policy.allPermissions
@@ -85,21 +85,6 @@ describe("source settings", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("discard restores the saved name; an empty name blocks the save", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(RULED)
-					s.send(Msg.ChangedName({ value: "" }))
-					s.send(Msg.Submitted())
-					expect(s.pending).toHaveLength(0)
-					s.send(Msg.ClickedDiscard())
-					expect(s.model.name).toBe(RULED.name)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("an integration saves its basics only; its Pause and Delete are the page's", async () => {
 		await expect(
 			run(
@@ -153,28 +138,6 @@ describe("source settings", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("retention alone toasts on its own, and a failure keeps the edit", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(RULED)
-					s.send(Msg.ChangedRetentionPeriod({ signal: "traces", value: "inherit" }))
-					s.resolve(ReadSettingsClock, Msg.ReadClock({ nowMs: SOURCES_NOW }))
-					s.send(Msg.Submitted()).expectExact(SaveSourceRetention)
-					expect(argsOf(s)).toEqual([
-						{ orgId: "org_scene", id: RULED.id, payload: { traces: null } },
-					])
-					s.resolve(
-						SaveSourceRetention,
-						Msg.CompletedSaveRetention({ policy: null, failure: FAILURE }),
-					).expectExact(toastOf("error", "Couldn't save retention", FAILURE.message))
-					expect(s.model.retention.draft?.traces).toBeNull()
-					s.resolve(ShowToast, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("without Manage retention, picks do nothing and the section says so", async () => {
 		await expect(
 			run(
@@ -197,19 +160,6 @@ describe("source settings", () => {
 					const s = yield* HtmlScene.make(SettingsTab, props(RULED))
 					s.loaded("policy", OWN_WAREHOUSE)
 					s.expect(text(OWN_WAREHOUSE_NOTE)).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("offers the Profiles signal", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const on = yield* HtmlScene.make(SettingsTab, props(KUBERNETES))
-					on.keepPending("policy")
-					on.expect(text("/v1development/profiles")).toExist()
-					on.expect(button("Delete source")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

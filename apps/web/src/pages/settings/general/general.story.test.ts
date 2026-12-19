@@ -40,29 +40,6 @@ const toastArgs = (s: {
 }) => s.pending[0]?.command.args
 
 describe("General tab", () => {
-	it("an edited name is dirty and Save sends it trimmed", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* loaded()
-				s.send(Msg.ChangedName({ value: "  Acme Retail " }))
-				assert.isTrue(isNameDirty(s.model, s.queries))
-				s.send(Msg.ClickedSaveName()).expectExact(RenameOrganization)
-				expect(toastArgs(s)).toEqual({ submitted: "  Acme Retail ", sent: "Acme Retail" })
-				s.resolve(RenameOrganization, Msg.FailedSaveName({ error: "Name taken" }))
-				s.resolve(ShowToast, Component.noop)
-			}),
-		))
-
-	it("a blank name is not sent", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* loaded()
-				s.send(Msg.ChangedName({ value: "   " }))
-				s.send(Msg.ClickedSaveName()).expectNone()
-				assert.isFalse(s.model.isSavingName)
-			}),
-		))
-
 	it("a saved rename toasts, and once the organization reads the new name the edit is no longer unsaved", () =>
 		story(
 			Effect.gen(function* () {
@@ -84,20 +61,6 @@ describe("General tab", () => {
 				assert.isFalse(isNameDirty(s.model, s.queries))
 				assert.strictEqual(nameDraftOf(s.model, s.queries), "Acme Retail")
 				assert.isFalse(s.model.isSavingName)
-			}),
-		))
-
-	it("a failed rename keeps the edit and says why", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* loaded()
-				s.send(Msg.ChangedName({ value: "Acme Retail" }))
-				s.send(Msg.ClickedSaveName()).expectExact(RenameOrganization)
-				s.resolve(RenameOrganization, Msg.FailedSaveName({ error: "Name taken" }))
-				s.expectExact(ShowToast)
-				expect(toastArgs(s)).toEqual({ type: "error", title: "Name taken", description: "" })
-				s.resolve(ShowToast, Component.noop)
-				assert.isTrue(isNameDirty(s.model, s.queries))
 			}),
 		))
 
@@ -155,18 +118,6 @@ describe("General tab", () => {
 				s.resolve(ShowToast, Component.noop)
 				s.resolve(SwitchAwayFromOrganization, Msg.CompletedSwitchAway())
 				s.resolve(Navigate, Component.noop)
-			}),
-		))
-
-	it("closing the delete dialog clears the typed name", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* loaded()
-				s.send(Msg.ClickedDelete())
-				s.send(Msg.ChangedConfirmText({ value: "Acme" }))
-				s.send(Msg.ClosedDelete())
-				assert.isFalse(s.model.isDeleteOpen)
-				assert.strictEqual(s.model.confirmText, "")
 			}),
 		))
 

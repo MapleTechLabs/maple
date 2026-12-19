@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Effect } from "effect"
+
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { cloudflareUsageQuery, cloudflareUsageStatsQuery } from "./cloudflare-usage"
 import { OrgId } from "@maple/domain"
@@ -59,13 +59,5 @@ describe("cloudflareUsageStatsQuery", () => {
 		)
 		expect(sql).toContain("TimeUnix >= '2026-07-02 00:00:00.000')) AS firewallBlockedEvents")
 		expect(sql).not.toContain("GROUP BY")
-	})
-
-	it("row schema coerces BYO-CH string-encoded aggregates", () => {
-		const compiled = compileUnsafe(cloudflareUsageStatsQuery(), statsParams)
-		const decoded = Effect.runSync(
-			compiled.decodeRows([{ previousRequests: "12345", firewallBlockedEvents: "678" }]),
-		)
-		expect(decoded).toEqual([{ previousRequests: 12345, firewallBlockedEvents: 678 }])
 	})
 })

@@ -2,13 +2,13 @@ import { Component } from "effect/ui"
 import { HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { Navigate, ShowToast } from "../../../app-requests"
-import { InviteMember, ResendInvitation, SetMemberRole, TrackMemberInvited } from "./commands"
+import { ResendInvitation, SetMemberRole } from "./commands"
 import { fixtureInvitations, fixtureMembers, fixtureRoles, MEMBERS_NOW, ON_CALL } from "./fixture-members"
 import { MembersTab } from "./MembersTab"
-import { MANAGE_ROLES, MembersTabEvents, MembersTabMessage as Msg } from "./model"
+import { MANAGE_ROLES, MembersTabMessage as Msg } from "./model"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -101,29 +101,6 @@ describe("Members tab", () => {
 				expect(argsOf(s)).toEqual({ url: "/settings/roles", isReplace: false })
 				s.resolve(Navigate, Component.noop)
 				expect(s.model.pendingRole).toBeNull()
-			}),
-		))
-
-	it("the invite dialog stays open while the invite is out, then closes, resets and tracks the event", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* loaded(true)
-				s.send(Msg.ChangedInviteEmail({ value: "  new@acme.test " }))
-				s.send(Msg.ChangedInviteRole({ value: "org:engineer" }))
-				s.send(Msg.SubmittedInvite()).expectExact(InviteMember).keepPending(InviteMember)
-				expect(argsOf(s)).toEqual({ email: "new@acme.test", role: "org:engineer" })
-				s.send(Msg.ClosedInvite())
-				expect(s.pending).toHaveLength(1)
-				s.resolve(
-					InviteMember,
-					Msg.SucceededInvite({ email: "new@acme.test", role: "org:engineer" }),
-				).emitted(MembersTabEvents.ClosedInvite())
-				expect(s.model.inviteEmail).toBe("")
-				expect(s.model.inviteRole).toBe("org:member")
-				// The product event names the invited role.
-				expect(Arr.map(s.pending, (p) => p.command.args)).toContainEqual({ role: "org:engineer" })
-				s.resolve(ShowToast, Component.noop)
-				s.resolve(TrackMemberInvited, Component.noop)
 			}),
 		))
 

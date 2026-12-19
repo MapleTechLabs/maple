@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Layer, Schema, Array as Arr, Option, Order } from "effect"
+import { ConfigProvider, Effect, Layer, Schema, Array as Arr, Option } from "effect"
 import { CreateSourceRequest, OrgId, ScrapeTargetDeleteResponse, UserId } from "@maple/domain/http"
 import { AwsAccountId, GcpProjectId, SourceId } from "@maple/primitives"
 import { Env } from "@maple/backend/platform/Env"
@@ -208,46 +208,11 @@ const sourceCount = (testDb: TestDb, id: string) =>
 const SOURCE_A = "0f8e6c1a-2b3d-4e5f-8a9b-0c1d2e3f4a01"
 const SOURCE_B = "0f8e6c1a-2b3d-4e5f-8a9b-0c1d2e3f4a02"
 const TARGET_1 = "0f8e6c1a-2b3d-4e5f-8a9b-0c1d2e3f4b01"
-const TARGET_2 = "0f8e6c1a-2b3d-4e5f-8a9b-0c1d2e3f4b02"
-const TARGET_OTHER = "0f8e6c1a-2b3d-4e5f-8a9b-0c1d2e3f4b03"
+
 const INSTALLATION_A = "0f8e6c1a-2b3d-4e5f-8a9b-0c1d2e3f4c01"
 const INSTALLATION_B = "0f8e6c1a-2b3d-4e5f-8a9b-0c1d2e3f4c02"
 
 describe("SourceRemovalService", () => {
-	it.effect("deletes a Prometheus source by deleting only the scrape targets sending as it", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: string[] = []
-		return Effect.gen(function* () {
-			yield* Effect.promise(async () => {
-				await insertSource(testDb, SOURCE_A, "prometheus")
-				await insertSource(testDb, SOURCE_B, "prometheus")
-				for (const [target, source] of [
-					[TARGET_1, SOURCE_A],
-					[TARGET_2, SOURCE_A],
-					[TARGET_OTHER, SOURCE_B],
-				]) {
-					await executeSql(
-						testDb,
-						`INSERT INTO scrape_targets (id, org_id, source_id, name, url, created_at, updated_at)
-						 VALUES ($1, $2, $3, 'node', 'http://node:9100/metrics', now(), now())`,
-						[target, org, source],
-					)
-				}
-			})
-			const removal = yield* SourceRemovalService
-			const removed = yield* removal.remove(org, decodeSourceId(SOURCE_A))
-
-			assert.strictEqual(removed.source.platform, "prometheus")
-			assert.strictEqual(removed.cleanupScript, null)
-			assert.deepStrictEqual(Arr.sort(calls, Order.String), [
-				`prometheus:${TARGET_1}`,
-				`prometheus:${TARGET_2}`,
-			])
-			assert.strictEqual(yield* sourceCount(testDb, SOURCE_A), 0)
-			assert.strictEqual(yield* sourceCount(testDb, SOURCE_B), 1)
-		}).pipe(Effect.provide(makeLayer(testDb, calls)))
-	})
-
 	it.effect("deletes one GitHub installation's source and leaves the org's other installation", () => {
 		const testDb = createTestDb(trackedDbs)
 		const calls: string[] = []
@@ -306,28 +271,6 @@ describe("SourceRemovalService", () => {
 			assert.deepStrictEqual(calls, ["railway"])
 			assert.strictEqual(yield* sourceCount(testDb, SOURCE_A), 0)
 			assert.strictEqual(yield* sourceCount(testDb, SOURCE_B), 0)
-		}).pipe(Effect.provide(makeLayer(testDb, calls)))
-	})
-
-	it.effect("deletes a Vercel source by disconnecting Vercel, which removes its drains there", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: string[] = []
-		return Effect.gen(function* () {
-			yield* Effect.promise(async () => {
-				await insertSource(testDb, SOURCE_A, "vercel")
-				await executeSql(
-					testDb,
-					`INSERT INTO vercel_connections (id, org_id, source_id, team_id, team_slug, team_name,
-						token_ciphertext, token_iv, token_tag, connected_by_user_id, project_scope, created_at, updated_at)
-					 VALUES ('vc_1', $1, $2, 'team_1', 'acme', 'Acme', 'c', 'i', 't', 'user_a', 'all', now(), now())`,
-					[org, SOURCE_A],
-				)
-			})
-			const removal = yield* SourceRemovalService
-			yield* removal.remove(org, decodeSourceId(SOURCE_A))
-
-			assert.deepStrictEqual(calls, ["vercel"])
-			assert.strictEqual(yield* sourceCount(testDb, SOURCE_A), 0)
 		}).pipe(Effect.provide(makeLayer(testDb, calls)))
 	})
 

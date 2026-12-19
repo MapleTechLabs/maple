@@ -14,11 +14,7 @@ import { AppRoute, hrefOf } from "../../route"
 import { LinkTabStrip } from "../../kit/LinkTabStrip"
 import { TimeControls } from "../../kit/TimeControls"
 import { TimeRangePicker, type TimeSearchPatch } from "../../kit/TimeRangePicker"
-import {
-	QuietFrameMessageFields,
-	reloadSpin,
-	resetSearch as resetTimeSearch,
-} from "../../kit/time-frame"
+import { QuietFrameMessageFields, reloadSpin } from "../../kit/time-frame"
 import { AgentSessionsTag } from "../../queries/agent-evals"
 import { matchRead } from "../../queries/result"
 
@@ -47,10 +43,6 @@ export class RefreshAgentSessions extends Command.Service<RefreshAgentSessions>(
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
-
-/** The search a reset to the default window writes. */
-export const resetSearch = <S extends TimeSearch>(search: S): S =>
-	resetTimeSearch(search, DEFAULT_AGENT_PRESET)
 
 export type TimeActionsOptions<M> = Readonly<{
 	/** The picker's id, as the Foldkit frame named it. */

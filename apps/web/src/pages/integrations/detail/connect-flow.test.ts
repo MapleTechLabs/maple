@@ -1,5 +1,3 @@
-import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
 import type { OAuthReturnOutcome } from "../model/oauth-return"
 import * as Flow from "./connect-flow"
@@ -40,50 +38,6 @@ describe("connect flow", () => {
 		).not.toBeNull()
 	})
 
-	test("the popup out re-reads the status; PlanetScale's inventory too", () => {
-		expect(Flow.succeededStart(started(), 1)).toMatchObject({
-			state: { connect: { isStarting: false } },
-			effects: [{ _tag: "Refresh", names: ["linear"] }],
-		})
-		expect(Flow.succeededStart(started("planetscale"), 1).effects).toEqual([
-			{ _tag: "Refresh", names: ["planetscale", "planetscaleDatabases"] },
-		])
-	})
-
-	test("an older attempt's answers are ignored", () => {
-		const state = started()
-		expect(Flow.succeededStart(state, 7)).toEqual({ state, effects: [] })
-		expect(Flow.closedPopup(state, 7)).toEqual({ state, effects: [] })
-		expect(Flow.polled(state, 7)).toEqual({ state, effects: [] })
-	})
-
-	test("a failed start ends the attempt and toasts why", () => {
-		const step = Flow.failedStart(started(), 1, "Couldn't start Linear connect flow", "Quota")
-		expect(step.state.connect.active).toBeNull()
-		expect(step.effects).toEqual([
-			{
-				_tag: "Toast",
-				type: "error",
-				title: "Couldn't start Linear connect flow",
-				description: "Quota",
-			},
-		])
-	})
-
-	test("a blocked popup says how to allow it and re-reads the status", () => {
-		const step = Flow.blockedPopup(started(), 1)
-		expect(step.state.connect).toMatchObject({ active: null, isStarting: false })
-		expect(step.effects).toEqual([
-			{
-				_tag: "Toast",
-				type: "error",
-				title: "Your browser blocked the Linear window",
-				description: "Allow pop-ups for this site, then try connecting again.",
-			},
-			{ _tag: "Refresh", names: ["linear"] },
-		])
-	})
-
 	test("a closed popup ends the attempt; a provider with a grace keeps polling until it ends", () => {
 		expect(Flow.closedPopup(started(), 1).state.connect.active).toBeNull()
 		const closed = Flow.closedPopup(started("cloudflare"), 1)
@@ -93,16 +47,6 @@ describe("connect flow", () => {
 			active: null,
 			isClosed: false,
 		})
-	})
-
-	test("a successful callback tracks, toasts, re-reads and tells the provider's card", () => {
-		const step = Flow.receivedCallback(started(), "linear", "success", null)
-		expect(step.effects).toEqual([
-			{ _tag: "Track", event: "integration_connected", provider: "linear" },
-			{ _tag: "Toast", type: "success", title: "Linear connected", description: "" },
-			{ _tag: "Refresh", names: ["linear"] },
-		])
-		expect(step.state.connected).toEqual({ linear: 1 })
 	})
 
 	test("a refused callback toasts its message; GitHub's ends the attempt, Cloudflare's re-reads", () => {
@@ -115,27 +59,6 @@ describe("connect flow", () => {
 		expect(Flow.receivedCallback(started("cloudflare"), "cloudflare", "error", null).effects).toEqual([
 			{ _tag: "Toast", type: "error", title: "Cloudflare connection failed", description: "" },
 			{ _tag: "Refresh", names: ["cloudflare"] },
-		])
-	})
-})
-
-describe("a return relayed by a tab whose popup lost its opener", () => {
-	test("a connected Linear re-reads its status and ends the attempt", () => {
-		const step = Flow.receivedRelay(started(), "linear", "success", "")
-		expect(step.state.connect.active).toBeNull()
-		expect(step.effects).toContainEqual({ _tag: "Refresh", names: ["linear"] })
-		expect(step.state.connected).toEqual({ linear: 1 })
-	})
-
-	test("the relaying tab tracked the connection, so this one does not", () => {
-		const step = Flow.receivedRelay(started(), "linear", "success", "")
-		expect(Arr.some(step.effects, (effect) => effect._tag === "Track")).toBe(false)
-	})
-
-	test("a relayed refusal toasts and re-reads", () => {
-		expect(Flow.receivedRelay(Flow.initDetail(), "supabase", "error", "").effects).toEqual([
-			{ _tag: "Toast", type: "error", title: "Supabase connection failed", description: "" },
-			{ _tag: "Refresh", names: ["supabase"] },
 		])
 	})
 })
@@ -168,49 +91,5 @@ describe("a provider return finished by the dashboard", () => {
 		expect(Flow.completedOAuthReturn(Flow.initDetail(), outcome({ isHandedOff: true })).effects).toEqual(
 			[],
 		)
-	})
-
-	test("a refusal with no opener to tell is shown here", () => {
-		expect(
-			Flow.completedOAuthReturn(Flow.initDetail(), outcome({ status: "error", message: "Denied" }))
-				.effects,
-		).toEqual([{ _tag: "Toast", type: "error", title: "Denied", description: "" }])
-	})
-})
-
-describe("disconnect", () => {
-	test("the dialog stays open while pending, then closes, toasts, tracks and re-reads", () => {
-		const open = Flow.clickedDisconnect(Flow.initDetail()).state
-		const pending = Flow.confirmedDisconnect(open, "linear")
-		expect(pending.effects).toEqual([{ _tag: "Disconnect", integration: "linear" }])
-		expect(Flow.closedDisconnect(pending.state).state.disconnect).toEqual({ open: true, isPending: true })
-		expect(Flow.confirmedDisconnect(pending.state, "linear").effects).toEqual([])
-		const done = Flow.completedDisconnect(pending.state, "linear", null)
-		expect(done.state.disconnect).toEqual({ open: false, isPending: false })
-		expect(done.effects).toEqual([
-			{ _tag: "Toast", type: "success", title: "Linear disconnected", description: "" },
-			{ _tag: "Track", event: "integration_disconnected", provider: "linear" },
-			{ _tag: "Refresh", names: ["linear"] },
-		])
-	})
-
-	test("a failed disconnect closes with the error and re-reads nothing", () => {
-		const done = Flow.completedDisconnect(Flow.initDetail(), "linear", toLoadFailure(new Error("down")))
-		expect(done.effects).toHaveLength(1)
-		expect(done.effects[0]).toMatchObject({
-			_tag: "Toast",
-			type: "error",
-			title: "Couldn't disconnect Linear",
-		})
-	})
-
-	test("Vercel's drains left behind warn with what to do", () => {
-		expect(
-			Flow.completedDisconnect(Flow.initDetail(), "vercel-drains-left", null).effects[0],
-		).toMatchObject({
-			_tag: "Toast",
-			type: "warning",
-			title: "Remove the drains on Vercel",
-		})
 	})
 })

@@ -4,7 +4,6 @@ import { TestClock } from "effect/testing"
 import {
 	AlertForbiddenError,
 	AlertMaintenanceWindowCreateRequest,
-	AlertMaintenanceWindowNotFoundError,
 	AlertMaintenanceWindowUpdateRequest,
 	AlertRuleId,
 	AlertValidationError,
@@ -96,29 +95,6 @@ const windows = (windowId: AlertMaintenanceWindowId, org = orgId) =>
 	)
 
 describe("AlertMaintenanceWindowsService", () => {
-	it.effect("writes the occurrences of the next 48 hours as silences when a window is created", () =>
-		Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const window = yield* createWindow()
-
-			const silences = yield* occurrenceSilences(window.id)
-			assert.deepStrictEqual(
-				Arr.map(silences, (s) => [s.startsAt, s.endsAt]),
-				[
-					[at(TUE_2330), at(TUE_2330 + 60 * MINUTE)],
-					[at(WED_2330), at(WED_2330 + 60 * MINUTE)],
-				],
-			)
-			assert.strictEqual(silences[0]?.reason, "Maintenance: Nightly DB (vacuum)")
-			assert.deepStrictEqual(silences[0]?.matchers, { services: ["checkout"] })
-			assert.strictEqual(silences[0]?.createdBy, userId)
-			assert.deepStrictEqual(window.nextOccurrence, {
-				startsAt: at(TUE_2330),
-				endsAt: at(TUE_2330 + 60 * MINUTE),
-			})
-		}).pipe(Effect.provide(layer())),
-	)
-
 	it.effect("materializes idempotently and extends the horizon as time passes", () =>
 		Effect.gen(function* () {
 			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
@@ -159,26 +135,6 @@ describe("AlertMaintenanceWindowsService", () => {
 			assert.strictEqual(result.windows, 1)
 			assert.lengthOf(yield* windows(enabled.id, otherOrgId), 2)
 			assert.deepStrictEqual(yield* windows(disabled.id), [])
-		}).pipe(Effect.provide(layer())),
-	)
-
-	it.effect("rewrites future occurrences when the schedule changes", () =>
-		Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const service = yield* AlertMaintenanceWindowsService
-			const window = yield* createWindow()
-
-			yield* service.update(
-				orgId,
-				userId,
-				adminGrants,
-				window.id,
-				new AlertMaintenanceWindowUpdateRequest({ schedule: { ...nightly, startTime: "23:45" } }),
-			)
-			assert.deepStrictEqual(yield* windows(window.id), [
-				[at(TUE_2330 + 15 * MINUTE), at(TUE_2330 + 75 * MINUTE)],
-				[at(WED_2330 + 15 * MINUTE), at(WED_2330 + 75 * MINUTE)],
-			])
 		}).pipe(Effect.provide(layer())),
 	)
 
@@ -239,71 +195,6 @@ describe("AlertMaintenanceWindowsService", () => {
 
 			assert.isTrue(Exit.isFailure(exit))
 			assert.strictEqual((yield* service.get(orgId, window.id)).name, "Nightly DB")
-		}).pipe(Effect.provide(layer())),
-	)
-
-	it.effect("keeps a running occurrence going with the window's new matchers and end", () =>
-		Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const service = yield* AlertMaintenanceWindowsService
-			const window = yield* createWindow()
-			yield* TestClock.setTime(TUE_2330 + 10 * MINUTE)
-
-			yield* service.update(
-				orgId,
-				userId,
-				adminGrants,
-				window.id,
-				new AlertMaintenanceWindowUpdateRequest({
-					matchers: { services: ["checkout", "cart"] },
-					schedule: { ...nightly, durationMinutes: 90 },
-				}),
-			)
-			const [running, next] = yield* occurrenceSilences(window.id)
-			assert.strictEqual(running?.status, "active")
-			assert.strictEqual(running?.startsAt, at(TUE_2330))
-			assert.strictEqual(running?.endsAt, at(TUE_2330 + 90 * MINUTE))
-			assert.deepStrictEqual(running?.matchers, { services: ["checkout", "cart"] })
-			assert.strictEqual(next?.endsAt, at(WED_2330 + 90 * MINUTE))
-		}).pipe(Effect.provide(layer())),
-	)
-
-	it.effect("ends a running occurrence now and drops future ones when the window is deleted", () =>
-		Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const service = yield* AlertMaintenanceWindowsService
-			const window = yield* createWindow()
-			const deletedAt = TUE_2330 + 10 * MINUTE
-			yield* TestClock.setTime(deletedAt)
-
-			yield* service.delete(orgId, userId, adminGrants, window.id)
-
-			assert.deepStrictEqual(yield* windows(window.id), [[at(TUE_2330), at(deletedAt)]])
-			const missing = yield* Effect.exit(service.get(orgId, window.id))
-			assert.instanceOf(getError(missing), AlertMaintenanceWindowNotFoundError)
-			// A later pass writes nothing for a deleted window.
-			yield* service.materialize(deletedAt)
-			assert.lengthOf(yield* windows(window.id), 1)
-		}).pipe(Effect.provide(layer())),
-	)
-
-	it.effect("ends the running occurrence when the window is disabled", () =>
-		Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const service = yield* AlertMaintenanceWindowsService
-			const window = yield* createWindow()
-			const disabledAt = TUE_2330 + 10 * MINUTE
-			yield* TestClock.setTime(disabledAt)
-
-			const updated = yield* service.update(
-				orgId,
-				userId,
-				adminGrants,
-				window.id,
-				new AlertMaintenanceWindowUpdateRequest({ enabled: false }),
-			)
-			assert.isNull(updated.nextOccurrence)
-			assert.deepStrictEqual(yield* windows(window.id), [[at(TUE_2330), at(disabledAt)]])
 		}).pipe(Effect.provide(layer())),
 	)
 

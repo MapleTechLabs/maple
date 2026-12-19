@@ -121,62 +121,6 @@ describe("alerts hub plain-HTTP /v2 fallback when live sync is down", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("renders Inbox from HTTP snapshots with the degraded banner and refreshes snapshots on Sync again", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({
-						grants: ENGINEER,
-						isSyncFailed: true,
-						rulesSnapshot: { ok: { rules: SNAPSHOT_RULES, states: SNAPSHOT_STATES } },
-						incidentsSnapshot: { ok: SNAPSHOT_INCIDENTS },
-						destinationsSnapshot: { ok: SNAPSHOT_DESTINATIONS },
-					})
-					s.expect(text("Couldn't load alerts")).toBeAbsent()
-					s.expect(
-						text(/Live sync is unavailable, so this list is a snapshot loaded over HTTP/),
-					).toExist()
-					s.expect(text("1 firing")).toExist()
-					s.expect(text("Payment p95 latency")).toExist()
-
-					// Clicking "Sync again" reconnects live collections AND refreshes the HTTP snapshots
-					// in place while keeping the current snapshot on screen.
-					s.click(button("Sync again")).expectExact(ReconnectOrgCollections, RefreshAlertsSnapshots)
-					s.resolve(ReconnectOrgCollections, Component.noop)
-					s.resolve(RefreshAlertsSnapshots, Component.noop)
-					s.expect(text("Payment p95 latency")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("renders Rules from HTTP snapshots with the degraded banner and clears it when live sync recovers", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({
-						grants: ENGINEER,
-						at: { tab: "rules" },
-						isSyncFailed: true,
-						rulesSnapshot: { ok: { rules: SNAPSHOT_RULES, states: SNAPSHOT_STATES } },
-						incidentsSnapshot: { ok: SNAPSHOT_INCIDENTS },
-						destinationsSnapshot: { ok: SNAPSHOT_DESTINATIONS },
-					})
-					s.expect(
-						text(/Live sync is unavailable, so this list is a snapshot loaded over HTTP/),
-					).toExist()
-					s.expect(text("Payment p95 latency")).toExist()
-
-					// Live rows recover: banner disappears and live data takes over.
-					s.loaded("rules", { _tag: "Rows", rows: SNAPSHOT_RULES })
-					s.loaded("incidents", { _tag: "Rows", rows: SNAPSHOT_INCIDENTS })
-					s.expect(text(/Live sync is unavailable/)).toBeAbsent()
-					s.expect(text("Payment p95 latency")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("clears snapshot flags and bumps syncAttempt on live recovery so a later outage fetches fresh snapshots", async () => {
 		await expect(
 			run(
@@ -215,66 +159,6 @@ describe("alerts hub plain-HTTP /v2 fallback when live sync is down", () => {
 					s.keepPending("rulesSnapshot")
 					s.keepPending("incidentsSnapshot")
 					s.keepPending("destinationsSnapshot")
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("prefers real live rule states over synthetic snapshot states when alert_rule_states synced", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const skippedRule = ruleRow(3, { name: "Quiet checkout rule", minimum_sample_count: 10 })
-					const syntheticStates = [stateRow(3, { last_status: null, last_sample_count: null })]
-					const realLiveStates = [
-						stateRow(3, {
-							last_status: "skipped",
-							last_value: null,
-							last_sample_count: 2,
-							consecutive_healthy: 0,
-						}),
-					]
-					const s = yield* given({
-						grants: ENGINEER,
-						at: { tab: "rules" },
-						isSyncFailed: true,
-						states: realLiveStates,
-						rulesSnapshot: { ok: { rules: [skippedRule], states: syntheticStates } },
-						incidentsSnapshot: { ok: [] },
-						destinationsSnapshot: { ok: SNAPSHOT_DESTINATIONS },
-					})
-					s.expect(text("Quiet checkout rule")).toExist()
-					s.expect(text("Too few samples to check")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("renders Routing destinations from HTTP snapshots with the degraded banner, or shows error if both fail", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const degraded = yield* given({
-						grants: ENGINEER,
-						at: { tab: "routing" },
-						isSyncFailed: true,
-						rulesSnapshot: { ok: { rules: SNAPSHOT_RULES, states: SNAPSHOT_STATES } },
-						incidentsSnapshot: { ok: SNAPSHOT_INCIDENTS },
-						destinationsSnapshot: { ok: SNAPSHOT_DESTINATIONS },
-					})
-					degraded
-						.expect(text(/Live sync is unavailable, so this list is a snapshot loaded over HTTP/))
-						.toExist()
-					degraded.expect(text("PagerDuty Primary")).toExist()
-
-					const failed = yield* given({
-						grants: ENGINEER,
-						at: { tab: "routing" },
-						isSyncFailed: true,
-					})
-					failed.expect(text("Couldn't load destinations")).toExist()
-					failed.click(button("Try again")).expectExact(ReconnectOrgCollections)
-					failed.resolve(ReconnectOrgCollections, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()

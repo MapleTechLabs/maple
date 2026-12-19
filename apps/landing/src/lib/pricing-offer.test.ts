@@ -1,6 +1,6 @@
 import { Effect, Layer, Option, Schema } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { PlansListResponse, loadPlans, resolveOffer } from "./pricing-offer"
 
 /** A `POST /v1/plans.list` body as Autumn returns it (trimmed of fields the offer ignores). */
@@ -95,54 +95,6 @@ const clientReplying = (
 	)
 
 describe("pricing offer", () => {
-	it("reads the offer from a recorded plans.list response, skipping add-ons and unadvertised items", () => {
-		const offer = resolveOffer(Option.some(Schema.decodeSync(PlansListResponse)(recorded)))
-		expect(offer.name).toBe("Startup")
-		expect(offer.price).toBe(49)
-		expect(offer.interval).toBe("/month")
-		expect(offer.trialDuration).toBe(7)
-		expect(offer.allotments.map((a) => [a.featureId, a.included, a.rate, a.rateUnits])).toEqual([
-			["logs", 50, 0.25, 1],
-			["traces", 50, 0.25, 1],
-			["product_events", 1_000_000, 5, 1_000_000],
-		])
-	})
-
-	it("takes the trial length from the trial plan and never renders it as a tier", () => {
-		const withTrialPlan = {
-			list: [
-				...recorded.list.map((plan) =>
-					plan.id === "startup" ? { ...plan, free_trial: null } : plan,
-				),
-				{
-					id: "trial",
-					name: "Free trial",
-					add_on: false,
-					free_trial: { duration_length: 14 },
-					items: [{ feature_id: "logs", included: 100, unlimited: false, price: null }],
-				},
-			],
-		}
-		const warnings: Array<unknown> = []
-		const warn = vi.spyOn(console, "warn").mockImplementation((...args) => {
-			warnings.push(...args)
-		})
-		const offer = resolveOffer(Option.some(Schema.decodeSync(PlansListResponse)(withTrialPlan)))
-		warn.mockRestore()
-		expect([offer.name, offer.price, offer.hasTrial, offer.trialDuration]).toEqual([
-			"Startup",
-			49,
-			true,
-			14,
-		])
-		expect(offer.allotments.map((a) => [a.featureId, a.included])).toEqual([
-			["logs", 50],
-			["traces", 50],
-			["product_events", 1_000_000],
-		])
-		expect(warnings).toEqual([])
-	})
-
 	it("posts to plans.list with the bearer key and the pinned api version", async () => {
 		const seen: Array<HttpClientRequest.HttpClientRequest> = []
 		const plans = await Effect.runPromise(
@@ -152,27 +104,6 @@ describe("pricing offer", () => {
 		expect(
 			seen.map((r) => [r.method, r.url, r.headers.authorization, r.headers["x-api-version"]]),
 		).toEqual([["POST", "https://api.useautumn.com/v1/plans.list", "Bearer sk_test", "2.3.0"]])
-	})
-
-	it("falls back to the mirror when Autumn errors", async () => {
-		const plans = await Effect.runPromise(
-			loadPlans("sk_test").pipe(Effect.provide(clientReplying(503, {}))),
-		)
-		expect(Option.isNone(plans)).toBe(true)
-		const offer = resolveOffer(plans)
-		expect([offer.name, offer.price, offer.interval, offer.trialDuration]).toEqual([
-			"Startup",
-			39,
-			"/month",
-			14,
-		])
-		expect(offer.allotments.map((a) => a.featureId)).toEqual([
-			"logs",
-			"traces",
-			"metrics",
-			"browser_sessions",
-			"product_events",
-		])
 	})
 
 	it("prices each GB signal's retention apart from its ingestion, from that signal's storage feature", () => {

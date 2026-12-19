@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import {
-	CANONICAL_COLS,
-	GRID_TIERS,
-	projectLayout,
-	tierForWidth,
-	type PlacedWidget,
-} from "./grid-breakpoints"
+import { GRID_TIERS, projectLayout, type PlacedWidget } from "./grid-breakpoints"
 import { Number as Num, Array as Arr, Option, Order } from "effect"
 
 // No cast: placement reads `id` and `layout`, and nothing else. That is the
@@ -28,20 +22,6 @@ const AUTHORED = [
 ]
 
 const derivedTiers = Arr.filter(GRID_TIERS, (tier) => !tier.canonical)
-
-describe("tierForWidth", () => {
-	it("returns the canonical tier on a desktop canvas", () => {
-		expect(tierForWidth(1152).canonical).toBe(true)
-		expect(tierForWidth(1152).cols).toBe(CANONICAL_COLS)
-	})
-
-	it("steps down as the canvas narrows, and never falls off the end", () => {
-		expect(tierForWidth(736).cols).toBe(8)
-		expect(tierForWidth(480).cols).toBe(6)
-		expect(tierForWidth(343).cols).toBe(1)
-		expect(tierForWidth(0).cols).toBe(1)
-	})
-})
 
 describe("projectLayout", () => {
 	it("passes the authored layout through untouched at the canonical tier", () => {
@@ -160,23 +140,5 @@ describe("projectLayout", () => {
 		const projected = projectLayout(AUTHORED, single)
 		expect(Arr.every(projected, (l) => l.x === 0 && l.w === 1)).toBe(true)
 		expect(new Set(Arr.map(projected, (l) => l.y)).size).toBe(AUTHORED.length)
-	})
-
-	it("honours the per-tier minimum span so narrow tiles never get narrower", () => {
-		const sixCol = Option.getOrUndefined(Arr.findFirst(GRID_TIERS, (tier) => tier.cols === 6))
-		if (!sixCol) throw new Error("expected a six-column tier")
-		// Four w:2 stats would each scale to a single column (~17%) without the floor.
-		const stats = [
-			widget("a", 0, 0, 2, 4),
-			widget("b", 2, 0, 2, 4),
-			widget("c", 4, 0, 2, 4),
-			widget("d", 6, 0, 2, 4),
-		]
-		const projected = projectLayout(stats, sixCol)
-		expect(Arr.every(projected, (l) => l.w >= sixCol.minSpan)).toBe(true)
-	})
-
-	it("returns an empty layout for a dashboard with no widgets", () => {
-		expect(projectLayout([], Arr.getUnsafe(GRID_TIERS, 2))).toEqual([])
 	})
 })

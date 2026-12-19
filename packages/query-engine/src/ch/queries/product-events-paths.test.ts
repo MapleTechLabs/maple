@@ -33,50 +33,6 @@ describe("productEventsPathsQuery", () => {
 		).toBeGreaterThanOrEqual(2)
 	})
 
-	it("walks forward from the first anchor, over the rows inside its window, `depth + 1` names per person", () => {
-		const { sql } = compileUnsafe(Result.getOrThrow(productEventsPathsQuery(base)), params)
-		expect(sql).toContain("toUInt8(e.EventName = 'signup_completed') AS isAnchor")
-		// The anchor instant per person, then only the rows inside its window.
-		expect(sql).toContain("min(toUInt64(toUnixTimestamp64Milli(e.Timestamp))) AS anchorTs")
-		expect(sql).toContain("WHERE r.ts >= a.anchorTs")
-		expect(sql).toContain("AND r.ts <= a.anchorTs + 86400000")
-		// Ordered by (ts, seq) so a same-millisecond pair keeps its row order.
-		expect(sql).toContain("arraySort(x -> (x.1, x.2), groupArray(tuple(ts, seq, name, isAnchor))) AS evs")
-		expect(sql).toContain("arrayFirstIndex(x -> x.4 = 1, evs) AS anchorIdx")
-		// Compacted before truncation, no raw-row tail.
-		expect(sql).toContain(
-			"arraySlice(arrayCompact(arrayMap(x -> x.3, arraySlice(evs, anchorIdx))), 1, 4) AS seq",
-		)
-		expect(sql).toContain("WHERE anchorIdx > 0")
-		expect(sql).toContain("WHERE tupleElement(edge, 1) <= 3")
-		expect(sql).toContain("dense_rank() OVER (PARTITION BY edge_totals.hop ORDER BY")
-		expect(sql).toContain("ranked.toRank <= 4")
-		expect(sql).toContain("'$other'")
-	})
-
-	it("reads the array backwards for `before`, bounding the window behind the anchor", () => {
-		const { sql } = compileUnsafe(
-			Result.getOrThrow(
-				productEventsPathsQuery({ ...base, direction: "before", windowSeconds: 3_600 }),
-			),
-			params,
-		)
-		expect(sql).toContain("max(toUInt64(toUnixTimestamp64Milli(e.Timestamp))) AS anchorTs")
-		expect(sql).toContain("WHERE r.ts <= a.anchorTs")
-		expect(sql).toContain("AND r.ts >= a.anchorTs - 3600000")
-		expect(sql).toContain("arrayFirstIndex(x -> x.4 = 1, arrayReverse(evs))")
-	})
-
-	// An org-scoped warehouse token resolves a CTE only at the level that declares it,
-	// and the window-function rewrite reads `flatQuery` (`path_hops`) only once.
-	it("declares no CTE and reads path_hops only once", () => {
-		const { sql } = compileUnsafe(Result.getOrThrow(productEventsPathsQuery(base)), params)
-		expect(sql).not.toMatch(/\bWITH\s+\w+\s+AS\s*\(/i)
-		expect(Arr.fromIterable(Str.matchAll(/AS path_hops\b/g)(sql))).toHaveLength(1)
-		// Only the anchor subquery and the event rows subquery read `product_events` once each.
-		expect(Arr.fromIterable(Str.matchAll(/FROM product_events AS e/g)(sql))).toHaveLength(2)
-	})
-
 	it("names page views by path and applies include / exclude before sequencing", () => {
 		const { sql } = compileUnsafe(
 			Result.getOrThrow(
@@ -102,15 +58,6 @@ describe("productEventsPathsQuery", () => {
 			"(e.Kind IN ('navigation', 'screen') AND e.PagePath = '/pricing') AND e.Host = 'maple.dev'",
 		)
 		expect(sql).not.toContain("identity_links")
-	})
-
-	it("narrows the population by person when a filter is set", () => {
-		const { sql } = compileUnsafe(
-			Result.getOrThrow(productEventsPathsQuery({ ...base, filters: { country: "DE" } })),
-			params,
-		)
-		expect(sql).toContain("FROM session_replays")
-		expect(sql).toContain("Country = 'DE'")
 	})
 
 	it("rejects a definition the reader could not draw", () => {

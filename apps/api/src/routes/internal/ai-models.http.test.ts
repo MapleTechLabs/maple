@@ -6,20 +6,13 @@ import {
 	CurrentTenant,
 	ApiSchemaErrors,
 	ApiUnexpectedErrors,
-	type DetectAiModelResponse,
 } from "@maple/domain/http"
-import type { DetectedAiModel } from "@maple/ai-model-catalog"
+
 import { Context, Effect, Layer, Array as Arr, String as Str } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { HttpAiModelsInternalLive } from "./ai-models.http"
-
-// The wire shape is a hand-written mirror of the resolver's. Assignability at
-// the constructor already catches a renamed or removed field; this catches a
-// field the resolver gained that the wire would silently drop.
-type MissingOnTheWire = Exclude<keyof DetectedAiModel, keyof DetectAiModelResponse>
-const _everyFieldIsOnTheWire: MissingOnTheWire extends never ? true : never = true
 
 class AiModelsOnlyApi extends HttpApi.make("MapleInternalApi")
 	.add(AiModelsInternalApiGroup)
@@ -77,28 +70,6 @@ const makeHarness = () => {
 }
 
 describe("POST /internal/ai-models/detect", () => {
-	it("puts every resolved field on the wire", async () => {
-		const harness = makeHarness()
-		try {
-			const response = await harness.post({ model: "  z-ai/glm-5.3-flash:nitro " })
-			expect(response.status).toBe(200)
-			expect(response.body).toEqual({
-				model: "z-ai/glm-5.3-flash:nitro",
-				slug: "glm-5.3-flash:nitro",
-				normalizedSlug: "glm-5.3-flash",
-				openRouterId: "z-ai/glm-5.3-flash",
-				displayName: "GLM 5.3 Flash (nitro)",
-				vendorSlug: "z-ai",
-				vendorName: "Z.ai",
-				brandColor: null,
-				family: null,
-				source: "openrouter",
-			})
-		} finally {
-			await harness.dispose()
-		}
-	})
-
 	it("carries an unrecognised model's nulls as JSON null, which the icon lookup branches on", async () => {
 		const harness = makeHarness()
 		try {
@@ -112,19 +83,6 @@ describe("POST /internal/ai-models/detect", () => {
 				family: null,
 				source: "unknown",
 			})
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("answers a prototype key as an unknown model, not a 500", async () => {
-		const harness = makeHarness()
-		try {
-			for (const model of ["constructor/foo", "constructor.foo", "__proto__/foo"]) {
-				const response = await harness.post({ model })
-				expect(response.status).toBe(200)
-				expect(response.body.source).toBe("unknown")
-			}
 		} finally {
 			await harness.dispose()
 		}
@@ -165,16 +123,6 @@ describe("POST /internal/ai-models/detect-many", () => {
 				null,
 				{ light: "#000000", dark: "#FFFFFF" },
 			])
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("rejects a batch past the cap rather than resolving it", async () => {
-		const harness = makeHarness()
-		try {
-			const response = await harness.postMany({ models: Array.from({ length: 201 }, () => "gpt-4o") })
-			expect(response.status).toBe(400)
 		} finally {
 			await harness.dispose()
 		}

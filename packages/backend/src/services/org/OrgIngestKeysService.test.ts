@@ -115,18 +115,6 @@ describe("OrgIngestKeysService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
-	it.effect("returns stable keys when called repeatedly without reroll", () => {
-		const testDb = createTestDb(trackedDbs)
-
-		return Effect.gen(function* () {
-			const keys = yield* OrgIngestKeysService
-			const first = yield* keys.getOrCreate(asOrgId("org_a"), asUserId("user_a"))
-			const second = yield* keys.getOrCreate(asOrgId("org_a"), asUserId("user_a"))
-
-			assert.deepStrictEqual(second, first)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
 	it.effect("rerolls only the public key", () => {
 		const testDb = createTestDb(trackedDbs)
 

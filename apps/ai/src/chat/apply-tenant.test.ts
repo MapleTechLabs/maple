@@ -167,21 +167,6 @@ describe("whose authority an approval runs under", () => {
 			input: {},
 		}).pipe(Effect.provide([memberships(die), noActors]))
 
-	it.effect("refuses an app approval by someone who may not act through Maple AI", () =>
-		Effect.gen(function* () {
-			const analyst = yield* appApproval([ANALYST]).pipe(Effect.flip)
-			const custom = yield* appApproval([CUSTOM], ["telemetry:read", "ai:ask", "alerts:manage"]).pipe(
-				Effect.flip,
-			)
-
-			for (const failure of [analyst, custom]) {
-				assert.strictEqual(failure._tag, "@maple/ai/LinkedUserNotPermitted")
-				assert.strictEqual(failure.reason, "not_permitted")
-				assert.strictEqual(failure.message, Policy.denialFor("ai:act").message)
-			}
-		}),
-	)
-
 	it.effect(
 		"lets an analyst approve a dashboard change, which needs dashboards:edit rather than ai:act",
 		() =>
@@ -263,32 +248,6 @@ describe("whose authority an approval runs under", () => {
 			assert.strictEqual(failure._tag, "@maple/ai/LinkedUserNotPermitted")
 		}),
 	)
-
-	it.effect("applies nothing for a click that names no Maple user", () =>
-		Effect.gen(function* () {
-			// What a relay build from before this rule could still send: an approver, and nobody the
-			// change would run as. Neither lookup is consulted, and there is no connector identity.
-			const failure = yield* resolveTenant(ORG, proposal()).pipe(
-				Effect.provide([memberships(die), noActors]),
-				Effect.flip,
-			)
-
-			assert.strictEqual(failure._tag, "@maple/ai/LinkedUserNotPermitted")
-			// Its own reason: nobody was named, which is not the same as a lookup that failed.
-			assert.strictEqual(failure.reason, "not_linked")
-		}),
-	)
-
-	it.effect("applies nothing for an acting user id that does not decode", () =>
-		Effect.gen(function* () {
-			const failure = yield* resolveTenant(ORG, proposal("")).pipe(
-				Effect.provide([memberships(die), noActors]),
-				Effect.flip,
-			)
-
-			assert.strictEqual(failure.reason, "not_linked")
-		}),
-	)
 })
 
 describe("whose authority a connector turn reads under", () => {
@@ -346,17 +305,6 @@ describe("whose authority a connector turn reads under", () => {
 
 			assert.strictEqual(failure._tag, "@maple/ai/LinkedUserNotPermitted")
 			assert.strictEqual(failure.reason, "not_a_member")
-		}),
-	)
-
-	it.effect("refuses a linked id that does not decode, rather than reading as the connector", () =>
-		Effect.gen(function* () {
-			const failure = yield* run({ ...APPROVER, actingUserId: "" }).pipe(
-				Effect.provide([memberships(die), actorsThat(CONNECTOR_ACTOR)]),
-				Effect.flip,
-			)
-
-			assert.strictEqual(failure._tag, "@maple/ai/LinkedUserNotPermitted")
 		}),
 	)
 

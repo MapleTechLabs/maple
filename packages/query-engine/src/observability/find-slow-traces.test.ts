@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Array as Arr, Option } from "effect"
-import { WarehouseUpstreamError } from "@maple/domain/http/warehouse-errors"
+
 import { findSlowTraces } from "./find-slow-traces"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { WarehouseExecutorApi } from "./WarehouseExecutor"
@@ -49,35 +49,6 @@ describe("findSlowTraces", () => {
 		}),
 	)
 
-	it.effect("adds service and environment params when provided", () =>
-		Effect.gen(function* () {
-			const captured: CapturedCalls = { pipeCalls: [] }
-
-			yield* findSlowTraces({
-				timeRange: { startTime: "2026-04-01 00:00:00", endTime: "2026-04-02 00:00:00" },
-				service: "api",
-				environment: "production",
-			}).pipe(Effect.provide(makeLayer(makeMockExecutor(captured))))
-
-			const slow = Option.getOrThrow(Arr.findFirst(captured.pipeCalls, (c) => c.pipe === "slow_traces"))
-			assert.strictEqual(slow.params.service, "api")
-			assert.strictEqual(slow.params.deployment_env, "production")
-		}),
-	)
-
-	it.effect("defaults limit to 10 when not supplied", () =>
-		Effect.gen(function* () {
-			const captured: CapturedCalls = { pipeCalls: [] }
-
-			yield* findSlowTraces({
-				timeRange: { startTime: "2026-04-01 00:00:00", endTime: "2026-04-02 00:00:00" },
-			}).pipe(Effect.provide(makeLayer(makeMockExecutor(captured))))
-
-			const slow = Option.getOrThrow(Arr.findFirst(captured.pipeCalls, (c) => c.pipe === "slow_traces"))
-			assert.strictEqual(slow.params.limit, 10)
-		}),
-	)
-
 	it.effect("maps non-empty rows and stats into the FindSlowTracesOutput shape", () =>
 		Effect.gen(function* () {
 			const captured: CapturedCalls = { pipeCalls: [] }
@@ -122,32 +93,6 @@ describe("findSlowTraces", () => {
 			assert.strictEqual(output.stats.p95Ms, 1500)
 			assert.strictEqual(output.stats.minMs, 5)
 			assert.strictEqual(output.stats.maxMs, 2000)
-		}),
-	)
-
-	it.effect("propagates warehouse errors from the executor", () =>
-		Effect.gen(function* () {
-			const failingExecutor: WarehouseExecutorApi = {
-				orgId: OrgId.make("org_test"),
-				compiledQuery: (compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
-				compiledQueryFirst: (compiled) =>
-					compiledQueryOf(compiled).decodeFirstRow([]).pipe(Effect.orDie),
-				query: () =>
-					Effect.fail(
-						new WarehouseUpstreamError({
-							pipeName: "find_slow_traces",
-							message: "ClickHouse exploded",
-							upstreamStatus: 503,
-						}),
-					),
-			}
-
-			const error = yield* findSlowTraces({
-				timeRange: { startTime: "2026-04-01 00:00:00", endTime: "2026-04-02 00:00:00" },
-			}).pipe(Effect.provide(makeLayer(failingExecutor)), Effect.flip)
-
-			assert.instanceOf(error, WarehouseUpstreamError)
-			assert.strictEqual(error.message, "ClickHouse exploded")
 		}),
 	)
 

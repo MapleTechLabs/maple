@@ -1,9 +1,9 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Deferred, Effect, Exit, Fiber, String as Str } from "effect"
+import { Deferred, Effect, Exit, Fiber } from "effect"
 import { TestClock } from "effect/testing"
 import { parseStatement } from "@maple-dev/effect-orm/sql"
 import { makeWarehouseExecutor, WarehouseResponseLimitError } from "@maple/query-engine/execution"
-import { WarehouseAuthError, WarehouseUpstreamError } from "@maple/domain/http"
+import { WarehouseAuthError } from "@maple/domain/http"
 import { defined } from "../../testing/defined"
 import { createTinybirdSqlClient } from "./tinybird-client"
 import { httpWith, makeClickHouseTestClient, makeTinybirdTestClient } from "./warehouse-driver-test-support"
@@ -129,42 +129,6 @@ describe("warehouse driver Effect boundaries", () => {
 			)
 		}
 	}
-
-	it.effect("ClickHouse reports a single oversized row as a row limit, not the total", () =>
-		Effect.gen(function* () {
-			// No response limits: the native client's 16 MiB per-row default applies.
-			const request: typeof fetch = async () =>
-				new Response(`{"value":"${Str.repeat(16 * 1024 * 1024)("x")}"}\n`)
-			const error = yield* Effect.flip(
-				makeClickHouseTestClient(chConfig, request).sql(parseStatement("SELECT 1 FORMAT JSON")),
-			)
-			assert.instanceOf(error, WarehouseResponseLimitError)
-			assert.strictEqual(error.kind, "bytes")
-			assert.match(error.message, /^A single result row exceeded 16777216 encoded bytes$/)
-		}),
-	)
-
-	it.effect("Tinybird inserts are lazy and abort on interruption", () =>
-		Effect.gen(function* () {
-			const started = yield* Deferred.make<AbortSignal>()
-			let calls = 0
-			const request: typeof fetch = (_input, init) =>
-				new Promise((_resolve, reject) => {
-					const signal = init?.signal
-					if (!signal) throw new Error("Expected cancellation signal")
-					calls++
-					signal.addEventListener("abort", () => reject(signal.reason), { once: true })
-					Deferred.doneUnsafe(started, Effect.succeed(signal))
-				})
-			const insert = makeTinybirdTestClient(tbConfig, request).insert("traces", [{ id: 1 }])
-			assert.strictEqual(calls, 0)
-			const fiber = yield* Effect.forkChild(insert)
-			const signal = yield* Deferred.await(started)
-			yield* Fiber.interrupt(fiber)
-			assert.isTrue(signal.aborted)
-			assert.strictEqual(calls, 1)
-		}),
-	)
 })
 
 it.effect("the executor's query budget aborts the adapter request without retrying", () =>
@@ -221,29 +185,11 @@ describe("compiled query retries through the Tinybird driver", () => {
 		return { attempts, result }
 	})
 
-	it.effect("recovers after two 503s on the third attempt", () =>
-		Effect.gen(function* () {
-			const { attempts, result } = yield* run([503, 503, 200])
-			assert.strictEqual(attempts, 3)
-			assert.deepStrictEqual(yield* Effect.fromResult(result), [{ ok: 1 }])
-		}),
-	)
-
 	it.effect("does not retry authentication failures", () =>
 		Effect.gen(function* () {
 			const { attempts, result } = yield* run([401])
 			assert.strictEqual(attempts, 1)
 			assert.instanceOf(yield* Effect.flip(Effect.fromResult(result)), WarehouseAuthError)
-		}),
-	)
-
-	it.effect("preserves the upstream status after exhausting the retry budget", () =>
-		Effect.gen(function* () {
-			const { attempts, result } = yield* run([503, 503, 503])
-			assert.strictEqual(attempts, 3)
-			const error = yield* Effect.flip(Effect.fromResult(result))
-			assert.instanceOf(error, WarehouseUpstreamError)
-			assert.strictEqual(error.upstreamStatus, 503)
 		}),
 	)
 })

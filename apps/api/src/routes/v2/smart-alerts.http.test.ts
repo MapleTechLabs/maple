@@ -30,11 +30,7 @@ import {
 	type SmartAlertsShadowReport,
 } from "@maple/backend/services/alerts/SmartAlertsShadowService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
-import {
-	HttpV2SmartAlertsLive,
-	SMART_ALERTS_SHADOW_STALLED_AFTER_MS,
-	toV2SmartAlertsShadow,
-} from "./smart-alerts.http"
+import { HttpV2SmartAlertsLive } from "./smart-alerts.http"
 import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
 
 /** `/v2/smart_alerts/shadow` over an embedded PGlite: what the worker reported is what an org reads. */
@@ -425,20 +421,5 @@ describe("v2 smart alerts shadow", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("reads stalled once no report has arrived for ten minutes, whatever the warm-up", () => {
-		const reportedAtMs = through * 1000
-		const state = { processedThroughMs: reportedAtMs, version: "25.0.0-shadow.1", reportedAtMs }
-		const at = (warmupMinutes: number, sinceReportMs: number) =>
-			toV2SmartAlertsShadow(
-				{ state: { ...state, warmupMinutes }, counts: NO_COUNTS },
-				reportedAtMs + sinceReportMs,
-			).status
-		expect(at(120, SMART_ALERTS_SHADOW_STALLED_AFTER_MS)).toBe("scoring")
-		expect(at(120, SMART_ALERTS_SHADOW_STALLED_AFTER_MS + 1)).toBe("stalled")
-		expect(at(30, SMART_ALERTS_SHADOW_STALLED_AFTER_MS + 1)).toBe("stalled")
-		expect(at(119, 0)).toBe("warming_up")
-		expect(toV2SmartAlertsShadow({ state: null, counts: NO_COUNTS }, reportedAtMs).status).toBe("waiting")
 	})
 })

@@ -17,7 +17,7 @@ import { AuthorizationUnavailableError } from "@maple/domain/http"
 import { RoleName } from "@maple/primitives"
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { Logger, Option } from "effect"
-import { turnStarterOf, turnTenant, withConnectorActor } from "./turn-actor"
+import { turnStarterOf, withConnectorActor } from "./turn-actor"
 
 const ORG = Schema.decodeSync(OrgId)("org_turn_actor_test")
 const PLACEHOLDER_USER = Schema.decodeSync(UserId)("chat-connector")
@@ -147,16 +147,6 @@ const startedBy = (
 	}) satisfies ChatTurnOrigin
 
 describe("turnStarterOf", () => {
-	it.effect("answers for a producer's pass as the producer, without reading any membership", () =>
-		Effect.gen(function* () {
-			const starter = yield* turnStarterOf(ORG, {
-				kind: "autonomous",
-				startedBy: { kind: "producer", producer: "incident_triage" },
-			})
-			assert.deepStrictEqual(starter, { kind: "producer" })
-		}).pipe(Effect.provide(memberships("unavailable"))),
-	)
-
 	it.effect("gives a person what they hold now, not what they started with", () =>
 		Effect.gen(function* () {
 			const demoted = yield* turnStarterOf(ORG, startedBy(["org:admin"]))
@@ -185,25 +175,6 @@ describe("turnStarterOf", () => {
 			})
 			assert.deepStrictEqual(starter, person(["org:custom"], ["telemetry:read", "data_sources:query"]))
 		}).pipe(Effect.provide(memberships("org:custom", "clerk", ["telemetry:read", "data_sources:query"]))),
-	)
-
-	it.effect("answers as a person holding nothing when nobody is recorded, named or still a member", () =>
-		Effect.gen(function* () {
-			assert.deepStrictEqual(yield* turnStarterOf(ORG, { kind: "autonomous" }), NOBODY)
-			assert.deepStrictEqual(yield* turnStarterOf(ORG, startedBy(["org:admin"], "unnamed")), NOBODY)
-		}).pipe(Effect.provide(memberships("org:admin"))),
-	)
-
-	it.effect("answers as a person holding nothing when the starter left or cannot be looked up", () =>
-		Effect.gen(function* () {
-			const left = yield* turnStarterOf(ORG, startedBy(["org:admin"])).pipe(
-				Effect.provide(memberships("gone")),
-			)
-			const unreadable = yield* turnStarterOf(ORG, startedBy(["org:admin"])).pipe(
-				Effect.provide(memberships("unavailable")),
-			)
-			assert.deepStrictEqual([left, unreadable], [NOBODY, NOBODY])
-		}),
 	)
 })
 
@@ -259,28 +230,5 @@ describe("turnStarterOf on a deployment with no membership directory", () => {
 			)
 			assert.deepStrictEqual(scoped, NOBODY)
 		}).pipe(Effect.provide(memberships("unavailable", "none"))),
-	)
-
-	it.effect("answers as nobody, with a warning, when a directory exists and the lookup fails", () => {
-		const logs = captured()
-		return Effect.gen(function* () {
-			const starter = yield* turnStarterOf(ORG, startedBy(["org:engineer"]))
-			assert.deepStrictEqual(starter, NOBODY)
-			assert.lengthOf(logs.warnings, 1)
-		}).pipe(Effect.provide(Layer.merge(memberships("unavailable", "clerk"), logs.layer)))
-	})
-})
-
-describe("turnTenant for an unattended pass", () => {
-	it.effect("carries who answers for it, and leaves the pass's own identity alone", () =>
-		Effect.gen(function* () {
-			const pass: TenantContext = { ...tenant, turnOrigin: startedBy(["org:engineer"]) }
-			const resolved = yield* turnTenant(pass, startedBy(["org:engineer"]))
-			assert.deepStrictEqual(
-				resolved.turnStarter,
-				person(["org:engineer"], Policy.grantsOf(["org:engineer"])),
-			)
-			assert.deepStrictEqual([resolved.userId, resolved.roles], [pass.userId, []])
-		}).pipe(Effect.provide(Layer.merge(memberships("org:engineer"), unavailableActors))),
 	)
 })

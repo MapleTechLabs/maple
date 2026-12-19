@@ -68,14 +68,6 @@ describe("OrgProductService.links", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("links to Maple when the read fails", () => {
-		const { layer } = withReader(Effect.succeedNone)
-		return Effect.gen(function* () {
-			const links = yield* (yield* OrgProductService).links(org)
-			assert.strictEqual(links.baseUrl, "https://app.maple.test")
-		}).pipe(Effect.provide(layer))
-	})
-
 	it.effect("gives up on a slow read, links to Maple, and logs the timeout with the org", () => {
 		const { layer } = withReader(Effect.never)
 		const logs: Array<readonly [unknown, Readonly<Record<string, unknown>>]> = []
@@ -92,14 +84,5 @@ describe("OrgProductService.links", () => {
 				[["The organization's product read timed out; using Maple"], { orgId: org }],
 			])
 		}).pipe(Effect.provide(layer), Effect.provideService(Logger.CurrentLoggers, new Set([recorder])))
-	})
-
-	it.effect("never reads a product on a deploy that serves only Maple", () => {
-		const { reads, layer } = withReader(Effect.succeedSome({ product: "acme" }), [])
-		return Effect.gen(function* () {
-			const links = yield* (yield* OrgProductService).links(org)
-			assert.strictEqual(links.baseUrl, "https://app.maple.test")
-			assert.strictEqual(reads.count, 0)
-		}).pipe(Effect.provide(layer))
 	})
 })

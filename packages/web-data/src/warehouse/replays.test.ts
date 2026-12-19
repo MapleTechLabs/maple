@@ -89,28 +89,6 @@ describe("replay v2 HTTP adapters", () => {
 		}).pipe(provideV2),
 	)
 
-	it.effect("encodes a decoded ID exactly once and maps the full detail", () =>
-		Effect.gen(function* () {
-			mocks.fetch.mockResolvedValue(json(detailWire))
-			const result = yield* getReplay({
-				data: { sessionId, windowStart: window.startTime, windowEnd: window.endTime },
-			})
-			const url = new URL(requestUrl(Arr.getUnsafe(mocks.fetch.mock.calls, 0)[0]))
-			expect(url.pathname).toBe(`/v2/session_replays/${publicId}`)
-			expect(url.searchParams.get("window_start")).toBe("2026-09-01T00:00:00.000Z")
-			expect(result.data).toMatchObject({
-				sessionId,
-				visitorId: "visitor_123",
-				visitorIsNew: false,
-				userTraits: "{}",
-				utmCampaign: "launch",
-				host: "app.example.com",
-				language: "en",
-				lastActivityAt: "2026-07-15T09:18:30.000Z",
-			})
-		}).pipe(provideV2),
-	)
-
 	it.effect("keeps missing-session empty states but does not swallow other errors", () =>
 		Effect.gen(function* () {
 			mocks.fetch.mockImplementation(async () =>

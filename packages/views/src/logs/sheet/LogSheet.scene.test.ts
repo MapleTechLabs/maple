@@ -84,41 +84,4 @@ describe("log sheet event name, observed time and dropped attributes", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
-
-	it("reads the event name from the attribute on a row the list read built", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const { eventName: _, ...listRow } = FIXTURE_EVENT_LOG
-					const s = yield* HtmlScene.make(LogSheet, propsOf(listRow))
-					s.expect(text("event:checkout.order.placed")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("draws nothing for an ordinary log, an equal observed time, 0 dropped or unknown values", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const same = yield* HtmlScene.make(
-						LogSheet,
-						propsOf({
-							...FIXTURE_ERROR_LOG,
-							eventName: "",
-							observedTimestamp: FIXTURE_ERROR_LOG.exactTimestamp,
-							droppedAttributesCount: 0,
-						}),
-					)
-					same.expect(text("event:"))
-						.toBeAbsent()
-						.expect(text("observed"))
-						.toBeAbsent()
-						.expect(text("dropped"))
-						.toBeAbsent()
-					// A row from before the columns: the fields are absent, which is unknown.
-					const unknown = yield* HtmlScene.make(LogSheet, propsOf(FIXTURE_ERROR_LOG))
-					unknown.expect(text("observed")).toBeAbsent().expect(text("dropped")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
 })

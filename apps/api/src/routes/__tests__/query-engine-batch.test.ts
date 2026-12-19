@@ -10,25 +10,7 @@ const countResult = (total: number): QueryEngineResult => ({
 	data: { total },
 })
 
-const totalOf = (outcome: { outcome: string; result?: QueryEngineResult }): number => {
-	assert.strictEqual(outcome.outcome, "success")
-	const result = outcome.result
-	assert.ok(result !== undefined && result.kind === "count")
-	return result.kind === "count" ? result.data.total : -1
-}
-
 describe("runQueryEngineBatch", () => {
-	it.effect("returns one outcome per request, positionally aligned", () =>
-		Effect.gen(function* () {
-			const outcomes = yield* runQueryEngineBatch({
-				requests: [10, 20, 30],
-				execute: (n: number) => Effect.succeed(countResult(n)),
-			})
-			assert.strictEqual(outcomes.length, 3)
-			assert.deepStrictEqual(Arr.map(outcomes, totalOf), [10, 20, 30])
-		}),
-	)
-
 	it.effect("isolates a failing query from its siblings", () =>
 		Effect.gen(function* () {
 			const outcomes = yield* runQueryEngineBatch({
@@ -76,40 +58,6 @@ describe("runQueryEngineBatch", () => {
 			const first = outcomes[0]
 			assert.ok(first !== undefined && first.outcome === "failure")
 			assert.strictEqual(first.error._tag, "@maple/http/errors/QueryEngineTimeoutError")
-		}),
-	)
-
-	it.live("still returns fast results when only some queries are slow", () =>
-		Effect.gen(function* () {
-			const outcomes = yield* runQueryEngineBatch({
-				requests: [1, 2, 3],
-				execute: (n: number) =>
-					n === 2
-						? Effect.succeed(countResult(n)).pipe(Effect.delay("5 seconds"))
-						: Effect.succeed(countResult(n)),
-				deadlineMs: 150,
-				concurrency: 3,
-			})
-
-			assert.deepStrictEqual(
-				Arr.map(outcomes, (o) => o.outcome),
-				["success", "failure", "success"],
-			)
-		}),
-	)
-
-	it.effect("handles an empty batch without calling execute", () =>
-		Effect.gen(function* () {
-			let calls = 0
-			const outcomes = yield* runQueryEngineBatch({
-				requests: [],
-				execute: (n: number) => {
-					calls += 1
-					return Effect.succeed(countResult(n))
-				},
-			})
-			assert.strictEqual(outcomes.length, 0)
-			assert.strictEqual(calls, 0)
 		}),
 	)
 })

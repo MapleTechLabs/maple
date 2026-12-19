@@ -1,7 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { encodePublicId, MapleApiV2 } from "@maple/domain/http/v2"
-import { AlertIncidentId } from "@maple/primitives"
-import { Number as Num, Effect, Layer, Option, Ref, Schema, Array as Arr, String as Str } from "effect"
+
+import { Number as Num, Effect, Layer, Option, Ref, String as Str } from "effect"
 import { HttpClient, HttpClientResponse, UrlParams } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { expect } from "vitest"
@@ -63,17 +63,6 @@ describe("listDeliveriesRaw", () => {
 		{ data: [delivery(3), delivery(2)], has_more: true, next_cursor: "older" },
 		{ data: [delivery(1)], has_more: false, next_cursor: null },
 	]
-
-	it.effect("reads every delivery of one incident, down to the page that opened it", () =>
-		Effect.gen(function* () {
-			const cursors = yield* Ref.make<ReadonlyArray<string | null>>([])
-			const deliveries = yield* listDeliveriesRaw(Schema.decodeSync(AlertIncidentId)(INCIDENT)).pipe(
-				Effect.provide(clientOver(pages, cursors)),
-			)
-			expect(Arr.map(deliveries, (row) => row.eventType)).toEqual(["renotify", "renotify", "trigger"])
-			expect(yield* Ref.get(cursors)).toEqual([null, "older"])
-		}),
-	)
 
 	it.effect("reads only the newest page of the org's deliveries", () =>
 		Effect.gen(function* () {

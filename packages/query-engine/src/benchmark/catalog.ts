@@ -1541,8 +1541,9 @@ export function routeCoverage(): ReadonlyMap<string, { true: number; false: numb
  * so `custom_traces_timeseries` reaches the annual service-overview rollup tiers
  * (`service_overview_hourly` and `service_overview_minutely`).
  */
-export function pipePathReachesAnnualRoute(): boolean {
-	const entries = collectPipeCatalog()
+export function pipePathReachesAnnualRoute(
+	entries: ReadonlyArray<CatalogEntry> = collectPipeCatalog(),
+): boolean {
 	const hasHourly = Arr.some(
 		entries,
 		(entry) =>

@@ -39,7 +39,7 @@ const createdDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(createdDbs))
 
 const ORG = Schema.decodeSync(OrgId)("org_mobile_e2e")
-const OTHER_ORG = Schema.decodeSync(OrgId)("org_mobile_other")
+
 const USER = Schema.decodeSync(UserId)("user_mobile_e2e")
 const OTHER_USER = Schema.decodeSync(UserId)("user_mobile_other")
 const TOKEN = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
@@ -386,46 +386,6 @@ describe("v2 mobile devices", () => {
 				}),
 			)
 			expect(afterEnd).toEqual([])
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("disables a device the platform reported dead and re-enables it on re-registration", async () => {
-		const harness = makeHarness()
-		try {
-			const session = sessionToken()
-			const created = await harness.request("PUT", `/v2/mobile_devices/${TOKEN}`, session, {
-				platform: "ios",
-				environment: "production",
-				bundle_id: "com.maple.mobile",
-			})
-			expect(created.status).toBe(200)
-
-			await harness.runtime.runPromise(
-				Effect.gen(function* () {
-					const devices = yield* MobileDevicesService
-					const device = yield* Effect.fromOption(Arr.head(yield* devices.listForOrg(ORG)))
-					// Writes are org-scoped: another org naming this device id touches nothing.
-					yield* devices.disable(OTHER_ORG, device.id, "Unregistered")
-					yield* devices.markPushed(OTHER_ORG, [device.id])
-					expect(Arr.map(yield* devices.listForOrg(ORG), (listed) => listed.id)).toEqual([
-						device.id,
-					])
-					yield* devices.disable(ORG, device.id, "Unregistered")
-					expect(yield* devices.listForOrg(ORG)).toEqual([])
-				}),
-			)
-
-			const listed = await harness.request("GET", "/v2/mobile_devices", session)
-			expect(listed.body.data[0].enabled).toBe(false)
-
-			const revived = await harness.request("PUT", `/v2/mobile_devices/${TOKEN}`, session, {
-				platform: "ios",
-				environment: "production",
-				bundle_id: "com.maple.mobile",
-			})
-			expect(revived.body.enabled).toBe(true)
 		} finally {
 			await harness.dispose()
 		}

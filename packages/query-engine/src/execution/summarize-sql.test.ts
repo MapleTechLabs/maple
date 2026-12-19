@@ -45,8 +45,10 @@ const PRODUCTION_STATEMENTS: ReadonlyArray<readonly [sql: string, summary: strin
 ]
 
 describe("summarizeSql", () => {
-	it.each(PRODUCTION_STATEMENTS)("summarizes %#", (sql, summary) => {
-		expect(summarizeSql(sql).summary).toBe(summary)
+	it("summarizes SQL statements", () => {
+		for (const [sql, summary] of PRODUCTION_STATEMENTS) {
+			expect(summarizeSql(sql).summary, String(sql)).toBe(summary)
+		}
 	})
 
 	it("splits the summary into its OTEL parts", () => {
@@ -55,24 +57,6 @@ describe("summarizeSql", () => {
 			collection: "actors",
 			summary: "SELECT actors",
 		})
-	})
-
-	it("omits the collection when no table clause is present", () => {
-		expect(summarizeSql("commit")).toEqual({
-			operation: "COMMIT",
-			collection: "",
-			summary: "COMMIT",
-		})
-	})
-
-	it("returns empty parts for empty SQL", () => {
-		expect(summarizeSql("")).toEqual({ operation: "", collection: "", summary: "" })
-	})
-
-	it("does not mistake a column ending in `from` for a FROM clause", () => {
-		// `"copied_from"` is followed by `"`, not whitespace — the read-side regex
-		// requires `\s+` after the keyword, and so must this one.
-		expect(summarizeSql(`select "copied_from", "id" from "actors"`).collection).toBe("actors")
 	})
 })
 

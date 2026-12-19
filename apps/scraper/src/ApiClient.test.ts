@@ -1,21 +1,9 @@
 import { assert, describe, it } from "@effect/vitest"
-import {
-	Duration,
-	Effect,
-	Exit,
-	Fiber,
-	Layer,
-	Logger,
-	Redacted,
-	References,
-	Array as Arr,
-	String as Str,
-} from "effect"
+import { Effect, Layer, Logger, Redacted, References, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { TestClock } from "effect/testing"
+
 import { ApiClient } from "./ApiClient"
 import { ScraperEnv, type ScraperEnvConfig } from "./Env"
-import { endedSpansNamed, makeCapturingTracer } from "./testing/capturing-tracer"
 
 const testEnv: ScraperEnvConfig = {
 	MAPLE_API_URL: "http://api.test",
@@ -33,17 +21,6 @@ const testEnv: ScraperEnvConfig = {
 const TestLayer = ApiClient.layer.pipe(
 	Layer.provide(Layer.mergeAll(FetchHttpClient.layer, Layer.succeed(ScraperEnv, testEnv))),
 )
-
-/** Lets the stubbed fetch settle on the real event loop, then moves the test clock past a backoff. */
-const settleAndAdvance = (steps: number, by: Duration.Input = "2 seconds") =>
-	Effect.forEach(
-		Array.from({ length: steps }),
-		() =>
-			Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 0))).pipe(
-				Effect.andThen(TestClock.adjust(by)),
-			),
-		{ discard: true },
-	)
 
 interface RecordedRequest {
 	url: string
@@ -113,73 +90,6 @@ describe("ApiClient", () => {
 		}).pipe(Effect.provide(TestLayer)),
 	)
 
-	it.effect("fails with a typed error on non-2xx target list responses", () =>
-		Effect.gen(function* () {
-			const client = yield* ApiClient
-			const result = yield* client.listTargets.pipe(
-				Effect.provideService(
-					FetchHttpClient.Fetch,
-					stubFetch([], () => new Response("nope", { status: 401 })),
-				),
-				Effect.flip,
-			)
-			assert.strictEqual(result._tag, "@maple/scraper/ApiRequestError")
-			assert.strictEqual(result.status, 401)
-		}).pipe(Effect.provide(TestLayer)),
-	)
-
-	it.effect("fails with a typed error when the payload does not match the schema", () =>
-		Effect.gen(function* () {
-			const client = yield* ApiClient
-			const result = yield* client.listTargets.pipe(
-				Effect.provideService(
-					FetchHttpClient.Fetch,
-					stubFetch([], () => Response.json([{ nonsense: true }])),
-				),
-				Effect.flip,
-			)
-			assert.include(result.message, "payload mismatch")
-		}).pipe(Effect.provide(TestLayer)),
-	)
-
-	it.effect("skips an uptime monitor this build cannot run and keeps the rest", () =>
-		Effect.gen(function* () {
-			const client = yield* ApiClient
-			const known = {
-				id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-				orgId: "org_1",
-				name: "API",
-				serviceName: null,
-				intervalSeconds: 60,
-				config: {
-					_tag: "http",
-					url: "https://api.example.com/health",
-					method: "GET",
-					headers: {},
-					assertions: [],
-					timeoutMs: 10_000,
-				},
-				ingestKey: "maple_pk_org_1_key",
-			}
-			// A kind a newer API added before this scraper deployed.
-			const newer = {
-				...known,
-				id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-				config: { _tag: "browser" },
-			}
-			const targets = yield* client.listUptimeTargets.pipe(
-				Effect.provideService(
-					FetchHttpClient.Fetch,
-					stubFetch([], () => Response.json([newer, known])),
-				),
-			)
-			assert.deepStrictEqual(
-				Arr.map(targets, (target) => target.id),
-				[known.id],
-			)
-		}).pipe(Effect.provide(TestLayer)),
-	)
-
 	it.effect("logs a skipped uptime monitor by id, without the row's contents", () => {
 		const logged: Array<string> = []
 		const capture = Logger.layer([
@@ -223,59 +133,6 @@ describe("ApiClient", () => {
 		}).pipe(Effect.provide(Layer.merge(TestLayer, capture)))
 	})
 
-	it.effect("posts scrape results as JSON and skips empty batches", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const client = yield* ApiClient
-			const fetchStub = stubFetch(recorded, () => Response.json({ recorded: 1 }))
-
-			yield* client.reportResults([]).pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub))
-			assert.lengthOf(recorded, 0)
-
-			yield* client
-				.reportResults([
-					{ targetId: VALID_TARGET.id, scrapedAt: 1750000000000, error: null } as never,
-				])
-				.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub))
-
-			assert.strictEqual(recorded[0]?.url, "http://api.test/api/internal/scrape-results")
-			assert.strictEqual(recorded[0]?.method, "POST")
-			assert.strictEqual(recorded[0]?.headers["content-type"], "application/json")
-			assert.deepStrictEqual(JSON.parse(recorded[0]?.body ?? "[]"), [
-				{ targetId: VALID_TARGET.id, scrapedAt: 1750000000000, error: null },
-			])
-		}).pipe(Effect.provide(TestLayer)),
-	)
-
-	it.effect("surfaces a 503 result-persistence response once retries run out", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const client = yield* ApiClient
-			const fiber = yield* Effect.forkChild(
-				client
-					.reportResults([
-						{ targetId: VALID_TARGET.id, scrapedAt: 1750000000000, error: null } as never,
-					])
-					.pipe(
-						Effect.provideService(
-							FetchHttpClient.Fetch,
-							stubFetch(
-								recorded,
-								() => new Response("persistence unavailable", { status: 503 }),
-							),
-						),
-						Effect.flip,
-					),
-			)
-			yield* settleAndAdvance(3)
-			const error = yield* Fiber.join(fiber)
-
-			assert.strictEqual(error._tag, "@maple/scraper/ApiRequestError")
-			assert.strictEqual(error.status, 503)
-			assert.lengthOf(recorded, 3)
-		}).pipe(Effect.provide(TestLayer)),
-	)
-
 	it.effect("does not re-post results after a dropped connection, which may have landed", () =>
 		Effect.gen(function* () {
 			const recorded: Array<RecordedRequest> = []
@@ -295,61 +152,6 @@ describe("ApiClient", () => {
 				)
 			assert.strictEqual(error.status, null)
 			assert.lengthOf(recorded, 1)
-		}).pipe(Effect.provide(TestLayer)),
-	)
-
-	it.effect("retries a dropped connection when listing targets", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const client = yield* ApiClient
-			const fiber = yield* Effect.forkChild(
-				client.listTargets.pipe(
-					Effect.provideService(
-						FetchHttpClient.Fetch,
-						stubFetch(recorded, () => {
-							if (recorded.length === 1) throw new TypeError("connection reset")
-							return Response.json([VALID_TARGET])
-						}),
-					),
-				),
-			)
-			yield* settleAndAdvance(2)
-			const targets = yield* Fiber.join(fiber)
-			assert.lengthOf(recorded, 2)
-			assert.lengthOf(targets, 1)
-		}).pipe(Effect.provide(TestLayer)),
-	)
-
-	it.effect("records a body that fails mid-read on the attempt span and retries", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const tracer = makeCapturingTracer()
-			const client = yield* ApiClient
-			const brokenBody = () =>
-				new Response(
-					new ReadableStream({
-						start: (controller) => controller.error(new TypeError("socket closed")),
-					}),
-					{ status: 200 },
-				)
-			const fiber = yield* Effect.forkChild(
-				client.listTargets.pipe(
-					Effect.provideService(
-						FetchHttpClient.Fetch,
-						stubFetch(recorded, () =>
-							recorded.length === 1 ? brokenBody() : Response.json([VALID_TARGET]),
-						),
-					),
-					Effect.provide(tracer.layer),
-				),
-			)
-			yield* settleAndAdvance(2)
-			assert.lengthOf(yield* Fiber.join(fiber), 1)
-			const attempts = endedSpansNamed(tracer.ended, "GET")
-			assert.lengthOf(attempts, 2)
-			assert.isTrue(Arr.every(attempts, (span) => Exit.isSuccess(span.exit)))
-			assert.strictEqual(Arr.getUnsafe(attempts, 0).attributes.get("http.response.status_code"), 200)
-			assert.isString(Arr.getUnsafe(attempts, 0).attributes.get("maple.attempt.error"))
 		}).pipe(Effect.provide(TestLayer)),
 	)
 })

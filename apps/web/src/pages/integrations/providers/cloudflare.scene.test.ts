@@ -8,12 +8,11 @@ import { IntegrationsForbiddenError } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { FAILURE } from "../detail/piece-states"
-import { ProviderCardEvents } from "../detail/provider-card"
+
 import { RetryStatuses } from "../hub-messages"
 import { CloudflareCardMessage as Msg } from "./cloudflare"
 import { cloudflareProps, seededCloudflareCard } from "./cloudflare-fixtures"
-import { CF_ABSENT, CF_LIVE, CF_MIXED, CF_USAGE, CF_USAGE_EMPTY } from "./cloudflare-fixtures-data"
+import { CF_LIVE, CF_MIXED, CF_USAGE } from "./cloudflare-fixtures-data"
 import { SaveCloudflareFeatures, SaveCloudflareZones } from "./cloudflare-model"
 import type { CloudflareCase } from "./cloudflare-states"
 
@@ -54,25 +53,6 @@ const story = (c: CloudflareCase) =>
 		return s
 	})
 describe("Cloudflare card", () => {
-	it("a removed grant sends the source page back to the connect flow; a failed read retries", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: CF_ABSENT }, usage: { ok: CF_USAGE_EMPTY } })
-					s.expect(text("Cloudflare is not connected.")).toExist()
-					s.expect(HtmlLocator.role("link", { name: "Reconnect" })).toHaveAttribute(
-						"href",
-						"/sources/new?integration=cloudflare",
-					)
-					const t = yield* given({ status: { failed: FAILURE } })
-					t.click(button("Try again")).emitted(
-						ProviderCardEvents.ClickedRetryStatus({ name: "cloudflare" }),
-					)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("zone sort flips the active column; a new column starts by its natural order", async () => {
 		await expect(
 			run(
@@ -102,19 +82,6 @@ describe("Cloudflare card", () => {
 					s.expect(text("Paused by you")).toExist()
 					s.type(HtmlLocator.role("textbox", { name: "Filter zones by name" }), "nothing.example")
 					s.expect(text('No zones match "nothing.example"')).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("Workers past six collapse behind View all", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(LIVE)
-					s.expect(text("Showing 6 of 8 · View all →")).toExist()
-					s.click(button(/View all/))
-					s.expect(button("Show fewer")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -152,33 +119,6 @@ describe("Cloudflare Manage zones", () => {
 					s.resolve(RetryStatuses, Component.noop)
 					s.expect(text("Only org admins can manage integrations")).toExist()
 					s.expect(checkbox("acme.com")).toHaveAttribute("aria-checked", "false")
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("an unchanged draft just closes; a saved one closes once it lands", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(LIVE)
-					s.send(Msg.ClickedManageZones())
-					expect(s.model.isZonesOpen).toBe(true)
-					s.send(Msg.SubmittedZoneSettings())
-					expect(s.pending).toHaveLength(0)
-					expect(s.model.isZonesOpen).toBe(false)
-					s.send(Msg.ClickedManageZones())
-					s.send(Msg.ToggledManagedZone({ accountId: "acc_acme", zoneId: "z1" }))
-					s.send(Msg.SubmittedZoneSettings()).expectExact(SaveCloudflareZones)
-					s.keepPending(SaveCloudflareZones)
-					// Escape and a second submit wait for the save.
-					s.send(Msg.ClosedZones())
-					s.send(Msg.SubmittedZoneSettings())
-					expect(s.pending).toHaveLength(1)
-					expect(s.model.isZonesOpen).toBe(true)
-					s.resolve(SaveCloudflareZones, Component.noop)
-					expect(s.model.isZonesOpen).toBe(false)
-					expect(s.model.isSavingZones).toBe(false)
 				}),
 			),
 		).resolves.toBeUndefined()

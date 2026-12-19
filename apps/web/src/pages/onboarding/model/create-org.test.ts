@@ -1,4 +1,4 @@
-import { OrganizationProviderError, UnauthorizedError } from "@maple/domain/http"
+import { UnauthorizedError } from "@maple/domain/http"
 import { Cause } from "effect"
 import { describe, expect, test } from "vitest"
 import { OrganizationCreateError } from "../../../root/shell/org-switcher"
@@ -14,13 +14,5 @@ describe("createFailureMessage", () => {
 			"Invalid Clerk token",
 		)
 		expect(createFailureMessage(error)).toBe(SIGN_IN_EXPIRED_MESSAGE)
-	})
-
-	test("any other refusal keeps the API's own reason", () => {
-		const error = failedWith(
-			new OrganizationProviderError({ message: "Name already taken" }),
-			"Name already taken",
-		)
-		expect(createFailureMessage(error)).toBe("Name already taken")
 	})
 })

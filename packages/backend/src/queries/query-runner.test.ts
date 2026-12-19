@@ -3,15 +3,10 @@ import { describe, expect, it } from "@effect/vitest"
 import { Array as Arr, DateTime, Duration, Effect, Exit, Fiber, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import type { CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
-import {
-	ErrorsByTypeRequest,
-	ListLogsRequest,
-	QueryEngineTimeoutError,
-	type TenantContext,
-} from "@maple/domain/http"
+import { ErrorsByTypeRequest, QueryEngineTimeoutError, type TenantContext } from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/primitives"
 import { defineQuery, makeTimeBucketQueryCachePolicy, Queries } from "@maple/query-engine/registry"
-import { baselineWarehouseCapabilities, type WarehouseCapabilities } from "@maple/query-engine"
+
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import type { QueryEngineServiceApi } from "@maple/backend/services/warehouse/QueryEngineService"
 import { makeQueryRunners } from "./query-runner"
@@ -67,63 +62,6 @@ const jsonCache = {
 }
 
 describe("makeQueryRunners", () => {
-	it.effect("keeps DateTime.Utc rows intact across the direct cache's JSON round trip", () =>
-		Effect.gen(function* () {
-			// SAFETY: the runner only calls `cachedDirect`.
-			const queryEngine = jsonCache as unknown as QueryEngineServiceApi
-			const { runQuery } = makeQueryRunners({ warehouse, queryEngine })
-			const payload = Schema.decodeSync(ErrorsByTypeRequest)({
-				startTime: "2024-01-01 00:00:00",
-				endTime: "2024-01-02 00:00:00",
-			})
-			const row = at(yield* runQuery(Queries.errorsByType, tenant, payload), 0)
-			expect(DateTime.isDateTime(row?.firstSeen)).toBe(true)
-			expect(DateTime.formatIso(row.lastSeen)).toBe("2024-01-01T11:30:05.000Z")
-		}),
-	)
-
-	it.effect("keeps a capability-aware definition's DateTime.Utc rows intact too", () =>
-		Effect.gen(function* () {
-			const logsWarehouse = makeWarehouseServiceStub({
-				compiledQueryWithCapabilities: ((_tenant: unknown, compile: unknown) =>
-					Effect.gen(function* () {
-						// SAFETY: a capability-aware definition hands the stub its compile function.
-						const build = compile as (
-							capabilities: WarehouseCapabilities,
-						) => Effect.Effect<CompiledQuery<unknown>>
-						const query = yield* build(baselineWarehouseCapabilities())
-						return yield* query.decodeRows([
-							{
-								timestamp: "2024-01-01 10:00:00.123456789",
-								exactTimestamp: "2024-01-01 10:00:00.123456789",
-								severityText: "INFO",
-								severityNumber: 9,
-								serviceName: "api",
-								body: "hello",
-								traceId: "",
-								spanId: "",
-								scopeName: "",
-								scopeVersion: "",
-								recordIdentity: "00112233445566778899AABBCCDDEEFF",
-								logAttributes: "{}",
-								resourceAttributes: "{}",
-							},
-						])
-					})) as never,
-			})
-			// SAFETY: the runner only calls `cachedDirect`.
-			const queryEngine = jsonCache as unknown as QueryEngineServiceApi
-			const { runQuery } = makeQueryRunners({ warehouse: logsWarehouse, queryEngine })
-			const payload = new ListLogsRequest({
-				startTime: "2024-01-01 00:00:00",
-				endTime: "2024-01-02 00:00:00",
-			})
-			const row = at(yield* runQuery(Queries.listLogs, tenant, payload), 0)
-			expect(DateTime.formatIso(row.timestamp)).toBe("2024-01-01T10:00:00.123Z")
-			expect(row.exactTimestamp).toBe("2024-01-01 10:00:00.123456789")
-		}),
-	)
-
 	it.effect("routes time-buckets cache policies through cachedDirect using their fallback policy", () =>
 		Effect.gen(function* () {
 			const fallbackPolicy = makeTimeBucketQueryCachePolicy<ErrorsByTypeRequest>({

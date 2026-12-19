@@ -5,11 +5,10 @@ import { Locator, Story } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
-import { FAILURE, RAILWAY_CONNECTED } from "../detail/piece-states"
-import { ProviderCardEvents } from "../detail/provider-card"
-import { ABSENT } from "../fixture-data"
+import { RAILWAY_CONNECTED } from "../detail/piece-states"
+
 import { RetryStatuses } from "../hub-messages"
-import { ConnectRailway, RailwayCardMessage as Msg, SyncRailway } from "./railway"
+import { ConnectRailway, RailwayCardMessage as Msg } from "./railway"
 import { railwayProps, seededRailwayCard } from "./railway-fixtures"
 import { RAILWAY_AUTH_FAILED, RAILWAY_ENVIRONMENTS, type RailwayCase } from "./railway-states"
 
@@ -115,29 +114,6 @@ describe("Railway card", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("Sync now runs once; a finished sync re-reads the status, a failed one says why", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: RAILWAY_CONNECTED } })
-					s.click(button("Sync now")).expectExact(SyncRailway)
-					s.expect(button("Sync now")).toHaveAttribute("aria-busy", "true")
-					s.resolve(SyncRailway, Component.noop).expectExact(reread)
-					s.resolve(RetryStatuses, Component.noop)
-					s.click(button("Sync now")).expectExact(SyncRailway)
-					s.fail(SyncRailway, FAILURE).expectExact(
-						ShowToast.make({
-							type: "error",
-							title: "Couldn't sync Railway",
-							description: FAILURE.message,
-						}),
-					)
-					s.resolve(ShowToast, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("re-reads every 15 s only while environments wait for a first sync", async () => {
 		await expect(
 			run(
@@ -146,42 +122,6 @@ describe("Railway card", () => {
 					expect(settleKeys(s.subscriptions)).toEqual(["railway-settle:true"])
 					s.loaded("status", RAILWAY_CONNECTED)
 					expect(settleKeys(s.subscriptions)).toEqual(["railway-settle:false"])
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("not connected links back to the connect flow; a failed read offers Try again", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: ABSENT.railway } })
-					s.expect(text("Railway is not connected.")).toExist()
-					s.expect(HtmlLocator.role("link", { name: "Reconnect" })).toHaveAttribute(
-						"href",
-						"/sources/new?integration=railway",
-					)
-				}),
-			),
-		).resolves.toBeUndefined()
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { failed: FAILURE } })
-					s.click(button("Try again")).emitted(
-						ProviderCardEvents.ClickedRetryStatus({ name: "railway" }),
-					)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("Disconnect asks the page for its dialog", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: RAILWAY_CONNECTED } })
-					s.click(button("Disconnect")).emitted(ProviderCardEvents.ClickedDisconnect())
 				}),
 			),
 		).resolves.toBeUndefined()

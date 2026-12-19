@@ -654,15 +654,6 @@ export const SOLO_DETAIL: UserDetail = {
 	},
 }
 
-/** The solo user's group over the window: only them. */
-export const SOLO_GROUP = {
-	users: 1,
-	activeToday: 1,
-	withErrors: 0,
-	sessions: 28,
-	requests: 2_600,
-} as const
-
 /** A seeded random in [0, 1), so the lab's calendar is the same on every load. */
 const seeded = (seed: number) => {
 	const next = fractionalPart(Num.multiply(Math.sin(Num.multiply(seed, 12.9898)), 43758.5453))

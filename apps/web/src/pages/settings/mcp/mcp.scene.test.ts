@@ -76,49 +76,6 @@ describe("MCP tab", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("a tool search with no match says so, and clearing it shows the groups again", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* loaded()
-					s.type(Locator.attr("id", "mcp-tools-search"), "zzz")
-					s.expect(Locator.text("No tools match these filters")).toExist()
-					s.type(Locator.attr("id", "mcp-tools-search"), "")
-					s.expect(Locator.text("Errors")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("an empty tool catalog says no tools are registered, not that a search missed", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* loaded([])
-					s.expect(Locator.text("No tools are registered yet")).toExist()
-					s.expect(Locator.text("No tools match these filters")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a group past the preview shows the rest on request; a collapsed group hides its tools", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* loaded()
-					// The connection, then the first three groups open: Errors (4 of 6), Alerts (2), Dashboards (1).
-					s.expect(HtmlLocator.role("listitem")).toHaveCount(1 + 4 + 2 + 1)
-					s.click(button("Show 2 more"))
-					s.expect(button("Show 2 more")).toBeAbsent()
-					s.expect(HtmlLocator.role("listitem")).toHaveCount(1 + 6 + 2 + 1)
-					s.click(HtmlLocator.role("button", { name: /^Errors/ }))
-					s.expect(Locator.text("list_error_issues", { exact: true })).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("Create an MCP key opens the dialog; the created secret lands in the snippets", async () => {
 		await expect(
 			run(

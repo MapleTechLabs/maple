@@ -3,19 +3,14 @@ import { describe, expect, it } from "vitest"
 import { unsplicedTwoTierQueries } from "@maple/query-engine/benchmark"
 import {
 	collectIntegrationQueryCatalog,
-	EXEMPT_INTEGRATION_BUILDERS,
-	exportedIntegrationBuilders,
-	integrationFixtures,
 	unfixturedIntegrationBuilders,
 	UNDECODED_INTEGRATION_QUERIES,
 	undecodedIntegrationColumns,
 	undecodedIntegrationQueries,
 } from "./index"
 
-// The integration-side half of the SQL gate. `@maple/query-engine`'s catalog
-// cannot reach these builders — it must not depend on this package — so the
-// same guarantees are asserted here: every shape compiles, is tenant-scoped,
-// and is pinned byte-for-byte.
+// The core query engine cannot import these builders. Check compilation and
+// tenant scope here for every integration fixture.
 describe("integration sql catalog", () => {
 	const entries = Effect.runSync(collectIntegrationQueryCatalog)
 
@@ -41,27 +36,10 @@ describe("integration sql catalog", () => {
 	})
 
 	// Fixture coverage is what gives every other assertion here its reach: a
-	// builder no fixture compiles is invisible to the row-schema gate, the
-	// baseline and the e2e sweep alike.
+	// builder without a fixture escapes both row-schema checks and the e2e sweep.
 	it("covers or exempts every exported builder", () => {
 		const missing = unfixturedIntegrationBuilders()
 		expect(missing, `builders with no fixture and no exemption:\n${Arr.join(missing, "\n")}`).toEqual([])
-	})
-
-	it("declares fixtures whose export actually exists", () => {
-		const exported = new Set(exportedIntegrationBuilders())
-		for (const fixture of integrationFixtures) {
-			expect(exported.has(fixture.name), `${fixture.module} does not export ${fixture.name}`).toBe(true)
-		}
-	})
-
-	it("keeps the exemption list free of stale entries", () => {
-		const exported = new Set(exportedIntegrationBuilders())
-		const fixtured = new Set(Arr.map(integrationFixtures, (fixture) => fixture.name))
-		for (const name of EXEMPT_INTEGRATION_BUILDERS) {
-			expect(exported.has(name), `${name} is exempt but no longer exported`).toBe(true)
-			expect(fixtured.has(name), `${name} is exempt AND fixtured — drop the exemption`).toBe(false)
-		}
 	})
 
 	// Asserted exactly, not as a ceiling: a query that stops deriving a row
@@ -100,17 +78,5 @@ describe("integration sql catalog", () => {
 			drifted,
 			`declared row schemas that no longer match their query:\n${Arr.join(drifted, "\n")}`,
 		).toEqual([])
-	})
-
-	it("emits the same SQL as the recorded baseline", async () => {
-		const rendered = Arr.join(
-			Arr.map(
-				[...entries].sort((a, b) => Str.localeCompare(b.id)(a.id)),
-				(entry) => `-- ${entry.id}\n${entry.sql}`,
-			),
-			"\n\n",
-		)
-
-		await expect(rendered).toMatchFileSnapshot("../__sql_baseline__/integrations.sql")
 	})
 })

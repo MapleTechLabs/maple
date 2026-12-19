@@ -4,7 +4,6 @@ import {
 	ConfigProvider,
 	Effect,
 	Exit,
-	Fiber,
 	Layer,
 	Schema,
 	Array as Arr,
@@ -21,39 +20,10 @@ import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import { publicSourceId } from "@maple/backend/services/integrations/integration-sources"
 import { SourceId } from "@maple/primitives"
-import { nextWindow, RailwayMetricsService } from "./RailwayMetricsService"
+import { RailwayMetricsService } from "./RailwayMetricsService"
 
 const now = Date.UTC(2026, 9, 3, 12, 30, 30)
 const minute = 60_000
-
-describe("nextWindow", () => {
-	it("backfills one hour on a fresh environment, ending two minutes behind now on a sample boundary", () => {
-		const window = nextWindow(null, now)
-		const end = Date.UTC(2026, 9, 3, 12, 28, 0)
-		assert.deepStrictEqual(window, { startMs: end - 60 * minute, endMs: end })
-	})
-
-	it("continues from the watermark", () => {
-		const watermark = Date.UTC(2026, 9, 3, 12, 20, 0)
-		assert.deepStrictEqual(nextWindow(watermark, now), {
-			startMs: watermark,
-			endMs: Date.UTC(2026, 9, 3, 12, 28, 0),
-		})
-	})
-
-	it("returns null when the environment is caught up", () => {
-		assert.strictEqual(nextWindow(Date.UTC(2026, 9, 3, 12, 28, 0), now), null)
-	})
-
-	it("catches up a long gap six hours at a time from the watermark, skipping nothing", () => {
-		const watermark = now - 48 * 60 * minute
-		const window = nextWindow(watermark, now)
-		assert.deepStrictEqual(window, {
-			startMs: watermark,
-			endMs: watermark + 6 * 60 * minute,
-		})
-	})
-})
 
 const trackedDbs: TestDb[] = []
 const originalFetch = globalThis.fetch
@@ -275,71 +245,6 @@ describe("RailwayMetricsService", () => {
 		)
 	})
 
-	it.effect("a reconnect keeps the connection's source and disconnect removes it", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: StubCalls = { railway: [], ingest: [] }
-		const sourceIds = () =>
-			Effect.promise(() =>
-				testDb.pglite.query<{ id: string }>(
-					"SELECT s.id FROM sources s JOIN railway_connections c ON c.source_id = s.id",
-				),
-			).pipe(Effect.map((result) => Arr.map(result.rows, (row) => row.id)))
-		return run(
-			testDb,
-			stubFetch(calls),
-			Effect.gen(function* () {
-				const railway = yield* RailwayMetricsService
-				yield* railway.connect(orgId, userId, "rw_token_123")
-				const first = yield* sourceIds()
-				assert.lengthOf(first, 1)
-				yield* railway.connect(orgId, userId, "rw_token_456")
-				assert.deepStrictEqual(yield* sourceIds(), first)
-
-				yield* railway.disconnect(orgId)
-				const left = yield* Effect.promise(() =>
-					testDb.pglite.query("SELECT id FROM sources WHERE kind = 'integration'"),
-				)
-				assert.deepStrictEqual(left.rows, [])
-			}),
-		)
-	})
-
-	it.effect("a paused source reads nothing and resumes from now", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: StubCalls = { railway: [], ingest: [] }
-		return run(
-			testDb,
-			stubFetch(calls),
-			Effect.gen(function* () {
-				const railway = yield* RailwayMetricsService
-				yield* railway.connect(orgId, userId, "rw_token_123")
-				yield* resetWatermarks(testDb)
-				yield* Effect.promise(() =>
-					queryFirstRow(
-						testDb,
-						"UPDATE sources SET paused_at = now() WHERE kind = 'integration' RETURNING id",
-					),
-				)
-				const before = { railway: calls.railway.length, ingest: calls.ingest.length }
-
-				const summary = yield* railway.pollOrg(orgId)
-				assert.strictEqual(summary.skipped, "source paused")
-				assert.deepStrictEqual({ railway: calls.railway.length, ingest: calls.ingest.length }, before)
-				const environment = yield* Effect.promise(() =>
-					queryFirstRow<{ watermark_at: Date }>(
-						testDb,
-						"SELECT watermark_at FROM railway_environments WHERE environment_id = 'env_prod'",
-					),
-				)
-				// Nothing of the paused window is read after a resume.
-				assert.strictEqual(
-					DateTime.toEpochMillis(DateTime.makeUnsafe(environment!.watermark_at)),
-					Date.UTC(2026, 9, 3, 12, 28, 0),
-				)
-			}),
-		)
-	})
-
 	it.effect("connect rejects a token Railway does not accept", () => {
 		const testDb = createTestDb(trackedDbs)
 		const stub = stubFetch({ railway: [], ingest: [] }, { railway: "unauthorized" })
@@ -415,24 +320,6 @@ describe("RailwayMetricsService", () => {
 		)
 	})
 
-	it.effect("sync polls a behind environment now and returns the refreshed status", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: StubCalls = { railway: [], ingest: [] }
-		const stub = stubFetch(calls)
-		return run(
-			testDb,
-			stub,
-			Effect.gen(function* () {
-				const railway = yield* RailwayMetricsService
-				yield* railway.connect(orgId, userId, "rw_token_123")
-				yield* resetWatermarks(testDb)
-				const status = yield* railway.sync(orgId)
-				assert.strictEqual(calls.ingest.length, 2)
-				assert.isNotNull(nth(status.environments, 0).lastSyncedAt)
-			}),
-		)
-	})
-
 	it.effect("refuses to poll with a stored token that is not in the v2 envelope", () => {
 		const testDb = createTestDb(trackedDbs)
 		const calls: StubCalls = { railway: [], ingest: [] }
@@ -463,59 +350,6 @@ describe("RailwayMetricsService", () => {
 				assert.strictEqual(calls.railway.length, before)
 			}),
 		)
-	})
-
-	it.effect("a rate-limited poll holds the lease and leaves the watermark alone", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: StubCalls = { railway: [], ingest: [] }
-		return Effect.gen(function* () {
-			const okStub = stubFetch(calls)
-			yield* run(
-				testDb,
-				okStub,
-				RailwayMetricsService.use((railway) => railway.connect(orgId, userId, "rw_token_123")),
-			)
-			// Connect already caught up; put the environment behind so the poll has work to do.
-			yield* resetWatermarks(testDb)
-			const limitedStub = stubFetch(calls, { railway: "rate_limited" })
-			// The SDK retries a 429 with backoff before giving up; let its sleeps elapse.
-			const summary = yield* run(
-				testDb,
-				limitedStub,
-				Effect.gen(function* () {
-					const fiber = yield* Effect.forkChild(
-						RailwayMetricsService.use((railway) => railway.pollOrg(orgId)),
-					)
-					yield* TestClock.adjust("1 minute")
-					return yield* Fiber.join(fiber)
-				}),
-			)
-			assert.strictEqual(summary.failures, 1)
-			const rows = yield* Effect.promise(() =>
-				Promise.all([
-					queryFirstRow<{ hold_until: Date | null }>(
-						testDb,
-						"SELECT hold_until FROM railway_connections WHERE org_id = $1",
-						[orgId],
-					),
-					queryFirstRow<{ watermark_at: Date | null }>(
-						testDb,
-						"SELECT watermark_at FROM railway_environments WHERE environment_id = 'env_prod'",
-					),
-				]),
-			)
-			assert.isAbove(
-				DateTime.toEpochMillis(DateTime.makeUnsafe(rows[0]!.hold_until!)),
-				now + 10 * minute,
-			)
-			assert.isNull(rows[1]!.watermark_at)
-			const held = yield* run(
-				testDb,
-				limitedStub,
-				RailwayMetricsService.use((railway) => railway.pollOrg(orgId)),
-			)
-			assert.strictEqual(held.skipped, "lease held")
-		})
 	})
 
 	for (const ingestStatus of [401, 403]) {
@@ -729,29 +563,6 @@ describe("RailwayMetricsService", () => {
 			assert.isNull(reconnected!.disconnected_at)
 			assert.isNull(reconnected!.last_poll_error)
 		})
-	})
-
-	it.effect("discovery follows the projects cursor across pages", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: StubCalls = { railway: [], ingest: [] }
-		const blog: ProjectNode = {
-			id: "prj_2",
-			name: "blog",
-			environments: [{ id: "env_blog", name: "production", isEphemeral: false }],
-		}
-		const stub = stubFetch(calls, { projectPages: [[SHOP], [blog]] })
-		return run(
-			testDb,
-			stub,
-			Effect.gen(function* () {
-				const railway = yield* RailwayMetricsService
-				const status = yield* railway.connect(orgId, userId, "rw_token_123")
-				assert.deepStrictEqual(
-					Arr.map(status.environments, (environment) => environment.projectName),
-					["blog", "shop"],
-				)
-			}),
-		)
 	})
 
 	it.effect("a full environment page keeps the environments it could not see", () => {

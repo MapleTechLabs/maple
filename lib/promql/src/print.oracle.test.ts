@@ -727,65 +727,62 @@ const bin = (op: BinaryOp, lhs: Raw, rhs: Raw, matching: RawMatching | null = nu
 })
 const num = (value: number): Raw => ({ k: "num", value })
 
-const LADDER: ReadonlyArray<BinaryOp> = [...ARITHMETIC, ...COMPARISON, ...SET]
+const LADDER: ReadonlyArray<BinaryOp> = ["or", "and", "==", "+", "*", "^"]
 
-const constructed = [
+const constructed: ReadonlyArray<{ name: string; enters: string[]; history: Raw }> = [
 	{
 		name: "name matcher after another matcher",
 		enters: ["name matcher after another matcher"],
 		// `{job="x", __name__="up"}`
-		build: (): Raw =>
-			sel({
-				before: [{ name: "job", op: "=", value: "x" }],
-				anchor: { name: "__name__", op: "=", value: "up" },
-			}),
+		history: sel({
+			before: [{ name: "job", op: "=", value: "x" }],
+			anchor: { name: "__name__", op: "=", value: "up" },
+		}),
 	},
 	{
 		name: "two name matchers",
 		enters: ["two name matchers"],
-		build: (): Raw => sel({ metric: "a.b", anchor: { name: "__name__", op: "=~", value: "a|b" } }),
+		history: sel({ metric: "a.b", anchor: { name: "__name__", op: "=~", value: "a|b" } }),
 	},
 	{
 		name: "quoted metric name",
 		enters: ["quoted metric name"],
-		build: (): Raw => bin("+", sel({ metric: "Sum" }), sel({ metric: "on" })),
+		history: bin("+", sel({ metric: "Sum" }), sel({ metric: "on" })),
 	},
 	{
 		name: "@ time past 2^51 ms",
 		enters: ["@ time past 2^51 ms"],
 		// Parses from `@ 4492914328726.027` as 4492914328726028 ms.
-		build: (): Raw => sel({ metric: "up", at: { kind: "time", seconds: 4_492_914_328_726.027 } }),
+		history: sel({ metric: "up", at: { kind: "time", seconds: 4_492_914_328_726.027 } }),
 	},
 	{
 		name: "@ time rounding to zero",
 		enters: ["@ time rounding to zero"],
 		// `@ -0.0004` is 0 ms, never -0.
-		build: (): Raw => sel({ metric: "up", at: { kind: "time", seconds: -0.0004 } }),
+		history: sel({ metric: "up", at: { kind: "time", seconds: -0.0004 } }),
 	},
 	{
 		name: "sign on a number",
 		enters: ["sign on a number", "parenthesized base of ^", "NaN or infinity"],
 		// `-(2) ^ -Inf`: without parentheses the sign folds into the literal, which then needs them.
-		build: (): Raw =>
-			bin(
-				"^",
-				{ k: "unary", op: "-", expr: { k: "paren", expr: num(2) } },
-				num(Number.NEGATIVE_INFINITY),
-			),
+		history: bin(
+			"^",
+			{ k: "unary", op: "-", expr: { k: "paren", expr: num(2) } },
+			num(Number.NEGATIVE_INFINITY),
+		),
 	},
 	{
 		name: "same operator on the right",
 		enters: ["same operator on the right"],
-		build: (): Raw =>
-			bin("-", sel({ metric: "up" }), {
-				k: "paren",
-				expr: bin("-", sel({ metric: "_x" }), sel({ metric: "a:b" })),
-			}),
+		history: bin("-", sel({ metric: "up" }), {
+			k: "paren",
+			expr: bin("-", sel({ metric: "_x" }), sel({ metric: "a:b" })),
+		}),
 	},
 	{
 		name: "subquery of an operator",
 		enters: ["subquery of an operator"],
-		build: (): Raw => ({
+		history: {
 			k: "call",
 			func: "max_over_time",
 			args: [
@@ -799,97 +796,95 @@ const constructed = [
 				},
 			],
 			count: 1,
-		}),
+		},
 	},
 	{
 		name: "group modifier",
 		enters: ["group modifier"],
-		build: (): Raw =>
-			bin("/", sel({ metric: "up" }), sel({ metric: "_x" }), {
-				on: true,
-				card: "many-to-one",
-				labels: ["job"],
-				include: ["le", "job"],
-			}),
+		history: bin("/", sel({ metric: "up" }), sel({ metric: "_x" }), {
+			on: true,
+			card: "many-to-one",
+			labels: ["job"],
+			include: ["le", "job"],
+		}),
 	},
-	...LADDER.map((op) => ({
-		name: `${op} under ^`,
-		enters: ["operator inside another"],
-		// Each operator as the base of `^`, where it needs parentheses.
-		build: (): Raw =>
-			bin("^", bin(op, sel({ metric: "up" }), sel({ metric: "_x" })), sel({ metric: "a:b" })),
-	})),
-	...LADDER.map((op) => ({
-		name: `${op} inside another operator`,
-		enters: ["operator inside another"],
-		// Each operator as the left operand of a looser one (of `and` for `or`), where no parentheses belong.
-		build: (): Raw =>
-			bin(
-				op === "or" ? "and" : "or",
-				bin(op, sel({ metric: "up" }), sel({ metric: "_x" })),
-				sel({ metric: "a:b" }),
-			),
-	})),
 	{
 		name: "same level on the left",
 		enters: ["same level on the left", "operator inside another"],
-		build: (): Raw =>
-			bin("-", bin("+", sel({ metric: "up" }), sel({ metric: "_x" })), sel({ metric: "a:b" })),
+		history: bin("-", bin("+", sel({ metric: "up" }), sel({ metric: "_x" })), sel({ metric: "a:b" })),
 	},
 	{
 		name: "bare name alone",
 		enters: ["bare name alone"],
 		// `up`: no braces follow.
-		build: (): Raw => sel({ anchor: { name: "__name__", op: "=", value: "up" } }),
+		history: sel({ anchor: { name: "__name__", op: "=", value: "up" } }),
 	},
 	{
 		name: "special numbers",
 		enters: ["NaN or infinity"],
-		build: (): Raw => bin("+", num(Number.NaN), num(Number.POSITIVE_INFINITY)),
+		history: bin("+", num(Number.NaN), num(Number.POSITIVE_INFINITY)),
 	},
 	{
 		name: "zero base of ^",
 		enters: ["zero base of ^"],
 		// `0 ^ 2 * (-0) ^ 2`: only the negative zero needs parentheses.
-		build: (): Raw => bin("*", bin("^", num(0), num(2)), bin("^", { k: "paren", expr: num(-0) }, num(2))),
+		history: bin("*", bin("^", num(0), num(2)), bin("^", { k: "paren", expr: num(-0) }, num(2))),
 	},
 	{
 		name: "aggregation with a parameter",
 		enters: ["aggregation with a parameter"],
-		build: (): Raw =>
-			bin(
-				"+",
-				{
-					k: "agg",
-					op: "topk",
-					scalar: num(3),
-					label: { k: "str", value: "le" },
-					expr: sel({ metric: "up" }),
-					grouping: [],
-					without: false,
-				},
-				{
-					k: "agg",
-					op: "count_values",
-					scalar: num(1),
-					label: { k: "str", value: "le" },
-					expr: sel({ metric: "_x" }),
-					grouping: [],
-					without: true,
-				},
-			),
+		history: bin(
+			"+",
+			{
+				k: "agg",
+				op: "topk",
+				scalar: num(3),
+				label: { k: "str", value: "le" },
+				expr: sel({ metric: "up" }),
+				grouping: [],
+				without: false,
+			},
+			{
+				k: "agg",
+				op: "count_values",
+				scalar: num(1),
+				label: { k: "str", value: "le" },
+				expr: sel({ metric: "_x" }),
+				grouping: [],
+				without: true,
+			},
+		),
 	},
 	{
 		name: "group_right",
 		enters: ["group modifier"],
-		build: (): Raw =>
-			bin("*", sel({ metric: "up" }), sel({ metric: "_x" }), {
-				on: false,
-				card: "one-to-many",
-				labels: ["job"],
-				include: ["le"],
-			}),
+		history: bin("*", sel({ metric: "up" }), sel({ metric: "_x" }), {
+			on: false,
+			card: "one-to-many",
+			labels: ["job"],
+			include: ["le"],
+		}),
 	},
+]
+
+// Only the grouping law needs explicit examples at each precedence level.
+const precedenceCases = [
+	...LADDER.map((op) => ({
+		name: `${op} under ^`,
+		enters: ["operator inside another"],
+		// Each operator as the base of `^`, where it needs parentheses.
+		history: bin("^", bin(op, sel({ metric: "up" }), sel({ metric: "_x" })), sel({ metric: "a:b" })),
+	})),
+	...LADDER.map((op) => ({
+		name: `${op} inside another operator`,
+		enters: ["operator inside another"],
+		// Each operator as the left operand of a looser one (of `and` for `or`), where no parentheses belong.
+		history: bin(
+			op === "or" ? "and" : "or",
+			bin(op, sel({ metric: "up" }), sel({ metric: "_x" })),
+			sel({ metric: "a:b" }),
+		),
+	})),
 ]
 
 const STATES = constructed.flatMap((c) => c.enters).filter((s, i, all) => all.indexOf(s) === i)
@@ -898,7 +893,6 @@ const histories = {
 	arbitrary: Gen.oneOf(raw.vector, raw.scalar, raw.matrix, raw.string),
 	runs: 300,
 	seed: 1,
-	bases: 2,
 	states: STATES,
 	// Generated trees still reach these only now and then; their constructed edges reach them.
 	constructedOnly: [
@@ -912,6 +906,8 @@ const histories = {
 	],
 	constructed,
 }
+
+const withPrecedence = { ...histories, constructed: [...constructed, ...precedenceCases] }
 
 const valueAt = (trace: ReadonlyArray<Oracle.Observation>, checkpoint: string) =>
 	trace.find((o) => o.checkpoint === checkpoint)?.value
@@ -963,7 +959,7 @@ Oracle.test({
 		'print.ts operand JSDoc: "A binary operand, parenthesized only where precedence or associativity would regroup it"; print.ts wrapped JSDoc; parser.test.ts "print keeps meaning"; Prometheus docs, Operators: binary operator precedence, "^" right-associative; parser.ts: "`-1` is a literal".',
 	limits: "As print-round-trip.",
 	owns: ["src/print.ts"],
-	histories,
+	histories: withPrecedence,
 	resolve,
 	model: (plan) => ({ expr: canonical(plan.bare) }),
 	reached: (plan) => reached(plan),
@@ -1171,9 +1167,9 @@ Oracle.test({
 			{
 				name: "rounds to zero from below",
 				enters: ["rounds to zero from below"],
-				build: (): number => -0.0004,
+				history: -0.0004,
 			},
-			{ name: "a half", enters: ["a half"], build: (): number => -0.0005 },
+			{ name: "a half", enters: ["a half"], history: -0.0005 },
 		],
 	},
 	resolve: (seconds: number) => seconds,

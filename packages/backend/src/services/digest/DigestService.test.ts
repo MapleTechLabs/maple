@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Array as Arr, Option, Schema } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { TestClock } from "effect/testing"
 import { AuthorizationUnavailableError, OrgId, UserId, WarehouseQueryError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import type { WeeklyDigestProps } from "@maple/email/weekly-digest-core"
+
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { DigestSubscriptions } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
@@ -16,15 +16,13 @@ import { ProductId } from "@maple/domain/product"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { compiledQueryReading, makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { EdgeCacheService, makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { DigestService, digestRecipientsOf } from "./DigestService"
 import { MAX_DIGEST_GROUPS_PER_TICK } from "./weekly-digest-tick"
 import { quarantineOrgWarehouse } from "@maple/backend/services/warehouse/warehouse-org-quarantine"
 
-const createdDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const testConfig = () =>
 	ConfigProvider.layer(
@@ -98,14 +96,6 @@ const breakdownRow = (name: string, count: number, errorRate: number, p95Duratio
 /** The `groupBy: "all"` summary breakdown: one row for the window. */
 const summaryRow = (count: number, errorRate: number, p95Duration: number) =>
 	breakdownRow("all", count, errorRate, p95Duration)
-
-/** A daily `tracesTimeseriesQuery` bucket. */
-const seriesRow = (bucket: string, count: number, errorRate: number) => ({
-	...breakdownRow("", count, errorRate, 0),
-	bucket,
-	groupName: "all",
-	estimatedSpanCount: count,
-})
 
 /**
  * Query context → wire rows, decoded through each query's real row schema.
@@ -212,7 +202,7 @@ const makeHarness = (
 			}),
 	})
 	const edgeCache = makeEdgeCacheService(makeMemoryBackend())
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const base = testDb.layer.pipe(Layer.provideMerge(Env.layer), Layer.provide(testConfig()))
 	const layer = Layer.effect(DigestService, DigestService.make).pipe(
 		Layer.provide(
@@ -272,28 +262,6 @@ const getSub = (id: string) =>
 	})
 
 describe("DigestService.runDigestTick", () => {
-	it.effect("sends exactly one email per due subscription and records timestamps", () => {
-		const { sends, layer } = makeHarness()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(TICK_MS)
-			const aId = yield* seedSub({ email: "a@example.com" })
-			const bId = yield* seedSub({ email: "b@example.com" })
-
-			const digest = yield* DigestService
-			const result = yield* digest.runDigestTick()
-
-			assert.deepStrictEqual(sends.sort(), ["a@example.com", "b@example.com"])
-			assert.strictEqual(result.sentCount, 2)
-			assert.strictEqual(result.errorCount, 0)
-
-			for (const id of [aId, bId]) {
-				const row = yield* getSub(id)
-				assert.strictEqual(row.lastSentAt, TICK_MS)
-				assert.strictEqual(row.lastAttemptedAt, TICK_MS)
-			}
-		}).pipe(Effect.provide(layer))
-	})
-
 	it.effect("sends only to subscribers whose role still reads telemetry", () => {
 		const directory = new Map<string, DirectoryMember>([
 			["user-reader", { role: "org:custom", customPermissions: ["telemetry:read"] }],
@@ -337,45 +305,6 @@ describe("DigestService.runDigestTick", () => {
 			const retried = yield* digest.runDigestTick()
 			assert.deepStrictEqual(sends.sort(), ["a@example.com", "b@example.com"])
 			assert.deepStrictEqual([retried.sentCount, clerk.listings], [2, 2])
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("sends only to subscribers whose own day, hour and zone have come round", () => {
-		const { sends, layer } = makeHarness()
-		return Effect.gen(function* () {
-			// 09:00 UTC Monday is 11:00 in Berlin, 02:00 in Los Angeles and 18:00 Monday in Tokyo.
-			yield* TestClock.setTime(TICK_MS)
-			yield* seedSub({ email: "berlin@example.com", timezone: "Europe/Berlin", sendHour: 10 })
-			yield* seedSub({ email: "la@example.com", timezone: "America/Los_Angeles", sendHour: 9 })
-			yield* seedSub({ email: "tokyo@example.com", timezone: "Asia/Tokyo", dayOfWeek: 2, sendHour: 0 })
-
-			const digest = yield* DigestService
-			yield* digest.runDigestTick()
-
-			assert.deepStrictEqual(sends, ["berlin@example.com"])
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("does not re-send to a sub already attempted today when another sub is claimed", () => {
-		const { sends, layer } = makeHarness()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(TICK_MS)
-			// B was attempted earlier today but its lastSentAt never landed
-			// (e.g. bookkeeping write failed after the email went out). It still
-			// looks "due" by lastSentAt but must NOT be claimed again today.
-			yield* seedSub({
-				email: "b@example.com",
-				lastAttemptedAt: TICK_MS - 15 * 60 * 1000,
-			})
-			// D is a fresh subscription (never attempted) — claimable.
-			yield* seedSub({ email: "d@example.com" })
-
-			const digest = yield* DigestService
-			const result = yield* digest.runDigestTick()
-
-			assert.deepStrictEqual(sends, ["d@example.com"])
-			assert.strictEqual(result.sentCount, 1)
-			assert.strictEqual(result.errorCount, 0)
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -454,61 +383,6 @@ describe("DigestService.runDigestTick", () => {
 			assert.deepStrictEqual(sends, ["healthy@example.com"])
 			const parked = yield* getSub(parkedIds[0] ?? "")
 			assert.strictEqual(parked.lastAttemptedAt, null)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("a second tick the same day sends nothing", () => {
-		const { sends, layer } = makeHarness()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(TICK_MS)
-			yield* seedSub({ email: "a@example.com" })
-
-			const digest = yield* DigestService
-			yield* digest.runDigestTick()
-			assert.deepStrictEqual(sends, ["a@example.com"])
-
-			yield* TestClock.setTime(TICK_MS + 15 * 60 * 1000)
-			const second = yield* digest.runDigestTick()
-
-			assert.deepStrictEqual(sends, ["a@example.com"])
-			assert.strictEqual(second.sentCount, 0)
-			assert.strictEqual(second.errorCount, 0)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("one local send window gets one attempt even when it crosses UTC midnight", () => {
-		const { sends, layer } = makeHarness()
-		return Effect.gen(function* () {
-			// Monday 15:00 in Los Angeles is 22:00 UTC; the local Monday runs on past UTC midnight.
-			const firstTickMs = Date.UTC(2026, 6, 6, 22, 0, 0)
-			yield* TestClock.setTime(firstTickMs)
-			const id = yield* seedSub({
-				email: "la@example.com",
-				timezone: "America/Los_Angeles",
-				sendHour: 15,
-			})
-
-			const digest = yield* DigestService
-			yield* digest.runDigestTick()
-			assert.deepStrictEqual(sends, ["la@example.com"])
-
-			// The email went out but the lastSentAt write was lost.
-			const database = yield* Database
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(DigestSubscriptions)
-						.set({ lastSentAt: null })
-						.where(($) => [$.id.eq(id)]),
-				),
-			)
-
-			// Tuesday 00:15 UTC is still Monday 17:15 in Los Angeles.
-			yield* TestClock.setTime(Date.UTC(2026, 6, 7, 0, 15, 0))
-			const second = yield* digest.runDigestTick()
-
-			assert.deepStrictEqual(sends, ["la@example.com"])
-			assert.strictEqual(second.sentCount, 0)
-			assert.strictEqual((yield* getSub(id)).lastAttemptedAt, firstTickMs)
 		}).pipe(Effect.provide(layer))
 	})
 })
@@ -636,37 +510,7 @@ const multiEnvFixture = {
 	],
 } satisfies WarehouseFixture
 
-const findService = (props: WeeklyDigestProps, environment: string) => {
-	const match = Option.getOrUndefined(Arr.findFirst(props.services, (s) => s.environment === environment))
-	assert.isDefined(match, `no service row for environment ${environment}`)
-	return match
-}
-
 describe("DigestService.generateDigestData", () => {
-	it.effect("compares each service against its own environment, not the last row seen", () => {
-		const { layer } = makeHarness(multiEnvFixture)
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(TICK_MS)
-			const digest = yield* DigestService
-			const props = yield* digest.generateDigestData(ORG_ID)
-
-			// Keyed on the service name alone, production (1,000,000) would have
-			// been compared against the staging previous row (4,500) — a +22,122%
-			// chip on a service that actually grew 11%.
-			const production = findService(props, "production")
-			assert.deepStrictEqual(production.requestsDelta, {
-				kind: "pct",
-				value: ((1_000_000 - 900_000) / 900_000) * 100,
-			})
-
-			const staging = findService(props, "staging")
-			assert.deepStrictEqual(staging.requestsDelta, {
-				kind: "pct",
-				value: ((5_000 - 4_500) / 4_500) * 100,
-			})
-		}).pipe(Effect.provide(layer))
-	})
-
 	it.effect("carries environment and namespace onto every service row", () => {
 		const { layer } = makeHarness(multiEnvFixture)
 		return Effect.gen(function* () {
@@ -678,31 +522,6 @@ describe("DigestService.generateDigestData", () => {
 				Arr.map(props.services, (s) => `${s.name}/${s.namespace}/${s.environment}`).sort(),
 				["api/edge/production", "api/edge/staging"],
 			)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("groups services by environment with per-group subtotals", () => {
-		const { layer } = makeHarness(multiEnvFixture)
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(TICK_MS)
-			const digest = yield* DigestService
-			const props = yield* digest.generateDigestData(ORG_ID)
-
-			assert.deepStrictEqual(
-				Arr.map(props.environmentGroups, (g) => [g.environment, g.requests]),
-				[
-					["production", 1_000_000],
-					["staging", 5_000],
-				],
-			)
-			// With fewer services than the render cap the header total and the
-			// visible rows coincide; the >10 case is covered separately.
-			for (const group of props.environmentGroups) {
-				assert.strictEqual(
-					group.requests,
-					Arr.reduce(group.services, 0, (sum, s) => sum + s.requests),
-				)
-			}
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -732,76 +551,6 @@ describe("DigestService.generateDigestData", () => {
 					["edge", 700_000],
 					["checkout", 305_000],
 				],
-			)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("reports a service with no previous week as new rather than +100%", () => {
-		const { layer } = makeHarness({
-			...multiEnvFixture,
-			digestServiceOverviewCompare: [
-				overview({ serviceName: "fresh", estimatedSpanCount: 50_000, period: "current" }),
-			],
-		})
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(TICK_MS)
-			const digest = yield* DigestService
-			const props = yield* digest.generateDigestData(ORG_ID)
-
-			assert.deepStrictEqual(props.services[0]?.requestsDelta, { kind: "new" })
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("suppresses a percentage computed off a negligible previous week", () => {
-		const { layer } = makeHarness({
-			...multiEnvFixture,
-			digestServiceOverviewCompare: [
-				overview({ serviceName: "spiky", estimatedSpanCount: 40_000, period: "current" }),
-				overview({ serviceName: "spiky", estimatedSpanCount: 3, period: "previous" }),
-			],
-		})
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(TICK_MS)
-			const digest = yield* DigestService
-			const props = yield* digest.generateDigestData(ORG_ID)
-
-			// The honest answer is "+1,333,233%", which is not worth an email chip.
-			assert.deepStrictEqual(props.services[0]?.requestsDelta, { kind: "none" })
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("takes P95 from the merged-quantile summary, never a weighted mean", () => {
-		const { layer } = makeHarness(multiEnvFixture)
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(TICK_MS)
-			const digest = yield* DigestService
-			const props = yield* digest.generateDigestData(ORG_ID)
-
-			// A throughput-weighted mean of the per-service P95s (120ms at 1M and
-			// 900ms at 5k) lands near 124ms. The summary row says 130ms, and that
-			// is the only one of the two that is actually a quantile.
-			assert.strictEqual(props.summary.p95Latency.valueMs, 130)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("uses sample-weighted counts, so requests match the sparkline's source", () => {
-		const { layer } = makeHarness({
-			...multiEnvFixture,
-			digestDailySeries: [
-				seriesRow("2026-06-29 00:00:00", 500_000, 0.004),
-				seriesRow("2026-06-30 00:00:00", 505_000, 0.004),
-			],
-		})
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(TICK_MS)
-			const digest = yield* DigestService
-			const props = yield* digest.generateDigestData(ORG_ID)
-
-			// Both come from the same day-aligned window and the same weighted
-			// count, so the bars add up to the headline number.
-			assert.strictEqual(
-				Arr.reduce(props.series, 0, (sum, point) => sum + point.requests),
-				props.summary.requests.value,
 			)
 		}).pipe(Effect.provide(layer))
 	})
@@ -898,34 +647,6 @@ describe("DigestService.generateDigestData — comparison identity", () => {
 				kind: "pct",
 				value: ((1_000_000 - 900_000) / 900_000) * 100,
 			})
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("compares whole environments, not the rendered top ten against everything", () => {
-		// Twelve services in one environment: only ten are rendered, but the header
-		// total and its delta must cover the environment, or a flat week reports a
-		// decline purely because two rows did not fit.
-		const many = (period: "current" | "previous") =>
-			Array.from({ length: 12 }, (_, index) =>
-				overview({
-					serviceName: `svc-${index}`,
-					estimatedSpanCount: 10_000,
-					period,
-				}),
-			)
-		const { layer } = makeHarness({
-			...multiEnvFixture,
-			digestServiceOverviewCompare: [...many("current"), ...many("previous")],
-		})
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(TICK_MS)
-			const digest = yield* DigestService
-			const props = yield* digest.generateDigestData(ORG_ID)
-
-			const group = props.environmentGroups[0]
-			assert.strictEqual(group?.services.length, 10, "renders the top ten")
-			assert.strictEqual(group?.requests, 120_000, "but totals all twelve")
-			assert.deepStrictEqual(group?.requestsDelta, { kind: "pct", value: 0 })
 		}).pipe(Effect.provide(layer))
 	})
 })

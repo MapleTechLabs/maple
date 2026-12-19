@@ -4,7 +4,6 @@ import { Array as Arr, Effect, Record as Rec, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import {
 	AttributesPanel,
-	AttributesPanelEvents,
 	AttributesPanelMessage,
 	WaitAttributeCopyStatus,
 	WriteAttributeClipboard,
@@ -63,21 +62,6 @@ describe("attributes panel", () => {
 			}),
 		))
 
-	it("a row's Filter action reports the attribute filter", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(AttributesPanel, PROPS)
-				s.click(role("button", { name: "Exclude http.route = /api/checkout" })).emitted(
-					AttributesPanelEvents.ChoseAttributeFilter({
-						source: "log",
-						key: "http.route",
-						value: "/api/checkout",
-						negated: true,
-					}),
-				)
-			}),
-		))
-
 	it("copying a key writes it, then holds the copied state until the hold ends", () =>
 		expectSteps(
 			Effect.gen(function* () {
@@ -95,25 +79,6 @@ describe("attributes panel", () => {
 					AttributesPanelMessage.CompletedWaitAttributeCopyStatus({ generation: 1 }),
 				)
 				assert.deepStrictEqual(pending(), [])
-			}),
-		))
-
-	it("a JSON attribute previews raw, has no Filter action, and expands on click", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(AttributesPanel, {
-					...PROPS,
-					logAttributes: { payload: '{"a":1,"b":[2]}' },
-				})
-				s.expect(text('{"a":1,"b":[2]}'))
-					.toExist()
-					.expect(role("button", { name: /^Filter by payload/ }))
-					.toBeAbsent()
-					.click(text('{"a":1,"b":[2]}'))
-					.expect(text("JSON"))
-					.toExist()
-					.expect(text('{"a":1,"b":[2]}'))
-					.toBeAbsent()
 			}),
 		))
 

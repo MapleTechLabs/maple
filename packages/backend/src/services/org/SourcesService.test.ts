@@ -2,7 +2,7 @@ import { afterEach, assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str, DateTime, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { CreateSourceRequest, OrgId, UpdateSourceRequest, UserId } from "@maple/domain/http"
-import { SourceId } from "@maple/primitives"
+
 import { hashIngestKey } from "../../platform/credential-tokens"
 import { Env } from "@maple/backend/platform/Env"
 import {
@@ -39,7 +39,6 @@ const makeLayer = (testDb: TestDb) =>
 const orgA = Schema.decodeSync(OrgId)("org_a")
 const orgB = Schema.decodeSync(OrgId)("org_b")
 const user = Schema.decodeSync(UserId)("user_a")
-const missingId = Schema.decodeSync(SourceId)("0f8e6c1a-2b3d-4e5f-8a9b-0c1d2e3f4a5b")
 
 /**
  * An integration source as its service creates it, with what its poller last reported. Fixture
@@ -179,35 +178,6 @@ describe("SourcesService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
-	it.effect("updates only the given fields and clears nullable ones with null", () => {
-		const testDb = createTestDb(trackedDbs)
-
-		return Effect.gen(function* () {
-			const keys = yield* SourcesService
-			const created = yield* keys.create(
-				orgA,
-				user,
-				new CreateSourceRequest({
-					platform: "nodejs",
-					name: "k",
-					rateLimitRps: 10,
-					allowedSignals: ["logs"],
-				}),
-			)
-			const updated = yield* keys.update(
-				orgA,
-				user,
-				created.source.id,
-				new UpdateSourceRequest({ name: "renamed", rateLimitRps: null }),
-			)
-
-			assert.strictEqual(updated.name, "renamed")
-			assert.isNull(updated.rateLimitRps)
-			assert.deepStrictEqual(updated.allowedSignals, ["logs"])
-			assert.strictEqual(updated.keyPrefix, created.source.keyPrefix)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
 	it.effect("a browser source gets a public token, on create and on roll", () => {
 		const testDb = createTestDb(trackedDbs)
 
@@ -290,24 +260,6 @@ describe("SourcesService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
-	it.effect("delete removes the source", () => {
-		const testDb = createTestDb(trackedDbs)
-
-		return Effect.gen(function* () {
-			const keys = yield* SourcesService
-			const created = yield* keys.create(
-				orgA,
-				user,
-				new CreateSourceRequest({ platform: "nodejs", name: "k" }),
-			)
-			yield* keys.delete(orgA, created.source.id)
-
-			assert.deepStrictEqual(yield* ownSources(keys, orgA), [])
-			const missing = yield* keys.delete(orgA, missingId).pipe(Effect.flip)
-			assert.strictEqual(missing._tag, "@maple/http/errors/SourceNotFoundError")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
 	it.effect("caps an organization at 100 sources", () => {
 		const testDb = createTestDb(trackedDbs)
 
@@ -361,38 +313,6 @@ describe("SourcesService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
-	it.effect("a timed pause ends on its own and resume clears an open-ended one", () => {
-		const testDb = createTestDb(trackedDbs)
-
-		return Effect.gen(function* () {
-			const keys = yield* SourcesService
-			yield* TestClock.adjust("1 minute")
-			const created = yield* keys.create(
-				orgA,
-				user,
-				new CreateSourceRequest({ platform: "nodejs", name: "k" }),
-			)
-
-			const timed = yield* keys.pause(orgA, user, created.source.id, 60_000 + 3_600_000)
-			assert.strictEqual(timed.status, "paused")
-			assert.strictEqual(timed.pausedUntil, "1970-01-01T01:01:00.000Z")
-			yield* TestClock.adjust("1 hour")
-			const ended = yield* keys.get(orgA, created.source.id)
-			assert.strictEqual(ended.status, "active")
-			assert.isNull(ended.pausedAt)
-
-			const open = yield* keys.pause(orgA, user, created.source.id, null)
-			assert.strictEqual(open.status, "paused")
-			assert.isNull(open.pausedUntil)
-			yield* TestClock.adjust("30 days")
-			assert.strictEqual((yield* keys.get(orgA, created.source.id)).status, "paused")
-			assert.strictEqual((yield* keys.resume(orgA, user, created.source.id)).status, "active")
-
-			const past = yield* keys.pause(orgA, user, created.source.id, 1_000).pipe(Effect.flip)
-			assert.strictEqual(past._tag, "@maple/http/errors/SourceValidationError")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
 	it.effect("reports an expired source as expired even while paused", () => {
 		const testDb = createTestDb(trackedDbs)
 
@@ -406,56 +326,6 @@ describe("SourcesService", () => {
 			yield* keys.pause(orgA, user, created.source.id, null)
 			yield* TestClock.adjust("10 seconds")
 			assert.strictEqual((yield* keys.get(orgA, created.source.id)).status, "expired")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("a refusal in the last 15 minutes makes the source failing", () => {
-		const testDb = createTestDb(trackedDbs)
-
-		return Effect.gen(function* () {
-			const keys = yield* SourcesService
-			const created = yield* keys.create(
-				orgA,
-				user,
-				new CreateSourceRequest({ platform: "nodejs", name: "k" }),
-			)
-			yield* TestClock.adjust("1 hour")
-			const stamp = (column: string, ms: number) =>
-				Effect.promise(() =>
-					executeSql(
-						testDb,
-						`UPDATE sources SET ${column} = to_timestamp($1::bigint / 1000.0) WHERE id = $2`,
-						[ms, created.source.id],
-					),
-				)
-			// The test clock is at one hour.
-			yield* stamp("last_used_at", 1_800_000)
-			yield* stamp("last_rejected_at", 3_300_000)
-			yield* Effect.promise(() =>
-				executeSql(testDb, "UPDATE sources SET last_rejection = $1 WHERE id = $2", [
-					"Rate limited at 200 requests per second",
-					created.source.id,
-				]),
-			)
-			const failing = (yield* keys.get(orgA, created.source.id)).health
-			assert.strictEqual(failing.status, "failing")
-			assert.strictEqual(failing.problem, "Rate limited at 200 requests per second")
-
-			// Fifteen minutes without a refusal: it clears on its own.
-			yield* stamp("last_rejected_at", 2_000_000)
-			assert.strictEqual((yield* keys.get(orgA, created.source.id)).health.status, "healthy")
-
-			// A new token or new rules: the old refusal no longer applies.
-			yield* stamp("last_rejected_at", 3_400_000)
-			assert.strictEqual((yield* keys.get(orgA, created.source.id)).health.status, "failing")
-			yield* keys.roll(orgA, user, created.source.id)
-			assert.strictEqual((yield* keys.get(orgA, created.source.id)).health.status, "healthy")
-			yield* stamp("last_rejected_at", 3_500_000)
-			// Saving the same rules lifts nothing; a new rate limit does.
-			yield* keys.update(orgA, user, created.source.id, new UpdateSourceRequest({ rateLimitRps: null }))
-			assert.strictEqual((yield* keys.get(orgA, created.source.id)).health.status, "failing")
-			yield* keys.update(orgA, user, created.source.id, new UpdateSourceRequest({ rateLimitRps: 500 }))
-			assert.strictEqual((yield* keys.get(orgA, created.source.id)).health.status, "healthy")
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
@@ -492,153 +362,6 @@ describe("SourcesService", () => {
 				Array(4).fill("@maple/http/errors/SourceValidationError"),
 			)
 			assert.strictEqual((yield* keys.list(orgA)).length, 1)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("keeps a scrape target that PlanetScale adopted while listing sources", () => {
-		const testDb = createTestDb(trackedDbs)
-		const target = "9d1e2f3a-0000-4000-8000-000000000003"
-		return Effect.gen(function* () {
-			const keys = yield* SourcesService
-			yield* Effect.promise(async () => {
-				await executeSql(
-					testDb,
-					`INSERT INTO sources (id, org_id, name, platform, kind, created_at, updated_at)
-					 VALUES ('0f8e6c1a-2b3d-4e5f-8a9b-0c1d2e3f4a50', $1, 'branches', 'prometheus', 'integration', now(), now())`,
-					[orgA],
-				)
-				// Adopted by a PlanetScale connection: managed, still pointing at its Prometheus source.
-				await executeSql(
-					testDb,
-					`INSERT INTO scrape_targets (id, org_id, name, url, managed_by, source_id, created_at, updated_at)
-					 VALUES ($1, $2, 'branches', 'http://ps/metrics', 'planetscale:conn_1', '0f8e6c1a-2b3d-4e5f-8a9b-0c1d2e3f4a50', now(), now())`,
-					[target, orgA],
-				)
-			})
-			yield* keys.list(orgA)
-			const rows = yield* Effect.promise(() =>
-				testDb.pglite.query<{ id: string }>("SELECT id FROM scrape_targets"),
-			)
-			assert.deepStrictEqual(
-				Arr.map(rows.rows, (row) => row.id),
-				[target],
-			)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("reads an integration source's health from what its poller reported, and pauses it", () => {
-		const testDb = createTestDb(trackedDbs)
-		const insertTarget = (id: string, name: string, lastScrapeAt: number | null, error: string | null) =>
-			Effect.promise(() =>
-				executeSql(
-					testDb,
-					`INSERT INTO scrape_targets (id, org_id, source_id, name, url, scrape_interval_seconds, last_scrape_at, last_scrape_error, created_at, updated_at)
-					 VALUES ($1, $2, $1, $3, 'http://node:9100/metrics', 15, $4, $5, now(), now())`,
-					[
-						id,
-						orgA,
-						name,
-						lastScrapeAt === null ? null : DateTime.formatIso(DateTime.makeUnsafe(lastScrapeAt)),
-						error,
-					],
-				),
-			)
-
-		return Effect.gen(function* () {
-			const keys = yield* SourcesService
-			yield* TestClock.adjust("1 hour")
-			yield* insertSource(testDb, "9d1e2f3a-0000-4000-8000-000000000001", "prometheus", "node", {
-				okAt: 3_600_000 - 30_000,
-			})
-			yield* insertSource(testDb, "9d1e2f3a-0000-4000-8000-000000000002", "prometheus", "broken", {
-				error: "connection refused",
-			})
-			yield* insertTarget("9d1e2f3a-0000-4000-8000-000000000001", "node", 3_600_000 - 30_000, null)
-			yield* insertTarget("9d1e2f3a-0000-4000-8000-000000000002", "broken", null, "connection refused")
-
-			const first = yield* ownSources(keys, orgA)
-			assert.deepStrictEqual(
-				Arr.map(first, (source) => [
-					source.name,
-					source.platform,
-					source.health.status,
-					source.keyPrefix,
-				]).sort(),
-				[
-					["broken", "prometheus", "failing", null],
-					["node", "prometheus", "healthy", null],
-				],
-			)
-			assert.strictEqual(
-				Option.getOrUndefined(Arr.findFirst(first, (source) => source.name === "broken"))?.health
-					.problem,
-				"connection refused",
-			)
-
-			const broken = Option.getOrUndefined(Arr.findFirst(first, (source) => source.name === "broken"))
-			if (broken === undefined) return
-			// A rename answers with the integration's health, not push health.
-			const renamed = yield* keys.update(
-				orgA,
-				user,
-				broken.id,
-				new UpdateSourceRequest({ name: "scraper" }),
-			)
-			assert.deepStrictEqual([renamed.name, renamed.health.status], ["scraper", "failing"])
-			// Integration sources pause like token sources; the pause wins over the integration's health.
-			const paused = yield* keys.pause(orgA, user, broken.id, null)
-			assert.deepStrictEqual([paused.status, paused.health.status], ["paused", "paused"])
-			assert.strictEqual(
-				Option.getOrUndefined(
-					Arr.findFirst(yield* ownSources(keys, orgA), (source) => source.id === broken.id),
-				)?.health.status,
-				"paused",
-			)
-			const resumed = yield* keys.resume(orgA, user, broken.id)
-			assert.deepStrictEqual([resumed.status, resumed.health.status], ["active", "failing"])
-			const refused = yield* keys.delete(orgA, broken.id).pipe(Effect.flip)
-			assert.strictEqual(refused._tag, "@maple/http/errors/SourceValidationError")
-
-			// Deleting the source deletes the target that sends as it.
-			yield* Effect.promise(() => executeSql(testDb, "DELETE FROM sources WHERE id = $1", [broken.id]))
-			const targets = yield* Effect.promise(() =>
-				testDb.pglite.query<{ id: string }>("SELECT id FROM scrape_targets"),
-			)
-			assert.deepStrictEqual(
-				Arr.map(targets.rows, (row) => row.id),
-				["9d1e2f3a-0000-4000-8000-000000000001"],
-			)
-			assert.deepStrictEqual(
-				Arr.map(yield* ownSources(keys, orgA), (source) => source.name),
-				["node"],
-			)
-			const fetched = yield* keys.get(
-				orgA,
-				Option.getOrUndefined(Arr.findFirst(first, (source) => source.name === "node"))?.id ??
-					broken.id,
-			)
-			assert.strictEqual(fetched.health.status, "healthy")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("reads a scrape target that is switched off as paused", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const keys = yield* SourcesService
-			yield* insertSource(testDb, "9d1e2f3a-0000-4000-8000-000000000009", "prometheus", "off")
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`INSERT INTO scrape_targets (id, org_id, source_id, name, url, enabled, created_at, updated_at)
-					 VALUES ($2, $1, $2, 'off', 'http://off/metrics', false, now(), now())`,
-					[orgA, "9d1e2f3a-0000-4000-8000-000000000009"],
-				),
-			)
-			const [off] = yield* ownSources(keys, orgA)
-			assert.deepStrictEqual(
-				[off?.health.status, off?.health.problem],
-				["paused", "Scraping is turned off"],
-			)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 

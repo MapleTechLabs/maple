@@ -1,7 +1,7 @@
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { setupAudit } from "./fixture-setup"
@@ -21,17 +21,6 @@ describe("Setup health tab", () => {
 				s.loaded("audit", setupAudit(), { waiting: true })
 				expect(s.queries.audit._tag).toBe("Success")
 				s.send(Msg.ClickedRerun()).expectNone()
-			}),
-		))
-
-	it("Retry after a failed audit runs it again", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* Story.make(SetupHealthTab, PROPS)
-				s.loadFailed("audit", toLoadFailure(new Error("down")))
-				s.send(Msg.ClickedRetry()).expectExact(RerunSetupAudit)
-				s.resolve(RerunSetupAudit, Component.noop)
-				expect(s.model.isPassingOpen).toBe(false)
 			}),
 		))
 

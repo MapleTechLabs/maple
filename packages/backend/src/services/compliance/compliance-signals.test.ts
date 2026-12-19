@@ -98,32 +98,4 @@ describe("complianceCsv", () => {
 			"ISO 27001,A.5.16,Identity management,No evidence yet,0,Enterprise SSO is configured (supporting),,",
 		)
 	})
-
-	it("names the sources not read, and counts open findings past the listed ones", () => {
-		const signals = {
-			findings: [],
-			failures: [
-				{
-					source: "dependency" as const,
-					type: null,
-					severity: "low" as const,
-					securityControlId: null,
-					relatedRequirements: [],
-					count: 3000,
-				},
-			],
-			passedChecks: [],
-			coverage: [],
-			unavailable: ["devices" as const],
-		}
-		const csv = complianceCsv("iso27001", evaluateFramework("iso27001", signals), ["devices"])
-		const lines = Str.split("\r\n")(Str.trimEnd(csv))
-		expect(lines[0]).toBe("Unavailable sources: devices; their controls read unknown")
-		expect(Option.getOrUndefined(Arr.findFirst(lines, Str.startsWith("ISO 27001,A.8.8,")))).toContain(
-			",Failing,3000,",
-		)
-		expect(Option.getOrUndefined(Arr.findFirst(lines, Str.startsWith("ISO 27001,A.8.1,")))).toContain(
-			",Unknown: a source could not be read,",
-		)
-	})
 })

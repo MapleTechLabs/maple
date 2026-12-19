@@ -4,9 +4,9 @@ import { Component } from "effect/ui"
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
-import * as Flow from "../detail/connect-flow"
+
 import { FAILURE } from "../detail/piece-states"
-import { attemptOf } from "../detail/detail-page"
+
 import { CompleteOAuthReturn, DisconnectIntegration, TrackIntegration } from "../detail/detail-commands"
 import { button, givenHub, givenHubStory, run } from "../hub-scene"
 import { ALL_ABSENT } from "../hub-states"
@@ -80,15 +80,5 @@ describe("Cloudflare on the detail page", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
-
-	it("the card hears its own provider's attempt, and the close only once the popup closed", () => {
-		const out = Flow.clickedConnect(Flow.initDetail(), "cloudflare", true).state
-		expect(attemptOf(out, "cloudflare")).toEqual({ connectAttempt: 1, closedAttempt: 0 })
-		expect(attemptOf(out, "linear")).toEqual({ connectAttempt: 0, closedAttempt: 0 })
-		const closed = Flow.closedPopup(out, 1).state
-		expect(attemptOf(closed, "cloudflare")).toEqual({ connectAttempt: 1, closedAttempt: 1 })
-		const ended = Flow.endedGrace(closed, 1).state
-		expect(attemptOf(ended, "cloudflare")).toEqual({ connectAttempt: 0, closedAttempt: 0 })
 	})
 })

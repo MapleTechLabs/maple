@@ -6,12 +6,9 @@ import {
 	ReadCodeReviewSheetClock,
 } from "../../../queries/code-review"
 import type { Answer } from "../analytics/states"
-import { NOW, ORG } from "../fixture-data"
-import type { ReviewSheetProps } from "./def"
-import { REVIEW } from "./fixture-data"
-import type { SheetAnswers } from "./states"
+import { NOW } from "../fixture-data"
 
-export const SHEET_ID = "code-review-pull-requests-review"
+import type { SheetAnswers } from "./states"
 
 const answer = <A>(given: Answer<A> | undefined) =>
 	given === undefined ? Effect.never : "ok" in given ? Effect.succeed(given.ok) : Effect.fail(given.failed)
@@ -23,12 +20,3 @@ export const sheetFixtureData = (answers: SheetAnswers) =>
 		ReadCodeReviewSheetClock.toLayer(() => Effect.succeed(NOW)),
 		ListCodeReviewCiRuns.toLayer(() => answer(answers.runs)),
 	)
-
-/** The sheet open on the fixture review in UTC. */
-export const sheetFixtureProps = (answers: SheetAnswers): ReviewSheetProps => ({
-	id: SHEET_ID,
-	orgId: ORG,
-	reviewId: REVIEW,
-	timeZone: "UTC",
-	window: answers.timePreset === undefined ? {} : { timePreset: answers.timePreset },
-})

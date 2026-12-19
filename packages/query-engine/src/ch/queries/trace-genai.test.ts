@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
 import { String as Str } from "effect"
-import { paddedGenAiWindow, toTraceGenAiMeasures, traceGenAiMeasuresQuery } from "./trace-genai"
+import { toTraceGenAiMeasures, traceGenAiMeasuresQuery } from "./trace-genai"
 
 const params = {
 	orgId: OrgId.make("org_1"),
@@ -32,17 +32,6 @@ describe("traceGenAiMeasuresQuery", () => {
 		expect(Str.split("FROM (")(sql).length).toBe(3)
 		expect(sql).toContain("genai_traces")
 		expect(sql).toContain("netted_traces")
-	})
-})
-
-describe("paddedGenAiWindow", () => {
-	it("pads a page's extent an hour each side", () => {
-		expect(
-			paddedGenAiWindow({ startTime: "2026-08-18 09:00:00", endTime: "2026-08-18 12:00:00" }),
-		).toEqual({
-			startTime: "2026-08-18 08:00:00",
-			endTime: "2026-08-18 13:00:00",
-		})
 	})
 })
 

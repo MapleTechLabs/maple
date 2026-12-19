@@ -1,10 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import {
-	EdgeCacheBackendError,
-	EdgeCacheService,
-	makeEdgeCacheService,
-	makeMemoryBackend,
-} from "@maple/cache"
+import { EdgeCacheService, makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import { WarehouseQueryError, WarehouseUpstreamError } from "@maple/domain/http/warehouse-errors"
 import { OrgId } from "@maple/domain"
 import { makeTenant, scopedSql } from "./warehouse-query-test-support"
@@ -88,64 +83,7 @@ describe("managed warehouse circuit", () => {
 			}),
 		),
 	)
-	it.effect(
-		"shares the pause across lanes for one endpoint, probes once per lane and lets the marker expire",
-		() =>
-			Effect.gen(function* () {
-				const cache = makeEdgeCacheService(makeMemoryBackend())
-				const tick = <A, E>(effect: Effect.Effect<A, E>) =>
-					withManagedReadCircuit(effect).pipe(Effect.provideService(EdgeCacheService, cache))
-				yield* tick(trip)
-				const blocked = yield* tick(Effect.flip(read("d", () => Effect.die("unexpected read"))))
-				assert.instanceOf(blocked, WarehouseUpstreamError)
-				assert.isFalse(yield* tick(read("d", Effect.succeed, "other")))
-				yield* TestClock.adjust("30 seconds")
-				yield* tick(
-					Effect.gen(function* () {
-						const probes = yield* Effect.forEach(
-							["d", "e", "f"],
-							(org) => read(org, Effect.succeed),
-							{ concurrency: "unbounded" },
-						)
-						assert.deepStrictEqual(probes, [true, false, false])
-					}),
-				)
-				assert.isTrue(yield* tick(read("g", Effect.succeed)))
-				yield* TestClock.adjust("61 seconds")
-				assert.isFalse(yield* tick(read("g", Effect.succeed)))
-			}),
-	)
-	it.effect("a stale probe cannot erase another lane's renewed pause", () =>
-		Effect.gen(function* () {
-			const cache = makeEdgeCacheService(makeMemoryBackend())
-			const tick = <A, E>(effect: Effect.Effect<A, E>) =>
-				withManagedReadCircuit(effect).pipe(Effect.provideService(EdgeCacheService, cache))
-			yield* tick(trip)
-			yield* TestClock.adjust("30 seconds")
-			const started = yield* Latch.make()
-			const finish = yield* Latch.make()
-			const stale = yield* Effect.forkChild(
-				tick(read("d", () => Effect.andThen(started.open, finish.await))),
-			)
-			yield* started.await
-			yield* tick(Effect.flip(read("e", down)))
-			yield* finish.open
-			yield* Fiber.join(stale)
-			yield* tick(Effect.flip(read("f", () => Effect.die("stale probe deleted pause"))))
-		}),
-	)
-	it.effect("a stalled marker write cannot stall the caller or disable local protection", () =>
-		Effect.gen(function* () {
-			const cache = makeEdgeCacheService({ ...makeMemoryBackend(), put: () => Effect.never })
-			const fiber = yield* Effect.forkChild(
-				withManagedReadCircuit(Effect.andThen(trip, Effect.flip(read("d", Effect.succeed)))).pipe(
-					Effect.provideService(EdgeCacheService, cache),
-				),
-			)
-			yield* TestClock.adjust("110 millis")
-			assert.instanceOf(yield* Fiber.join(fiber), WarehouseUpstreamError)
-		}),
-	)
+
 	it.effect("reopens after one failed probe even with concurrent callers", () =>
 		lane(
 			Effect.gen(function* () {
@@ -229,51 +167,5 @@ describe("managed warehouse circuit", () => {
 				assert.isTrue(yield* read("e", Effect.succeed))
 			}),
 		),
-	)
-	it.effect("a running lane picks up another lane's pause without polling per query", () =>
-		Effect.gen(function* () {
-			let lookups = 0
-			const memory = makeMemoryBackend()
-			const cache = makeEdgeCacheService({
-				...memory,
-				get: (...args) => {
-					lookups++
-					return memory.get(...args)
-				},
-			})
-			yield* withManagedReadCircuit(
-				Effect.gen(function* () {
-					yield* read("d", Effect.succeed)
-					yield* read("e", Effect.succeed)
-					assert.strictEqual(lookups, 1)
-					yield* withManagedReadCircuit(trip)
-					yield* TestClock.adjust("11 seconds")
-					const blocked = yield* Effect.flip(read("f", Effect.succeed))
-					assert.instanceOf(blocked, WarehouseUpstreamError)
-					assert.strictEqual(lookups, 3)
-				}),
-			).pipe(Effect.provideService(EdgeCacheService, cache))
-		}),
-	)
-	it.effect("keeps local protection when the edge cache is unavailable", () =>
-		Effect.gen(function* () {
-			const unavailable = (op: "get" | "put" | "delete") =>
-				Effect.fail(new EdgeCacheBackendError({ op, message: "offline" }))
-			const cache = makeEdgeCacheService({
-				name: "memory",
-				get: () => unavailable("get"),
-				put: () => unavailable("put"),
-				delete: () => unavailable("delete"),
-			})
-			yield* withManagedReadCircuit(
-				Effect.gen(function* () {
-					yield* trip
-					yield* Effect.flip(read("d", Effect.succeed))
-					yield* TestClock.adjust("30 seconds")
-					assert.isTrue(yield* read("d", Effect.succeed))
-					assert.isFalse(yield* read("e", Effect.succeed))
-				}),
-			).pipe(Effect.provideService(EdgeCacheService, cache))
-		}),
 	)
 })

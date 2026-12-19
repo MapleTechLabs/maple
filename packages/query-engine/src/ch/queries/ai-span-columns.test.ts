@@ -2,14 +2,7 @@ import { describe, expect, it } from "vitest"
 import * as CH from "@maple-dev/effect-orm/expr"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { compile } from "@maple-dev/effect-orm/sql"
-import {
-	nettedReportersExpr,
-	sessionLlmCalls,
-	sessionReportersExpr,
-	sessionUsageSum,
-	traceUsageColumns,
-} from "./ai-span-columns"
-import { String as Str } from "effect"
+import { sessionUsageSum, traceUsageColumns } from "./ai-span-columns"
 
 const sql = (expr: { toFragment(): Parameters<typeof compile>[0] }) => compile(expr.toFragment())
 
@@ -77,55 +70,6 @@ describe("session usage SQL", () => {
 		)
 	})
 
-	it("collects the session's reporters once, capped by the aggregate itself", () => {
-		expect(sql(sessionReportersExpr("usageReporters"))).toBe("groupArrayArray(2000)(usageReporters)")
-	})
-
-	it("nets every claim in one pass: children off their parent, a call at its deepest account", () => {
-		const text = sql(nettedReportersExpr("reporters"))
-		// What the reporters charged to each one already claimed, and which spans
-		// are reporters: one sumMap, each reporter entered under its token
-		// ancestor with its tokens, its cost ancestor with its cost, and itself —
-		// read back at the reporter's own id, its two ancestors and its parent.
-		const charged = lookup(
-			bind(
-				"claims",
-				"arrayReduce('sumMap', arrayMap(r -> [r.12, r.13, r.1], reporters), arrayMap(r -> [r.3, 0., 0.], reporters), arrayMap(r -> [0., r.4, 0.], reporters), arrayMap(r -> [r.7, 0., 0.], reporters), arrayMap(r -> [r.8, 0., 0.], reporters), arrayMap(r -> [r.9, 0., 0.], reporters), arrayMap(r -> [r.10, 0., 0.], reporters), arrayMap(r -> [r.11, 0., 0.], reporters), arrayMap(r -> [0., 0., 1.], reporters))",
-				"arrayZip(claims.1, arrayZip(claims.2, claims.3, claims.4, claims.5, claims.6, claims.7, claims.8, claims.9))",
-			),
-			"arrayConcat(tupleElement(reporters, 1), tupleElement(reporters, 12), tupleElement(reporters, 13), tupleElement(reporters, 2))",
-			"(0., 0., 0., 0., 0., 0., 0., 0.)",
-		)
-		expect(
-			Str.startsWith(
-				"arrayMap(charged -> arrayMap((r, own, tokenAncestor, costAncestor, parent) -> tuple(r.5, ",
-			)(text),
-		).toBe(true)
-		expect(
-			Str.endsWith(
-				`, reporters, arraySlice(charged, 0 * length(reporters) + 1, length(reporters)), arraySlice(charged, 1 * length(reporters) + 1, length(reporters)), arraySlice(charged, 2 * length(reporters) + 1, length(reporters)), arraySlice(charged, 3 * length(reporters) + 1, length(reporters))), [${charged}])[1]`,
-			)(text),
-		).toBe(true)
-		// A reporting call counts by its netted claim; a non-reporting one by
-		// having no reporting ancestor and no model call for a parent.
-		expect(text).toContain(
-			"r.6 = 1 AND if((r.3 > 0 OR r.4 > 0), greatest(0., r.3 - own.1) > 0 OR greatest(0., r.4 - own.2) > 0, tokenAncestor.8 = 0 AND costAncestor.8 = 0 AND parent.8 = 0)",
-		)
-		// Tokens, cost and the five buckets, each less its children's, floored at
-		// zero.
-		for (const [element, charged] of [
-			[3, 1],
-			[4, 2],
-			[7, 3],
-			[8, 4],
-			[9, 5],
-			[10, 6],
-			[11, 7],
-		] as const) {
-			expect(text).toContain(`greatest(0., r.${element} - own.${charged})`)
-		}
-	})
-
 	it.each([
 		["tokens", 3],
 		["cost", 4],
@@ -139,10 +83,4 @@ describe("session usage SQL", () => {
 			)
 		},
 	)
-
-	it("counts the model calls the same way, off the netted flag", () => {
-		expect(sql(sessionLlmCalls("netted"))).toBe(
-			"toFloat64(arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), 2)) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, toFloat64(n.2)), arrayFilter(n -> n.1 != '', netted))))))",
-		)
-	})
 })

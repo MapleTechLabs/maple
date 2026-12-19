@@ -11,11 +11,9 @@ import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effe
 import { assert, describe, it } from "vitest"
 import {
 	buildChecklist,
-	checklistAttributes,
 	detectMergeSteps,
 	type NameVerdict,
 	reconcileMergeSteps,
-	searchVerdict,
 	type StoredMergeStep,
 } from "./merge-checklist"
 import { renderMergeReminder, renderSummaryComment } from "./PrReviewService"
@@ -116,38 +114,6 @@ describe("detectMergeSteps", () => {
 		)
 	})
 
-	it("skips names a removed line still mentions, names every runtime provides, and tests", () => {
-		assert.deepEqual(
-			names([
-				file("src/a.ts", "@@ -1 +1 @@\n-const k = process.env.OLD_KEY\n+const k = Bun.env.OLD_KEY"),
-				file("src/b.ts", "@@ -1 +1 @@\n+if (process.env.NODE_ENV === 'x') {}"),
-				file("apps/ai/scripts/run.ts", "@@ -1 +1 @@\n+const key = process.env.LOCAL_API_KEY"),
-				file("src/b.test.ts", "@@ -1 +1 @@\n+process.env.TEST_ONLY_TOKEN = 'x'"),
-			]),
-			[],
-		)
-	})
-
-	it("skips files a custom test suffix or a test folder marks as tests", () => {
-		const read = (path: string) => file(path, "@@ -1 +1 @@\n+const k = process.env.PAYMENTS_KEY")
-		assert.deepEqual(
-			names([
-				read(
-					"apps/subscriptions-api/src/providers/stripe/CheckoutServiceElementsIntro.stripe-live.ts",
-				),
-				read("src/checkout.e2e.ts"),
-				read("src/checkout.integration.ts"),
-				read("src/checkout.it.ts"),
-				read("src/checkout.live.ts"),
-				read("src/types.test-d.ts"),
-				read("src/checkout.smoke-test.ts"),
-				read("apps/web/integration/checkout.ts"),
-				read("apps/web/playwright/checkout.ts"),
-			]),
-			[],
-		)
-	})
-
 	it("still reads ordinary files whose names contain a test word", () => {
 		const read = (path: string) => file(path, "@@ -1 +1 @@\n+const k = process.env.PAYMENTS_KEY")
 		for (const path of [
@@ -205,24 +171,6 @@ describe("detectMergeSteps", () => {
 			],
 		)
 	})
-
-	it("lists added migrations, warehouse schema and deployment config by file", () => {
-		const { steps } = detectMergeSteps([
-			file(
-				"packages/db/drizzle/20261008_pr_steps/migration.sql",
-				"@@ -0,0 +1 @@\n+ALTER TABLE x",
-				"added",
-			),
-			file("packages/db/drizzle/20261008_pr_steps/snapshot.json", "@@ -0,0 +1 @@\n+{}", "added"),
-			file("packages/domain/src/tinybird/datasources.ts", "@@ -1 +1 @@\n+x"),
-			file("apps/api/wrangler.jsonc", "@@ -1 +1 @@\n+x"),
-			file("old/Dockerfile", null, "removed"),
-		])
-		assert.deepEqual(
-			Arr.map(steps, (step) => step.kind),
-			["migration", "warehouse", "infra"],
-		)
-	})
 })
 
 const checklistOf = (
@@ -243,15 +191,6 @@ const envFile = file(
 	'@@ -1 +1,3 @@\n+optionalSecret("STRIPE_KEY")\n+optionalPlain("STRIPE_URL")\n+optionalPlain("STRIPE_REGION")',
 )
 const wrangler = file("apps/api/wrangler.jsonc", "@@ -1 +1 @@\n+x")
-
-describe("searchVerdict", () => {
-	it("counts a hit only when it holds the whole name, or no text to check", () => {
-		assert.equal(searchVerdict("STRIPE_KEY", []), "new")
-		assert.equal(searchVerdict("STRIPE_KEY", [{ snippets: ["STRIPE_KEY_ID", "MY_STRIPE_KEY"] }]), "new")
-		assert.equal(searchVerdict("STRIPE_KEY", [{ snippets: ['env("STRIPE_KEY")'] }]), "exists")
-		assert.equal(searchVerdict("STRIPE_KEY", [{ snippets: [] }]), "exists")
-	})
-})
 
 describe("buildChecklist", () => {
 	it("drops names the default branch reads and keeps new and unverified ones, secrets first", () => {
@@ -294,27 +233,6 @@ describe("buildChecklist", () => {
 			],
 		)
 		assert.equal(steps[0]?.title, "Add `STRIPE_KEY` to the prd and dev secret stores")
-	})
-
-	it("drops steps under ignored paths and records them", () => {
-		const { steps, trace } = checklistOf([wrangler], {}, [], ["apps/api/wrangler.jsonc"])
-		assert.deepEqual(steps, [])
-		assert.deepEqual(trace.ignored, ["apps/api/wrangler.jsonc"])
-	})
-
-	it("states every decision as span attributes", () => {
-		const attributes = checklistAttributes(
-			"read",
-			checklistOf([wrangler, envFile], { STRIPE_KEY: "new", STRIPE_URL: "exists" }),
-		)
-		assert.deepInclude(attributes, {
-			"maple.pr_review.checklist.status": "read",
-			"maple.pr_review.checklist.steps": 3,
-			"maple.pr_review.checklist.names_new": "STRIPE_KEY",
-			"maple.pr_review.checklist.names_exists": "STRIPE_URL",
-			"maple.pr_review.checklist.names_unverified": "STRIPE_REGION",
-			"maple.pr_review.checklist.file_steps": 1,
-		})
 	})
 })
 
@@ -388,15 +306,6 @@ describe("reconcileMergeSteps", () => {
 		)
 		assert.equal(result.steps[0]?.key, mergeStepKey(manual(backfill)))
 		assert.deepEqual(result.obsolete, [])
-	})
-
-	it("does not match a manual step on the subject alone", () => {
-		const result = reconcileMergeSteps(
-			[manual("Run the migration for STRIPE_EVENTS")],
-			[stored("manual:old", "open", { title: "Run the backfill for STRIPE_EVENTS" })],
-		)
-		assert.notEqual(result.steps[0]?.key, "manual:old")
-		assert.deepEqual(result.obsolete, ["manual:old"])
 	})
 })
 

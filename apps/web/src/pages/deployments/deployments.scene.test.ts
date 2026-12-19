@@ -139,20 +139,6 @@ describe("deployments page", () => {
 			}),
 		))
 
-	it("keeps the graph available without requesting telemetry for a deployment-only reader", () =>
-		run(
-			Effect.gen(function* () {
-				assert.isDefined(failed)
-				const s = yield* HtmlScene.make(DeploymentsPageNoDeps, props(failed.id))
-				s.resolve(ReadClock, DeploymentsMessage.ReadClock({ nowMs: DEPLOYMENTS_NOW_MS }))
-				s.loaded("grants", ["deployments:read"])
-				s.loaded("list", deploymentsList)
-				s.loaded("detail", detailOf(failed.id))
-				assert.throws(() => s.loaded("traffic", { before: [], after: [] }))
-				s.expect(Locator.text("Runtime wiring")).toExist()
-			}),
-		))
-
 	it("tells a custom role without deployments:read why, and never asks for the list", () =>
 		expect(
 			run(

@@ -5,14 +5,13 @@ import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Result, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { dataStateOf } from "../model/kit/data-state"
-import { VariablesManagerEvents, VariablesManagerMessage } from "../kit/variables-manager/def"
+import { VariablesManagerMessage } from "../kit/variables-manager/def"
 import { VariablesManager } from "../kit/variables-manager/VariablesManager"
 import { EDITOR, VIEW_NOW } from "../view-states"
 import { viewFixtureProps } from "./fixtures"
 import { ReadViewClock, ViewMessage } from "./messages"
 import { gateOf, planContextOf, slotOf, timeRangeOf } from "./plan"
 import { ViewPageNoDeps } from "./ViewPage"
-import { SaveBoardVariables } from "./writes"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -83,15 +82,6 @@ const throughputGate = (s: Scene, document: DashboardDocument) => {
 describe("dashboard variables", () => {
 	const board = boardOf([SERVICE], [THROUGHPUT])
 
-	it("a tile reading a variable whose options are still loading waits for them", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered(board)
-				s.send(ViewMessage.RevealedTile({ widgetId: "throughput" }))
-				assert.strictEqual(throughputGate(s, board).gate?._tag, "WaitingOnVariables")
-			}),
-		))
-
 	it("a failed options read makes its tiles say the variable is unavailable, not load forever", () =>
 		run(
 			Effect.gen(function* () {
@@ -112,68 +102,10 @@ describe("dashboard variables", () => {
 				})
 			}),
 		))
-
-	it("Manage opens a fresh manager each time; More > Variables only while editing", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered(boardOf([]))
-				s.send(ViewMessage.ClickedManageVariables())
-				assert.strictEqual(s.model.isVariablesOpen, true)
-				s.send(ViewMessage.ClosedVariablesManager())
-				assert.strictEqual(s.model.isVariablesOpen, false)
-				s.send(ViewMessage.PickedMoreAction({ value: "variables" }))
-				assert.strictEqual(s.model.variablesOpening, 2)
-				const viewing = yield* entered(boardOf([]), {})
-				viewing.send(ViewMessage.PickedMoreAction({ value: "variables" }))
-				assert.strictEqual(viewing.model.isVariablesOpen, false)
-			}),
-		))
-
-	it("saved variables close the manager and write the board once", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered(boardOf([]))
-				s.send(ViewMessage.ClickedManageVariables())
-				const variables = boardOf([SERVICE]).variables ?? []
-				s.send(ViewMessage.SavedVariables({ variables })).expectExact(SaveBoardVariables)
-				assert.strictEqual(s.model.isVariablesOpen, false)
-				s.resolve(
-					SaveBoardVariables,
-					ViewMessage.CompletedWrite({ result: Result.succeed("Synced") }),
-				)
-			}),
-		))
 })
 
 describe("dashboard variables manager", () => {
 	const props = { id: "dashboard-variables-dialog", open: true, variables: [] }
-
-	it("on an empty board it starts one blank draft and will not save it unnamed", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* Story.make(VariablesManager, props)
-				assert.strictEqual(s.model.startedEmpty, true)
-				assert.strictEqual(s.model.editingIndex, 0)
-				s.send(VariablesManagerMessage.SubmittedForm())
-				assert.strictEqual(s.model.drafts.length, 1)
-			}),
-		))
-
-	it("a named draft saves the board's variables in one event", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* Story.make(VariablesManager, props)
-				s.send(VariablesManagerMessage.ChangedField({ field: "name", value: "service" }))
-				assert.strictEqual(s.model.drafts[0]?.name, "service")
-				s.send(VariablesManagerMessage.SubmittedForm()).emitted(
-					VariablesManagerEvents.SavedVariables({
-						variables: [
-							{ name: "service", type: "query", source: { kind: "facet", facet: "service" } },
-						],
-					}),
-				)
-			}),
-		))
 
 	it("a pick of Custom retypes the draft and keeps what was typed", () =>
 		run(

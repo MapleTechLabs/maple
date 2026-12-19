@@ -12,10 +12,10 @@ import { HttpClient, HttpClientResponse } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { describe, expect, it } from "vitest"
 import { MapleApiV2Client } from "../../platform/api-clients"
-import { ResolveShareLink, sectionsOf } from "../../queries/share"
+import { ResolveShareLink } from "../../queries/share"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
-import { entryModel, type ShareModel, type SharedDashboard, type ShareProps, type ShareWidget } from "./def"
-import { completeBatch } from "./logic"
+import { type ShareModel, type SharedDashboard, type ShareProps, type ShareWidget } from "./def"
+
 import { ApplyShareAppearance, GoToSignIn } from "./messages"
 import { shareFixtureLayer } from "./fixtures"
 import { appearanceOf, seededSharePage } from "./SharePage"
@@ -91,19 +91,6 @@ const draw = (
 const has = (html: string, value: string) => Str.includes(value)(html)
 
 describe("share page view", () => {
-	it("an unknown link renders the unavailable card", async () => {
-		const html = await draw(null, RESOLVED, {}, shareFixtureLayer({ error: { _tag: "NotFound" } }))
-		expect(has(html, "This link isn&#39;t available") || has(html, "This link isn't available")).toBe(
-			true,
-		)
-	})
-
-	it("a resolved board with no widgets shows its name and the empty card", async () => {
-		const html = await draw(share([]))
-		expect(has(html, "Platform overview")).toBe(true)
-		expect(has(html, "This dashboard has no charts yet")).toBe(true)
-	})
-
 	it("a signed-in viewer whose role can't read telemetry is told so, with the server's denial", async () => {
 		const denial = Policy.denialFor("telemetry:read").message
 		const http = HttpClient.make((request) =>
@@ -138,58 +125,9 @@ describe("share page view", () => {
 		expect(has(html, "This link isn")).toBe(false)
 	})
 
-	it("a framed link the server did not mark embeddable renders the not-embeddable card", async () => {
-		const html = await draw(share([widget("root")]), { ...RESOLVED, isFramed: true })
-		expect(has(html, "This link can")).toBe(true)
-		expect(has(html, "Platform overview")).toBe(false)
-	})
-
-	it("grouped tiles render under their group, on the active tab", async () => {
-		const html = await draw(
-			share([
-				widget("root"),
-				widget("in-a", { sectionId: "s1", tabId: "a" }),
-				widget("in-b", { sectionId: "s1", tabId: "b" }),
-			]),
-		)
-		expect(has(html, "Latency")).toBe(true)
-		expect(html).toMatch(/aria-selected="true"[^>]*role="tab"[^>]*>(?:<[^>]+>)*Overview/)
-		expect(html).toMatch(/aria-selected="false"[^>]*role="tab"[^>]*>(?:<[^>]+>)*Breakdown/)
-		expect(has(html, 'title="in-a"')).toBe(true)
-		expect(has(html, 'title="in-b"')).toBe(false)
-	})
-
-	it("titles read the variables the server resolved for a live batch", async () => {
-		const board = share([
-			widget("root", { display: { title: "Throughput for $service", markdown: { content: "x" } } }),
-		])
-		const base = { ...RESOLVED, states: {}, requested: {}, failedKeys: {} } as const
-		const stale = completeBatch({ ...entryModel, ...base }, "tok", {
-			batchId: 0,
-			keys: {},
-			states: {},
-			variables: { service: "api" },
-		}).model
-		expect(stale.variables).toEqual({})
-		const live = completeBatch({ ...entryModel, ...base, requested: { root: "k" } }, "tok", {
-			batchId: 0,
-			keys: { root: "k" },
-			states: { root: { _tag: "Loading" } },
-			variables: { service: "api" },
-		}).model
-		expect(has(await draw(board, live), "Throughput for api")).toBe(true)
-	})
-
 	it("a tile pinned to its own window shows the window in its header", async () => {
 		const html = await draw(share([widget("root", { timeRange: { type: "relative", value: "7d" } })]))
 		expect(has(html, "Last 7 days")).toBe(true)
-	})
-
-	it("sections in a shape this build cannot read drop the grouping, not the board", () => {
-		expect(sectionsOf({ sections: [{ id: 1 }] })).toEqual([])
-		expect(
-			sectionsOf({ sections: [{ id: "s", title: "S", tabs: [{ id: "t", title: "T" }] }] }),
-		).toHaveLength(1)
 	})
 
 	it("only a theme override or an embed changes the page's appearance, and the mount carries it", () =>

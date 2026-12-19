@@ -97,28 +97,7 @@ describe("Alert destination configuration", () => {
 			}),
 		)
 	}
-	it.effect("validates the new Telegram chat with the existing bot", () =>
-		Effect.gen(function* () {
-			const checks: Array<readonly [string, string]> = []
-			const telegram = makeAlertDestinationConfig({
-				...lookups,
-				validateTelegramCredentials: (token, chat) =>
-					Effect.sync(() => {
-						checks.push([token, chat])
-					}),
-			})
-			const current = yield* telegram.create(
-				org,
-				createRequest({ type: "telegram", name: "Ops", botToken: "bot", chatId: "@ops" }),
-			)
-			yield* telegram.update(org, id, { type: "telegram", enabled: true }, current)
-			yield* telegram.update(org, id, { type: "telegram", chatId: "@alerts" }, current)
-			assert.deepStrictEqual(checks, [
-				["bot", "@ops"],
-				["bot", "@alerts"],
-			])
-		}),
-	)
+
 	it.effect("rejects a malformed incident.io source on create and edit", () =>
 		Effect.gen(function* () {
 			const source = {

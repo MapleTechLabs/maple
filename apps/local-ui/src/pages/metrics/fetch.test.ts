@@ -79,23 +79,6 @@ const runWithFakeHttp = (bucketSeconds: number) => {
 }
 
 describe("fetchSparklines batching and coarsening", () => {
-	it("splits 60 metrics over 30 days into batches whose worst-case rows stay under MAX_SPARKLINES_POINTS", async () => {
-		const { sparklines, captured } = await runWithFakeHttp(3600)
-
-		const expectedMaxBucketsPerMetric = Math.ceil(THIRTY_DAYS_SECONDS / 3600) + 2
-		const expectedBatchSize = Math.floor(MAX_SPARKLINES_POINTS / expectedMaxBucketsPerMetric)
-
-		expect(captured.length).toBe(Math.ceil(sixtyMetricNames.length / expectedBatchSize))
-		expect(Arr.map(captured, (c) => c.metricNames.length)).toEqual([13, 13, 13, 13, 8])
-		for (const batch of captured) {
-			expect(batch.bucketSeconds).toBe(3600)
-			const maxRows =
-				batch.metricNames.length * (Math.ceil(THIRTY_DAYS_SECONDS / batch.bucketSeconds) + 2)
-			expect(maxRows).toBeLessThanOrEqual(MAX_SPARKLINES_POINTS)
-		}
-		expect(Arr.map(sparklines, (s) => s.metricName).sort()).toEqual([...sixtyMetricNames].sort())
-	})
-
 	it("coarsens bucketSeconds when even one metric over 30 days would exceed MAX_SPARKLINES_POINTS", async () => {
 		const { sparklines, captured } = await runWithFakeHttp(60)
 

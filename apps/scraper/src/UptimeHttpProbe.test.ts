@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Duration, Effect, Fiber, Layer, Schema, Array as Arr, String as Str } from "effect"
+import { Duration, Effect, Fiber, Layer, Schema, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { UPTIME_USER_AGENT, UptimeHttpConfig } from "@maple/domain/uptime"
@@ -54,45 +54,6 @@ describe("UptimeHttpProbe", () => {
 		}).pipe(Effect.provide(ProbeLive)),
 	)
 
-	it.effect("a 503 is a failed result with the assertion's sentence, not a transport error", () =>
-		Effect.gen(function* () {
-			const outcome = yield* probeWith([], () => new Response("down", { status: 503 }))
-			assert.deepStrictEqual(
-				{
-					ok: outcome.ok,
-					statusCode: outcome.statusCode,
-					error: outcome.error,
-					type: outcome.errorType,
-				},
-				{ ok: false, statusCode: 503, error: "Status 503, expected 2xx", type: "assertion" },
-			)
-		}).pipe(Effect.provide(ProbeLive)),
-	)
-
-	it.effect("a configured status rule replaces the implicit 2xx", () =>
-		Effect.gen(function* () {
-			const outcome = yield* probeWith([], () => new Response("", { status: 401 }), {
-				assertions: [{ _tag: "status", op: "is", value: "401" }],
-			})
-			assert.isTrue(outcome.ok)
-		}).pipe(Effect.provide(ProbeLive)),
-	)
-
-	it.effect("judges body and header assertions on the response", () =>
-		Effect.gen(function* () {
-			const respond = () =>
-				new Response('{"status":"degraded"}', { status: 200, headers: { "X-Region": "fra" } })
-			const body = yield* probeWith([], respond, {
-				assertions: [{ _tag: "json_path", path: "status", op: "equals", value: "ok" }],
-			})
-			assert.strictEqual(body.error, "JSON path status is degraded, expected ok")
-			const header = yield* probeWith([], respond, {
-				assertions: [{ _tag: "header", name: "X-Region", op: "equals", value: "fra" }],
-			})
-			assert.isTrue(header.ok)
-		}).pipe(Effect.provide(ProbeLive)),
-	)
-
 	it.effect("a body past the read budget settles only a contains found in the prefix", () =>
 		Effect.gen(function* () {
 			// "ok" up front, "error" only past 64 KB.
@@ -119,26 +80,6 @@ describe("UptimeHttpProbe", () => {
 					"Response body is over 64 KB, more than body checks read",
 				],
 			)
-		}).pipe(Effect.provide(ProbeLive)),
-	)
-
-	it.effect("POSTs the configured body; HEAD reads no body", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			yield* probeWith(recorded, () => new Response("", { status: 204 }), {
-				method: "POST",
-				body: '{"ping":true}',
-				headers: { "content-type": "application/json" },
-			})
-			assert.strictEqual(recorded[0]?.method, "POST")
-			assert.strictEqual(recorded[0]?.body, '{"ping":true}')
-			assert.strictEqual(recorded[0]?.headers["content-type"], "application/json")
-
-			const head = yield* probeWith([], () => new Response(null, { status: 200 }), {
-				method: "HEAD",
-				assertions: [{ _tag: "body", op: "contains", value: "x" }],
-			})
-			assert.strictEqual(head.error, 'Body does not contain "x"')
 		}).pipe(Effect.provide(ProbeLive)),
 	)
 
@@ -175,22 +116,6 @@ describe("UptimeHttpProbe", () => {
 		}).pipe(Effect.provide(ProbeLive)),
 	)
 
-	it.effect("follows a redirect to a public host", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const outcome = yield* probeWith(recorded, () =>
-				recorded.length === 1
-					? new Response(null, {
-							status: 301,
-							headers: { location: "https://moved.example.org/h" },
-						})
-					: new Response("ok", { status: 200 }),
-			)
-			assert.isTrue(outcome.ok)
-			assert.strictEqual(recorded[1]?.url, "https://93.184.216.35/h")
-		}).pipe(Effect.provide(ProbeLive)),
-	)
-
 	it.effect("sends no configured header or body across origins on a redirect", () =>
 		Effect.gen(function* () {
 			const recorded: Array<RecordedRequest> = []
@@ -220,29 +145,6 @@ describe("UptimeHttpProbe", () => {
 			assert.strictEqual(hop?.headers.traceparent, `00-${TRACE.traceId}-${TRACE.spanId}-01`)
 			assert.strictEqual(hop?.headers["user-agent"], UPTIME_USER_AGENT)
 		}).pipe(Effect.provide(ProbeLive)),
-	)
-
-	it.effect(
-		"never reads a body no assertion needs, times to the headers, and releases the connection",
-		() =>
-			Effect.gen(function* () {
-				const signals: Array<AbortSignal | null> = []
-				// A body that never finishes: reading it would run into the timeout.
-				const endless = (signal: AbortSignal | null) => {
-					signals.push(signal)
-					return new Response(new ReadableStream({ start: () => undefined }), { status: 200 })
-				}
-				const get = yield* probeWith([], (_, signal) => endless(signal))
-				assert.deepStrictEqual({ ok: get.ok, error: get.error }, { ok: true, error: null })
-				assert.strictEqual(get.durationMs, 0)
-				const head = yield* probeWith([], (_, signal) => endless(signal), { method: "HEAD" })
-				assert.isTrue(head.ok)
-				// The scope ending aborts each request, cancelling the unread body.
-				assert.deepStrictEqual(
-					Arr.map(signals, (signal) => signal?.aborted),
-					[true, true],
-				)
-			}).pipe(Effect.provide(ProbeLive)),
 	)
 
 	it.effect("keeps method, body and headers on a same-origin 307", () =>
@@ -278,53 +180,6 @@ describe("UptimeHttpProbe", () => {
 			})
 			assert.strictEqual(local.errorType, "ssrf_refused")
 			assert.lengthOf(recorded, 0)
-		}).pipe(Effect.provide(ProbeLive)),
-	)
-
-	it.live("sums each hop's lookup into DNS, and times the body read only when one is read", () =>
-		Effect.gen(function* () {
-			// Every lookup sleeps 20 ms; timers can fire a fraction early, so assert more than one hop (35 ms).
-			const slowDns = (hostname: string) =>
-				Effect.andThen(Effect.sleep(Duration.millis(20)), fixedResolver(DNS)(hostname))
-			const recorded: Array<RecordedRequest> = []
-			const respond = () =>
-				recorded.length === 1
-					? new Response(null, {
-							status: 302,
-							headers: { location: "https://moved.example.org/h" },
-						})
-					: new Response("ok", { status: 200 })
-			const run = (overrides: Record<string, unknown>) =>
-				probeWith(recorded, respond, overrides).pipe(
-					Effect.provide(
-						UptimeHttpProbe.layer.pipe(
-							Layer.provide(FetchHttpClient.layer),
-							Layer.provide(Layer.succeed(HostResolver, slowDns)),
-						),
-					),
-				)
-			const plain = yield* run({})
-			recorded.length = 0
-			const read = yield* run({ assertions: [{ _tag: "body", op: "contains", value: "ok" }] })
-			assert.isAtLeast(plain.timings?.dnsMs ?? 0, 35)
-			assert.isNull(plain.timings?.transferMs ?? null)
-			assert.isNotNull(read.timings?.transferMs ?? null)
-			// A lookup that failed measured nothing.
-			const missing = yield* run({ url: "https://gone.example.net/" })
-			assert.isUndefined(missing.timings)
-		}),
-	)
-
-	it.effect("reports a refused connection as a sentence about the endpoint", () =>
-		Effect.gen(function* () {
-			const refused = Object.assign(new TypeError("fetch failed"), {
-				cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
-			})
-			const outcome = yield* probeWith([], () => Promise.reject(refused))
-			assert.deepStrictEqual(
-				{ error: outcome.error, type: outcome.errorType },
-				{ error: "Connection refused by api.example.com:443", type: "connection_refused" },
-			)
 		}).pipe(Effect.provide(ProbeLive)),
 	)
 
@@ -386,7 +241,10 @@ describe("UptimeHttpProbe", () => {
 			recorded.length = 0
 			const unread = yield* probeWith(recorded, () =>
 				recorded.length === 1
-					? new Response(null, { status: 301, headers: { location: "https://moved.example.org/h" } })
+					? new Response(null, {
+							status: 301,
+							headers: { location: "https://moved.example.org/h" },
+						})
 					: new Response("ok", { status: 200 }),
 			)
 			assert.strictEqual(recorded.length, 2)

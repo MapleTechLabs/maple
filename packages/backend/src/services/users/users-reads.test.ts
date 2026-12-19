@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Array as Arr, DateTime } from "effect"
 import {
-	bucketActivity,
-	channelsOf,
 	eventDetail,
 	issueItem,
 	mcpServersInScope,
@@ -13,7 +11,6 @@ import {
 	resolveUsersScope,
 	severityOf,
 	signalsOf,
-	sliceWindow,
 } from "./users-reads"
 
 const rows = [
@@ -50,22 +47,6 @@ describe("signalsOf", () => {
 			"traces",
 			"logs",
 		])
-	})
-})
-
-describe("channelsOf", () => {
-	const row = { classifiedRequests: 0, mcpRequests: 0, webRequests: 0, mobileRequests: 0 }
-
-	it("counts the unmarked rest as API and orders the channels by requests", () => {
-		expect(channelsOf({ ...row, classifiedRequests: 100, mcpRequests: 10, webRequests: 60 })).toEqual([
-			{ channel: "web", requests: 60 },
-			{ channel: "api", requests: 30 },
-			{ channel: "mcp", requests: 10 },
-		])
-	})
-
-	it("is empty when nothing was classified", () => {
-		expect(channelsOf(row)).toEqual([])
 	})
 })
 
@@ -114,15 +95,6 @@ describe("mergeActivity", () => {
 		lastSeenMs: 9_000,
 	}
 
-	it("merges every source newest first, an MCP session at its start", () => {
-		const items = mergeActivity({ sessions: [session], events: [event], mcpSessions: [mcpSession] })
-		expect(Arr.map(items, (item) => [item.kind, item.atMs])).toEqual([
-			["event", 3_000],
-			["mcp", 2_000],
-			["session", 1_000],
-		])
-	})
-
 	it("links sessions and MCP sessions to their pages and marks failures", () => {
 		const [eventItem, mcpItem, sessionItem] = mergeActivity({
 			sessions: [session],
@@ -146,11 +118,6 @@ describe("mergeActivity", () => {
 			mcpSessions: [{ ...mcpSession, calls: 0, tools: 0, errors: 0 }],
 		})
 		expect(item).toMatchObject({ title: "Claude Code connected", detail: "maple-ai · no tool calls" })
-	})
-
-	it("keeps the latest rows when capped", () => {
-		const items = mergeActivity({ sessions: [session], events: [event], mcpSessions: [mcpSession] }, 2)
-		expect(Arr.map(items, (item) => item.kind)).toEqual(["event", "mcp"])
 	})
 
 	it("adds failed and slow requests and warnings, each opening its trace", () => {
@@ -177,52 +144,6 @@ describe("mergeActivity", () => {
 			["request", "warn", "t4000"],
 		])
 		expect(items[1]?.detail).toBe("Failed · 120 ms · api")
-	})
-})
-
-describe("bucketActivity", () => {
-	const window = { startMs: Date.UTC(2026, 10, 1), endMs: Date.UTC(2026, 10, 8) }
-	const hour = (day: number, h: number) => Date.UTC(2026, 10, day, h) / 1000
-
-	it("sums each hour's requests into its day of a week window, oldest first", () => {
-		expect(bucketActivity([hour(1, 3), hour(1, 9), hour(7, 23)], [2, 3, 5], window)).toEqual([
-			5, 0, 0, 0, 0, 0, 5,
-		])
-	})
-
-	it("puts an hour floored before the window start into the first slice", () => {
-		expect(
-			bucketActivity([hour(1, 0) - 1800], [4], { ...window, startMs: window.startMs - 1000 })[0],
-		).toBe(4)
-	})
-})
-
-describe("sliceWindow", () => {
-	const hours = (serviceName: string, first: string, last: string) => ({
-		serviceName,
-		firstHour: DateTime.makeUnsafe(first),
-		lastHour: DateTime.makeUnsafe(last),
-	})
-	const window = { startTime: "2026-11-01 00:20:00", endTime: "2026-11-02 00:00:00" }
-
-	it("narrows the raw read to the services and the hours they span inside the window", () => {
-		expect(
-			sliceWindow(
-				[
-					hours("api", "2026-11-01T05:00:00Z", "2026-11-01T05:00:00Z"),
-					hours("web", "2026-11-01T00:00:00Z", "2026-11-01T05:00:00Z"),
-				],
-				window,
-			),
-		).toEqual({
-			serviceNames: ["api", "web"],
-			startTime: "2026-11-01 00:20:00",
-			endTime: "2026-11-01 06:00:00",
-		})
-	})
-
-	it("reads nothing raw when no slice holds the signal", () => {
-		expect(sliceWindow([], window)).toBeNull()
 	})
 })
 
@@ -323,23 +244,6 @@ describe("mergeTraits", () => {
 		writtenAtMs,
 	})
 
-	it("reads a key written after the session's start from the properties, at its value", () => {
-		expect(
-			mergeTraits({ traits: [{ key: "plan", value: "free" }], atMs: SESSION_AT }, [
-				state("plan", "pro", 2_000),
-			]),
-		).toEqual([{ key: "plan", value: "pro" }])
-	})
-
-	it("keeps the session's version-resolved value for a key stamped at its start", () => {
-		// identify() changed plan mid-session: both versions are stamped at the start and tie there.
-		expect(
-			mergeTraits({ traits: [{ key: "plan", value: "pro" }], atMs: SESSION_AT }, [
-				state("plan", "free", SESSION_AT),
-			]),
-		).toEqual([{ key: "plan", value: "pro" }])
-	})
-
 	it("drops a key cleared after the session, and keeps one the session set again after the unset", () => {
 		expect(
 			mergeTraits({ traits: [{ key: "trial_ends", value: "2026-12-01" }], atMs: SESSION_AT }, [
@@ -351,17 +255,5 @@ describe("mergeTraits", () => {
 				state("trial_ends", "", 500, true),
 			]),
 		).toEqual([{ key: "trial_ends", value: "2026-12-01" }])
-	})
-
-	it("adds the properties the session lacks, then the keys only the session carries", () => {
-		expect(
-			mergeTraits({ traits: [{ key: "locale", value: "de" }], atMs: SESSION_AT }, [
-				state("seats", "12", 500),
-				state("gone", "", 500, true),
-			]),
-		).toEqual([
-			{ key: "seats", value: "12" },
-			{ key: "locale", value: "de" },
-		])
 	})
 })

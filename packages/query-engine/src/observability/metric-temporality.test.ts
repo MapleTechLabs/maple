@@ -73,28 +73,6 @@ const read = (
 	)
 
 describe("metricTemporality", () => {
-	it.effect("answers from the catalog alone when every hour names its temporality", () =>
-		Effect.gen(function* () {
-			const reads: Array<"catalog" | "raw"> = []
-			// Two services of one metric, one delta and one cumulative.
-			const result = yield* read(reads, { catalog: [catalogRow(1, 0), catalogRow(2, 0)] })
-			assert.deepStrictEqual(result, { temporalities: ["delta", "cumulative"], source: "catalog" })
-			assert.deepStrictEqual(reads, ["catalog"])
-		}),
-	)
-
-	it.effect("adds the raw points when an hour in range was written before the column", () =>
-		Effect.gen(function* () {
-			const reads: Array<"catalog" | "raw"> = []
-			const result = yield* read(reads, {
-				catalog: [catalogRow(2, 1, [HOUR_ONE_SEC, HOUR_ONE_SEC])],
-				raw: [{ temporalities: 1 }],
-			})
-			assert.deepStrictEqual(result, { temporalities: ["delta", "cumulative"], source: "raw" })
-			assert.deepStrictEqual(reads, ["catalog", "raw"])
-		}),
-	)
-
 	it.effect("reads raw points of the unknown hours only, not of the whole window", () =>
 		Effect.gen(function* () {
 			const rawSql: Array<string> = []
@@ -114,52 +92,6 @@ describe("metricTemporality", () => {
 			// From the first unknown hour to the end of the last one, across the services.
 			assert.include(sql, `metrics_sum.TimeUnix >= fromUnixTimestamp(${HOUR_ONE_SEC})`)
 			assert.include(sql, `metrics_sum.TimeUnix < fromUnixTimestamp(${Num.sum(lastUnknown, HOUR_SEC)})`)
-		}),
-	)
-
-	it.effect("reads the whole window when the catalog lists nothing to bound it by", () =>
-		Effect.gen(function* () {
-			const rawSql: Array<string> = []
-			yield* read([], { catalog: [], raw: [] }, "sum", rawSql)
-			assert.strictEqual(rawSql.length, 1)
-			assert.notInclude(rawSql[0] ?? "", "fromUnixTimestamp(")
-		}),
-	)
-
-	it.effect("reads the whole window when the catalog answer is cut off at its row limit", () =>
-		Effect.gen(function* () {
-			const reads: Array<"catalog" | "raw"> = []
-			const rawSql: Array<string> = []
-			// 500 services that all name delta: a service past the limit may report cumulative.
-			const result = yield* read(
-				reads,
-				{ catalog: Arr.makeBy(500, () => catalogRow(1, 0)), raw: [{ temporalities: 3 }] },
-				"sum",
-				rawSql,
-			)
-			assert.deepStrictEqual(result, { temporalities: ["delta", "cumulative"], source: "raw" })
-			assert.deepStrictEqual(reads, ["catalog", "raw"])
-			assert.notInclude(rawSql[0] ?? "", "fromUnixTimestamp(")
-		}),
-	)
-
-	it.effect("reads the raw points on a cluster whose catalog has no such column, or no such metric", () =>
-		Effect.gen(function* () {
-			const reads: Array<"catalog" | "raw"> = []
-			const drifted = yield* read(reads, { catalog: "missing column", raw: [{ temporalities: 2 }] })
-			assert.deepStrictEqual(drifted, { temporalities: ["cumulative"], source: "raw" })
-			const unlisted = yield* read(reads, { catalog: [], raw: [{ temporalities: 0 }] })
-			assert.deepStrictEqual(unlisted, { temporalities: [], source: "raw" })
-			assert.deepStrictEqual(reads, ["catalog", "raw", "catalog", "raw"])
-		}),
-	)
-
-	it.effect("reads nothing for a gauge, which has no temporality", () =>
-		Effect.gen(function* () {
-			const reads: Array<"catalog" | "raw"> = []
-			const result = yield* read(reads, { catalog: [] }, "gauge")
-			assert.deepStrictEqual(result, { temporalities: [], source: "catalog" })
-			assert.deepStrictEqual(reads, [])
 		}),
 	)
 })

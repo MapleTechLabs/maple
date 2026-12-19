@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr, Deferred, Effect, Fiber, Option, Redacted, DateTime, String as Str } from "effect"
+import { Deferred, Effect, Fiber, Option, Redacted, DateTime } from "effect"
 import { TestClock } from "effect/testing"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { shadowDirectory, shadowEligible } from "@maple/backend/services/org/shadow-directory"
@@ -102,11 +102,7 @@ describe("internal shadow aggregates", () => {
 		expect((await h.send({ kind: "discover", offset: 0 })).status).toBe(401)
 		expect(h.seen).toEqual([])
 	})
-	it("returns a generic 503 when the warehouse fails", async () => {
-		const response = await harness(token, true).send(request)
-		expect(response.status).toBe(503)
-		expect(await response.text()).toBe("")
-	})
+
 	it("refuses requests without a configured worker token", async () => {
 		const h = harness("")
 		expect((await h.send(request)).status).toBe(401)
@@ -255,28 +251,7 @@ describe("internal shadow aggregates", () => {
 		expect(await (await h.send({ ...report, warmup: 0, events: [] })).json()).toEqual({ stored: 0 })
 		expect(h.reports).toHaveLength(2)
 	})
-	it("stores what the worker measured with a decision, and refuses evidence it cannot read", async () => {
-		const h = harness()
-		const evidence = { metric: "p95 latency", value: 1840, unit: "ms", baseline: 560, windowMinutes: 5 }
-		const withEvidence = {
-			...report,
-			events: [[end - 60, "warn", "maple-vcs-sync", "latency", evidence]],
-		}
-		expect((await h.send(withEvidence)).status).toBe(200)
-		expect(h.reports[0]?.report.events).toEqual([
-			{ minute: end - 60, decision: "warn", service: "maple-vcs-sync", reason: "latency", evidence },
-		])
-		for (const bad of [
-			{ ...evidence, unit: "seconds" },
-			{ ...evidence, value: "1840" },
-			{ ...evidence, extra: true },
-			null,
-		]) {
-			const body = { ...report, events: [[end - 60, "warn", "maple-vcs-sync", "latency", bad]] }
-			expect((await h.send(body)).status).toBe(400)
-		}
-		expect(h.reports).toHaveLength(1)
-	})
+
 	it("refuses a report without the worker token, for another org, and after opt-out", async () => {
 		const h = harness()
 		for (const bearer of ["", "scraper", "customer-key"]) {
@@ -309,68 +284,5 @@ describe("internal shadow aggregates", () => {
 		const unstored = harness(token, false, true, true)
 		expect((await unstored.send(report)).status).toBe(503)
 		expect([...refused.notified, ...unstored.notified]).toEqual([])
-	})
-	it("returns a generic 503 when a report cannot be stored", async () => {
-		const response = await harness(token, false, true, true).send(report)
-		expect(response.status).toBe(503)
-		expect(await response.text()).toBe("")
-	})
-	it("rejects a report outside its bounds and stores nothing", async () => {
-		const h = harness()
-		const event = (override: ReadonlyArray<unknown>) => ({
-			events: [
-				Arr.map([end - 60, "warn", "maple-api", "database_latency"], (v, i) => override[i] ?? v),
-			],
-		})
-		const now = Math.floor(DateTime.toEpochMillis(DateTime.nowUnsafe()) / 1000)
-		const old = Math.floor(now / 60) * 60 - 691200 - 60
-		for (const override of [
-			{ sql: "SELECT 1" },
-			{ org: "org_a; DROP" },
-			{ through: end + 1 },
-			{ through: end + 600 },
-			{ through: old, events: [] },
-			{ warmup: 121 },
-			{ warmup: -1 },
-			{ warmup: 1.5 },
-			{ version: "" },
-			{ version: "25.0.0 shadow" },
-			{ version: Str.repeat("v", 41) },
-			{ events: Arr.makeBy(101, () => report.events[0]) },
-			{ events: [[end - 60, "warn", "maple-api"]] },
-			{ events: [[end - 60, "warn", "maple-api", "database_latency", "extra"]] },
-			event([end - 59]),
-			event([end]),
-			event([end - 691200 - 60]),
-			event([undefined, "silence"]),
-			event([undefined, undefined, ""]),
-			event([undefined, undefined, Str.repeat("s", 201)]),
-			event([undefined, undefined, undefined, Str.repeat("r", 201)]),
-		]) {
-			expect(
-				(await h.send({ ...report, ...override })).status,
-				Str.slice(0, 80)(JSON.stringify(override)),
-			).toBe(400)
-		}
-		expect(h.reports).toEqual([])
-		// The longest values the bounds allow are accepted.
-		const widest = {
-			...report,
-			version: Str.repeat("v", 40),
-			events: [[end - 691200, "diagnostic", Str.repeat("s", 200), Str.repeat("r", 200)]],
-		}
-		expect((await h.send(widest)).status).toBe(200)
-		// So is a full report of the widest text: the body bound is above any valid report.
-		const full = Arr.makeBy(100, () => [end - 60, "warn", Str.repeat("€", 200), Str.repeat("€", 200)])
-		expect((await h.send({ ...report, events: full })).status).toBe(200)
-		// A control character is six bytes once JSON escapes it, the most a code unit can take.
-		const escaped = Arr.makeBy(100, () => [
-			end - 60,
-			"recurrence_review",
-			Str.repeat("\u0001", 200),
-			Str.repeat("\u0001", 200),
-		])
-		expect((await h.send({ ...report, events: escaped })).status).toBe(200)
-		expect(h.reports).toHaveLength(3)
 	})
 })

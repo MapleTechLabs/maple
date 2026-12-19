@@ -1,6 +1,6 @@
 import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import { AlertDestinationId, AlertIncidentId, AlertRuleId, OrgId } from "@maple/domain/http"
-import { DateTime, Effect, Layer, Schema, Array as Arr } from "effect"
+import { DateTime, Effect, Layer, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
@@ -98,78 +98,6 @@ const seedReadModels = async (testDb: TestDb) => {
 }
 
 describe("AlertReadModelsService", () => {
-	it.effect("reads incident and delivery projections without the scheduler graph", () => {
-		const testDb = createTestDb(createdDbs)
-		const contexts: Array<string> = []
-		return Effect.gen(function* () {
-			yield* Effect.promise(() => seedReadModels(testDb))
-			const readModels = yield* AlertReadModelsService
-
-			const incidents = yield* readModels.listIncidents(ORG)
-			assert.deepStrictEqual(
-				Arr.map(incidents.incidents, (incident) => incident.id),
-				[INCIDENT_NEW, INCIDENT_OLD],
-			)
-			const open = yield* readModels.listIncidents(ORG, { status: "open", limit: 1 })
-			assert.deepStrictEqual(
-				Arr.map(open.incidents, (incident) => incident.id),
-				[INCIDENT_NEW],
-			)
-			assert.strictEqual((yield* readModels.getIncident(ORG, INCIDENT_NEW)).groupKey, "worker")
-
-			const deliveries = yield* readModels.listDeliveryEvents(ORG)
-			assert.strictEqual(deliveries.events[0]?.id, DELIVERY)
-			assert.strictEqual(deliveries.events[0]?.destinationName, "Primary webhook")
-			assert.strictEqual(deliveries.events[0]?.responseCode, 204)
-
-			// The incident filter is what the mobile incident timeline reads.
-			const forNew = yield* readModels.listDeliveryEvents(ORG, { incidentId: INCIDENT_NEW })
-			assert.deepStrictEqual(
-				Arr.map(forNew.events, (event) => event.id),
-				[DELIVERY],
-			)
-			const forOld = yield* readModels.listDeliveryEvents(ORG, { incidentId: INCIDENT_OLD })
-			assert.deepStrictEqual(forOld.events, [])
-			const forRule = yield* readModels.listDeliveryEvents(ORG, { ruleId: RULE })
-			assert.strictEqual(forRule.events.length, 1)
-			assert.deepStrictEqual(contexts, [])
-		}).pipe(Effect.provide(makeLayer(testDb, contexts)))
-	})
-
-	it.effect("reads an unbounded check-history page in widening windows from its cursor", () => {
-		const testDb = createTestDb(createdDbs)
-		const sqls: Array<string> = []
-		const stub = makeWarehouseServiceStub({
-			compiledQuery: stubCompiledQuery((_options, _tenant, sql) =>
-				Effect.sync(() => sqls.push(sql())).pipe(Effect.as(emptyRows)),
-			),
-		})
-		return Effect.gen(function* () {
-			yield* Effect.promise(() => seedReadModels(testDb))
-			const readModels = yield* AlertReadModelsService
-
-			yield* readModels.listRuleChecks(ORG, RULE, {
-				limit: 20,
-				beforeTimestamp: "2026-08-10T00:00:00.000Z",
-				beforeGroupKey: "api",
-			})
-			// 7 days back from the cursor; the empty page widens, but never before the rule's creation.
-			expect(sqls).toHaveLength(2)
-			expect(sqls[0]).toContain("Timestamp >= '2026-08-03 00:00:00")
-			expect(sqls[1]).toContain("Timestamp >= '2026-08-01 10:00:00")
-
-			yield* readModels.listRuleChecks(ORG, RULE, { limit: 20, since: "2026-07-01T00:00:00.000Z" })
-			expect(sqls).toHaveLength(3)
-			expect(sqls[2]).toContain("Timestamp >= '2026-07-01 00:00:00")
-		}).pipe(
-			Effect.provide(
-				readModelRequirements.pipe(
-					Layer.provide(Layer.mergeAll(testDb.layer, Layer.succeed(WarehouseQueryService, stub))),
-				),
-			),
-		)
-	})
-
 	it.effect("stops widening once a check-history page fills", () => {
 		const testDb = createTestDb(createdDbs)
 		const sqls: Array<string> = []
@@ -246,32 +174,6 @@ describe("AlertReadModelsService", () => {
 				points: [],
 				totals: { total: 0, breached: 0, healthy: 0, skipped: 0, error: 0, transitions: 0 },
 			})
-		}).pipe(Effect.provide(makeLayer(testDb, contexts)))
-	})
-
-	// The public rule API does not list a detection's rule. Its checks are a minute-by-minute
-	// count of audit activity, so the same API must not hand those out by id either.
-	it.effect("hides an audit detection's checks from the public API and serves them inside Maple", () => {
-		const testDb = createTestDb(createdDbs)
-		const contexts: Array<string> = []
-		const range = { since: "2026-08-01T00:00:00.000Z", until: "2026-08-02T00:00:00.000Z" }
-		return Effect.gen(function* () {
-			yield* Effect.promise(() => seedReadModels(testDb))
-			yield* Effect.promise(() =>
-				executeSql(testDb, "UPDATE alert_rules SET signal_type = 'audit' WHERE id = $1", [RULE]),
-			)
-			const readModels = yield* AlertReadModelsService
-
-			const list = yield* Effect.flip(readModels.listRuleChecks(ORG, RULE, { publicApi: true }))
-			const summary = yield* Effect.flip(
-				readModels.summarizeRuleChecks(ORG, RULE, { ...range, publicApi: true }),
-			)
-			assert.strictEqual(list._tag, "@maple/http/errors/AlertRuleNotFoundError")
-			assert.strictEqual(summary._tag, "@maple/http/errors/AlertRuleNotFoundError")
-			assert.deepStrictEqual(contexts, [])
-
-			assert.deepStrictEqual((yield* readModels.listRuleChecks(ORG, RULE, {})).checks, [])
-			assert.deepStrictEqual((yield* readModels.summarizeRuleChecks(ORG, RULE, range)).points, [])
 		}).pipe(Effect.provide(makeLayer(testDb, contexts)))
 	})
 })

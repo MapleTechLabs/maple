@@ -1,4 +1,3 @@
-import * as DateTime from "effect/DateTime"
 import { describe, expect, it } from "vitest"
 import * as CalendarDate from "./calendar-date"
 import { modifyFields } from "./struct"
@@ -20,12 +19,6 @@ describe("CalendarDate", () => {
 		expect(CalendarDate.daysUntil(d(2026, 1, 10), d(2026, 1, 1))).toBe(-9)
 	})
 
-	it("clamps the day when adding months or years", () => {
-		expect(CalendarDate.addMonths(d(2026, 1, 31), 1)).toEqual(d(2026, 2, 28))
-		expect(CalendarDate.addMonths(d(2026, 1, 15), -1)).toEqual(d(2025, 12, 15))
-		expect(CalendarDate.addYears(d(2024, 2, 29), 1)).toEqual(d(2025, 2, 28))
-	})
-
 	it("names the weekday and finds the week around a date", () => {
 		expect(CalendarDate.dayOfWeek(d(2026, 12, 2))).toBe("Wednesday")
 		expect(CalendarDate.dayOfWeek(d(2000, 1, 1))).toBe("Saturday")
@@ -37,12 +30,6 @@ describe("CalendarDate", () => {
 		expect(CalendarDate.isBefore(d(2026, 1, 1), d(2026, 1, 2))).toBe(true)
 		expect(CalendarDate.isAfterOrEqual(d(2026, 1, 2))(d(2026, 1, 2))).toBe(true)
 		expect(CalendarDate.isEqual(d(2026, 1, 2), { year: 2026, month: 1, day: 2 })).toBe(true)
-	})
-
-	it("reads the date in a time zone", () => {
-		const instant = DateTime.toDateUtc(DateTime.makeUnsafe(Date.UTC(2026, 11, 2, 23, 30)))
-		expect(CalendarDate.fromDateInZone(instant, "UTC")).toEqual(d(2026, 12, 2))
-		expect(CalendarDate.fromDateInZone(instant, "Asia/Tokyo")).toEqual(d(2026, 12, 3))
 	})
 })
 

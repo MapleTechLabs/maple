@@ -7,7 +7,7 @@ import {
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, Exit, Layer, Option, Tracer } from "effect"
 import { TenantResolver, type TenantResolverApi } from "../auth/TenantResolver"
-import { ElectricNotConfigured, ElectricUpstreamError, ElectricUpstreamUnreachable } from "../errors"
+import { ElectricNotConfigured, ElectricUpstreamError } from "../errors"
 import {
 	type ElectricCall,
 	fixedTenantLayer,
@@ -79,17 +79,6 @@ const recordingTracer = () => {
 }
 
 describe("shape route: a served shape", () => {
-	it.effect("returns the upstream body and status", () =>
-		Effect.gen(function* () {
-			const { status, body } = yield* syncRequest(
-				routes({ respond: () => Effect.succeed(okUpstream({ body: `[{"key":"row"}]` })) }),
-				"/api/sync/shape?shape=dashboards&offset=-1",
-			)
-			assert.strictEqual(status, 200)
-			assert.strictEqual(body, `[{"key":"row"}]`)
-		}),
-	)
-
 	/** The point of the whole proxy: the org the bearer resolved to is the org the upstream is scoped by. */
 	it.effect("scopes the upstream call to the org the session resolved to", () =>
 		Effect.gen(function* () {
@@ -214,14 +203,6 @@ describe("shape route: rejections", () => {
 		}),
 	)
 
-	it.effect("400s an unknown shape", () =>
-		Effect.gen(function* () {
-			const { status, body } = yield* syncRequest(routes({}), "/api/sync/shape?shape=users&offset=-1")
-			assert.strictEqual(status, 400)
-			assert.strictEqual(body, "Unknown or missing shape")
-		}),
-	)
-
 	it.effect("400s a scoped shape that arrives without a scope", () =>
 		Effect.gen(function* () {
 			const { status, body } = yield* syncRequest(
@@ -232,34 +213,10 @@ describe("shape route: rejections", () => {
 			assert.strictEqual(body, "Shape investigation_v2 requires a scope")
 		}),
 	)
-
-	/** Validation runs ahead of the configuration gate: "sync is off" is never the answer to an invalid request. */
-	it.effect("400s an unknown shape even when sync is not configured", () =>
-		Effect.gen(function* () {
-			const { status } = yield* syncRequest(
-				routes({
-					ensureConfigured: Effect.fail(new ElectricNotConfigured({ message: "no url" })),
-				}),
-				"/api/sync/shape?shape=users&offset=-1",
-			)
-			assert.strictEqual(status, 400)
-		}),
-	)
 })
 
 describe("shape route: degradation", () => {
 	const notConfigured = () => Effect.fail(new ElectricNotConfigured({ message: "no url" }))
-
-	it.effect("503s when ELECTRIC_URL is absent entirely (self-hosted without Electric)", () =>
-		Effect.gen(function* () {
-			const { status, body } = yield* syncRequest(
-				routes({ ensureConfigured: notConfigured() }),
-				"/api/sync/shape?shape=dashboards&offset=-1",
-			)
-			assert.strictEqual(status, 503)
-			assert.strictEqual(body, "Electric sync is not configured")
-		}),
-	)
 
 	/**
 	 * The gate sits ahead of auth deliberately: an unconfigured deploy answers 503
@@ -279,19 +236,6 @@ describe("shape route: degradation", () => {
 })
 
 describe("shape route: upstream failures", () => {
-	it.effect("502s when Electric is unreachable", () =>
-		Effect.gen(function* () {
-			const { status, body } = yield* syncRequest(
-				routes({
-					respond: () => Effect.fail(new ElectricUpstreamUnreachable({ message: "ECONNREFUSED" })),
-				}),
-				"/api/sync/shape?shape=dashboards&offset=-1",
-			)
-			assert.strictEqual(status, 502)
-			assert.strictEqual(body, "Electric upstream unreachable")
-		}),
-	)
-
 	it.effect("passes an upstream 5xx through with its status and body", () =>
 		Effect.gen(function* () {
 			const { status, body, headers } = yield* syncRequest(

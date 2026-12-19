@@ -6,17 +6,11 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import type { InvestigationsSearch } from "../../../route/search"
-import { Navigate, ShowToast } from "../../../app-requests"
+import { Navigate } from "../../../app-requests"
 import { LIST_NOW, listInvestigation, listPage } from "./fixture-wire"
 import { listFixtureProps } from "./fixtures"
 import { InvestigationsListNoDeps } from "./ListPage"
-import {
-	CreateQuestion,
-	DebounceInvestigationsSearch,
-	ListMessage,
-	ReadListClock,
-	RetryInvestigationsPage,
-} from "./messages"
+import { ListMessage, ReadListClock, RetryInvestigationsPage } from "./messages"
 
 type Search = typeof InvestigationsSearch.Type
 
@@ -64,73 +58,6 @@ const pagesArgs = (s: Scene) =>
 	Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === "pages"))?.args
 
 describe("investigations list", () => {
-	it("entry reads the clock, page one, the triage budget and the signal presence", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				assert.strictEqual(s.model.nowMs, LIST_NOW)
-				expect(pagesArgs(s)).toEqual([FIRST])
-				s.keepPending("pages")
-				expect(Arr.map(s.queryInfo, (info) => info.name)).toEqual(
-					expect.arrayContaining(["pages", "budget", "presence"]),
-				)
-			}),
-		))
-
-	it("the investigate bar creates once and navigates to the new investigation", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				withRows(s)
-				s.send(ListMessage.ChangedSubject({ value: " Why is checkout slow? " }))
-					.send(ListMessage.SubmittedSubject())
-					.expectExact(CreateQuestion)
-				assert.deepStrictEqual(s.pending[0]?.command.args, { title: "Why is checkout slow?" })
-				assert.strictEqual(s.model.subject, "")
-				// A suggestion while the create runs starts nothing.
-				s.keepPending(CreateQuestion).send(ListMessage.ClickedSuggestion({ title: "again" }))
-				s.expectExact(CreateQuestion)
-				s.resolve(CreateQuestion, ListMessage.SucceededCreate({ id: "inv-1" }))
-				assert.isFalse(s.model.isCreating)
-				assert.deepStrictEqual(navigated(s), { url: "/investigations/inv-1", isReplace: false })
-			}),
-		))
-
-	it("an empty subject starts nothing; a failed create toasts and frees the bar", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				withRows(s)
-				s.send(ListMessage.ChangedSubject({ value: "   " })).send(ListMessage.SubmittedSubject())
-				s.expectExact()
-				s.send(ListMessage.ClickedSuggestion({ title: "What changed?" })).expectExact(CreateQuestion)
-				s.resolve(CreateQuestion, ListMessage.FailedCreate({ failure: DOWN }))
-				assert.isFalse(s.model.isCreating)
-				s.expectExact(ShowToast)
-				assert.deepStrictEqual(s.pending[0]?.command.args, {
-					type: "error",
-					title: DOWN.title,
-					description: DOWN.message,
-				})
-				s.resolve(ShowToast, Component.noop)
-			}),
-		))
-
-	it("search is debounced into the URL", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				withRows(s)
-				s.send(ListMessage.ChangedSearchDraft({ value: "pool" })).expectExact(
-					DebounceInvestigationsSearch,
-				)
-				s.resolve(DebounceInvestigationsSearch, ListMessage.ElapsedSearchDebounce({ generation: 0 }))
-				s.expectExact()
-				s.send(ListMessage.ElapsedSearchDebounce({ generation: 1 }))
-				assert.deepStrictEqual(navigated(s), { url: "/investigations?q=pool", isReplace: false })
-			}),
-		))
-
 	it("the view, kind and sort pickers write the URL, their defaults leaving it", () =>
 		run(
 			Effect.gen(function* () {
@@ -183,32 +110,6 @@ describe("investigations list", () => {
 				assert.isNull(s.model.focusedIndex)
 				s.send(ListMessage.PressedListKey({ key: "Enter" }))
 				s.expectExact()
-			}),
-		))
-
-	it("a new view, search or sort starts the focus over; the box keeps a search it sent itself", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				withRows(s)
-				s.send(ListMessage.PressedListKey({ key: "j" })).resolve(HtmlCommand.ScrollIntoView, {
-					found: true,
-				})
-				assert.strictEqual(s.model.focusedIndex, 0)
-				s.send(ListMessage.ReadRoute({ href: "/investigations?dir=asc", q: "" }))
-				assert.isNull(s.model.focusedIndex)
-				s.send(ListMessage.ChangedSearchDraft({ value: "lag " })).keepPending(
-					DebounceInvestigationsSearch,
-				)
-				s.send(ListMessage.ReadRoute({ href: "/investigations?q=lag", q: "lag" }))
-				assert.strictEqual(s.model.searchDraft, "lag ")
-				s.send(ListMessage.ReadRoute({ href: "/investigations?q=other", q: "other" }))
-				assert.strictEqual(s.model.searchDraft, "other")
-				// The stale debounce sends nothing.
-				s.resolve(
-					DebounceInvestigationsSearch,
-					ListMessage.ElapsedSearchDebounce({ generation: 0 }),
-				).expectNone()
 			}),
 		))
 

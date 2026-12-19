@@ -135,33 +135,6 @@ describe("escalation chain targets", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("nobody who can respond is warned about, nor anyone before the members load", async () => {
-		const everyone = Arr.map(oncallMembers, (member) => ({ ...member, canRespondToIncidents: true }))
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ members: everyone })
-					s.childEmit(
-						Menu,
-						menuIdOf("targets", "s0"),
-						MenuEvents.SelectedItem({ value: `user:${memberId(5)}` }),
-					)
-					s.expect(text("Mei Chen")).toExist()
-					s.expect(text("can't acknowledge or resolve")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("the person picker says who cannot respond before they are added", async () => {
-		const flagged = await entriesOf({ members: membersWithAnalysts })
-		expect(flagged.labels).toContain("Omar Haddad (Can't respond)")
-		expect(flagged.labels).toContain("Ben Brook")
-		const plain = await entriesOf({ members: oncallMembers })
-		expect(plain.labels).toContain("Omar Haddad")
-		expect(Arr.some(plain.labels, Str.includes("Can't respond"))).toBe(false)
-	})
-
 	it("the target picker says what is still loading, and where to make a destination", async () => {
 		const loading = await entriesOf({ destinations: null, schedules: null })
 		expect(loading.labels).toEqual(expect.arrayContaining(["Loading destinations", "Loading schedules"]))

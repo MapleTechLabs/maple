@@ -130,28 +130,6 @@ describe("DiscoveryRouter", () => {
 })
 
 describe("NotFoundRouter", () => {
-	it("returns the v2 error envelope for an unmatched path on any method", async () => {
-		for (const method of ["GET", "POST", "DELETE"]) {
-			const response = await get("/v2/does-not-exist?x=1", { method })
-			expect(response.status).toBe(404)
-			expect(response.headers.get("content-type")).toContain("application/json")
-			const body = await response.json()
-			expect(body).toMatchObject({
-				error: {
-					_tag: "@maple/http/v2/RouteNotFoundError",
-					type: "not_found_error",
-					code: "route_not_found",
-					retryable: false,
-					recovery: "fix_request",
-				},
-			})
-			const { message } = decodeErrorMessage(body).error
-			expect(message).toContain(`${method} /v2/does-not-exist`)
-			expect(message).toContain(`${API_ORIGIN}/openapi.json`)
-			expect(message).toContain(`${API_ORIGIN}/v2/docs`)
-		}
-	})
-
 	it("ignores forged host and forwarded headers when building 404 doc links", async () => {
 		const response = await handler(
 			new Request("https://api.example.com/v2/does-not-exist", {

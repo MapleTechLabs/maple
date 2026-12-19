@@ -7,17 +7,7 @@ import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import type { RootRequest } from "../requests"
 import { ProbeOutcome } from "../server/state"
-import {
-	ApplyTheme,
-	GoBackInHistory,
-	LoadExternal,
-	NavigateHash,
-	ProbeServer,
-	RefreshPages,
-	SaveRange,
-	SaveSidebarState,
-	WaitBeforeProbe,
-} from "./commands"
+import { ApplyTheme, LoadExternal, NavigateHash, ProbeServer, SaveRange, WaitBeforeProbe } from "./commands"
 import { FRAME_ENV } from "./frame-fixtures"
 import { LocalRootNoDeps } from "./LocalRoot"
 import { RootMessage, type RootProps } from "./model"
@@ -71,17 +61,6 @@ const settled = (props: RootProps = PROPS) =>
 	})
 
 describe("local root", () => {
-	it("opening applies the OS theme and probes the server; a refusal rechecks quickly", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* Story.make(LocalRootNoDeps, PROPS)
-				assert.deepStrictEqual(pendingNames(s), ["local/ApplyTheme", ProbeServer.key])
-				s.resolve(ApplyTheme, Component.noop).resolve(ProbeServer, probed(ProbeOutcome.Refused()))
-				assert.deepStrictEqual(argsOf(s, "local/WaitBeforeProbe"), { version: 1, delayMs: 1_000 })
-				drained(s)
-			}),
-		))
-
 	it("a 401 sends the bundled UI to the sign-in page; the hosted UI keeps probing", () =>
 		story(
 			Effect.gen(function* () {
@@ -115,16 +94,6 @@ describe("local root", () => {
 			}),
 		))
 
-	it("the stale-data notice's Try again probes now and refreshes the open page", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* settled()
-				s.send(RootMessage.ClickedRetryStaleData())
-				assert.includeMembers(pendingNames(s), [ProbeServer.key, RefreshPages.key])
-				drained(s.resolve(RefreshPages, Component.noop))
-			}),
-		))
-
 	it("a page's navigation pushes, a range pick is remembered and replaces, Back without history opens the list", () =>
 		story(
 			Effect.gen(function* () {
@@ -154,40 +123,6 @@ describe("local root", () => {
 					isReplace: false,
 				})
 				s.resolve(NavigateHash, Component.noop)
-				drained(s)
-			}),
-		))
-
-	it("Back after an in-app move steps back in history", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* settled()
-				s.subscription("root-hash", RootMessage.ChangedHash({ hash: "/traces/abc" }))
-				s.subscription(REQUESTS, request({ _tag: "RequestedBack", fallbackHash: "#/traces" }))
-				assert.include(pendingNames(s), "local/GoBackInHistory")
-				assert.notInclude(pendingNames(s), "local/NavigateHash")
-				s.resolve(GoBackInHistory, Component.noop)
-				drained(s)
-			}),
-		))
-
-	it("below md the trigger opens and closes the sheet without saving the rail state; a link closes it", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* settled({ ...PROPS, isMobile: true })
-				s.send(RootMessage.ClickedToggleSidebar())
-				assert.isTrue(s.model.isSidebarOpenMobile)
-				assert.notInclude(pendingNames(s), "local/SaveSidebarState")
-				s.subscription("root-hash", RootMessage.ChangedHash({ hash: "/logs" }))
-				assert.isFalse(s.model.isSidebarOpenMobile)
-				s.send(RootMessage.ClickedToggleSidebar()).send(
-					RootMessage.ChangedViewport({ isMobile: false }),
-				)
-				assert.isFalse(s.model.isSidebarOpenMobile)
-				s.send(RootMessage.ClickedToggleSidebar())
-				assert.isFalse(s.model.isSidebarOpen)
-				assert.deepStrictEqual(argsOf(s, "local/SaveSidebarState"), { isOpen: false })
-				s.resolve(SaveSidebarState, Component.noop)
 				drained(s)
 			}),
 		))

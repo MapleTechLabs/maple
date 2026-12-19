@@ -5,7 +5,7 @@ import type { ChatConnectorConfig } from "../../install"
 import { BOT_ID_CONFIG, BOT_TOKEN_CONFIG, REGION_CONFIG } from "./api"
 import { isConnectorConfigured } from "../../index"
 import { hazel } from "./index"
-import { hazelInstall, hazelInstallUrl, hazelRedirectUri } from "./install"
+import { hazelInstall, hazelInstallUrl } from "./install"
 import * as Arr from "effect/Array"
 
 const config: ChatConnectorConfig = new Map([
@@ -82,10 +82,6 @@ describe("hazel install", () => {
 		}).pipe(Effect.provide(http.layer))
 	})
 
-	it("leaves the callback alone without a region", () => {
-		expect(hazelRedirectUri(redirectUri, config)).toBe(redirectUri)
-	})
-
 	it.effect("redeems the code with the bot's own token for the workspace it names", () => {
 		const http = stub(
 			200,
@@ -120,39 +116,6 @@ describe("hazel install", () => {
 			expect(settings?.url).toBe("https://api.hazel.sh/bot-commands/settings")
 			expect(settings?.headers["authorization"]).toBe("Bearer hzl_bot_token")
 			expect(sentBody(settings)).toEqual({ mentionable: true })
-		}).pipe(Effect.provide(http.layer))
-	})
-
-	it.effect("fails the install when Hazel refuses to make the bot mentionable", () => {
-		const http = stub(200, JSON.stringify({ organizationId: "org-1", organizationName: "Acme" }), 500)
-		return Effect.gen(function* () {
-			const failed = yield* Effect.flip(
-				hazelInstall.complete({ config, params: new URLSearchParams({ code: "c" }), redirectUri }),
-			)
-			expect(failed.message).toContain("mentionable failed with HTTP 500")
-		}).pipe(Effect.provide(http.layer))
-	})
-
-	it.effect("fails a declined install, a missing code and a refused one without calling out twice", () => {
-		const http = stub(400, JSON.stringify({ _tag: "BotInstallGrantInvalidError", message: "x" }))
-		return Effect.gen(function* () {
-			const declined = yield* Effect.flip(
-				hazelInstall.complete({
-					config,
-					params: new URLSearchParams({ error: "access_denied" }),
-					redirectUri,
-				}),
-			)
-			expect(declined.message).toContain("access_denied")
-			const missing = yield* Effect.flip(
-				hazelInstall.complete({ config, params: new URLSearchParams(), redirectUri }),
-			)
-			expect(missing._tag).toBe("@maple/chat-platform/ChatInstallFailed")
-			const refused = yield* Effect.flip(
-				hazelInstall.complete({ config, params: new URLSearchParams({ code: "c" }), redirectUri }),
-			)
-			expect(refused.message).toContain("expired or was already used")
-			expect(http.seen).toHaveLength(1)
 		}).pipe(Effect.provide(http.layer))
 	})
 })

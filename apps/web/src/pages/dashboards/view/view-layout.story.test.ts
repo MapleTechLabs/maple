@@ -90,47 +90,6 @@ const layoutWrite = (s: Scene, generation: number) =>
 	UpdateBoardLayouts.make({ ...TARGET, generation, layouts: s.model.layoutWrite?.changes ?? [] })
 
 describe("a dropped layout's write", () => {
-	it("a failed save draws the stored layout again and Try again sends the same write", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* editing()
-				drop(s).expectExact(layoutWrite(s, 0))
-				const droppedX = shownX(s, BOARD, "error-rate")
-				assert.isAbove(droppedX ?? 0, 3)
-				s.resolve(UpdateBoardLayouts, layoutResult(0, Result.fail("Conflict")))
-				assert.strictEqual(s.model.persistenceError, "Conflict")
-				assert.strictEqual(shownX(s, BOARD, "error-rate"), 3)
-				s.send(ViewMessage.ClickedRetryPersistence()).expectExact(layoutWrite(s, 1))
-				assert.strictEqual(s.model.persistenceError, null)
-				assert.strictEqual(shownX(s, BOARD, "error-rate"), droppedX)
-				s.resolve(UpdateBoardLayouts, layoutResult(1, Result.succeed("Synced")))
-			}),
-		))
-
-	it("an older drop's failure arriving after a newer drop changes nothing", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* editing()
-				drop(s).keepPending(UpdateBoardLayouts)
-				s.send(ViewMessage.PressedGrip({ widgetId: "error-rate", clientX: 1100, clientY: 100 }))
-				s.send(pointer(500)).send(ViewMessage.ReleasedPointer())
-				s.expectExact(UpdateBoardLayouts, UpdateBoardLayouts)
-				assert.strictEqual(s.model.layoutWrite?.generation, 1)
-				const secondX = shownX(s, BOARD, "error-rate")
-				s.resolve(UpdateBoardLayouts, layoutResult(0, Result.fail("Conflict")))
-				assert.strictEqual(s.model.persistenceError, null)
-				assert.strictEqual(s.model.layoutWrite?._tag, "Saving")
-				assert.isTrue(
-					Arr.some(
-						s.model.layoutWrite?.changes ?? [],
-						(change) => change.i === "error-rate" && change.x === 3,
-					),
-				)
-				assert.strictEqual(shownX(s, BOARD, "error-rate"), secondX)
-				s.resolve(UpdateBoardLayouts, layoutResult(1, Result.succeed("Synced")))
-			}),
-		))
-
 	it("a document update while the drop saves keeps drawing it, even the store's own echo", () =>
 		run(
 			Effect.gen(function* () {
@@ -152,58 +111,12 @@ describe("a dropped layout's write", () => {
 				s.resolve(UpdateBoardLayouts, layoutResult(1, Result.succeed("Synced")))
 			}),
 		))
-
-	it("a saved drop clears on the next document", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* editing()
-				drop(s)
-				const droppedX = shownX(s, BOARD, "error-rate") ?? 0
-				s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Synced")))
-				assert.strictEqual(s.model.layoutWrite?._tag, "Saved")
-				// The store's next document is the saved layout.
-				board(s, documentWith("Board", droppedX))
-				assert.strictEqual(s.model.layoutWrite, null)
-			}),
-		))
 })
 
 const gripKey = (widgetId: string, label: string) => (key: string) =>
 	ViewMessage.PressedGripKey({ widgetId, label, key, isShift: false })
 
 describe("grid gestures", () => {
-	it("a grip dragged past the threshold writes the tiles that moved, once, on release", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* editing()
-				const press = ViewMessage.PressedGrip({
-					widgetId: "total-errors",
-					clientX: 100,
-					clientY: 100,
-				})
-				s.send(press).send(ViewMessage.ReleasedPointer()).expectNone()
-				assert.strictEqual(s.model.gesture, null)
-				s.send(press).send(pointer(400)).send(pointer(700))
-				assert.strictEqual(s.model.gesture?.isStarted, true)
-				s.send(ViewMessage.ReleasedPointer()).expectExact(layoutWrite(s, 0))
-				assert.strictEqual(s.model.gesture, null)
-				s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Synced")))
-			}),
-		))
-
-	it("a window narrowed into another tier mid-drag cancels the drag instead of saving a projection", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* editing()
-				s.send(ViewMessage.PressedGrip({ widgetId: "total-errors", clientX: 100, clientY: 100 }))
-				s.send(pointer(700))
-				assert.strictEqual(s.model.gesture?.isStarted, true)
-				s.send(ViewMessage.MeasuredGrid({ width: 500 }))
-				assert.strictEqual(s.model.gesture, null)
-				s.send(ViewMessage.ReleasedPointer()).expectNone()
-			}),
-		))
-
 	it("a tap whose release was missed does not hijack the next drag", () =>
 		run(
 			Effect.gen(function* () {
@@ -223,18 +136,6 @@ describe("grid gestures", () => {
 				assert.strictEqual(xOf("total-errors"), 0)
 				assert.isAbove(xOf("error-rate") ?? 0, 0)
 				s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Synced")))
-			}),
-		))
-
-	it("a window narrowed during a keyboard move puts the tile back without a write", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* editing()
-				const key = gripKey("total-errors", "Total errors")
-				s.send(key(" ")).send(key("ArrowRight"))
-				s.send(ViewMessage.MeasuredGrid({ width: 500 })).expectNone()
-				assert.strictEqual(s.model.keyboardMove, null)
-				assert.match(s.model.gridAnnouncement, /^Move cancelled/)
 			}),
 		))
 

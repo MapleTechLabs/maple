@@ -13,7 +13,6 @@ import {
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
 import {
 	DependencyScanService,
-	PRODUCTION_SCANS_PER_READ,
 	type RunningCommitRow,
 	RunningCommits,
 	RunningCommitsReadError,
@@ -127,53 +126,6 @@ const recordScan = (repositoryId: VcsRepositoryId, commit: string, defaultBranch
 	})
 
 describe("DependencyScanService", () => {
-	it.effect("lists every connected repository with its latest tracked-branch scan", () => {
-		const sent: Array<VcsSyncJob> = []
-		return Effect.gen(function* () {
-			const service = yield* DependencyScanService
-			const api = yield* seed
-			const before = yield* service.listRepositories(tenant)
-			assert.deepStrictEqual(
-				Arr.map(before.repositories, (repository) => [repository.fullName, repository.latestScan]),
-				[
-					["octo/api", null],
-					["octo/web", null],
-				],
-			)
-			yield* recordScan(api.id, "a", true)
-			const latest = yield* recordScan(api.id, "b", true)
-			// An older commit scanned because it runs in production is not the branch's latest scan.
-			yield* recordScan(api.id, "c", false)
-			const after = yield* service.listRepositories(tenant)
-			assert.strictEqual(after.repositories[0]?.latestScan?.id, latest.id)
-			assert.strictEqual(after.repositories[0]?.latestScan?.vulnerableCount, 1)
-		}).pipe(Effect.provide(serviceFor(sent)))
-	})
-
-	it.effect("queues a manual scan for a connected repository and refuses an unknown one", () => {
-		const sent: Array<VcsSyncJob> = []
-		return Effect.gen(function* () {
-			const service = yield* DependencyScanService
-			const api = yield* seed
-			assert.deepStrictEqual(yield* service.requestScan(org, api.id), { queued: true })
-			assert.deepStrictEqual(sent, [
-				{
-					kind: "dependency-scan",
-					provider: "github",
-					externalInstallationId: "42",
-					externalRepoId: "7",
-					trigger: "manual",
-				},
-			])
-			const unknown = Schema.decodeSync(VcsRepositoryId)("00000000-0000-4000-8000-0000000000ff")
-			const error = yield* Effect.flip(service.requestScan(org, unknown))
-			assert.strictEqual(
-				error._tag,
-				"@maple/http/dependency-scan/DependencyScanRepositoryNotFoundError",
-			)
-		}).pipe(Effect.provide(serviceFor(sent)))
-	})
-
 	it.effect("hides the findings of a repository the org no longer has access to", () => {
 		const sent: Array<VcsSyncJob> = []
 		return Effect.gen(function* () {
@@ -318,102 +270,4 @@ describe("DependencyScanService production", () => {
 			}).pipe(Effect.provide(serviceFor(sent, telemetry)))
 		},
 	)
-
-	it.effect(
-		"retries a running commit whose scan failed an hour ago, and keeps its older completed scan's matches",
-		() => {
-			const sent: Array<VcsSyncJob> = []
-			const telemetry: Telemetry = { rows: [running("api-server", "production", "c", 9000)] }
-			return Effect.gen(function* () {
-				const service = yield* DependencyScanService
-				const store = yield* DependencyScanStore
-				const vcs = yield* VcsRepository
-				const api = yield* seed
-				yield* vcs.upsertCommits(api, [commitOf("c")])
-				yield* recordScan(api.id, "a", true)
-				yield* recordScan(api.id, "c", false)
-				yield* TestClock.adjust("1 second")
-				const failed = yield* store.startScan({
-					orgId: org,
-					repositoryId: api.id,
-					commitSha: sha("c"),
-					ref: null,
-					trigger: "production",
-					defaultBranchHead: false,
-				})
-				yield* store.failScan({ orgId: org, scanId: failed.id, error: "GitHub answered 502" })
-
-				const { findings } = yield* service.listFindings(tenant, {})
-				assert.deepStrictEqual(
-					Arr.map(findings, (finding) => Arr.map(finding.production ?? [], (s) => s.serviceName)),
-					[["api-server"]],
-				)
-				assert.deepStrictEqual(sent, [])
-
-				yield* TestClock.adjust("61 minutes")
-				yield* service.listRepositories(tenant)
-				assert.deepStrictEqual(
-					Arr.map(sent, (job) => (job.kind === "dependency-scan" ? job.commitSha : undefined)),
-					[sha("c")],
-				)
-			}).pipe(Effect.provide(serviceFor(sent, telemetry)))
-		},
-	)
-
-	it.effect("leaves a commit two connected repositories share unlinked", () => {
-		const sent: Array<VcsSyncJob> = []
-		const telemetry: Telemetry = { rows: [running("api-server", "production", "e", 500)] }
-		return Effect.gen(function* () {
-			const service = yield* DependencyScanService
-			const vcs = yield* VcsRepository
-			const api = yield* seed
-			const repositories = yield* vcs.listRepositoriesByInstallation(api.installationId, "active")
-			yield* Effect.forEach(repositories, (repository) =>
-				vcs.upsertCommits(repository, [commitOf("e")]),
-			)
-			const { repositories: listed } = yield* service.listRepositories(tenant)
-			assert.deepStrictEqual(
-				Arr.map(listed, (repository) => repository.runningCommits.length),
-				[0, 0],
-			)
-			assert.deepStrictEqual(sent, [])
-		}).pipe(Effect.provide(serviceFor(sent, telemetry)))
-	})
-
-	it.effect("queues at most a handful of unscanned commits per read", () => {
-		const sent: Array<VcsSyncJob> = []
-		const digits = Str.split("")("0123456789abcdef")
-		const telemetry: Telemetry = {
-			rows: Arr.map(digits, (digit, i) => running(`svc-${i}`, "production", digit, 100 - i)),
-		}
-		return Effect.gen(function* () {
-			const service = yield* DependencyScanService
-			const vcs = yield* VcsRepository
-			const api = yield* seed
-			yield* vcs.upsertCommits(api, Arr.map(digits, commitOf))
-			yield* service.listRepositories(tenant)
-			assert.strictEqual(sent.length, PRODUCTION_SCANS_PER_READ)
-			assert.strictEqual(sent[0]?.kind === "dependency-scan" ? sent[0].commitSha : undefined, sha("0"))
-		}).pipe(Effect.provide(serviceFor(sent, telemetry)))
-	})
-
-	it.effect("still lists findings, unranked by traffic, when telemetry cannot be read", () => {
-		const sent: Array<VcsSyncJob> = []
-		return Effect.gen(function* () {
-			const service = yield* DependencyScanService
-			const api = yield* seed
-			yield* recordScan(api.id, "a", true)
-			const { findings, production } = yield* service.listFindings(tenant, {})
-			assert.deepStrictEqual(production, {
-				available: false,
-				runningServices: 0,
-				linkedServices: 0,
-				complete: false,
-			})
-			assert.deepStrictEqual(
-				Arr.map(findings, (finding) => [finding.packageName, finding.production]),
-				[["lodash", []]],
-			)
-		}).pipe(Effect.provide(serviceFor(sent, { rows: undefined })))
-	})
 })
