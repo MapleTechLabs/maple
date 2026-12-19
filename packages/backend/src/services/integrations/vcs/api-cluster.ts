@@ -15,6 +15,7 @@ import {
 	Clock,
 	DateTime,
 	Effect,
+	HashMap,
 	Layer,
 	Number as Num,
 	Option,
@@ -107,16 +108,17 @@ export const makePrReviewDebounceEntityLayer = (
 	PrReviewDebounceEntity.toLayer(
 		Effect.gen(function* () {
 			const makeClient = yield* PrReviewDebounceEntity.client
-			const latestHeadRef = yield* Ref.make<string | null>(null)
+			// Keyed by entityId (`orgId:repositoryId:prNumber`) so PRs never interfere across a shared layer.
+			const latestHeadsRef = yield* Ref.make(HashMap.empty<string, string>())
 			return PrReviewDebounceEntity.of({
 				SchedulePush: ({ payload }) =>
 					Effect.gen(function* () {
-						yield* Ref.set(latestHeadRef, payload.headSha)
 						const entityId = prReviewDebounceEntityId(
 							payload.orgId,
 							payload.repositoryId,
 							payload.prNumber,
 						)
+						yield* Ref.update(latestHeadsRef, HashMap.set(entityId, payload.headSha))
 						const client = makeClient(entityId)
 						const accepted = yield* enqueueWithRetry(
 							"PrReviewDebounce.FlushPush",
@@ -150,60 +152,84 @@ export const makePrReviewDebounceEntityLayer = (
 					}),
 				FlushPush: ({ payload }) =>
 					Effect.gen(function* () {
-						const latest = yield* Ref.get(latestHeadRef)
-						// If another push arrived while this entity stayed warm, skip the superseded head.
-						if (latest !== null && latest !== payload.headSha) return
+						const entityId = prReviewDebounceEntityId(
+							payload.orgId,
+							payload.repositoryId,
+							payload.prNumber,
+						)
+						const latestHeads = yield* Ref.get(latestHeadsRef)
+						const latest = HashMap.get(latestHeads, entityId)
+						// If another push arrived for this PR while the entity stayed warm, skip the superseded head.
+						if (Option.isSome(latest) && latest.value !== payload.headSha) return
 						const { retryAfterMs } = yield* runDeferredReview(payload.orgId, payload.jobJson)
-						if (retryAfterMs !== null && payload.attempt < MAX_DEFERRED_REVIEW_RETRIES) {
-							const now = yield* Clock.currentTimeMillis
-							const dueAt = Num.sum(
-								now,
-								Num.ReducerMax.combine(15_000, Math.floor(retryAfterMs)),
-							)
-							const nextAttempt = Num.increment(payload.attempt)
-							const entityId = prReviewDebounceEntityId(
-								payload.orgId,
-								payload.repositoryId,
-								payload.prNumber,
-							)
-							const client = makeClient(entityId)
-							const accepted = yield* enqueueWithRetry(
-								"PrReviewDebounce.FlushPush.retry",
-								{
-									orgId: payload.orgId,
-									repositoryId: payload.repositoryId,
-									prNumber: payload.prNumber,
-									headSha: payload.headSha,
-									attempt: nextAttempt,
-									dueAt,
-								},
-								client.FlushPush(
-									new PrReviewFlushPushPayload({
+						if (retryAfterMs !== null) {
+							if (payload.attempt < MAX_DEFERRED_REVIEW_RETRIES) {
+								const now = yield* Clock.currentTimeMillis
+								const dueAt = Num.sum(
+									now,
+									Num.ReducerMax.combine(15_000, Math.floor(retryAfterMs)),
+								)
+								const nextAttempt = Num.increment(payload.attempt)
+								const client = makeClient(entityId)
+								const accepted = yield* enqueueWithRetry(
+									"PrReviewDebounce.FlushPush.retry",
+									{
 										orgId: payload.orgId,
 										repositoryId: payload.repositoryId,
 										prNumber: payload.prNumber,
 										headSha: payload.headSha,
-										dueAt,
 										attempt: nextAttempt,
-										jobJson: payload.jobJson,
-									}),
-									{ discard: true },
-								),
-							)
-							if (!accepted) {
-								return yield* new ClusterRescheduleError({
-									entityId,
-									dueAt,
-									message: "Failed to enqueue PrReviewDebounce.FlushPush retry",
-								})
+										dueAt,
+									},
+									client.FlushPush(
+										new PrReviewFlushPushPayload({
+											orgId: payload.orgId,
+											repositoryId: payload.repositoryId,
+											prNumber: payload.prNumber,
+											headSha: payload.headSha,
+											dueAt,
+											attempt: nextAttempt,
+											jobJson: payload.jobJson,
+										}),
+										{ discard: true },
+									),
+								)
+								if (!accepted) {
+									return yield* new ClusterRescheduleError({
+										entityId,
+										dueAt,
+										message: "Failed to enqueue PrReviewDebounce.FlushPush retry",
+									})
+								}
+								return
 							}
-							return
+							yield* Effect.annotateCurrentSpan({ "maple.pr_review.debounce_exhausted": true })
+							yield* Effect.logError(
+								"[ApiCluster] Dropping deferred PR review after max retries",
+							).pipe(
+								Effect.annotateLogs({
+									orgId: payload.orgId,
+									repositoryId: payload.repositoryId,
+									prNumber: payload.prNumber,
+									headSha: payload.headSha,
+									attempts: Num.increment(payload.attempt),
+								}),
+							)
 						}
-						yield* Ref.update(latestHeadRef, (current) =>
-							current === payload.headSha ? null : current,
+						yield* Ref.update(latestHeadsRef, (current) =>
+							Option.contains(HashMap.get(current, entityId), payload.headSha)
+								? HashMap.remove(current, entityId)
+								: current,
 						)
 					}),
-				Cancel: () => Ref.set(latestHeadRef, "__cancelled__"),
+				Cancel: ({ payload }) =>
+					Ref.update(
+						latestHeadsRef,
+						HashMap.set(
+							prReviewDebounceEntityId(payload.orgId, payload.repositoryId, payload.prNumber),
+							"__cancelled__",
+						),
+					),
 			})
 		}),
 		{ concurrency: 1, maxIdleTime: "5 minutes", disableFatalDefects: true },

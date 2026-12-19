@@ -58,6 +58,44 @@ describe("api-cluster entities", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("isolates debounce state across concurrent PRs sharing one layer", () => {
+		const reviewed: Array<string> = []
+		const layer = makeApiClusterLayers({
+			runDeferredReview: (_orgId, jobJson) =>
+				Effect.sync(() => {
+					reviewed.push(jobJson)
+					return { retryAfterMs: null }
+				}),
+			runBackfillJob: () => Effect.succeed({ retryAfterMs: null }),
+		}).pipe(Layer.provideMerge(TestRunner.layer))
+
+		return Effect.gen(function* () {
+			yield* dispatchApiClusterTrigger({
+				_tag: "PrReviewPushDebounce",
+				orgId: ORG_1,
+				repositoryId: REPO_1,
+				prNumber: 101,
+				headSha: SHA_1,
+				dueAt: 90_000,
+				jobJson: JSON.stringify({ pr: 101, headSha: SHA_1 }),
+			})
+			yield* dispatchApiClusterTrigger({
+				_tag: "PrReviewPushDebounce",
+				orgId: ORG_1,
+				repositoryId: REPO_1,
+				prNumber: 102,
+				headSha: SHA_2,
+				dueAt: 90_000,
+				jobJson: JSON.stringify({ pr: 102, headSha: SHA_2 }),
+			})
+			yield* TestClock.adjust("95 seconds")
+			assert.sameMembers(reviewed, [
+				JSON.stringify({ pr: 101, headSha: SHA_1 }),
+				JSON.stringify({ pr: 102, headSha: SHA_2 }),
+			])
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("retries a failed deferred PR review when runDeferredReview returns retryAfterMs", () => {
 		const attempts: Array<string> = []
 		const layer = makeApiClusterLayers({
