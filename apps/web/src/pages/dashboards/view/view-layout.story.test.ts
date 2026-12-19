@@ -283,6 +283,69 @@ describe("grid gestures", () => {
 			}),
 		))
 
+	for (const during of ["keyboard move", "pointer drag", "save", "retry"]) {
+		it(`never restores an old drop after its neighbor changes during a ${during}`, () =>
+			run(
+				Effect.gen(function* () {
+					const s = yield* editing()
+					drop(s)
+					s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Synced")))
+					const total = gripKey("total-errors", "Total errors")
+					const saving = during === "save" || during === "retry"
+					if (during === "pointer drag")
+						s.send(
+							ViewMessage.PressedGrip({ widgetId: "total-errors", clientX: 100, clientY: 100 }),
+						).send(pointer(200))
+					else s.send(total(" ")).send(total("ArrowRight"))
+					const renamed = documentWith("Renamed", 3)
+					board(s, renamed)
+					assert.strictEqual(shownX(s, renamed, "error-rate"), 9)
+					if (saving) {
+						s.send(total(" ")).expectExact(layoutWrite(s, 1))
+						if (during === "retry")
+							s.resolve(UpdateBoardLayouts, layoutResult(1, Result.fail("Unavailable")))
+						else s.keepPending(UpdateBoardLayouts)
+					}
+
+					const moved = documentWith("Moved", 5)
+					board(s, moved)
+					assert.strictEqual(shownX(s, moved, "error-rate"), 5)
+					board(s, BOARD)
+					if (during === "retry")
+						s.send(ViewMessage.ClickedRetryPersistence()).expectExact(layoutWrite(s, 2))
+					assert.strictEqual(shownX(s, BOARD, "error-rate"), 3)
+					if (!saving)
+						s.send(during === "pointer drag" ? ViewMessage.ReleasedPointer() : total(" "))
+					assert.strictEqual(shownX(s, BOARD, "error-rate"), 3)
+					s.resolve(
+						UpdateBoardLayouts,
+						layoutResult(during === "retry" ? 2 : 1, Result.succeed("Synced")),
+					)
+				}),
+			))
+	}
+
+	it("does not restore a saved position for a removed tile that is added back", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* editing()
+				drop(s)
+				s.resolve(UpdateBoardLayouts, layoutResult(0, Result.succeed("Synced")))
+				const total = gripKey("total-errors", "Total errors")
+				s.send(total(" "))
+				board(
+					s,
+					Schema.decodeUnknownSync(DashboardDocument)({
+						...BOARD,
+						widgets: [stat("total-errors", 0)],
+					}),
+				)
+				board(s, BOARD)
+				assert.strictEqual(shownX(s, BOARD, "error-rate"), 3)
+				s.send(total(" ")).expectNone()
+			}),
+		))
+
 	it("keeps a collaborator's edit to a saved neighbor that the preview displaced", () =>
 		run(
 			Effect.gen(function* () {

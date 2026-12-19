@@ -221,12 +221,31 @@ export const retryLayoutWrite = (state: GridState): GridStep =>
 			)
 		: stay(state)
 
-/**
- * A new document clears a settled drop. A drop still saving is kept even when the document holds it:
- * the store applies a write optimistically, so that echo comes before the answer, and Retry needs it.
- */
-export const receiveLayoutWrite = (write: LayoutWrite | null): LayoutWrite | null =>
-	write === null || write._tag === "Saved" ? null : write
+/** A changed or removed box supersedes the saved position, even if a later board restores the old box. */
+export const receiveBoard = (state: GridState, frame: GridFrame): GridStep => {
+	const { document } = frame
+	const retainUnchanged = <A extends ActiveMove | LayoutWrite>(entry: A | null): A | null => {
+		if (entry === null || entry.pendingBase.length === 0 || document === null) return entry
+		// Compare the stored boxes, even when the current tier draws a narrower projection.
+		const widgets = groupWidgetsByContainer(document).get(entry.key) ?? []
+		const stored = new Map(Arr.map(widgets, (widget) => [widget.id, widget.layout] as const))
+		const pendingBase = Arr.filter(entry.pendingBase, ({ i, x, y, w, h }) => {
+			const box = stored.get(i)
+			return box !== undefined && box.x === x && box.y === y && box.w === w && box.h === h
+		})
+		return pendingBase.length === entry.pendingBase.length ? entry : { ...entry, pendingBase }
+	}
+	return cancelStaleMoves(
+		{
+			...state,
+			gesture: retainUnchanged(state.gesture),
+			keyboardMove: retainUnchanged(state.keyboardMove),
+			// A saving write can echo optimistically before the answer. Keep it for Retry.
+			layoutWrite: state.layoutWrite?._tag === "Saved" ? null : retainUnchanged(state.layoutWrite),
+		},
+		frame,
+	)
+}
 
 /** Pointer travel before a press on a handle becomes a drag, matching the old grid. */
 const DRAG_THRESHOLD_PX = 3

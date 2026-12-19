@@ -1,4 +1,6 @@
 import { rawSqlRowsForDisplay } from "@maple/query-client"
+import * as Chart from "@maple/views/charts/chart"
+import { effectUiHtml } from "@maple/views/testing/render"
 import { normaliseRows, seriesDefinitionsOf } from "@maple/views/charts/timeseries"
 import { hbarBars } from "@maple/views/charts/hbar-chart"
 import { funnelStages } from "@maple/views/charts/funnel-stages"
@@ -6,7 +8,7 @@ import { toSteps } from "@maple/views/charts/funnel-dropoff-steps"
 import { pickValueField } from "@maple/views/charts/series/breakdown-rows"
 import { describe, expect, it } from "vitest"
 import { dataSourceTransform, toReadyData } from "../model/kit/widget-data"
-import { breakdownRowKindOf, primitiveRows } from "./tiles-chart"
+import { breakdownRowKindOf, chartWidgetTile, CHART_WIDGETS, primitiveRows } from "./tiles-chart"
 
 const query = { kind: "query", resultShape: "timeseries" }
 
@@ -29,6 +31,60 @@ it("keeps missing readings distinct from zero when raw SQL returns a nullable ti
 	expect(normalized[0]).not.toHaveProperty("s1")
 	expect(normalized[1]).not.toHaveProperty("s1")
 	expect(normalized[2]).toHaveProperty("s1", 0)
+})
+
+const renderTile = (chartId: string, rows: ReadonlyArray<Record<string, unknown>>) =>
+	effectUiHtml((h) =>
+		chartWidgetTile(
+			h,
+			{
+				h,
+				state: { _tag: "Ready", data: { _tag: "Rows", rows } },
+				isEdit: false,
+				menu: null,
+				isMenuOpen: false,
+				hasGrip: false,
+				configure: null,
+				chart: Chart.init(),
+				themeColors: {},
+				chartRuntime: { _tag: "Ready" },
+				nowMs: 1767229200000,
+				timeZone: "UTC",
+				tableSort: { key: null, dir: "desc" },
+				onChart: (message) => message,
+				onSort: () => Chart.Message.LeftChart(),
+			},
+			{ id: "requests", visualization: "chart", dataSource: query, display: { chartId } },
+			CHART_WIDGETS.chart,
+		),
+	)
+
+describe("timeseries dashboard headers", () => {
+	it.each(["query-builder-line", "query-builder-area", "query-builder-bar"])(
+		"keeps the %s legend and plot identical when an all-null series shares a color slot",
+		async (chartId) => {
+			// cache and worker compete for the same identity hue when resolved together.
+			const rows = [
+				{ bucket: "2026-01-01 00:00:00", cache: null, worker: 1, frontend: 2 },
+				{ bucket: "2026-01-01 00:01:00", cache: null, worker: 2, frontend: 3 },
+			]
+			const html = await renderTile(chartId, rows)
+			expect(html).toContain('title="worker"')
+			expect(html).toContain('title="frontend"')
+			expect(html).not.toContain('title="cache"')
+			expect(html).toBe(await renderTile(chartId, primitiveRows(rows)))
+		},
+	)
+
+	it("omits a latest-reading badge for a missing bucket and keeps a measured zero", async () => {
+		const latest = (value: number | null) =>
+			renderTile("query-builder-line", [
+				{ bucket: "2026-01-01 00:00:00", F: 7 },
+				{ bucket: "2026-01-01 00:01:00", F: value },
+			])
+		expect(await latest(0)).toContain(">0<")
+		expect(await latest(null)).not.toContain('data-slot="badge"')
+	})
 })
 
 describe("categorical dashboard charts", () => {

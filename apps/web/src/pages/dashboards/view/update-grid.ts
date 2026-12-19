@@ -12,7 +12,7 @@ import {
 	keyboardStep,
 	move,
 	press,
-	receiveLayoutWrite,
+	receiveBoard,
 	release,
 	retryLayoutWrite,
 	settleLayoutWrite,
@@ -78,14 +78,7 @@ export const gridUpdate = {
 			? apply($, endKeyboardMove(stateOf($), frameOf($), true))
 			: $.model,
 	/** The board changed: a settled drop clears, and a move begun on another grid ends. */
-	ChangedBoard: ($: $) =>
-		apply(
-			$,
-			cancelStaleMoves(
-				{ ...stateOf($), layoutWrite: receiveLayoutWrite($.model.layoutWrite) },
-				frameOf($),
-			),
-		),
+	ChangedBoard: ($: $) => apply($, receiveBoard(stateOf($), frameOf($))),
 	CompletedLayoutWrite: (
 		$: $,
 		{

@@ -472,7 +472,7 @@ const headerReadoutOf = (
 	const firstPartial = findFirstPartialIndex(scaled, { now: nowMs })
 	const closedCount = firstPartial === -1 ? scaled.length : firstPartial
 	const row = scaled[Num.decrement(closedCount)]
-	if (row === undefined) return undefined
+	if (row === undefined || !Arr.some(keys, (key) => row[key] != null)) return undefined
 	const total = Arr.reduce(keys, 0, (sum, key) => Num.sum(sum, asFiniteNumber(row[key])))
 	return formatValueByUnit(total, widget.display.unit)
 }
@@ -505,7 +505,7 @@ export const chartWidgetTile = <M>(
 					: serviceLegend(chartId, data, theme, ctx.timeZone, ctx.nowMs)
 				: category === "bar"
 					? hoistedBarSeries(primitiveRows(data), theme)
-					: hoistedSeries(data, theme)
+					: hoistedSeries(primitiveRows(data), theme)
 	const legendItems =
 		rawLegendItems !== undefined && category !== "line" && widget.display.stacked === true
 			? Arr.reverse(rawLegendItems)
