@@ -1,5 +1,11 @@
 # @maple-dev/browser
 
+## 0.17.4
+
+### Patch Changes
+
+- b3d2a86: Prevent tabs from resending the same offline telemetry batch concurrently when Web Locks are unavailable.
+
 ## 0.17.3
 
 ### Patch Changes
