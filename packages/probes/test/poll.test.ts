@@ -70,7 +70,7 @@ it("reports only names and binding state, suppresses repeats and still applies s
 			})
 			req.on("end", () => {
 				reports.push(JSON.parse(body))
-				res.writeHead(403).end()
+				res.writeHead(revision === 1 ? 403 : 503).end()
 			})
 			return
 		}
@@ -103,9 +103,11 @@ it("reports only names and binding state, suppresses repeats and still applies s
 			1,
 		)
 		expect((await updates.next()).value).toBe("pending")
+		expect((await updates.next()).value).toBe("report-forbidden")
 		expect((await updates.next()).value).toBe("stale")
 		revision = 2
 		expect((await updates.next()).value).toBe("stopped")
+		expect((await updates.next()).value).toBe("report-rejected")
 		await updates.return(undefined)
 		const report = {
 			service: "checkout",
@@ -118,6 +120,39 @@ it("reports only names and binding state, suppresses repeats and still applies s
 			{ ...report, revision: 2 },
 		])
 		expect(reports[1]).toEqual({ ...(reports[0] as object), revision: 2 })
+	} finally {
+		probes.close()
+		server.close()
+	}
+})
+
+it("surfaces report transport failures separately from configuration polling", async () => {
+	const probes = installProbes([])
+	const server = createServer((request, response) => {
+		if (request.method === "POST") return request.socket.destroy()
+		return response.end(
+			JSON.stringify({
+				service: source.service,
+				environment: source.environment,
+				snapshot: { revision: 1, target: null },
+			}),
+		)
+	})
+	server.listen(0, "127.0.0.1")
+	await once(server, "listening")
+	try {
+		const address = server.address()
+		if (address === null || typeof address === "string") throw new Error("Expected loopback port")
+		const updates = poll(
+			probes,
+			{ ...source, reportTargets: true, apiUrl: `http://127.0.0.1:${address.port}` },
+			AbortSignal.timeout(5000),
+			1,
+		)
+		expect((await updates.next()).value).toBe("stopped")
+		expect((await updates.next()).value).toBe("report-offline")
+		expect((await updates.next()).value).toBe("stale")
+		await updates.return(undefined)
 	} finally {
 		probes.close()
 		server.close()

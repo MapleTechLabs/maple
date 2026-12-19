@@ -47,13 +47,15 @@ function applyResponse(probes: ReturnType<typeof installProbes>, source: ProbeSo
 	return probes.apply({ ...snapshot, expiresAt: snapshot.expires_at_ms, maxEvents: snapshot.max_events })
 }
 
+type ReportFailure = "report-forbidden" | "report-rejected" | "report-offline"
+
 // Only names and loader state leave the process here. The application owns the OTLP exporter.
 function reporter(url: URL, source: ProbeSource, signal: AbortSignal) {
 	const instance = randomUUID()
 	const endpoint = new URL("/v2/probe_reports", url)
 	let previous: string | undefined
 	let retryAt = 0
-	return async (probes: ReturnType<typeof installProbes>) => {
+	return async (probes: ReturnType<typeof installProbes>): Promise<ReportFailure | undefined> => {
 		const manifest = probes.manifest()
 		if (manifest.revision === undefined) return
 		const body = JSON.stringify({
@@ -73,10 +75,13 @@ function reporter(url: URL, source: ProbeSource, signal: AbortSignal) {
 				redirect: "error",
 				signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
 			})
-			if (response.ok) retryAt = performance.now() + 60_000
 			await response.body?.cancel()
+			if (response.status === 401 || response.status === 403) return "report-forbidden"
+			if (!response.ok) return "report-rejected"
+			retryAt = performance.now() + 60_000
+			return undefined
 		} catch {
-			// Discovery is best effort. Never override the local result of applying configuration.
+			return "report-offline"
 		}
 	}
 }
@@ -101,9 +106,11 @@ export async function* poll(
 				const body: unknown = await response.json()
 				if (signal.aborted) return
 				const status = applyResponse(probes, source, body)
-				if (report && status !== "invalid") await report(probes)
+				const failure = report && status !== "invalid" ? await report(probes) : undefined
 				if (signal.aborted) return
 				yield status
+				// Discovery is best effort. Keep the local result visible even if reporting failed.
+				if (failure && !signal.aborted) yield failure
 			} else {
 				await response.body?.cancel()
 				yield response.status === 401 || response.status === 403 ? "forbidden" : "offline"

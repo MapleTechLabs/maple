@@ -71,7 +71,8 @@ const shutdown = new AbortController()
 
 async function watch() {
 	for await (const status of poll(probes, source, shutdown.signal)) {
-		if (status !== "stale") console.info("Maple probe", status)
+		if (status.startsWith("report-")) console.warn("Maple probe discovery", status)
+		else if (status !== "stale") console.info("Maple probe", status)
 	}
 }
 
@@ -86,6 +87,8 @@ export function closeProbes() {
 Call `closeProbes()` from the service shutdown handler. The poller requests `GET /v2/probes/config?service=checkout&environment=staging` every five seconds by default. It requires HTTPS except on loopback. A repeated revision returns `stale` and leaves the capture budget intact. Network failures cannot extend the local expiry deadline.
 
 Discovery is off by default. When enabled, the poller sends a report to `POST /v2/probe_reports` when a revision or binding changes and approximately once a minute while polling succeeds. Each report includes a random instance ID, service, environment, observed revision, target IDs, optional span names, approved parameter names and binding flags. File paths and argument values stay out of reports. Use at most 128 targets with 32 parameters each and keep names within 128 characters. Report failures leave local probe operation intact.
+
+If discovery fails, `poll` yields the local configuration result first, then a separate diagnostic for the failed POST. For `report-forbidden` (401 or 403), check the SDK key and its `probe_reports:write` scope. For `report-rejected`, check the API response status in server logs. For `report-offline`, check connectivity and timeouts. An unchanged manifest is retried on the next poll after 15 seconds.
 
 ## Investigations in Maple
 
