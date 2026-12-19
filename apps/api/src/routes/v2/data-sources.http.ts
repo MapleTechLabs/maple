@@ -18,6 +18,7 @@ import {
 	toV2CatalogEntry,
 	toV2DataSource,
 } from "./data-sources.mapping"
+import { toCamelKeys } from "./wire-keys"
 
 // People reach every source of their org, including ones hidden from agents.
 const PEOPLE = { agent: false } as const
@@ -169,16 +170,7 @@ export const HttpV2DataSourcesLive = HttpApiBuilder.group(MapleApiV2, "dataSourc
 				Effect.gen(function* () {
 					const tenant = yield* requireManage
 					const entry = yield* mapCurationErrors(
-						service.updateCatalogEntry(tenant.orgId, params.id, params.entry, {
-							...(payload.exposed === undefined ? undefined : { exposed: payload.exposed }),
-							...(payload.note === undefined ? undefined : { note: payload.note }),
-							...(payload.time_field === undefined
-								? undefined
-								: { timeField: payload.time_field }),
-							...(payload.field_notes === undefined
-								? undefined
-								: { fieldNotes: payload.field_notes }),
-						}),
+						service.updateCatalogEntry(tenant.orgId, params.id, params.entry, toCamelKeys(payload)),
 					)
 					yield* recordHttpAudit("data_source.catalog_curated", {
 						resourceId: params.id,

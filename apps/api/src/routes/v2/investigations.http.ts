@@ -30,6 +30,7 @@ import type {
 import { Effect, Match, Schema, Array as Arr } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { InvestigationService, type ManualStarter } from "@maple/backend/services/errors/InvestigationService"
+import { toCamelKeys, toSnakeKeys } from "./wire-keys"
 
 const toWireSubject = Effect.fn("HttpV2Investigations.toWireSubject")(function* (
 	investigationId: InvestigationId,
@@ -44,22 +45,8 @@ const toWireSubject = Effect.fn("HttpV2Investigations.toWireSubject")(function* 
 				}
 			: { investigationId },
 	)
-	if (subject.type === "freeform") {
-		return {
-			type: "freeform",
-			title: subject.title,
-			prompt: subject.prompt,
-			context_refs: subject.contextRefs,
-		}
-	}
-	if (subject.type === "fix_verification") {
-		return {
-			type: "fix_verification",
-			issue_id: subject.issueId,
-			pull_request_url: subject.pullRequestUrl,
-			baseline_versions: subject.baselineVersions,
-			merged_at: subject.mergedAt,
-		}
+	if (subject.type === "freeform" || subject.type === "fix_verification") {
+		return toSnakeKeys(subject)
 	}
 	const shared = {
 		type: "incident" as const,
@@ -161,26 +148,12 @@ const toV2Investigation = Effect.fn("HttpV2Investigations.toV2Investigation")(fu
 						})),
 					),
 				}
+	const { subject, report: _report, ...rest } = doc
 	return {
-		id: doc.id,
+		...toSnakeKeys(rest),
 		object: "investigation",
-		status: doc.status,
-		subject: yield* toWireSubject(doc.id, doc.subject),
-		snapshot: doc.snapshot,
+		subject: yield* toWireSubject(doc.id, subject),
 		report,
-		progress: doc.progress,
-		model: doc.model,
-		severity: doc.severity,
-		confidence: doc.confidence,
-		seeded_by: doc.seededBy,
-		created_by: doc.createdBy,
-		input_tokens: doc.inputTokens,
-		output_tokens: doc.outputTokens,
-		error: doc.error,
-		created_at: doc.createdAt,
-		started_at: doc.startedAt,
-		diagnosed_at: doc.diagnosedAt,
-		updated_at: doc.updatedAt,
 	}
 })
 
@@ -237,19 +210,11 @@ export const HttpV2InvestigationsLive = HttpApiBuilder.group(MapleApiV2, "invest
 			.handle("list", ({ query }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
+					const { limit: _limit, cursor: _cursor, ...filters } = query
 					const page = yield* paginateOffsetQuery(query, ({ limit, offset }) =>
 						service
 							.listInvestigations(tenant.orgId, {
-								...(query.status !== undefined ? { status: query.status } : undefined),
-								...(query.issue_id !== undefined ? { issueId: query.issue_id } : undefined),
-								...(query.incident_kind !== undefined
-									? {
-											incidentKind: query.incident_kind,
-										}
-									: undefined),
-								...(query.incident_id !== undefined
-									? { incidentId: query.incident_id }
-									: undefined),
+								...toCamelKeys(filters),
 								limit,
 								offset,
 							})

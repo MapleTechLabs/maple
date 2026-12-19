@@ -17,6 +17,7 @@ import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
 import * as Policy from "@maple/domain/policy"
 import { pinAuthority } from "@maple/backend/services/auth/pinned-authority"
+import { toCamelKeys } from "./wire-keys"
 
 const beyondCallerScopes = () =>
 	V2InsufficientPermissions.make("A scoped API key cannot manage a key with broader access than its own")
@@ -210,16 +211,8 @@ export const HttpV2ApiKeysLive = HttpApiBuilder.group(MapleApiV2, "apiKeys", (ha
 							: "maple_api_key"
 					const createdByEmail = yield* auth.getUserEmail(tenant.userId)
 					const created = yield* apiKeysService.create(tenant.orgId, tenant.userId, {
-						name: payload.name,
-						...(payload.description === undefined
-							? undefined
-							: { description: payload.description }),
-						...(payload.expires_in_seconds === undefined
-							? undefined
-							: { expiresInSeconds: payload.expires_in_seconds }),
+						...toCamelKeys(payload),
 						...(ceiling !== null ? { expiresAtCeiling: ceiling } : undefined),
-						...(payload.kind === undefined ? undefined : { kind: payload.kind }),
-						...(payload.scopes === undefined ? undefined : { scopes: payload.scopes }),
 						createdByEmail,
 						...(pinnedSource !== null
 							? { metadataJson: { source: pinnedSource, ...pinAuthority(tenant) } }

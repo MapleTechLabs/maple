@@ -19,6 +19,7 @@ import { Array as Arr, Effect } from "effect"
 import { auditDiff } from "@/routes/v2/audit-changes"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
+import { toCamelKeys } from "./wire-keys"
 
 const chainAuditDiff = auditDiff<keyof V2EscalationChainUpdateParams & keyof V2EscalationChain>({
 	fields: ["name", "description", "steps", "repeat_count"],
@@ -92,19 +93,14 @@ export const HttpV2EscalationChainsLive = HttpApiBuilder.group(MapleApiV2, "esca
 			.handle("create", ({ payload }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
+					const { steps, ...rest } = payload
 					const created = yield* chains.create(
 						tenant.orgId,
 						tenant.userId,
 						tenant.permissions,
 						new EscalationChainCreateRequest({
-							name: payload.name,
-							...(payload.description === undefined
-								? undefined
-								: { description: payload.description }),
-							steps: Arr.map(payload.steps, fromV2Step),
-							...(payload.repeat_count === undefined
-								? undefined
-								: { repeatCount: payload.repeat_count }),
+							...toCamelKeys(rest),
+							steps: Arr.map(steps, fromV2Step),
 						}),
 					)
 					yield* recordHttpAudit("escalation_chain.created", {
@@ -118,22 +114,15 @@ export const HttpV2EscalationChainsLive = HttpApiBuilder.group(MapleApiV2, "esca
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
 					const current = yield* chains.get(tenant.orgId, params.id)
+					const { steps, ...rest } = payload
 					const updated = yield* chains.update(
 						tenant.orgId,
 						tenant.userId,
 						tenant.permissions,
 						params.id,
 						new EscalationChainUpdateRequest({
-							...(payload.name === undefined ? undefined : { name: payload.name }),
-							...(payload.description === undefined
-								? undefined
-								: { description: payload.description }),
-							...(payload.steps === undefined
-								? undefined
-								: { steps: Arr.map(payload.steps, fromV2Step) }),
-							...(payload.repeat_count === undefined
-								? undefined
-								: { repeatCount: payload.repeat_count }),
+							...toCamelKeys(rest),
+							...(steps === undefined ? undefined : { steps: Arr.map(steps, fromV2Step) }),
 						}),
 					)
 					yield* recordHttpAudit("escalation_chain.updated", {

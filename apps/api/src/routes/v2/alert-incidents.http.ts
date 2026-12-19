@@ -26,6 +26,7 @@ import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { CurrentAuditActor, MOBILE_CLIENT_HEADER } from "@maple/backend/services/auth/audit-actor"
 import { loadIncidentEscalations } from "./incident-escalations"
+import { toSnakeKeys } from "./wire-keys"
 
 /**
  * An ack pauses the run on the scheduler's next tick; until then the wire already reads it paused,
@@ -89,51 +90,35 @@ const toV2Incident = (
 	escalation: AlertIncidentEscalationDocument | undefined,
 	nextStepPeople: AlertIncidentNextStepPeople["people"],
 	client: WireClient,
-): V2AlertIncident => ({
-	id: doc.id,
-	object: "alert_incident",
-	rule_id: doc.ruleId,
-	rule_name: doc.ruleName,
-	group_key: doc.groupKey,
-	signal_type: doc.signalType,
-	severity: doc.severity,
-	peak_severity: doc.peakSeverity,
-	status: doc.status,
-	comparator: doc.comparator,
-	threshold: doc.threshold,
-	threshold_upper: doc.thresholdUpper,
-	first_triggered_at: doc.firstTriggeredAt,
-	last_triggered_at: doc.lastTriggeredAt,
-	resolved_at: doc.resolvedAt,
-	last_observed_value: doc.lastObservedValue,
-	last_sample_count: doc.lastSampleCount,
-	dedupe_key: doc.dedupeKey,
-	// An acknowledgement never becomes the last delivered event; narrow it for the public enum.
-	last_delivered_event_type:
-		doc.lastDeliveredEventType !== null && isAlertNotificationEventType(doc.lastDeliveredEventType)
-			? doc.lastDeliveredEventType
-			: null,
-	last_notified_at: doc.lastNotifiedAt,
-	hold_reason: doc.holdReason,
-	held_since: doc.heldSince,
-	acknowledged_at: doc.acknowledgedAt,
-	first_acknowledged_at: doc.firstAcknowledgedAt,
-	acknowledged_by:
-		doc.acknowledgedAt === null
-			? null
-			: { user_id: doc.acknowledgedByUserId, name: doc.acknowledgedByName },
-	acknowledged_via: client.ackSource(doc.acknowledgedVia),
-	error_issue_id: doc.errorIssueId,
-	escalation:
-		escalation === undefined
-			? null
-			: toV2Escalation(escalation, doc.acknowledgedAt !== null, nextStepPeople, client),
-	...(doc.anomalyIncidentId === undefined ? undefined : { anomaly_incident_id: doc.anomalyIncidentId }),
-	...(doc.groupLabel === undefined ? undefined : { group_label: doc.groupLabel }),
-	...(doc.labels === undefined ? undefined : { labels: doc.labels }),
-	silence_id: doc.silenceId,
-	silenced_at: timestampOrNull(doc.silencedAt),
-})
+): V2AlertIncident => {
+	const {
+		acknowledgedByUserId,
+		acknowledgedByName,
+		lastDeliveredEventType,
+		acknowledgedVia,
+		silencedAt,
+		...rest
+	} = doc
+	return {
+		...toSnakeKeys(rest),
+		object: "alert_incident",
+		// An acknowledgement never becomes the last delivered event; narrow it for the public enum.
+		last_delivered_event_type:
+			lastDeliveredEventType !== null && isAlertNotificationEventType(lastDeliveredEventType)
+				? lastDeliveredEventType
+				: null,
+		acknowledged_by:
+			doc.acknowledgedAt === null
+				? null
+				: { user_id: acknowledgedByUserId, name: acknowledgedByName },
+		acknowledged_via: client.ackSource(acknowledgedVia),
+		escalation:
+			escalation === undefined
+				? null
+				: toV2Escalation(escalation, doc.acknowledgedAt !== null, nextStepPeople, client),
+		silenced_at: timestampOrNull(silencedAt),
+	}
+}
 
 const toV2Event = (doc: AlertIncidentEventDocument, client: WireClient): V2AlertIncidentEvent => ({
 	id: doc.id,
@@ -145,17 +130,7 @@ const toV2Event = (doc: AlertIncidentEventDocument, client: WireClient): V2Alert
 			? null
 			: { user_id: doc.actorUserId, name: doc.actorName },
 	source: client.ackSource(doc.source),
-	...(doc.page === undefined
-		? undefined
-		: {
-				page: {
-					user_id: doc.page.userId,
-					name: doc.page.name,
-					channel: doc.page.channel,
-					status: doc.page.status,
-					error_message: doc.page.errorMessage,
-				},
-			}),
+	...(doc.page === undefined ? undefined : { page: toSnakeKeys(doc.page) }),
 	...(doc.detail === undefined ? undefined : { detail: doc.detail }),
 	created_at: doc.createdAt,
 })

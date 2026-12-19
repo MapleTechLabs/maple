@@ -33,65 +33,23 @@ import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/Erro
 import { ErrorIssueMergeService } from "@maple/backend/services/errors/ErrorIssueMergeService"
 import { ErrorIssueWorkflowService } from "@maple/backend/services/errors/ErrorIssueWorkflowService"
 import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
+import { toCamelKeys, toSnakeKeys } from "./wire-keys"
 
-const toV2Actor = (actor: ActorDocument): V2ErrorIssueActor => ({
-	id: actor.id,
-	type: actor.type,
-	user_id: actor.userId,
-	agent_name: actor.agentName,
-	model: actor.model,
-	capabilities: actor.capabilities,
-	last_active_at: actor.lastActiveAt,
-})
+const toV2Actor = (actor: ActorDocument): V2ErrorIssueActor => toSnakeKeys(actor)
 
-export const toV2Issue = (issue: ErrorIssueDocument): V2ErrorIssue => ({
-	id: issue.id,
-	object: "error_issue",
-	kind: issue.kind,
-	fingerprint_hash: issue.fingerprintHash,
-	fingerprint_hashes: issue.fingerprintHashes,
-	service_name: issue.serviceName,
-	exception_type: issue.exceptionType,
-	exception_message: issue.exceptionMessage,
-	error_label: issue.errorLabel,
-	top_frame: issue.topFrame,
-	workflow_state: issue.workflowState,
-	priority: issue.priority,
-	severity: issue.severity,
-	severity_source: issue.severitySource,
-	source_ref: issue.sourceRef,
-	assigned_actor: issue.assignedActor === null ? null : toV2Actor(issue.assignedActor),
-	lease_holder: issue.leaseHolder === null ? null : toV2Actor(issue.leaseHolder),
-	lease_expires_at: issue.leaseExpiresAt,
-	claimed_at: issue.claimedAt,
-	notes: issue.notes,
-	first_seen_at: issue.firstSeenAt,
-	last_seen_at: issue.lastSeenAt,
-	occurrence_count: issue.occurrenceCount,
-	resolved_at: issue.resolvedAt,
-	last_resolved_at: issue.lastResolvedAt,
-	last_regressed_at: issue.lastRegressedAt,
-	regression_count: issue.regressionCount,
-	resolved_versions: issue.resolvedVersions,
-	snooze_until: issue.snoozeUntil,
-	archived_at: issue.archivedAt,
-	merged_into_issue_id: issue.mergedIntoIssueId,
-	has_open_incident: issue.hasOpenIncident,
-	comment_count: issue.commentCount,
-	open_pull_request_count: issue.openPullRequestCount,
-	merged_pull_request_count: issue.mergedPullRequestCount,
-})
+export const toV2Issue = (issue: ErrorIssueDocument): V2ErrorIssue => {
+	const { txid: _txid, assignedActor, leaseHolder, ...rest } = issue
+	return {
+		...toSnakeKeys(rest),
+		object: "error_issue",
+		assigned_actor: assignedActor === null ? null : toV2Actor(assignedActor),
+		lease_holder: leaseHolder === null ? null : toV2Actor(leaseHolder),
+	}
+}
 
 const toV2Incident = (incident: ErrorIncidentDocument): V2ErrorIncident => ({
-	id: incident.id,
 	object: "error_incident",
-	issue_id: incident.issueId,
-	status: incident.status,
-	reason: incident.reason,
-	first_triggered_at: incident.firstTriggeredAt,
-	last_triggered_at: incident.lastTriggeredAt,
-	resolved_at: incident.resolvedAt,
-	occurrence_count: incident.occurrenceCount,
+	...toSnakeKeys(incident),
 })
 
 export const toV2IssueDetail = (detail: ErrorIssueDetailResponse): V2ErrorIssueDetail => ({
@@ -232,16 +190,7 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 			.handle("retrieve", ({ params, query }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					const detail = yield* readModels.getIssue(tenant.orgId, params.id, {
-						...(query.start_time === undefined ? undefined : { startTime: query.start_time }),
-						...(query.end_time === undefined ? undefined : { endTime: query.end_time }),
-						...(query.bucket_seconds === undefined
-							? undefined
-							: { bucketSeconds: query.bucket_seconds }),
-						...(query.sample_limit === undefined
-							? undefined
-							: { sampleLimit: query.sample_limit }),
-					})
+					const detail = yield* readModels.getIssue(tenant.orgId, params.id, toCamelKeys(query))
 
 					return toV2IssueDetail(detail)
 				}),
@@ -249,15 +198,14 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 			.handle("transition", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const { orgId, actorId } = yield* callerActor
-					const issue = yield* errors.transitionIssue(orgId, actorId, params.id, payload.to_state, {
-						...(payload.note === undefined ? undefined : { note: payload.note }),
-						...(payload.snooze_until === undefined
-							? undefined
-							: { snoozeUntil: payload.snooze_until }),
-						...(payload.expected_state === undefined
-							? undefined
-							: { expectedState: payload.expected_state }),
-					})
+					const { to_state, ...options } = payload
+					const issue = yield* errors.transitionIssue(
+						orgId,
+						actorId,
+						params.id,
+						to_state,
+						toCamelKeys(options),
+					)
 					return toV2Issue(issue)
 				}).pipe(
 					Effect.catchTags({
@@ -287,12 +235,7 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 			.handle("release", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const { orgId, actorId } = yield* callerActor
-					const issue = yield* workflow.releaseIssue(orgId, actorId, params.id, {
-						...(payload.transition_to === undefined
-							? undefined
-							: { transitionTo: payload.transition_to }),
-						...(payload.note === undefined ? undefined : { note: payload.note }),
-					})
+					const issue = yield* workflow.releaseIssue(orgId, actorId, params.id, toCamelKeys(payload))
 					return toV2Issue(issue)
 				}).pipe(
 					Effect.catchTags({

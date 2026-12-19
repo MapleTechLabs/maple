@@ -11,15 +11,35 @@ type SnakeToCamel<S extends string> = S extends `${infer Head}_${infer Tail}`
 	? `${Head}${Capitalize<SnakeToCamel<Tail>>}`
 	: S
 
+type RequiredDefinedKeys<T extends object> = {
+	[K in keyof T]-?: Record<never, never> extends Pick<T, K>
+		? never
+		: undefined extends T[K]
+			? never
+			: K
+}[keyof T]
+
+type OptionalDefinedKeys<T extends object> = Exclude<keyof T, RequiredDefinedKeys<T>>
+
 export type SnakeKeyed<T extends object> = T extends object
 	? {
-			[K in keyof T as K extends string ? CamelToSnake<K> : K]: T[K]
+			[K in RequiredDefinedKeys<T> as K extends string ? CamelToSnake<K> : K]: T[K]
+		} & {
+			[K in OptionalDefinedKeys<T> as K extends string ? CamelToSnake<K> : K]?: Exclude<
+				T[K],
+				undefined
+			>
 		}
 	: never
 
 export type CamelKeyed<T extends object> = T extends object
 	? {
-			[K in keyof T as K extends string ? SnakeToCamel<K> : K]: T[K]
+			[K in RequiredDefinedKeys<T> as K extends string ? SnakeToCamel<K> : K]: T[K]
+		} & {
+			[K in OptionalDefinedKeys<T> as K extends string ? SnakeToCamel<K> : K]?: Exclude<
+				T[K],
+				undefined
+			>
 		}
 	: never
 
