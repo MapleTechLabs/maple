@@ -128,13 +128,15 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 		: null
 	const baseOf = (row: TimeseriesRow, key: string) =>
 		Num.ReducerMax.combine(yDomainFloor, bases?.get(row)?.[key] ?? 0)
-	const topOf = (row: TimeseriesRow, key: string) =>
-		isLine
+	const topOf = (row: TimeseriesRow, key: string) => {
+		if (row[key] == null) return null
+		return isLine
 			? asFiniteNumber(row[key])
 			: Num.ReducerMax.combine(
 					yDomainFloor,
 					Num.sum(bases?.get(row)?.[key] ?? 0, asFiniteNumber(row[key])),
 				)
+	}
 
 	const dotIndexes: ReadonlyMap<string, ReadonlySet<number>> = spec.showPoints === false
 		? new Map()
@@ -298,7 +300,8 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 		focusKeyOf: (point) => point.datum.bucket,
 		tooltipOf: (points) =>
 			Option.map(Option.fromNullishOr(points[0]?.datum), (datum) => {
-				const ordered = isStacked ? stackTooltipOrder(datum, visible, negativeAtZero) : visible
+				const present = Arr.filter(visible, (entry) => datum[entry.key] != null)
+				const ordered = isStacked ? stackTooltipOrder(datum, present, negativeAtZero) : present
 				const { total, positiveTotal } = stackTotals(datum, visibleKeys)
 				const showStackTotals = isStacked && visible.length > 1
 				const isPartial = datum.partial === true || partialBuckets.has(datum.bucket)

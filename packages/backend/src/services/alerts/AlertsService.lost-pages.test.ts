@@ -966,8 +966,10 @@ describe("AlertsService pages that land after their incident changed", () => {
 		readonly failLateResolveOnce?: boolean
 		/** An all-clear made after the page landed has already failed for good. */
 		readonly resolveFailedAfterLanding?: boolean
-		/** The resolve stores its evaluation's start, this long before the page's claim. */
-		readonly resolvedBeforeClaimMs?: number
+		/** Resolution clock relative to the sending claim, including rollback before landing. */
+		readonly resolutionOffsetMs?: number
+		/** A rollback puts the incident start after the page lands. */
+		readonly opensAfterClaimMs?: number
 	}) => {
 		const testDb = createTestDb(trackedDbs)
 		const actions: Array<string> = []
@@ -989,12 +991,10 @@ describe("AlertsService pages that land after their incident changed", () => {
 			if (setup.resolveWhileSending && isPage) {
 				await executeSql(
 					testDb,
-					"update alert_incidents set status = 'resolved', resolved_at = $2 where id = $1",
+					"update alert_incidents set status = 'resolved', resolved_at = greatest(first_triggered_at, $2), updated_at = $2 where id = $1",
 					[
 						incidentId,
-						DateTime.toDateUtc(
-							DateTime.makeUnsafe(fixedTime - (setup.resolvedBeforeClaimMs ?? 0)),
-						),
+						DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime + (setup.resolutionOffsetMs ?? 0))),
 					],
 				)
 			}
@@ -1052,7 +1052,9 @@ describe("AlertsService pages that land after their incident changed", () => {
 						incidentId,
 						orgId,
 						rule.id,
-						DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 120_000)),
+						DateTime.toDateUtc(
+							DateTime.makeUnsafe(fixedTime + (setup.opensAfterClaimMs ?? -120_000)),
+						),
 						setup.lastDeliveredEventType,
 						setup.lastNotifiedAt === null
 							? null
@@ -1390,13 +1392,42 @@ describe("AlertsService pages that land after their incident changed", () => {
 				lastDeliveredEventType: null,
 				lastNotifiedAt: fixedTime - 60_000,
 				resolveWhileSending: true,
-				resolvedBeforeClaimMs: 5_000,
+				resolutionOffsetMs: -5_000,
 				failLateResolveOnce: true,
 			})
 			assert.deepStrictEqual(actions, ["trigger", "resolve"])
 			assert.strictEqual(allClears, 1)
 		}),
 	)
+
+	for (const { scenario, resolutionOffsetMs, opensAfterClaimMs } of [
+		{
+			scenario: "the close is clamped to the incident start",
+			resolutionOffsetMs: -5_000,
+			opensAfterClaimMs: 5_000,
+		},
+		{
+			scenario: "the clock rolls back after the close",
+			resolutionOffsetMs: 5_000,
+			opensAfterClaimMs: -120_000,
+		},
+	]) {
+		it.effect(`repairs a late page when ${scenario}`, () =>
+			Effect.gen(function* () {
+				const { actions, allClears } = yield* run({
+					eventType: "renotify",
+					lastDeliveredEventType: null,
+					lastNotifiedAt: null,
+					resolveWhileSending: true,
+					resolutionOffsetMs,
+					opensAfterClaimMs,
+					failLateResolveOnce: true,
+				})
+				assert.deepStrictEqual(actions, ["trigger", "resolve"])
+				assert.strictEqual(allClears, 1)
+			}),
+		)
+	}
 
 	it.effect("repairs nothing for a late page answered by an all-clear made after it landed", () =>
 		Effect.gen(function* () {

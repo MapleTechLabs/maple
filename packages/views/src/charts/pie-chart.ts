@@ -1,14 +1,8 @@
-import {
-	bucketCategorical,
-	MAX_CATEGORICAL,
-	OTHER_COLOR,
-	OTHER_LABEL,
-	type CategoricalRow,
-} from "./series/bucket-series"
-import { cellText } from "./series/breakdown-rows"
+import { bucketCategorical, MAX_CATEGORICAL, OTHER_COLOR, type CategoricalRow } from "./series/bucket-series"
+import { cellText, pickValueField } from "./series/breakdown-rows"
 import { EMPTY_VALUE, formatNumber, formatPercent, formatValueByUnit } from "@maple/ui/lib/format"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
-import { Number as Num, Option, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Option, Array as Arr, String as Str } from "effect"
 import type { Model } from "./chart"
 import { ChartSpec, type PieSliceRow } from "./chart-spec"
 import { type PlotLegendSeries } from "./plot-legend"
@@ -40,15 +34,6 @@ const CHIP_STRIP_CLASS = "max-h-[50px] justify-center overflow-hidden"
 const SLICE_FALLBACK = "#a1a1aa"
 const LEGEND_LABEL = "Share by category"
 
-const pickValueField = (rows: ReadonlyArray<Record<string, unknown>>): string => {
-	const first = rows[0]
-	if (first === undefined) return "value"
-	return Option.getOrElse(
-		Arr.findFirst(Rec.keys(first), (key) => key !== "name" && typeof first[key] === "number"),
-		() => "value",
-	)
-}
-
 export const fmtValue = (value: number, unit: string | undefined): string =>
 	unit ? formatValueByUnit(value, unit) : formatNumber(value)
 
@@ -68,15 +53,15 @@ const pieRowsOf = (source: ReadonlyArray<Record<string, unknown>>) => {
 	const rows = bucketCategorical(parsed, MAX_CATEGORICAL)
 	const total = Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.value))
 	const byName = resolveSeriesColors(
-		Arr.filter(
-			Arr.map(rows, (row) => row.name),
-			(name) => name !== OTHER_LABEL,
+		Arr.map(
+			Arr.filter(rows, (row) => row.collapsedCount === undefined),
+			(row) => row.name,
 		),
 	)
 	const colorTokens = new Map(
 		Arr.map(rows, (row) => [
 			row.name,
-			row.name === OTHER_LABEL ? OTHER_COLOR : (byName.get(row.name) ?? OTHER_COLOR),
+			row.collapsedCount !== undefined ? OTHER_COLOR : (byName.get(row.name) ?? OTHER_COLOR),
 		]),
 	)
 	return { rows, colorTokens, total }

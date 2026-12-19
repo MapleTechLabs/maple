@@ -267,6 +267,9 @@ export const runQuerySetWindow = Effect.fnUntraced(function* <E>(
 					queryId: query.id,
 					queryName: query.name,
 					source: query.dataSource,
+					grouped:
+						querySpec.kind === "timeseries" &&
+						Arr.some(querySpec.groupBy ?? [], (key) => key !== "none"),
 					status: "success",
 					error: null,
 					warnings,
@@ -283,7 +286,7 @@ export const runQuerySetWindow = Effect.fnUntraced(function* <E>(
 	// nothing returned data produces a page of NaN warnings rather than a result.
 	const formulaResults =
 		countSuccessfulQuerySeries(queryResults) > 0
-			? buildFormulaResults([...input.formulas], queryResults)
+			? buildFormulaResults([...input.formulas], queryResults, { includeEmptyBuckets: true })
 			: []
 
 	return {

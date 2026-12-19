@@ -30,6 +30,7 @@ vi.mock("@maple/browser-session/replay", () => ({
 import { resetSinkForTests } from "../../browser-session/src/events/events-sink"
 
 import { init } from "./init"
+import * as offline from "./offline"
 
 class MemoryStorage {
 	private readonly values = new Map<string, string>()
@@ -94,6 +95,91 @@ describe("lazy replay chunk", () => {
 })
 
 describe("browser consent lifecycle", () => {
+	it("keeps a failed shutdown local to the old handle when cleanup starts a new one", async () => {
+		stubBrowser()
+		const config = {
+			ingestKey: "test",
+			serviceName: "web",
+			endpoint: "https://collector.test",
+			tracing: { enabled: false },
+			replay: { enabled: false },
+			privacy: { requireConsent: true },
+		}
+		const first = init(config)
+		const failure = new Error("failed to detach the span stash")
+		let next: ReturnType<typeof init> | undefined
+		const detach = vi.spyOn(offline, "attachSpanStash").mockImplementationOnce(() => {
+			setConsent(true)
+			next = init(config)
+			throw failure
+		})
+		try {
+			const shutdown = first.shutdown()
+			await expect(shutdown).rejects.toBe(failure)
+			expect(first.shutdown()).toBe(shutdown)
+			expect(next).toBeDefined()
+			await vi.waitFor(() => expect(next!.sessionId).not.toBe(""))
+		} finally {
+			detach.mockRestore()
+			await next?.shutdown()
+		}
+	})
+
+	it("finishes shutdown and restarts after the host refuses to detach an error listener", async () => {
+		stubBrowser()
+		const target = new EventTarget()
+		vi.stubGlobal("window", Object.assign(target, window))
+		const config = {
+			ingestKey: "test",
+			serviceName: "web",
+			endpoint: "https://collector.test",
+			tracing: { enabled: true },
+			replay: { enabled: false },
+		}
+		const first = init(config)
+		expect(first.sessionId).not.toBe("")
+		const remove = target.removeEventListener.bind(target)
+		let refused = false
+		target.removeEventListener = (type, listener, options) => {
+			if (type === "error" && !refused) {
+				refused = true
+				throw new Error("host detach failed")
+			}
+			remove(type, listener, options)
+		}
+		await first.shutdown()
+		expect(refused).toBe(true)
+		expect(tracing.shutdown).toHaveBeenCalledTimes(1)
+		const second = init(config)
+		expect(second.sessionId).not.toBe("")
+		await second.shutdown()
+		expect(tracing.shutdown).toHaveBeenCalledTimes(2)
+	})
+
+	it("joins an overlapping shutdown even from a synchronous teardown hook", async () => {
+		stubBrowser()
+		const handle = init({
+			ingestKey: "test",
+			serviceName: "web",
+			endpoint: "https://collector.test",
+			tracing: { enabled: true },
+			replay: { enabled: false },
+		})
+		let release = () => {}
+		let nested: Promise<void> | undefined
+		tracing.shutdown.mockImplementationOnce(() => {
+			nested = handle.shutdown()
+			return new Promise<void>((resolve) => (release = resolve))
+		})
+		const first = handle.shutdown()
+		const second = handle.shutdown()
+		release()
+		await first
+		expect(tracing.shutdown).toHaveBeenCalledTimes(1)
+		expect(nested).toBe(first)
+		expect(second).toBe(first)
+	})
+
 	it("starts on grant, discards revoked buffers, and restarts with a new session", async () => {
 		const posts: Array<{ url: string; body: string }> = []
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {

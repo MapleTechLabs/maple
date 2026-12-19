@@ -68,6 +68,32 @@ const set = (overrides: Partial<QuerySet> = {}): QuerySet => ({ queries: [draft(
 const WINDOW = { startTime: "2026-01-02 00:00:00", endTime: "2026-01-02 01:00:00" }
 
 describe("runBreakdownQuerySet", () => {
+	it.effect("keeps all measures and category names when legends repeat across a sparse join", () =>
+		Effect.gen(function* () {
+			const { executor } = makeExecutor(({ query }) =>
+				query.kind === "breakdown" && query.source === "logs"
+					? breakdown([
+							{ name: "api", value: 3 },
+							{ name: "edge", value: 8 },
+						])
+					: breakdown([{ name: "api", value: 2 }]),
+			)
+			const result = yield* runBreakdownQuerySet(executor, {
+				querySet: set({
+					queries: [
+						draft({ id: "t", legend: "name" }),
+						draft({ id: "l", name: "B", dataSource: "logs", legend: "name" }),
+					],
+				}),
+				...WINDOW,
+			})
+			assert.deepStrictEqual(result.rows, [
+				{ name: "api", "name (2)": 2, "name (3)": 3 },
+				{ name: "edge", "name (2)": 0, "name (3)": 8 },
+			])
+		}),
+	)
+
 	/**
 	 * The asymmetry with the timeseries path: here a failing query never escapes,
 	 * so one broken query cannot blank a chart that has a working one.

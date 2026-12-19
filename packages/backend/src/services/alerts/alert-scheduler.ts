@@ -197,7 +197,7 @@ export const makeAlertScheduler = (options: {
 	const { writeUnderClaim, withRuleStateFlush, signalEpisodeQuietEnded } = ruleClaims
 	const { evaluateRule } = evaluator
 	const { startPendingTriages, processEvaluation } = evaluationProcessor
-	const { resolveStaleIncidents, resolveOrphanedGroupIncidents } = incidentResolution
+	const { resolveDisabledRule, resolveOrphanedGroupIncidents } = incidentResolution
 	const {
 		claimRuleChunk,
 		loadClaims,
@@ -1324,10 +1324,7 @@ export const makeAlertScheduler = (options: {
 					const normalized = yield* normalizeRuleRow(ruleRow)
 					// Budgeted: a sweep that resolves every incident of every
 					// disabled rule is exactly the shape that storms phones.
-					yield* resolveStaleIncidents(orgId, normalized.id, normalized, {
-						resolveAll: true,
-						pushBudget,
-					})
+					yield* resolveDisabledRule(orgId, normalized, pushBudget)
 				}).pipe(isolate("Disabled alert rule sweep failed", { ruleId, orgId })),
 			)
 		})

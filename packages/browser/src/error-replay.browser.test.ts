@@ -33,41 +33,20 @@ afterEach(async () => {
 })
 
 describe("replay.onErrorSampleRate", () => {
-	it("buffers an unsampled session, uploading nothing until an error keeps it", async () => {
-		const urls: string[] = []
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async (input: RequestInfo | URL) => {
-				urls.push(input instanceof Request ? input.url : input.toString())
-				return new Response("{}")
-			}),
-		)
-		Object.defineProperty(navigator, "userAgent", { value: DESKTOP_UA, configurable: true })
-		handle = MapleBrowser.init({
-			ingestKey: "k",
-			serviceName: "web",
-			endpoint: "https://ingest.test",
-			tracing: { instrumentFetch: false, instrumentXhr: false },
-			webVitals: false,
-			replay: { sampleRate: 0, onErrorSampleRate: 1 },
-		})
-		// The buffered session announces itself, unrecorded, once the replay chunk lands.
-		await vi.waitFor(() => expect(urls.some((url) => url.endsWith("/v1/sessionReplays/meta"))).toBe(true))
-		expect(getSession()).toMatchObject({ replaySampled: false, replayBuffered: true })
-		await new Promise((resolve) => setTimeout(resolve, 50))
-		expect(urls.some((url) => url.endsWith("/v1/sessionReplays/blob"))).toBe(false)
-
-		MapleBrowser.captureException(new Error("checkout failed"))
-		expect(getSession()).toMatchObject({ replaySampled: true, replayTrigger: "error" })
-		await vi.waitFor(() => expect(urls.some((url) => url.endsWith("/v1/sessionReplays/blob"))).toBe(true))
-	})
-
 	const startBuffered = async (tracing: { enabled?: boolean; captureErrors?: boolean }) => {
 		const urls: string[] = []
+		// The first run may still be loading the lazy replay chunk. Wait for the
+		// actual metadata request, even when other browser tests are loading too.
+		let announced!: () => void
+		const metadata = new Promise<void>((resolve) => {
+			announced = resolve
+		})
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
-				urls.push(input instanceof Request ? input.url : input.toString())
+				const url = input instanceof Request ? input.url : input.toString()
+				urls.push(url)
+				if (url.endsWith("/v1/sessionReplays/meta")) announced()
 				return new Response("{}")
 			}),
 		)
@@ -80,9 +59,21 @@ describe("replay.onErrorSampleRate", () => {
 			webVitals: false,
 			replay: { sampleRate: 0, onErrorSampleRate: 1 },
 		})
-		await vi.waitFor(() => expect(urls.some((url) => url.endsWith("/v1/sessionReplays/meta"))).toBe(true))
+		await metadata
+		expect(urls.some((url) => url.endsWith("/v1/sessionReplays/meta"))).toBe(true)
 		return urls
 	}
+
+	it("buffers an unsampled session, uploading nothing until an error keeps it", async () => {
+		const urls = await startBuffered({})
+		expect(getSession()).toMatchObject({ replaySampled: false, replayBuffered: true })
+		await new Promise((resolve) => setTimeout(resolve, 50))
+		expect(urls.some((url) => url.endsWith("/v1/sessionReplays/blob"))).toBe(false)
+
+		MapleBrowser.captureException(new Error("checkout failed"))
+		expect(getSession()).toMatchObject({ replaySampled: true, replayTrigger: "error" })
+		await vi.waitFor(() => expect(urls.some((url) => url.endsWith("/v1/sessionReplays/blob"))).toBe(true))
+	})
 
 	it("keeps a buffered replay for a reported error with tracing off, sending no span", async () => {
 		const urls = await startBuffered({ enabled: false })

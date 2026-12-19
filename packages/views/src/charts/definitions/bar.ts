@@ -51,7 +51,8 @@ interface BarCell {
 	readonly row: TimeseriesRow
 	readonly key: string
 	readonly color: string
-	readonly value: number
+	/** A null cell keeps an empty bucket on the time grid without drawing a bar. */
+	readonly value: number | null
 	/** The running total beneath it in a stack; 0 otherwise. */
 	readonly base: number
 	readonly partial: boolean
@@ -108,14 +109,20 @@ export const cellsOf = (
 	first: number,
 	stacked: boolean,
 ): ReadonlyArray<BarCell> =>
-	Arr.flatMap(rows, (row, index) => {
+	Arr.flatMap(rows, (row, index): ReadonlyArray<BarCell> => {
 		const partial = first !== -1 && index >= first
+		const present = Arr.filter(visible, (entry) => row[entry.key] != null)
+		// TanStack infers width from the x coordinates before discarding null y values.
+		// Keep one coordinate per empty bucket without introducing a new series group.
+		const anchor = visible[0]
+		if (present.length === 0 && anchor !== undefined)
+			return [{ row, key: anchor.key, color: anchor.color, value: null, base: 0, partial, top: false }]
 		const topIndex = Option.getOrElse(
-			Arr.findLastIndex(visible, (entry) => asFiniteNumber(row[entry.key]) > 0),
+			Arr.findLastIndex(present, (entry) => asFiniteNumber(row[entry.key]) > 0),
 			() => -1,
 		)
-		const bases = stacked ? stackBases(row, visible) : undefined
-		return Arr.map(visible, (entry, entryIndex) => ({
+		const bases = stacked ? stackBases(row, present) : undefined
+		return Arr.map(present, (entry, entryIndex) => ({
 			row,
 			key: entry.key,
 			color: entry.color,
@@ -261,7 +268,9 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 			y: (cell: BarCell) => (matchesLane(cell) ? cell.value : null),
 			y1: (cell: BarCell) => floored(cell.base),
 			y2: (cell: BarCell) =>
-				matchesLane(cell) ? floored(Num.sum(cell.base, liftBar(cell.value))) : null,
+				cell.value !== null && matchesLane(cell)
+					? floored(Num.sum(cell.base, liftBar(cell.value)))
+					: null,
 			z: (cell: BarCell) => cell.key,
 			fill: (cell: BarCell) => cell.color,
 			...Option.match(Option.fromUndefinedOr(baseOpacity), {
@@ -314,7 +323,8 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 		focusKeyOf: (point) => point.datum.row.bucket,
 		tooltipOf: (points) =>
 			Option.map(Option.fromNullishOr(points[0]?.datum.row), (row) => {
-				const ordered = spec.stacked ? stackTooltipOrder(row, visible) : visible
+				const present = Arr.filter(visible, (entry) => row[entry.key] != null)
+				const ordered = spec.stacked ? stackTooltipOrder(row, present) : present
 				const { total, positiveTotal } = stackTotals(row, visibleKeys)
 				const showStackTotals = spec.stacked && visible.length > 1
 				const isPartial = row.partial === true || partialBuckets.has(row.bucket)

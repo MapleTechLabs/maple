@@ -7,9 +7,9 @@ import { makeAlertRulePersistence } from "./AlertRulesService"
  * Only payload construction is needed from the delivery implementation. */
 export function makeAlertIncidentServices(options: Parameters<typeof makeAlertIncidentNotifications>[0]) {
 	const { database, runtime, warehouse } = options
-	const rulePersistence = makeAlertRulePersistence({ database, runtime })
-	const ruleClaims = makeAlertRuleClaims({ database, warehouse })
 	const notifications = makeAlertIncidentNotifications(options)
+	const rulePersistence = makeAlertRulePersistence({ database, runtime, notifications })
+	const ruleClaims = makeAlertRuleClaims({ database, warehouse })
 	const incidentResolution = makeAlertIncidentResolution({
 		database,
 		runtime,

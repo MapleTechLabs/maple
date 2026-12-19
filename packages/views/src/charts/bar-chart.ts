@@ -7,11 +7,17 @@ import {
 	type SeriesMark,
 	type TimeseriesLegendInputs,
 } from "./timeseries-legend"
-import { bucketTimeseries, MAX_BAR_SERIES, OTHER_LABEL } from "./series/bucket-series"
+import { bucketTimeseries, MAX_BAR_SERIES } from "./series/bucket-series"
 import { ChartSpec, rowsCache, specCache, type TimeseriesAxisSpec } from "./chart-spec"
 import { muteColor } from "./oklch"
 import { resolveColor, type ThemeColors } from "./theme-colors"
-import { type RateBasis, SERIES_FALLBACK_COLOR, seriesColorTokens, seriesDefinitionsOf } from "./timeseries"
+import {
+	hoistedSeries,
+	type RateBasis,
+	SERIES_FALLBACK_COLOR,
+	seriesColorTokens,
+	seriesDefinitionsOf,
+} from "./timeseries"
 
 // The query-builder bar chart: the long tail folded into "Other", and its
 // legend; the definition is `definitions/bar.ts`.
@@ -71,8 +77,8 @@ export interface BarChartInputs {
 
 type Row = Readonly<Record<string, string | number | boolean>>
 
-/** `bucketBarSeries`: past `MAX_BAR_SERIES` the long tail folds into one "Other" series. */
-export const bucketBarSeries = rowsCache((data: ReadonlyArray<Row>): ReadonlyArray<Row> => {
+/** Past `MAX_BAR_SERIES`, the last key is the generated aggregate in both legends. */
+const barData = rowsCache((data: ReadonlyArray<Row>) => {
 	const seriesKeys = [
 		...new Set(
 			Arr.flatMap(data, (row) =>
@@ -80,10 +86,24 @@ export const bucketBarSeries = rowsCache((data: ReadonlyArray<Row>): ReadonlyArr
 			),
 		),
 	]
-	if (seriesKeys.length <= MAX_BAR_SERIES) return data
-	const { rows } = bucketTimeseries(data, seriesKeys, MAX_BAR_SERIES)
-	return Arr.map(rows, (row, index) => (data[index]?.partial === true ? { ...row, partial: true } : row))
+	if (seriesKeys.length <= MAX_BAR_SERIES) return { rows: data, otherKey: undefined }
+	const { rows, keys } = bucketTimeseries(data, seriesKeys, MAX_BAR_SERIES)
+	return {
+		rows: Arr.map(rows, (row, index) =>
+			data[index]?.partial === true ? { ...row, partial: true } : row,
+		),
+		otherKey: keys.at(-1),
+	}
 })
+
+export const bucketBarSeries = (data: ReadonlyArray<Row>): ReadonlyArray<Row> => barData(data).rows
+
+export const hoistedBarSeries = (data: ReadonlyArray<Row>, theme: ThemeColors) => {
+	const { rows, otherKey } = barData(data)
+	return Arr.map(hoistedSeries(rows, theme), (item) =>
+		item.label === otherKey ? { ...item, color: resolveColor(theme, "--muted-foreground") } : item,
+	)
+}
 
 const barSpec = specCache(
 	(data: ReadonlyArray<Row>, rest: Omit<Parameters<typeof ChartSpec.QueryBuilderBar>[0], "data">) =>
@@ -92,7 +112,7 @@ const barSpec = specCache(
 
 /** The series, legend inputs and spec the inputs draw; shared with the Effect UI port. */
 export const barChartParts = (model: Model, inputs: BarChartInputs) => {
-	const data = bucketBarSeries(inputs.data)
+	const { rows: data, otherKey } = barData(inputs.data)
 	const { definitions } = seriesDefinitionsOf(data)
 	const tokens = seriesColorTokens(definitions)
 	const otherColor = muteColor(
@@ -103,7 +123,7 @@ export const barChartParts = (model: Model, inputs: BarChartInputs) => {
 	const colors = Rec.fromEntries(
 		Arr.map(definitions, (definition) => [
 			definition.chartKey,
-			definition.rawKey === OTHER_LABEL
+			definition.rawKey === otherKey
 				? otherColor
 				: resolveColor(
 						inputs.theme,

@@ -1,4 +1,4 @@
-import { resolveTimeRangeAt, snapTimestamp } from "@maple/web-data/lib/time-range"
+import { resolveTimeRangeAt } from "@maple/web-data/lib/time-range"
 import { Clock, Effect, Schema } from "effect"
 
 /** A resolved warehouse window, as every warehouse request carries it. */
@@ -15,15 +15,14 @@ export interface WindowRequest {
 }
 
 /**
- * Resolves the effective time range, snapped to 15 s like the request key, so equal keys send
- * byte-identical windows.
+ * The shared resolver snaps relative presets once. Flooring both bounds again would erase
+ * short explicit windows and round down the clock on a refresh.
  */
 export const resolveWindow = (request: WindowRequest, nowMs: number): TimeWindow => {
-	const window = resolveTimeRangeAt(nowMs, request.startTime, request.endTime, request.preset, {
+	return resolveTimeRangeAt(nowMs, request.startTime, request.endTime, request.preset, {
 		timeZone: request.timeZone,
 		snap: request.snap,
 	})
-	return { startTime: snapTimestamp(window.startTime), endTime: snapTimestamp(window.endTime) }
 }
 
 /** Reads the clock, so it runs in a Command, never in `update`. */
