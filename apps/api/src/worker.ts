@@ -119,8 +119,8 @@ export default class MapleApi extends Cloudflare.Worker<MapleApi>()(
 		const env = yield* Cloudflare.WorkerEnvironment
 		const jurisdiction = yield* clusterJurisdictionFor(env)
 
-		const apiWakeRef = yield* Ref.make<(trigger: ApiClusterTrigger) => Effect.Effect<void>>(
-			() => Effect.void,
+		const apiWakeRef = yield* Ref.make<(trigger: ApiClusterTrigger) => Effect.Effect<boolean>>(() =>
+			Effect.succeed(false),
 		)
 		const localApiClusterWake = {
 			trigger: (payload: ApiClusterTrigger) => Effect.flatMap(Ref.get(apiWakeRef), (fn) => fn(payload)),
@@ -167,7 +167,7 @@ export default class MapleApi extends Cloudflare.Worker<MapleApi>()(
 			jurisdiction,
 			layer: makeApiClusterLayers({
 				runDeferredReview: (jobJson) =>
-					executeVcsClusterJob(jobJson, "api.cluster.pr_review_debounce").pipe(Effect.asVoid),
+					executeVcsClusterJob(jobJson, "api.cluster.pr_review_debounce"),
 				runBackfillJob: (jobJson) => executeVcsClusterJob(jobJson, "api.cluster.vcs_backfill"),
 			}),
 		})

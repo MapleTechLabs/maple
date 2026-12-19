@@ -1,49 +1,56 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer } from "effect"
+import { Clock, Effect, Layer, Number as Num } from "effect"
 import { TestRunner } from "effect/cluster"
 import { TestClock } from "effect/testing"
-import { WorkflowEngine } from "effect/workflow"
 import { dispatchAlertingClusterTrigger, makeAlertingClusterLayers } from "./alerting-cluster"
 
-describe("alerting-cluster workflows and entities", () => {
-	it.effect("sleeps FixVerificationWorkflow until verifyAfter and loops when re-armed", () => {
-		const calls: Array<string> = []
-		const layer = makeAlertingClusterLayers({
-			fixVerification: (orgId, verificationId) =>
-				Effect.sync(() => {
-					calls.push(`${orgId}:${verificationId}`)
-					return { nextAtMs: calls.length === 1 ? 120_000 : null }
-				}),
-			customDomain: () => Effect.succeed({ nextAtMs: null }),
-			alertFlowRun: () => Effect.succeed({ nextWakeAt: null }),
-			alertDelivery: () => Effect.succeed({ nextAtMs: null }),
-			alertMemberDelivery: () => Effect.succeed({ nextAtMs: null }),
-			issueEscalation: () => Effect.succeed({ nextAtMs: null }),
-			smartAlerts: () => Effect.succeed({ nextAtMs: null }),
-		}).pipe(Layer.provideMerge(TestRunner.layer), Layer.provideMerge(WorkflowEngine.layerMemory))
+describe("alerting-cluster entities", () => {
+	it.effect(
+		"sleeps FixVerificationEntity until verifyAfter, loops past 48 steps, and stops on null",
+		() => {
+			const calls: Array<string> = []
+			const targetSteps = 55
+			const layer = makeAlertingClusterLayers({
+				fixVerification: (orgId, verificationId) =>
+					Clock.currentTimeMillis.pipe(
+						Effect.map((now) => {
+							calls.push(`${orgId}:${verificationId}`)
+							return { nextAtMs: calls.length < targetSteps ? Num.sum(now, 60_000) : null }
+						}),
+					),
+				customDomain: () => Effect.succeed({ nextAtMs: null }),
+				alertFlowRun: () => Effect.succeed({ nextWakeAt: null }),
+				alertDelivery: () => Effect.succeed({ nextAtMs: null }),
+				alertMemberDelivery: () => Effect.succeed({ nextAtMs: null }),
+				issueEscalation: () => Effect.succeed({ nextAtMs: null }),
+				smartAlerts: () => Effect.succeed({ nextAtMs: null }),
+			}).pipe(Layer.provideMerge(TestRunner.layer))
 
-		return Effect.gen(function* () {
-			yield* dispatchAlertingClusterTrigger({
-				_tag: "FixVerification",
-				orgId: "org_1",
-				verificationId: "ver_1",
-				attempt: 0,
-				verifyAfter: 60_000,
-			})
-			yield* TestClock.adjust("59 seconds")
-			assert.deepStrictEqual(calls, [])
+			return Effect.gen(function* () {
+				yield* dispatchAlertingClusterTrigger({
+					_tag: "FixVerification",
+					orgId: "org_1",
+					verificationId: "ver_1",
+					attempt: 0,
+					verifyAfter: 60_000,
+				})
+				yield* TestClock.adjust("59 seconds")
+				assert.deepStrictEqual(calls, [])
 
-			yield* TestClock.adjust("1 second")
-			assert.deepStrictEqual(calls, ["org_1:ver_1"])
+				yield* TestClock.adjust("2 seconds")
+				assert.deepStrictEqual(calls, ["org_1:ver_1"])
 
-			yield* TestClock.adjust("1 minute")
-			assert.deepStrictEqual(calls, ["org_1:ver_1", "org_1:ver_1"])
+				for (let i = 1; i < targetSteps; i = Num.increment(i)) {
+					yield* TestClock.adjust("65 seconds")
+				}
+				assert.lengthOf(calls, targetSteps)
 
-			// Terminal once null returned.
-			yield* TestClock.adjust("5 minutes")
-			assert.lengthOf(calls, 2)
-		}).pipe(Effect.provide(layer))
-	})
+				// Terminal once null returned.
+				yield* TestClock.adjust("5 minutes")
+				assert.lengthOf(calls, targetSteps)
+			}).pipe(Effect.provide(layer))
+		},
+	)
 
 	it.effect(
 		"dispatches CustomDomain, AlertFlowRun, AlertDelivery, MemberDelivery, Escalation, and SmartAlerts",
@@ -81,7 +88,7 @@ describe("alerting-cluster workflows and entities", () => {
 						seen.push(`smart:${orgId}`)
 						return { nextAtMs: null }
 					}),
-			}).pipe(Layer.provideMerge(TestRunner.layer), Layer.provideMerge(WorkflowEngine.layerMemory))
+			}).pipe(Layer.provideMerge(TestRunner.layer))
 
 			return Effect.gen(function* () {
 				yield* dispatchAlertingClusterTrigger({

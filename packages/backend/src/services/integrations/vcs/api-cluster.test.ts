@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer } from "effect"
+import { Array as Arr, Effect, Layer } from "effect"
 import { TestRunner } from "effect/cluster"
 import { TestClock } from "effect/testing"
 import { dispatchApiClusterTrigger, makeApiClusterLayers } from "./api-cluster"
@@ -11,12 +11,13 @@ describe("api-cluster entities", () => {
 			runDeferredReview: (jobJson) =>
 				Effect.sync(() => {
 					reviewed.push(jobJson)
+					return { retryAfterMs: null }
 				}),
 			runBackfillJob: () => Effect.succeed({ retryAfterMs: null }),
 		}).pipe(Layer.provideMerge(TestRunner.layer))
 
 		return Effect.gen(function* () {
-			yield* dispatchApiClusterTrigger({
+			const first = yield* dispatchApiClusterTrigger({
 				_tag: "PrReviewPushDebounce",
 				orgId: "org_1",
 				repositoryId: "repo_1",
@@ -25,9 +26,10 @@ describe("api-cluster entities", () => {
 				dueAt: 90_000,
 				jobJson: JSON.stringify({ headSha: "sha_1" }),
 			})
+			assert.strictEqual(first, true)
 			yield* TestClock.adjust("30 seconds")
 			// Second push supersedes sha_1 before its 90s timer elapses.
-			yield* dispatchApiClusterTrigger({
+			const second = yield* dispatchApiClusterTrigger({
 				_tag: "PrReviewPushDebounce",
 				orgId: "org_1",
 				repositoryId: "repo_1",
@@ -36,6 +38,7 @@ describe("api-cluster entities", () => {
 				dueAt: 120_000,
 				jobJson: JSON.stringify({ headSha: "sha_2" }),
 			})
+			assert.strictEqual(second, true)
 			// Let SchedulePush(sha_2) run at t=30s before advancing past sha_1's 90s FlushPush.
 			yield* TestClock.adjust("1 second")
 			yield* TestClock.adjust("65 seconds")
@@ -47,37 +50,85 @@ describe("api-cluster entities", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("serializes VCS backfill jobs and reschedules after rate-limit retryAfterMs", () => {
+	it.effect("retries a failed deferred PR review when runDeferredReview returns retryAfterMs", () => {
 		const attempts: Array<string> = []
 		const layer = makeApiClusterLayers({
-			runDeferredReview: () => Effect.void,
-			runBackfillJob: (jobJson) =>
+			runDeferredReview: (jobJson) =>
 				Effect.sync(() => {
 					attempts.push(jobJson)
 					return { retryAfterMs: attempts.length === 1 ? 60_000 : null }
 				}),
+			runBackfillJob: () => Effect.succeed({ retryAfterMs: null }),
 		}).pipe(Layer.provideMerge(TestRunner.layer))
 
 		return Effect.gen(function* () {
-			const jobJson = JSON.stringify({ kind: "sync-commits", branch: "main" })
+			const jobJson = JSON.stringify({ headSha: "sha_retry" })
 			yield* dispatchApiClusterTrigger({
-				_tag: "VcsBackfill",
+				_tag: "PrReviewPushDebounce",
 				orgId: "org_1",
-				externalInstallationId: "inst_1",
-				externalRepoId: "repo_1",
-				branch: "main",
-				dueAt: 0,
+				repositoryId: "repo_1",
+				prNumber: 77,
+				headSha: "sha_retry",
+				dueAt: 90_000,
 				jobJson,
 			})
-			yield* TestClock.adjust("1 second")
+			yield* TestClock.adjust("95 seconds")
 			assert.deepStrictEqual(attempts, [jobJson])
 
 			yield* TestClock.adjust("65 seconds")
 			assert.deepStrictEqual(attempts, [jobJson, jobJson])
 
-			// Done after second attempt returned null.
 			yield* TestClock.adjust("5 minutes")
 			assert.lengthOf(attempts, 2)
 		}).pipe(Effect.provide(layer))
 	})
+
+	it.effect(
+		"serializes VCS backfill jobs, reschedules rate-limits, and keeps distinct jobs in the same slot",
+		() => {
+			const attempts: Array<string> = []
+			const layer = makeApiClusterLayers({
+				runDeferredReview: () => Effect.succeed({ retryAfterMs: null }),
+				runBackfillJob: (jobJson) =>
+					Effect.sync(() => {
+						attempts.push(jobJson)
+						const seenCount = Arr.filter(attempts, (entry) => entry === jobJson).length
+						return { retryAfterMs: seenCount === 1 ? 60_000 : null }
+					}),
+			}).pipe(Layer.provideMerge(TestRunner.layer))
+
+			return Effect.gen(function* () {
+				const jobA = JSON.stringify({ kind: "sync-commits", branch: "main", page: 1 })
+				const jobB = JSON.stringify({ kind: "sync-prs", branch: "main", page: 1 })
+				// Both jobs share repo + branch + the exact same 10s slot; distinct hashes must prevent coalescing.
+				yield* dispatchApiClusterTrigger({
+					_tag: "VcsBackfill",
+					orgId: "org_1",
+					externalInstallationId: "inst_1",
+					externalRepoId: "repo_1",
+					branch: "main",
+					dueAt: 0,
+					jobJson: jobA,
+				})
+				yield* dispatchApiClusterTrigger({
+					_tag: "VcsBackfill",
+					orgId: "org_1",
+					externalInstallationId: "inst_1",
+					externalRepoId: "repo_1",
+					branch: "main",
+					dueAt: 0,
+					jobJson: jobB,
+				})
+				yield* TestClock.adjust("1 second")
+				assert.deepStrictEqual(attempts, [jobA, jobB])
+
+				// Both reschedule into the same 10s window ~60s later and both must run their retry.
+				yield* TestClock.adjust("65 seconds")
+				assert.deepStrictEqual(attempts, [jobA, jobB, jobA, jobB])
+
+				yield* TestClock.adjust("5 minutes")
+				assert.lengthOf(attempts, 4)
+			}).pipe(Effect.provide(layer))
+		},
+	)
 })

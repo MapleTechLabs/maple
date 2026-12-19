@@ -38,7 +38,7 @@ import {
 import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCloudflareCluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
-import { Cause, Config, Context, Effect, Option, Ref } from "effect"
+import { Cause, Clock, Config, Context, Effect, Number as Num, Option, Ref } from "effect"
 import { FetchHttpClient, HttpClient, HttpServerResponse } from "effect/http"
 import { alertingConfiguredEnv } from "./resources/env.ts"
 import { ALERTING_CRONS, scheduleFor } from "./schedule.ts"
@@ -161,14 +161,20 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 			}
 		})
 
+		const retryNextAt = (delayMs: number): Effect.Effect<{ readonly nextAtMs: number | null }> =>
+			Clock.currentTimeMillis.pipe(Effect.map((now) => ({ nextAtMs: Num.sum(now, delayMs) })))
+		const retryWakeAt = (delayMs: number): Effect.Effect<{ readonly nextWakeAt: number | null }> =>
+			Clock.currentTimeMillis.pipe(Effect.map((now) => ({ nextWakeAt: Num.sum(now, delayMs) })))
+
 		const withEntityBoundary = <A, E>(
 			spanName: string,
 			attributes: Record<string, string>,
-			fallback: A,
+			disabledFallback: A,
+			retryFallback: Effect.Effect<A>,
 			effect: Effect.Effect<A, E>,
 		): Effect.Effect<A> =>
 			Effect.gen(function* () {
-				if (!(yield* cronGateFor(environment)).enabled) return fallback
+				if (!(yield* cronGateFor(environment)).enabled) return disabledFallback
 				return yield* effect
 			}).pipe(
 				Effect.timeout("4 minutes"),
@@ -178,7 +184,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 						? Effect.interrupt
 						: Effect.logWarning(`[AlertingCluster] ${spanName} failed`).pipe(
 								Effect.annotateLogs({ ...attributes, cause: summarizeCause(cause) }),
-								Effect.as(fallback),
+								Effect.andThen(retryFallback),
 							),
 				),
 				// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Durable Object entity boundary
@@ -192,6 +198,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 					"alerting.cluster.fix_verification",
 					{ orgId, "maple.verification.id": verificationId },
 					{ nextAtMs: null },
+					retryNextAt(60_000),
 					Effect.gen(function* () {
 						const { runFixVerificationWake } = yield* scheduled
 						const deps = yield* clusterDeps
@@ -207,6 +214,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 						"maple.status_page.hostname": input.hostname,
 					},
 					{ nextAtMs: null },
+					retryNextAt(60_000),
 					Effect.gen(function* () {
 						const { runCustomDomainWake } = yield* scheduled
 						const deps = yield* clusterDeps
@@ -218,6 +226,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 					"alerting.cluster.alert_flow_run",
 					{ orgId, "maple.alert_flow.run_id": runId },
 					{ nextWakeAt: null },
+					retryWakeAt(60_000),
 					Effect.gen(function* () {
 						const { runAlertFlowWake } = yield* scheduled
 						const deps = yield* clusterDeps
@@ -229,6 +238,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 					"alerting.cluster.alert_delivery",
 					{ orgId, "maple.delivery.destination_id": destinationId },
 					{ nextAtMs: null },
+					retryNextAt(30_000),
 					Effect.gen(function* () {
 						const { runAlertDeliveryWake } = yield* scheduled
 						const deps = yield* clusterDeps
@@ -240,6 +250,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 					"alerting.cluster.alert_member_delivery",
 					{ orgId },
 					{ nextAtMs: null },
+					retryNextAt(30_000),
 					Effect.gen(function* () {
 						const { runAlertMemberDeliveryWake } = yield* scheduled
 						const deps = yield* clusterDeps
@@ -251,6 +262,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 					"alerting.cluster.issue_escalation",
 					{ orgId, "maple.escalation.id": escalationId },
 					{ nextAtMs: null },
+					retryNextAt(60_000),
 					Effect.gen(function* () {
 						const { runIssueEscalationWake } = yield* scheduled
 						const deps = yield* clusterDeps
@@ -262,6 +274,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 					"alerting.cluster.smart_alerts",
 					{ orgId },
 					{ nextAtMs: null },
+					retryNextAt(60_000),
 					Effect.gen(function* () {
 						const { runSmartAlertsWake } = yield* scheduled
 						const deps = yield* clusterDeps

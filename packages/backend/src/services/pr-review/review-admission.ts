@@ -736,7 +736,7 @@ export const makeReviewAdmission = (options: {
 					const apiCluster = yield* Effect.serviceOption(ApiClusterWake)
 					if (Option.isSome(apiCluster)) {
 						const dueAt = Num.sum(nowMs, Num.multiply(PR_REVIEW_PUSH_DEBOUNCE_SECONDS, 1000))
-						yield* apiCluster.value.trigger({
+						const deferred = yield* apiCluster.value.trigger({
 							_tag: "PrReviewPushDebounce",
 							orgId,
 							repositoryId: repo.id,
@@ -745,8 +745,10 @@ export const makeReviewAdmission = (options: {
 							dueAt,
 							jobJson: encodePullRequestEventJobJson({ ...job, deferredReview: true }),
 						})
-						yield* annotate("deferred", { "maple.pr_review.id": reviewId })
-						return { reviewId, outcome: "deferred" as const }
+						if (deferred) {
+							yield* annotate("deferred", { "maple.pr_review.id": reviewId })
+							return { reviewId, outcome: "deferred" as const }
+						}
 					}
 					if (syncQueue !== undefined) {
 						const deferred = yield* syncQueue

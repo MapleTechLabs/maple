@@ -129,7 +129,7 @@ export class VcsSyncQueue extends Context.Service<VcsSyncQueue, VcsSyncQueueApi>
 							: Num.sum(now, Num.multiply(clampQueueDelaySeconds(delaySeconds), 1000))
 					const externalRepoId = "externalRepoId" in job ? job.externalRepoId : "installation"
 					const branch = "branch" in job && typeof job.branch === "string" ? job.branch : undefined
-					yield* apiCluster.value.trigger({
+					return yield* apiCluster.value.trigger({
 						_tag: "VcsBackfill",
 						orgId: "orgId" in job && typeof job.orgId === "string" ? job.orgId : job.provider,
 						externalInstallationId: job.externalInstallationId,
@@ -141,7 +141,6 @@ export class VcsSyncQueue extends Context.Service<VcsSyncQueue, VcsSyncQueueApi>
 						dueAt,
 						jobJson: encodeJson(encodeJob(job)),
 					})
-					return true
 				})
 
 			const send = Effect.fn("VcsSyncQueue.send", {

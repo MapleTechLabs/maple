@@ -27,9 +27,11 @@ import {
 	VercelConnections,
 } from "@maple/db/tables"
 import { IntegrationPollerKind, type PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
+import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { PostMergeWake, PostMergeWorkflow } from "@maple/backend/services/pr-review/post-merge-workflow"
 import {
 	Array as Arr,
+	Cause,
 	Clock,
 	DateTime,
 	Effect,
@@ -37,6 +39,7 @@ import {
 	Number as Num,
 	Option,
 	PrimaryKey,
+	Schedule,
 	Schema,
 } from "effect"
 import { ClusterSchema, DeliverAt, Entity } from "effect/cluster"
@@ -67,6 +70,24 @@ const slotFor = (dueAtMs: number, windowMs: number): string =>
 
 const clampNextWake = (nowMs: number, candidateMs: number): number =>
 	Num.ReducerMax.combine(Num.sum(nowMs, MIN_RESCHEDULE_MS), Math.floor(candidateMs))
+
+const enqueueRetryOptions = { schedule: Schedule.exponential("200 millis"), times: 2 }
+
+const enqueueWithRetry = <E, R>(
+	label: string,
+	attributes: Record<string, string | number>,
+	rpc: Effect.Effect<void, E, R>,
+): Effect.Effect<void, never, R> =>
+	rpc.pipe(
+		Effect.retry(enqueueRetryOptions),
+		Effect.catchCause((cause) =>
+			Cause.hasInterruptsOnly(cause)
+				? Effect.interrupt
+				: Effect.logWarning(`[PollersCluster] Failed to enqueue ${label}`).pipe(
+						Effect.annotateLogs({ ...attributes, cause: summarizeCause(cause) }),
+					),
+		),
+	)
 
 // ── Search Console site entity ───────────────────────────────────────────────────────────────
 
@@ -121,8 +142,10 @@ export const makeSearchConsoleSiteEntityLayer = (
 					const now = yield* Clock.currentTimeMillis
 					const dueAt = clampNextWake(now, nextAtMs)
 					const client = makeClient(searchConsoleSiteEntityId(orgId, siteId))
-					yield* client
-						.Poll(
+					yield* enqueueWithRetry(
+						"SearchConsoleSite.Poll",
+						{ orgId, siteId, dueAt },
+						client.Poll(
 							new SearchConsolePollPayload({
 								orgId,
 								siteId,
@@ -130,8 +153,8 @@ export const makeSearchConsoleSiteEntityLayer = (
 								slot: slotFor(dueAt, 30_000),
 							}),
 							{ discard: true },
-						)
-						.pipe(Effect.ignore)
+						),
+					)
 				})
 			return SearchConsoleSiteEntity.of({
 				Poll: ({ payload }) =>
@@ -190,8 +213,10 @@ export const makeCostSourceEntityLayer = (
 									const client = makeClient(
 										costSourceEntityId(payload.orgId, payload.sourceId),
 									)
-									return client
-										.Sync(
+									return enqueueWithRetry(
+										"CostSource.Sync",
+										{ orgId: payload.orgId, sourceId: payload.sourceId, dueAt },
+										client.Sync(
 											new CostSourceSyncPayload({
 												orgId: payload.orgId,
 												sourceId: payload.sourceId,
@@ -199,8 +224,8 @@ export const makeCostSourceEntityLayer = (
 												slot: slotFor(dueAt, 30_000),
 											}),
 											{ discard: true },
-										)
-										.pipe(Effect.ignore)
+										),
+									)
 								}),
 							)
 						}),
@@ -270,8 +295,10 @@ export const makeIntegrationPollerEntityLayer = (
 					const dueAt = clampNextWake(now, nextAtMs)
 					const cadence = INTEGRATION_POLLER_CADENCE_MS[kind]
 					const client = makeClient(integrationPollerEntityId(kind, targetId))
-					yield* client
-						.Poll(
+					yield* enqueueWithRetry(
+						"IntegrationPoller.Poll",
+						{ kind, targetId, dueAt },
+						client.Poll(
 							new IntegrationPollPayload({
 								kind,
 								targetId,
@@ -283,8 +310,8 @@ export const makeIntegrationPollerEntityLayer = (
 								slot: slotFor(dueAt, Num.ReducerMin.combine(cadence, MINUTE_MS)),
 							}),
 							{ discard: true },
-						)
-						.pipe(Effect.ignore)
+						),
+					)
 				})
 			return IntegrationPollerEntity.of({
 				Poll: ({ payload }) =>
@@ -327,20 +354,24 @@ export const dispatchPollersClusterTrigger = (trigger: PollersClusterTrigger) =>
 				const makeClient = yield* SearchConsoleSiteEntity.client
 				const client = makeClient(searchConsoleSiteEntityId(trigger.orgId, trigger.siteId))
 				if (trigger.prime === true) {
-					yield* client
-						.Prime(
+					yield* enqueueWithRetry(
+						"SearchConsoleSite.Prime",
+						{ orgId: trigger.orgId, siteId: trigger.siteId },
+						client.Prime(
 							new SearchConsolePrimePayload({
 								orgId: trigger.orgId,
 								siteId: trigger.siteId,
 								slot: slotFor(now, 30_000),
 							}),
 							{ discard: true },
-						)
-						.pipe(Effect.ignore)
+						),
+					)
 				} else {
 					const dueAt = trigger.dueAt ?? now
-					yield* client
-						.Poll(
+					yield* enqueueWithRetry(
+						"SearchConsoleSite.Poll",
+						{ orgId: trigger.orgId, siteId: trigger.siteId, dueAt },
+						client.Poll(
 							new SearchConsolePollPayload({
 								orgId: trigger.orgId,
 								siteId: trigger.siteId,
@@ -348,8 +379,8 @@ export const dispatchPollersClusterTrigger = (trigger: PollersClusterTrigger) =>
 								slot: slotFor(dueAt, 30_000),
 							}),
 							{ discard: true },
-						)
-						.pipe(Effect.ignore)
+						),
+					)
 				}
 				return
 			}
@@ -357,8 +388,10 @@ export const dispatchPollersClusterTrigger = (trigger: PollersClusterTrigger) =>
 				const makeClient = yield* CostSourceEntity.client
 				const client = makeClient(costSourceEntityId(trigger.orgId, trigger.sourceId))
 				const dueAt = trigger.dueAt ?? now
-				yield* client
-					.Sync(
+				yield* enqueueWithRetry(
+					"CostSource.Sync",
+					{ orgId: trigger.orgId, sourceId: trigger.sourceId, dueAt },
+					client.Sync(
 						new CostSourceSyncPayload({
 							orgId: trigger.orgId,
 							sourceId: trigger.sourceId,
@@ -366,16 +399,18 @@ export const dispatchPollersClusterTrigger = (trigger: PollersClusterTrigger) =>
 							slot: slotFor(dueAt, 30_000),
 						}),
 						{ discard: true },
-					)
-					.pipe(Effect.ignore)
+					),
+				)
 				return
 			}
 			case "IntegrationPoller": {
 				const makeClient = yield* IntegrationPollerEntity.client
 				const client = makeClient(integrationPollerEntityId(trigger.kind, trigger.targetId))
 				if (trigger.immediate === true) {
-					yield* client
-						.PollNow(
+					yield* enqueueWithRetry(
+						"IntegrationPoller.PollNow",
+						{ kind: trigger.kind, targetId: trigger.targetId },
+						client.PollNow(
 							new IntegrationPollNowPayload({
 								kind: trigger.kind,
 								targetId: trigger.targetId,
@@ -386,13 +421,15 @@ export const dispatchPollersClusterTrigger = (trigger: PollersClusterTrigger) =>
 								slot: slotFor(now, 15_000),
 							}),
 							{ discard: true },
-						)
-						.pipe(Effect.ignore)
+						),
+					)
 				} else {
 					const dueAt = trigger.dueAt ?? now
 					const cadence = INTEGRATION_POLLER_CADENCE_MS[trigger.kind]
-					yield* client
-						.Poll(
+					yield* enqueueWithRetry(
+						"IntegrationPoller.Poll",
+						{ kind: trigger.kind, targetId: trigger.targetId, dueAt },
+						client.Poll(
 							new IntegrationPollPayload({
 								kind: trigger.kind,
 								targetId: trigger.targetId,
@@ -404,8 +441,8 @@ export const dispatchPollersClusterTrigger = (trigger: PollersClusterTrigger) =>
 								slot: slotFor(dueAt, Num.ReducerMin.combine(cadence, MINUTE_MS)),
 							}),
 							{ discard: true },
-						)
-						.pipe(Effect.ignore)
+						),
+					)
 				}
 				return
 			}
@@ -418,7 +455,11 @@ export const dispatchPollersClusterTrigger = (trigger: PollersClusterTrigger) =>
 					mode: "active",
 				})
 				if (decoded._tag === "Some") {
-					yield* PostMergeWorkflow.execute(decoded.value, { discard: true }).pipe(Effect.ignore)
+					yield* enqueueWithRetry(
+						"PostMergeWorkflow.execute",
+						{ orgId: trigger.orgId, reviewId: trigger.reviewId },
+						PostMergeWorkflow.execute(decoded.value, { discard: true }).pipe(Effect.asVoid),
+					)
 				}
 				return
 			}

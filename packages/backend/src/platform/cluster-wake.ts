@@ -206,7 +206,8 @@ export const ApiClusterTrigger = Schema.Union([
 export type ApiClusterTrigger = typeof ApiClusterTrigger.Type
 
 export interface ApiClusterWakeApi {
-	readonly trigger: (payload: ApiClusterTrigger) => Effect.Effect<void>
+	/** Returns `true` when the cluster RPC was durably enqueued, `false` when callers should fall back. */
+	readonly trigger: (payload: ApiClusterTrigger) => Effect.Effect<boolean>
 }
 
 export class ApiClusterWake extends Context.Service<ApiClusterWake, ApiClusterWakeApi>()(

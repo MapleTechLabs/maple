@@ -1,6 +1,6 @@
 /**
- * Effect Cluster Workflows and Entities hosted on `apps/alerting`:
- *   - `FixVerificationWorkflow`: bounded post-merge error fix verification lifecycle
+ * Effect Cluster Entities hosted on `apps/alerting`:
+ *   - `FixVerificationEntity`: post-merge error fix verification lifecycle (no step cap)
  *   - `CustomDomainEntity`: per-domain Cloudflare for SaaS onboarding + serialized "Check now"
  *   - `AlertFlowRunEntity`: per-run exact wake driver for `PgWorkflowEngine` alert flow runs
  *   - `AlertDeliveryDestinationEntity`: per-destination serialized alert delivery drain & retry
@@ -20,10 +20,21 @@ import {
 	StatusPageCustomDomains,
 } from "@maple/db/tables"
 import type { AlertingClusterTrigger } from "@maple/backend/platform/cluster-wake"
-import { Array as Arr, Clock, DateTime, Effect, Layer, Number as Num, PrimaryKey, Schema } from "effect"
+import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import {
+	Array as Arr,
+	Cause,
+	Clock,
+	DateTime,
+	Effect,
+	Layer,
+	Number as Num,
+	PrimaryKey,
+	Schedule,
+	Schema,
+} from "effect"
 import { ClusterSchema, DeliverAt, Entity } from "effect/cluster"
 import { Rpc } from "effect/rpc"
-import { Activity, DurableClock, Workflow } from "effect/workflow"
 
 const MIN_RESCHEDULE_MS = 10_000
 const slotFor = (dueAtMs: number, windowMs: number): string =>
@@ -31,63 +42,87 @@ const slotFor = (dueAtMs: number, windowMs: number): string =>
 const clampNextWake = (nowMs: number, candidateMs: number): number =>
 	Num.ReducerMax.combine(Num.sum(nowMs, MIN_RESCHEDULE_MS), Math.floor(candidateMs))
 
-// ── 1. Error Fix Verification Workflow ───────────────────────────────────────────────────────
+const enqueueRetryOptions = { schedule: Schedule.exponential("200 millis"), times: 2 }
 
-export const FixVerificationWake = Schema.Struct({
+const enqueueWithRetry = <E, R>(
+	label: string,
+	attributes: Record<string, string | number>,
+	rpc: Effect.Effect<void, E, R>,
+): Effect.Effect<void, never, R> =>
+	rpc.pipe(
+		Effect.retry(enqueueRetryOptions),
+		Effect.catchCause((cause) =>
+			Cause.hasInterruptsOnly(cause)
+				? Effect.interrupt
+				: Effect.logWarning(`[AlertingCluster] Failed to enqueue ${label}`).pipe(
+						Effect.annotateLogs({ ...attributes, cause: summarizeCause(cause) }),
+					),
+		),
+	)
+
+// ── 1. Error Fix Verification Entity ─────────────────────────────────────────────────────────
+
+export class FixVerificationPayload extends Schema.Class<FixVerificationPayload>("FixVerificationPayload")({
 	orgId: Schema.String,
 	verificationId: Schema.String,
-	attempt: Schema.Int,
-	verifyAfter: Schema.Int,
-})
-export type FixVerificationWake = typeof FixVerificationWake.Type
+	dueAt: Schema.Int,
+	slot: Schema.String,
+}) {
+	[PrimaryKey.symbol]() {
+		return `verify:${this.slot}`
+	}
+	[DeliverAt.symbol]() {
+		return DateTime.makeUnsafe(this.dueAt)
+	}
+}
 
-export const FixVerificationWorkflow = Workflow.make("FixVerification", {
-	payload: FixVerificationWake,
-	idempotencyKey: ({ orgId, verificationId, attempt }) => `${orgId}:${verificationId}:${attempt}`,
-})
+export const FixVerificationEntity = Entity.make("FixVerification", [
+	Rpc.make("Verify", { payload: FixVerificationPayload }).annotate(ClusterSchema.Persisted, true),
+])
 
-const StepNext = Schema.NullOr(Schema.Int)
+export const fixVerificationEntityId = (orgId: string, verificationId: string) => `${orgId}:${verificationId}`
 
-export const makeFixVerificationWorkflowLayer = (
+export const makeFixVerificationEntityLayer = (
 	verifyOne: (orgId: string, verificationId: string) => Effect.Effect<{ readonly nextAtMs: number | null }>,
 ) =>
-	FixVerificationWorkflow.toLayer((input) =>
+	FixVerificationEntity.toLayer(
 		Effect.gen(function* () {
-			let dueAt = input.verifyAfter
-			let step = 0
-			let done = false
-			// Cap steps to guarantee bounded lifetime even on pathological rows.
-			const MAX_STEPS = 48
-			yield* Effect.whileLoop({
-				while: () => !done && step < MAX_STEPS,
-				body: () =>
-					Effect.gen(function* () {
-						const now = yield* Clock.currentTimeMillis
-						if (dueAt > now) {
-							yield* DurableClock.sleep({
-								name: `wait-${step}-${dueAt}`,
-								duration: Num.subtract(dueAt, now),
-								inMemoryThreshold: 0,
-							})
-						}
-						return yield* Activity.make({
-							name: `verify-${step}-${dueAt}`,
-							success: StepNext,
-							execute: verifyOne(input.orgId, input.verificationId).pipe(
-								Effect.map(({ nextAtMs }) => nextAtMs),
-							),
-						})
-					}),
-				step: (nextAtMs) => {
-					step = Num.increment(step)
-					if (nextAtMs === null) {
-						done = true
-					} else {
-						dueAt = nextAtMs <= dueAt ? Num.sum(dueAt, 60_000) : nextAtMs
-					}
-				},
+			const makeClient = yield* FixVerificationEntity.client
+			return FixVerificationEntity.of({
+				Verify: ({ payload }) =>
+					verifyOne(payload.orgId, payload.verificationId).pipe(
+						Effect.flatMap(({ nextAtMs }) => {
+							if (nextAtMs === null) return Effect.void
+							return Clock.currentTimeMillis.pipe(
+								Effect.flatMap((now) => {
+									const dueAt = clampNextWake(now, nextAtMs)
+									const client = makeClient(
+										fixVerificationEntityId(payload.orgId, payload.verificationId),
+									)
+									return enqueueWithRetry(
+										"FixVerification.Verify",
+										{
+											orgId: payload.orgId,
+											verificationId: payload.verificationId,
+											dueAt,
+										},
+										client.Verify(
+											new FixVerificationPayload({
+												orgId: payload.orgId,
+												verificationId: payload.verificationId,
+												dueAt,
+												slot: slotFor(dueAt, 30_000),
+											}),
+											{ discard: true },
+										),
+									)
+								}),
+							)
+						}),
+					),
 			})
 		}),
+		{ concurrency: 1, disableFatalDefects: true },
 	)
 
 // ── 2. Status Page Custom Domain Entity ──────────────────────────────────────────────────────
@@ -149,8 +184,10 @@ export const makeCustomDomainEntityLayer = (
 					const now = yield* Clock.currentTimeMillis
 					const dueAt = clampNextWake(now, nextAtMs)
 					const client = makeClient(customDomainEntityId(orgId, pageId, hostname))
-					yield* client
-						.Check(
+					yield* enqueueWithRetry(
+						"CustomDomain.Check",
+						{ orgId, pageId, hostname, dueAt },
+						client.Check(
 							new CustomDomainCheckPayload({
 								orgId,
 								pageId,
@@ -160,8 +197,8 @@ export const makeCustomDomainEntityLayer = (
 								slot: slotFor(dueAt, 30_000),
 							}),
 							{ discard: true },
-						)
-						.pipe(Effect.ignore)
+						),
+					)
 				})
 			return CustomDomainEntity.of({
 				Check: ({ payload }) =>
@@ -238,8 +275,10 @@ export const makeAlertFlowRunEntityLayer = (
 					const now = yield* Clock.currentTimeMillis
 					const wakeAt = clampNextWake(now, nextWakeAt)
 					const client = makeClient(alertFlowRunEntityId(orgId, runId))
-					yield* client
-						.Wake(
+					yield* enqueueWithRetry(
+						"AlertFlowRun.Wake",
+						{ orgId, runId, wakeAt },
+						client.Wake(
 							new AlertFlowWakePayload({
 								orgId,
 								runId,
@@ -247,8 +286,8 @@ export const makeAlertFlowRunEntityLayer = (
 								slot: slotFor(wakeAt, 5_000),
 							}),
 							{ discard: true },
-						)
-						.pipe(Effect.ignore)
+						),
+					)
 				})
 			return AlertFlowRunEntity.of({
 				Wake: ({ payload }) =>
@@ -316,8 +355,14 @@ export const makeAlertDeliveryDestinationEntityLayer = (
 											payload.destinationId,
 										),
 									)
-									return client
-										.Drain(
+									return enqueueWithRetry(
+										"AlertDeliveryDestination.Drain",
+										{
+											orgId: payload.orgId,
+											destinationId: payload.destinationId,
+											dueAt,
+										},
+										client.Drain(
 											new AlertDeliveryDrainPayload({
 												orgId: payload.orgId,
 												destinationId: payload.destinationId,
@@ -325,8 +370,8 @@ export const makeAlertDeliveryDestinationEntityLayer = (
 												slot: slotFor(dueAt, 5_000),
 											}),
 											{ discard: true },
-										)
-										.pipe(Effect.ignore)
+										),
+									)
 								}),
 							)
 						}),
@@ -371,16 +416,18 @@ export const makeAlertMemberDeliveryEntityLayer = (
 							return Clock.currentTimeMillis.pipe(
 								Effect.flatMap((now) => {
 									const dueAt = clampNextWake(now, nextAtMs)
-									return makeClient(payload.orgId)
-										.Drain(
+									return enqueueWithRetry(
+										"AlertMemberDelivery.Drain",
+										{ orgId: payload.orgId, dueAt },
+										makeClient(payload.orgId).Drain(
 											new AlertMemberDrainPayload({
 												orgId: payload.orgId,
 												dueAt,
 												slot: slotFor(dueAt, 5_000),
 											}),
 											{ discard: true },
-										)
-										.pipe(Effect.ignore)
+										),
+									)
 								}),
 							)
 						}),
@@ -431,8 +478,14 @@ export const makeIssueEscalationEntityLayer = (
 									const client = makeClient(
 										issueEscalationEntityId(payload.orgId, payload.escalationId),
 									)
-									return client
-										.Process(
+									return enqueueWithRetry(
+										"IssueEscalation.Process",
+										{
+											orgId: payload.orgId,
+											escalationId: payload.escalationId,
+											dueAt,
+										},
+										client.Process(
 											new IssueEscalationProcessPayload({
 												orgId: payload.orgId,
 												escalationId: payload.escalationId,
@@ -440,8 +493,8 @@ export const makeIssueEscalationEntityLayer = (
 												slot: slotFor(dueAt, 10_000),
 											}),
 											{ discard: true },
-										)
-										.pipe(Effect.ignore)
+										),
+									)
 								}),
 							)
 						}),
@@ -486,16 +539,18 @@ export const makeSmartAlertsDeliveryEntityLayer = (
 							return Clock.currentTimeMillis.pipe(
 								Effect.flatMap((now) => {
 									const dueAt = clampNextWake(now, nextAtMs)
-									return makeClient(payload.orgId)
-										.Notify(
+									return enqueueWithRetry(
+										"SmartAlertsDelivery.Notify",
+										{ orgId: payload.orgId, dueAt },
+										makeClient(payload.orgId).Notify(
 											new SmartAlertsNotifyPayload({
 												orgId: payload.orgId,
 												dueAt,
 												slot: slotFor(dueAt, 15_000),
 											}),
 											{ discard: true },
-										)
-										.pipe(Effect.ignore)
+										),
+									)
 								}),
 							)
 						}),
@@ -506,6 +561,7 @@ export const makeSmartAlertsDeliveryEntityLayer = (
 	)
 
 export const ALERTING_CLUSTER_ENTITIES = [
+	FixVerificationEntity,
 	CustomDomainEntity,
 	AlertFlowRunEntity,
 	AlertDeliveryDestinationEntity,
@@ -541,7 +597,7 @@ export const makeAlertingClusterLayers = (handlers: {
 	readonly smartAlerts: (orgId: string) => Effect.Effect<{ readonly nextAtMs: number | null }>
 }) =>
 	Layer.mergeAll(
-		makeFixVerificationWorkflowLayer(handlers.fixVerification),
+		makeFixVerificationEntityLayer(handlers.fixVerification),
 		makeCustomDomainEntityLayer(handlers.customDomain),
 		makeAlertFlowRunEntityLayer(handlers.alertFlowRun),
 		makeAlertDeliveryDestinationEntityLayer(handlers.alertDelivery),
@@ -556,15 +612,25 @@ export const dispatchAlertingClusterTrigger = (trigger: AlertingClusterTrigger) 
 		const now = yield* Clock.currentTimeMillis
 		switch (trigger._tag) {
 			case "FixVerification": {
-				yield* FixVerificationWorkflow.execute(
+				const makeClient = yield* FixVerificationEntity.client
+				const dueAt = Num.ReducerMax.combine(now, trigger.verifyAfter)
+				yield* enqueueWithRetry(
+					"FixVerification.Verify",
 					{
 						orgId: trigger.orgId,
 						verificationId: trigger.verificationId,
-						attempt: trigger.attempt,
-						verifyAfter: trigger.verifyAfter,
+						dueAt,
 					},
-					{ discard: true },
-				).pipe(Effect.ignore)
+					makeClient(fixVerificationEntityId(trigger.orgId, trigger.verificationId)).Verify(
+						new FixVerificationPayload({
+							orgId: trigger.orgId,
+							verificationId: trigger.verificationId,
+							dueAt,
+							slot: slotFor(dueAt, 30_000),
+						}),
+						{ discard: true },
+					),
+				)
 				return
 			}
 			case "CustomDomain": {
@@ -573,8 +639,10 @@ export const dispatchAlertingClusterTrigger = (trigger: AlertingClusterTrigger) 
 					customDomainEntityId(trigger.orgId, trigger.pageId, trigger.hostname),
 				)
 				if (trigger.immediate === true) {
-					yield* client
-						.CheckNow(
+					yield* enqueueWithRetry(
+						"CustomDomain.CheckNow",
+						{ orgId: trigger.orgId, pageId: trigger.pageId, hostname: trigger.hostname },
+						client.CheckNow(
 							new CustomDomainCheckNowPayload({
 								orgId: trigger.orgId,
 								pageId: trigger.pageId,
@@ -583,12 +651,14 @@ export const dispatchAlertingClusterTrigger = (trigger: AlertingClusterTrigger) 
 								slot: slotFor(now, 10_000),
 							}),
 							{ discard: true },
-						)
-						.pipe(Effect.ignore)
+						),
+					)
 				} else {
 					const dueAt = trigger.dueAt ?? now
-					yield* client
-						.Check(
+					yield* enqueueWithRetry(
+						"CustomDomain.Check",
+						{ orgId: trigger.orgId, pageId: trigger.pageId, hostname: trigger.hostname, dueAt },
+						client.Check(
 							new CustomDomainCheckPayload({
 								orgId: trigger.orgId,
 								pageId: trigger.pageId,
@@ -598,8 +668,8 @@ export const dispatchAlertingClusterTrigger = (trigger: AlertingClusterTrigger) 
 								slot: slotFor(dueAt, 30_000),
 							}),
 							{ discard: true },
-						)
-						.pipe(Effect.ignore)
+						),
+					)
 				}
 				return
 			}
@@ -607,20 +677,24 @@ export const dispatchAlertingClusterTrigger = (trigger: AlertingClusterTrigger) 
 				const makeClient = yield* AlertFlowRunEntity.client
 				const client = makeClient(alertFlowRunEntityId(trigger.orgId, trigger.runId))
 				if (trigger.immediate === true) {
-					yield* client
-						.WakeNow(
+					yield* enqueueWithRetry(
+						"AlertFlowRun.WakeNow",
+						{ orgId: trigger.orgId, runId: trigger.runId },
+						client.WakeNow(
 							new AlertFlowWakeNowPayload({
 								orgId: trigger.orgId,
 								runId: trigger.runId,
 								slot: slotFor(now, 2_000),
 							}),
 							{ discard: true },
-						)
-						.pipe(Effect.ignore)
+						),
+					)
 				} else {
 					const wakeAt = trigger.wakeAt ?? now
-					yield* client
-						.Wake(
+					yield* enqueueWithRetry(
+						"AlertFlowRun.Wake",
+						{ orgId: trigger.orgId, runId: trigger.runId, wakeAt },
+						client.Wake(
 							new AlertFlowWakePayload({
 								orgId: trigger.orgId,
 								runId: trigger.runId,
@@ -628,16 +702,18 @@ export const dispatchAlertingClusterTrigger = (trigger: AlertingClusterTrigger) 
 								slot: slotFor(wakeAt, 5_000),
 							}),
 							{ discard: true },
-						)
-						.pipe(Effect.ignore)
+						),
+					)
 				}
 				return
 			}
 			case "AlertDeliveryDestination": {
 				const makeClient = yield* AlertDeliveryDestinationEntity.client
 				const dueAt = trigger.dueAt ?? now
-				yield* makeClient(alertDeliveryDestinationEntityId(trigger.orgId, trigger.destinationId))
-					.Drain(
+				yield* enqueueWithRetry(
+					"AlertDeliveryDestination.Drain",
+					{ orgId: trigger.orgId, destinationId: trigger.destinationId, dueAt },
+					makeClient(alertDeliveryDestinationEntityId(trigger.orgId, trigger.destinationId)).Drain(
 						new AlertDeliveryDrainPayload({
 							orgId: trigger.orgId,
 							destinationId: trigger.destinationId,
@@ -645,30 +721,34 @@ export const dispatchAlertingClusterTrigger = (trigger: AlertingClusterTrigger) 
 							slot: slotFor(dueAt, 5_000),
 						}),
 						{ discard: true },
-					)
-					.pipe(Effect.ignore)
+					),
+				)
 				return
 			}
 			case "AlertMemberNotifications": {
 				const makeClient = yield* AlertMemberDeliveryEntity.client
 				const dueAt = trigger.dueAt ?? now
-				yield* makeClient(trigger.orgId)
-					.Drain(
+				yield* enqueueWithRetry(
+					"AlertMemberDelivery.Drain",
+					{ orgId: trigger.orgId, dueAt },
+					makeClient(trigger.orgId).Drain(
 						new AlertMemberDrainPayload({
 							orgId: trigger.orgId,
 							dueAt,
 							slot: slotFor(dueAt, 5_000),
 						}),
 						{ discard: true },
-					)
-					.pipe(Effect.ignore)
+					),
+				)
 				return
 			}
 			case "IssueEscalation": {
 				const makeClient = yield* IssueEscalationEntity.client
 				const dueAt = trigger.dueAt ?? now
-				yield* makeClient(issueEscalationEntityId(trigger.orgId, trigger.escalationId))
-					.Process(
+				yield* enqueueWithRetry(
+					"IssueEscalation.Process",
+					{ orgId: trigger.orgId, escalationId: trigger.escalationId, dueAt },
+					makeClient(issueEscalationEntityId(trigger.orgId, trigger.escalationId)).Process(
 						new IssueEscalationProcessPayload({
 							orgId: trigger.orgId,
 							escalationId: trigger.escalationId,
@@ -676,23 +756,25 @@ export const dispatchAlertingClusterTrigger = (trigger: AlertingClusterTrigger) 
 							slot: slotFor(dueAt, 10_000),
 						}),
 						{ discard: true },
-					)
-					.pipe(Effect.ignore)
+					),
+				)
 				return
 			}
 			case "SmartAlertsNotify": {
 				const makeClient = yield* SmartAlertsDeliveryEntity.client
 				const dueAt = trigger.dueAt ?? now
-				yield* makeClient(trigger.orgId)
-					.Notify(
+				yield* enqueueWithRetry(
+					"SmartAlertsDelivery.Notify",
+					{ orgId: trigger.orgId, dueAt },
+					makeClient(trigger.orgId).Notify(
 						new SmartAlertsNotifyPayload({
 							orgId: trigger.orgId,
 							dueAt,
 							slot: slotFor(dueAt, 15_000),
 						}),
 						{ discard: true },
-					)
-					.pipe(Effect.ignore)
+					),
+				)
 				return
 			}
 		}

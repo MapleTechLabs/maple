@@ -270,6 +270,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 													]),
 											),
 										).pipe(Effect.ignore)
+										// Re-fail after persisting the incremented failure count so the
+										// `AlertFlowRunner.advanceById` span closes with error status and
+										// the entity boundary schedules a retry wake.
+										return yield* Effect.failCause(cause)
 									}),
 							),
 							Effect.onInterrupt(() =>

@@ -29,6 +29,7 @@ import { CHAT_ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/chat-platform/anticip
 import { isAnticipatedAlertingFailure } from "@maple/backend/services/alerts/expected-failures"
 import {
 	dispatchPollersClusterTrigger,
+	INTEGRATION_POLLER_CADENCE_MS,
 	makePollersClusterLayers,
 	POLLERS_CLUSTER_ENTITIES,
 } from "@maple/backend/services/integrations/poller-cluster"
@@ -40,7 +41,7 @@ import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCl
 import { seedPostMerge } from "./post-merge-cluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
-import { Cause, Clock, Config, Effect, Layer, Option, Ref } from "effect"
+import { Cause, Clock, Config, Effect, Layer, Number as Num, Option, Ref } from "effect"
 import { FetchHttpClient, HttpClient, HttpServerResponse } from "effect/http"
 import { pollersConfiguredEnv } from "./resources/env.ts"
 import { MAX_CONCURRENT_HOPS, POLLERS_CRONS, remainingDeadlineMs, scheduleFor } from "./schedule.ts"
@@ -150,14 +151,18 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 		const environment = yield* Cloudflare.WorkerEnvironment
 		const jurisdiction = yield* clusterJurisdictionFor(environment)
 
+		const retryNextAt = (delayMs: number): Effect.Effect<{ readonly nextAtMs: number | null }> =>
+			Clock.currentTimeMillis.pipe(Effect.map((now) => ({ nextAtMs: Num.sum(now, delayMs) })))
+
 		const withEntityBoundary = <A, E>(
 			spanName: string,
 			attributes: Record<string, string>,
-			fallback: A,
+			disabledFallback: A,
+			retryFallback: Effect.Effect<A>,
 			effect: Effect.Effect<A, E>,
 		): Effect.Effect<A> =>
 			Effect.gen(function* () {
-				if (!(yield* cronGateFor(environment)).enabled) return fallback
+				if (!(yield* cronGateFor(environment)).enabled) return disabledFallback
 				return yield* effect
 			}).pipe(
 				Effect.timeout("4 minutes"),
@@ -167,7 +172,7 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 						? Effect.interrupt
 						: Effect.logWarning(`[PollersCluster] ${spanName} failed`).pipe(
 								Effect.annotateLogs({ ...attributes, cause: summarizeCause(cause) }),
-								Effect.as(fallback),
+								Effect.andThen(retryFallback),
 							),
 				),
 				// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Durable Object entity boundary
@@ -209,6 +214,7 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 					"pollers.cluster.search_console",
 					{ orgId, "maple.search_console.site_id": siteId, "maple.search_console.mode": mode },
 					{ nextAtMs: null },
+					retryNextAt(Num.multiply(5, 60_000)),
 					Effect.flatMap(scheduled, ({ runSearchConsoleWake }) =>
 						runSearchConsoleWake(environment, orgId, siteId, mode),
 					),
@@ -218,6 +224,7 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 					"pollers.cluster.cost_sync",
 					{ orgId, "maple.cost.source_id": sourceId },
 					{ nextAtMs: null },
+					retryNextAt(Num.multiply(5, 60_000)),
 					Effect.flatMap(scheduled, ({ runCostSourceWake }) =>
 						runCostSourceWake(environment, orgId, sourceId),
 					),
@@ -234,6 +241,7 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 						}),
 					},
 					{ nextAtMs: null },
+					retryNextAt(INTEGRATION_POLLER_CADENCE_MS[input.kind]),
 					Effect.flatMap(scheduled, ({ runIntegrationWake }) =>
 						runIntegrationWake(environment, input),
 					),
