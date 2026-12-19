@@ -123,6 +123,7 @@ const NodeDetailDef = Html.component({
 		},
 		summary: {
 			query: ReadNodeSummary,
+			dropPrevious: true,
 			args: ({ props, queries }) =>
 				AsyncResult.isSuccess(queries.window)
 					? { orgId: props.context.orgId, ...scopeOf(props), ...queries.window.value.window }
