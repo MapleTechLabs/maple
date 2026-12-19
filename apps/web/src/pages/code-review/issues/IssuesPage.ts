@@ -200,8 +200,9 @@ const update: Update = {
 	...frameHandlers({
 		message: Msg,
 		defaultPreset: DEFAULT_PRESET,
-		navigate: (search) => Navigate.make({ url: searchHref(search), isReplace: false }),
+		navigate: go,
 		completeSpin: (version) => CompleteIssuesReloadSpin.make({ version }),
+		onRangeModel: { limit: PAGE },
 	}),
 	ChangedSearchDraft: ($, { value }) => {
 		const searchGeneration = Num.increment($.model.searchGeneration)

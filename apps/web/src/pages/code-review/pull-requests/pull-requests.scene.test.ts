@@ -248,6 +248,33 @@ describe("code review pull requests", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("picking or resetting the time range resets the list limit back to one page", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story()
+					s.send(Msg.ClickedLoadMore())
+					s.loaded("reviews", SETTLED)
+					assert.strictEqual(s.model.limit, 100)
+					s.send(
+						Msg.PickedTimeRange({
+							patch: { startTime: undefined, endTime: undefined, timePreset: "7d" },
+						}),
+					).expectExact(Navigate)
+					assert.strictEqual(s.model.limit, 50)
+					s.resolve(Navigate, Component.noop)
+					s.loaded("reviews", SETTLED)
+					s.send(Msg.ClickedLoadMore())
+					s.loaded("reviews", SETTLED)
+					assert.strictEqual(s.model.limit, 100)
+					s.send(Msg.ClickedResetTimeRange()).expectExact(Navigate)
+					assert.strictEqual(s.model.limit, 50)
+					s.resolve(Navigate, Component.noop)
+					s.loaded("reviews", SETTLED)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("a new search keeps what was typed; clearing it elsewhere empties the box", () =>
 		expect(
 			run(

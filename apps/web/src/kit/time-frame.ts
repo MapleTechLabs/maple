@@ -66,6 +66,7 @@ interface BaseFrameHandlersOptions<
 	SpinCmd extends Command.Command<Msg | Component.Noop, unknown>,
 	Props extends { readonly search: TimeSearch },
 	Search extends Props["search"],
+	ModelPatch extends Readonly<Record<string, unknown>>,
 > {
 	readonly props?: { readonly Type: Props }
 	readonly message: { readonly Type: Msg }
@@ -73,6 +74,7 @@ interface BaseFrameHandlersOptions<
 	readonly navigate: (search: Search, props: Props) => Command.Command<Component.Noop, Navigate>
 	readonly reload?: (props: Props) => ReloadCmds
 	readonly completeSpin: (version: number) => SpinCmd
+	readonly onRangeModel?: ModelPatch
 }
 
 const coreFrameHandlers = <
@@ -81,8 +83,9 @@ const coreFrameHandlers = <
 	SpinCmd extends Command.Command<Msg | Component.Noop, unknown> = never,
 	Props extends { readonly search: TimeSearch } = { readonly search: TimeSearch },
 	Search extends Props["search"] = Props["search"],
+	ModelPatch extends Readonly<Record<string, unknown>> = Record<never, never>,
 >(
-	options: BaseFrameHandlersOptions<Msg, ReloadCmds, SpinCmd, Props, Search>,
+	options: BaseFrameHandlersOptions<Msg, ReloadCmds, SpinCmd, Props, Search, ModelPatch>,
 ) => ({
 	ClickedReload: <
 		Model extends FrameModel,
@@ -111,26 +114,38 @@ const coreFrameHandlers = <
 		{ version }: { readonly version: number },
 	) => (version === $.model.refreshVersion ? $.set({ ...$.model, isReloading: false }) : $.model),
 	ClickedResetTimeRange: <
-		Model extends FrameModel,
+		Model extends FrameModel & ModelPatch,
 		Events,
 		L,
 		U extends Component.Step<Model, Msg, Events, never, L> & {
+			readonly model: Model
 			readonly props: Props & { readonly search: Search }
 		},
 	>(
 		$: U,
-	) => $.run(options.navigate(resetSearch($.props.search, options.defaultPreset), $.props)),
+	) => {
+		const command = options.navigate(resetSearch($.props.search, options.defaultPreset), $.props)
+		return options.onRangeModel === undefined
+			? $.run(command)
+			: $.set({ ...$.model, ...options.onRangeModel }).run(command)
+	},
 	PickedTimeRange: <
-		Model extends FrameModel,
+		Model extends FrameModel & ModelPatch,
 		Events,
 		L,
 		U extends Component.Step<Model, Msg, Events, never, L> & {
+			readonly model: Model
 			readonly props: Props & { readonly search: Search }
 		},
 	>(
 		$: U,
 		{ patch }: { readonly patch: TimeSearchPatch },
-	) => $.run(options.navigate(pickedSearch($.props.search, patch), $.props)),
+	) => {
+		const command = options.navigate(pickedSearch($.props.search, patch), $.props)
+		return options.onRangeModel === undefined
+			? $.run(command)
+			: $.set({ ...$.model, ...options.onRangeModel }).run(command)
+	},
 })
 
 /** The five standard update handlers shared by framed pages (toasts on rejected time range). */
@@ -140,8 +155,9 @@ export const frameHandlers = <
 	SpinCmd extends Command.Command<Msg | Component.Noop, unknown> = never,
 	Props extends { readonly search: TimeSearch } = { readonly search: TimeSearch },
 	Search extends Props["search"] = Props["search"],
+	ModelPatch extends Readonly<Record<string, unknown>> = Record<never, never>,
 >(
-	options: BaseFrameHandlersOptions<Msg, ReloadCmds, SpinCmd, Props, Search>,
+	options: BaseFrameHandlersOptions<Msg, ReloadCmds, SpinCmd, Props, Search, ModelPatch>,
 ) => ({
 	...coreFrameHandlers(options),
 	RejectedTimeRange: <
@@ -169,8 +185,9 @@ export const quietFrameHandlers = <
 	SpinCmd extends Command.Command<Msg | Component.Noop, unknown> = never,
 	Props extends { readonly search: TimeSearch } = { readonly search: TimeSearch },
 	Search extends Props["search"] = Props["search"],
+	ModelPatch extends Readonly<Record<string, unknown>> = Record<never, never>,
 >(
-	options: BaseFrameHandlersOptions<Msg, ReloadCmds, SpinCmd, Props, Search>,
+	options: BaseFrameHandlersOptions<Msg, ReloadCmds, SpinCmd, Props, Search, ModelPatch>,
 ) => ({
 	...coreFrameHandlers(options),
 	RejectedTimeRange: <Model extends FrameModel>($: { readonly model: Model }) => $.model,
