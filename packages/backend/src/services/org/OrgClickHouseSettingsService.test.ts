@@ -1765,12 +1765,14 @@ describe("applySchema claim lifecycle", () => {
 			const current = store.forRun(orgId, "new")
 			yield* current.update({ status: "running" })
 			yield* current.recordSuccess(3, "new-version")
-			expect((yield* Effect.flip(current.recordError(4, "premature error")))._tag).toBe(
+			expect((yield* Effect.flip(current.recordError(4, "premature error", "confirmed")))._tag).toBe(
 				"@maple/api/workflows/SchemaApplyRunSupersededError",
 			)
-			expect((yield* Effect.flip(old.recordError(1, "old error")))._tag).toBe(
-				"@maple/api/workflows/SchemaApplyRunSupersededError",
-			)
+			for (const transition of ["confirmed", "unconfirmed"] as const) {
+				expect((yield* Effect.flip(old.recordError(1, "old error", transition)))._tag).toBe(
+					"@maple/api/workflows/SchemaApplyRunSupersededError",
+				)
+			}
 			expect((yield* Effect.flip(old.recordSuccess(4, "old-version")))._tag).toBe(
 				"@maple/api/workflows/SchemaApplyRunSupersededError",
 			)
@@ -1780,11 +1782,20 @@ describe("applySchema claim lifecycle", () => {
 				schemaVersion: "new-version",
 			})
 			yield* current.update({ status: "failed", errorMessage: "new error", finishedAt: 5 })
-			yield* current.recordError(5, "new error")
+			yield* current.recordError(5, "new error", "confirmed")
 			expect((yield* current.settings)[0]).toMatchObject({
 				syncStatus: "error",
 				lastSyncError: "new error",
 			})
+			yield* store.claim(orgId, "last", 6)
+			const last = store.forRun(orgId, "last")
+			yield* last.update({ status: "running" })
+			yield* last.recordSuccess(7, "last-version")
+			yield* last.update({ status: "succeeded", finishedAt: 8 })
+			expect((yield* Effect.flip(last.recordError(9, "late error", "unconfirmed")))._tag).toBe(
+				"@maple/api/workflows/SchemaApplyRunSupersededError",
+			)
+			expect((yield* last.settings)[0]?.syncStatus).toBe("connected")
 		}).pipe(Effect.provide(testDb.layer))
 	})
 

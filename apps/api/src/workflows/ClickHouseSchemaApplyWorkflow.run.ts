@@ -670,10 +670,13 @@ export const runClickHouseSchemaApply = (
 						finishedAt,
 					})
 					.pipe(
+						Effect.as("confirmed" as const),
 						Effect.catchTag("@maple/backend/lib/DatabaseError", (error) =>
-							Effect.logWarning("Failed to mark schema apply run failed", error.message),
+							Effect.logWarning("Failed to mark schema apply run failed", error.message).pipe(
+								Effect.as("unconfirmed" as const),
+							),
 						),
-						Effect.andThen(fence.recordError(finishedAt, message)),
+						Effect.flatMap((transition) => fence.recordError(finishedAt, message, transition)),
 						Effect.andThen(bustRuntimeConfigCache(orgId)),
 						Effect.catchTag(
 							"@maple/api/workflows/SchemaApplyRunSupersededError",

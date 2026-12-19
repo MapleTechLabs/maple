@@ -202,7 +202,7 @@ export class ClickHouseSettingsStore extends Context.Service<ClickHouseSettingsS
 				// A failed run can be replaced immediately after its progress update.
 				// Hold its claim through the settings write so a retry cannot race it.
 				const writeSettings = <A>(
-					status: "running" | "failed",
+					statuses: readonly [RunStatus, ...RunStatus[]],
 					write: (db: MapleDb) => Effect.Effect<A, MapleDbError>,
 				) =>
 					database.execute((db) =>
@@ -214,7 +214,7 @@ export class ClickHouseSettingsStore extends Context.Service<ClickHouseSettingsS
 										.where(($) => [
 											$.orgId.eq(orgId),
 											$.workflowInstanceId.eq(runId),
-											$.status.eq(status),
+											$.status.in_(...statuses),
 										])
 										.forUpdate(),
 								)
@@ -228,20 +228,28 @@ export class ClickHouseSettingsStore extends Context.Service<ClickHouseSettingsS
 							}),
 						),
 					)
-				const recordError = (finishedAt: number, message: string) =>
-					writeSettings("failed", (db) =>
-						db.run(
-							PG.update(OrgClickHouseSettings)
-								.set({
-									syncStatus: "error",
-									lastSyncError: message,
-									updatedAt: finishedAt,
-								})
-								.where(($) => [$.orgId.eq(orgId)]),
-						),
+				// A database error can mean a rollback or a lost commit response. In either
+				// case only this run may report the error, and never after it succeeded.
+				const recordError = (
+					finishedAt: number,
+					message: string,
+					transition: "confirmed" | "unconfirmed",
+				) =>
+					writeSettings(
+						transition === "confirmed" ? ["failed"] : ["queued", "running", "failed"],
+						(db) =>
+							db.run(
+								PG.update(OrgClickHouseSettings)
+									.set({
+										syncStatus: "error",
+										lastSyncError: message,
+										updatedAt: finishedAt,
+									})
+									.where(($) => [$.orgId.eq(orgId)]),
+							),
 					)
 				const recordSuccess = (stampedAt: number, version: string) =>
-					writeSettings("running", (db) => stampSchemaVersion(db, orgId, version, stampedAt))
+					writeSettings(["running"], (db) => stampSchemaVersion(db, orgId, version, stampedAt))
 				return { orgId, update, settings, recordError, recordSuccess }
 			}
 			return {
