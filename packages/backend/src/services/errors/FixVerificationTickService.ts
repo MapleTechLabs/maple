@@ -521,6 +521,28 @@ const make: Effect.Effect<
 							)
 							return yield* nextAfterRow(orgId, verificationId)
 						}
+						if (verdict === "verified" && split.value.unattributed > 0) {
+							yield* verification.applyVerdict(
+								row,
+								"inconclusive",
+								"Occurrences since the merge carried no service.version (or the version scan was truncated), so they cannot be attributed to a pre- or post-merge build.",
+								nowMs,
+							)
+							return yield* nextAfterRow(orgId, verificationId)
+						}
+						if (
+							verdict === "verified" &&
+							row.baselineRatePerHour <= 0 &&
+							split.value.staleClients === 0
+						) {
+							yield* verification.applyVerdict(
+								row,
+								"inconclusive",
+								"This error fired too rarely before the merge for silence afterwards to confirm the fix.",
+								nowMs,
+							)
+							return yield* nextAfterRow(orgId, verificationId)
+						}
 					}
 				}
 				const summary =
