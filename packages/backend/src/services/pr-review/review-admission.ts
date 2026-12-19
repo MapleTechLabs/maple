@@ -21,6 +21,7 @@ import {
 	Effect,
 	Exit,
 	Option,
+	Schedule,
 	Schema,
 	String as Str,
 	Number as Num,
@@ -396,7 +397,7 @@ export const makeReviewAdmission = (options: {
 					error: START_FAILED_ERROR,
 					finishedAt: nowMs,
 					updatedAt: nowMs,
-				})
+				}).pipe(Effect.retry({ schedule: Schedule.exponential("200 millis"), times: 2 }))
 				// Not ours to report when the turn already finished or a newer head took over.
 				if (failed)
 					yield* postReviewStatus(orgId, reviewId, repo, job.number, {
@@ -456,22 +457,6 @@ export const makeReviewAdmission = (options: {
 								]),
 						),
 					)
-					const apiCluster = yield* Effect.serviceOption(ApiClusterWake)
-					if (Option.isSome(apiCluster)) {
-						yield* apiCluster.value
-							.trigger({
-								_tag: "PrReviewPushCancel",
-								orgId,
-								repositoryId: closedRepo.value.id,
-								prNumber: job.number,
-							})
-							.pipe(
-								Effect.ignore({
-									log: "Warn",
-									message: "Failed to cancel pending PrReviewDebounceEntity on PR close",
-								}),
-							)
-					}
 					if (job.merged) {
 						// Stamped on every review of the pull request, for time to merge.
 						const repositoryId = closedRepo.value.id
@@ -586,40 +571,15 @@ export const makeReviewAdmission = (options: {
 				yield* annotate("skipped", { "maple.pr_review.skip_reason": "no_head_sha" })
 				return skip("no_head_sha")
 			}
-			if (job.authorLogin !== null && BOT_AUTHOR.test(job.authorLogin)) {
-				yield* annotate("skipped", { "maple.pr_review.skip_reason": "bot_author" })
-				return skip("bot_author")
-			}
-			// The automatic review spends the org's quota, so on a public repository it runs only for a
-			// trusted author. Webhooks report org members as CONTRIBUTOR, so their push access is asked;
-			// only people with access can open a pull request on a private one.
-			const outsideAuthor =
-				mode === "automatic" &&
-				!repo.isPrivate &&
-				!isTrustedAuthorAssociation(job.authorAssociation) &&
-				!(yield* canPush(orgId, repo, job.authorLogin))
-			if (outsideAuthor) {
-				const association = job.authorAssociation ?? "absent"
-				if (config.reviewExternalContributors !== true) {
-					yield* annotate("skipped", {
-						"maple.pr_review.skip_reason": "external_author",
-						"vcs.pull_request.author_association": association,
-					})
-					return skip("external_author")
-				}
-				yield* Effect.annotateCurrentSpan({
-					"maple.pr_review.external_author": true,
-					"vcs.pull_request.author_association": association,
-				})
-			}
 			const nowMs = yield* Clock.currentTimeMillis
-			// The delayed copy of a push: start the row it queued (or retry a failed kickoff for
-			// the same head), unless a later push or close replaced it.
+			// The delayed copy of a push: admission checks already passed when the row was queued.
+			// Hydrate private PR fields from Postgres (and body from the provider) so cluster
+			// mailboxes never persist private PR content past org erasure.
 			if (job.deferredReview === true) {
 				const queued = yield* dbExecute((db) =>
 					db.run(
 						PG.from(PrReviews)
-							.select("id")
+							.select("id", "title", "authorLogin")
 							.where(($) => [
 								$.orgId.eq(orgId),
 								$.repositoryId.eq(repo.id),
@@ -631,13 +591,15 @@ export const makeReviewAdmission = (options: {
 					),
 				)
 				let reviewId = queued[0]?.id
+				let storedTitle = queued[0]?.title ?? null
+				let storedAuthor = queued[0]?.authorLogin ?? null
 				if (reviewId === undefined) {
 					// If an earlier deferred kickoff failed at `beginTurn`, the row sits in `failed`
 					// with `START_FAILED_ERROR`. Reclaim it only if no newer review exists for this PR.
 					const [failedRow] = yield* dbExecute((db) =>
 						db.run(
 							PG.from(PrReviews)
-								.select("id", "createdAt")
+								.select("id", "createdAt", "title", "authorLogin")
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.repositoryId.eq(repo.id),
@@ -674,6 +636,8 @@ export const makeReviewAdmission = (options: {
 								nowMs,
 								["failed"],
 							)
+							storedTitle = failedRow.title
+							storedAuthor = failedRow.authorLogin
 						}
 					}
 				}
@@ -681,15 +645,46 @@ export const makeReviewAdmission = (options: {
 					yield* annotate("skipped", { "maple.pr_review.skip_reason": "superseded" })
 					return skip("superseded")
 				}
+				const hydratedJob: PullRequestEventJob = {
+					...job,
+					title: job.title ?? storedTitle,
+					authorLogin: job.authorLogin ?? storedAuthor,
+				}
 				return yield* start({
 					orgId,
 					reviewId,
 					repo,
-					job,
+					job: hydratedJob,
 					headSha,
 					superseded: 0,
 					nowMs,
 					config,
+				})
+			}
+			if (job.authorLogin !== null && BOT_AUTHOR.test(job.authorLogin)) {
+				yield* annotate("skipped", { "maple.pr_review.skip_reason": "bot_author" })
+				return skip("bot_author")
+			}
+			// The automatic review spends the org's quota, so on a public repository it runs only for a
+			// trusted author. Webhooks report org members as CONTRIBUTOR, so their push access is asked;
+			// only people with access can open a pull request on a private one.
+			const outsideAuthor =
+				mode === "automatic" &&
+				!repo.isPrivate &&
+				!isTrustedAuthorAssociation(job.authorAssociation) &&
+				!(yield* canPush(orgId, repo, job.authorLogin))
+			if (outsideAuthor) {
+				const association = job.authorAssociation ?? "absent"
+				if (config.reviewExternalContributors !== true) {
+					yield* annotate("skipped", {
+						"maple.pr_review.skip_reason": "external_author",
+						"vcs.pull_request.author_association": association,
+					})
+					return skip("external_author")
+				}
+				yield* Effect.annotateCurrentSpan({
+					"maple.pr_review.external_author": true,
+					"vcs.pull_request.author_association": association,
 				})
 			}
 			if (outsideAuthor) {
@@ -816,7 +811,14 @@ export const makeReviewAdmission = (options: {
 							prNumber: job.number,
 							headSha,
 							dueAt,
-							jobJson: encodePullRequestEventJobJson({ ...job, deferredReview: true }),
+							// Redact private PR content so durable cluster mailboxes never retain it past org erasure.
+							jobJson: encodePullRequestEventJobJson({
+								...job,
+								title: null,
+								body: null,
+								authorLogin: null,
+								deferredReview: true,
+							}),
 						})
 						if (deferred) {
 							yield* annotate("deferred", { "maple.pr_review.id": reviewId })

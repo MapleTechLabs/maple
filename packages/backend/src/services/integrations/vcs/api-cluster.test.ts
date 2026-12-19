@@ -13,7 +13,7 @@ const SHA_2 = GitCommitSha.make("2222222222222222222222222222222222222222")
 const SHA_RETRY = GitCommitSha.make("3333333333333333333333333333333333333333")
 
 describe("api-cluster entities", () => {
-	it.effect("coalesces rapid PR pushes and runs only the latest head after the debounce window", () => {
+	it.effect("deduplicates same-head deferred pushes and delivers at dueAt", () => {
 		const reviewed: Array<string> = []
 		const layer = makeApiClusterLayers({
 			runDeferredReview: (_orgId, jobJson) =>
@@ -35,26 +35,22 @@ describe("api-cluster entities", () => {
 				jobJson: JSON.stringify({ headSha: SHA_1 }),
 			})
 			assert.strictEqual(first, true)
-			yield* TestClock.adjust("30 seconds")
-			// Second push supersedes sha_1 before its 90s timer elapses.
-			const second = yield* dispatchApiClusterTrigger({
+			// Duplicate delivery for the same head coalesces via PrimaryKey (`flush:${headSha}:0`).
+			const duplicate = yield* dispatchApiClusterTrigger({
 				_tag: "PrReviewPushDebounce",
 				orgId: ORG_1,
 				repositoryId: REPO_1,
 				prNumber: 42,
-				headSha: SHA_2,
-				dueAt: 120_000,
-				jobJson: JSON.stringify({ headSha: SHA_2 }),
+				headSha: SHA_1,
+				dueAt: 90_000,
+				jobJson: JSON.stringify({ headSha: SHA_1 }),
 			})
-			assert.strictEqual(second, true)
-			// Let SchedulePush(sha_2) run at t=30s before advancing past sha_1's 90s FlushPush.
-			yield* TestClock.adjust("1 second")
-			yield* TestClock.adjust("65 seconds")
-			// sha_1's timer fired at 90s but was skipped because sha_2 superseded it.
+			assert.strictEqual(duplicate, true)
+			yield* TestClock.adjust("60 seconds")
 			assert.deepStrictEqual(reviewed, [])
 
-			yield* TestClock.adjust("30 seconds")
-			assert.deepStrictEqual(reviewed, [JSON.stringify({ headSha: SHA_2 })])
+			yield* TestClock.adjust("35 seconds")
+			assert.deepStrictEqual(reviewed, [JSON.stringify({ headSha: SHA_1 })])
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -126,40 +122,6 @@ describe("api-cluster entities", () => {
 
 			yield* TestClock.adjust("5 minutes")
 			assert.lengthOf(attempts, 2)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("cancels a pending debounced review on PR close without leaking state", () => {
-		const reviewed: Array<string> = []
-		const layer = makeApiClusterLayers({
-			runDeferredReview: (_orgId, jobJson) =>
-				Effect.sync(() => {
-					reviewed.push(jobJson)
-					return { retryAfterMs: null }
-				}),
-			runBackfillJob: () => Effect.succeed({ retryAfterMs: null }),
-		}).pipe(Layer.provideMerge(TestRunner.layer))
-
-		return Effect.gen(function* () {
-			yield* dispatchApiClusterTrigger({
-				_tag: "PrReviewPushDebounce",
-				orgId: ORG_1,
-				repositoryId: REPO_1,
-				prNumber: 88,
-				headSha: SHA_1,
-				dueAt: 90_000,
-				jobJson: JSON.stringify({ headSha: SHA_1 }),
-			})
-			yield* TestClock.adjust("10 seconds")
-			yield* dispatchApiClusterTrigger({
-				_tag: "PrReviewPushCancel",
-				orgId: ORG_1,
-				repositoryId: REPO_1,
-				prNumber: 88,
-			})
-			yield* TestClock.adjust("1 second")
-			yield* TestClock.adjust("95 seconds")
-			assert.deepStrictEqual(reviewed, [])
 		}).pipe(Effect.provide(layer))
 	})
 

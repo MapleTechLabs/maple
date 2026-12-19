@@ -307,7 +307,7 @@ export const listAlertingSeedTriggers = (db: MapleDb, nowMs: number) =>
 						.select(($) => ({ orgId: $.orgId }))
 						.where(($) => [
 							$.decision.in_("page", "update", "warn"),
-							$.notifiedAt.isNull(),
+							PG.or($.notifiedAt.isNull(), $.notifyClaimedAt.isNotNull()),
 							$.minute.gte(Num.subtract(nowMs, Num.multiply(15, 60_000))),
 						])
 						.groupBy("orgId")
@@ -407,7 +407,7 @@ export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 					.select(($) => ({ orgId: $.orgId }))
 					.where(($) => [
 						$.decision.in_("page", "update", "warn"),
-						$.notifiedAt.isNull(),
+						PG.or($.notifiedAt.isNull(), $.notifyClaimedAt.isNotNull()),
 						$.minute.gte(smartAlertsCutoff),
 					])
 					.groupBy("orgId")

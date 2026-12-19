@@ -237,11 +237,6 @@ export const ApiClusterTrigger = Schema.Union([
 		dueAt: Schema.Int,
 		jobJson: Schema.String,
 	}),
-	Schema.TaggedStruct("PrReviewPushCancel", {
-		orgId: OrgId,
-		repositoryId: VcsRepositoryId,
-		prNumber: Schema.Int,
-	}),
 	Schema.TaggedStruct("VcsBackfill", {
 		provider: VcsProviderId,
 		orgId: Schema.optional(OrgId),

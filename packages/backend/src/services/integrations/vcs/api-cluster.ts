@@ -15,12 +15,10 @@ import {
 	Clock,
 	DateTime,
 	Effect,
-	HashMap,
 	Layer,
 	Number as Num,
 	Option,
 	PrimaryKey,
-	Ref,
 	Schema,
 	String as Str,
 } from "effect"
@@ -42,21 +40,6 @@ const hashJobJson = (input: string): string => {
 
 // ── 1. PR Review Push Debounce Entity ────────────────────────────────────────────────────────
 
-export class PrReviewSchedulePushPayload extends Schema.Class<PrReviewSchedulePushPayload>(
-	"PrReviewSchedulePushPayload",
-)({
-	orgId: OrgId,
-	repositoryId: VcsRepositoryId,
-	prNumber: Schema.Int,
-	headSha: GitCommitSha,
-	dueAt: Schema.Int,
-	jobJson: Schema.String,
-}) {
-	[PrimaryKey.symbol]() {
-		return `schedule:${this.headSha}:${this.dueAt}`
-	}
-}
-
 export class PrReviewFlushPushPayload extends Schema.Class<PrReviewFlushPushPayload>(
 	"PrReviewFlushPushPayload",
 )({
@@ -76,24 +59,11 @@ export class PrReviewFlushPushPayload extends Schema.Class<PrReviewFlushPushPayl
 	}
 }
 
-export class PrReviewCancelDebouncePayload extends Schema.Class<PrReviewCancelDebouncePayload>(
-	"PrReviewCancelDebouncePayload",
-)({
-	orgId: OrgId,
-	repositoryId: VcsRepositoryId,
-	prNumber: Schema.Int,
-}) {}
-
 export const PrReviewDebounceEntity = Entity.make("PrReviewDebounce", [
-	Rpc.make("SchedulePush", {
-		payload: PrReviewSchedulePushPayload,
-		error: ClusterRescheduleError,
-	}).annotate(ClusterSchema.Persisted, true),
 	Rpc.make("FlushPush", {
 		payload: PrReviewFlushPushPayload,
 		error: ClusterRescheduleError,
 	}).annotate(ClusterSchema.Persisted, true),
-	Rpc.make("Cancel", { payload: PrReviewCancelDebouncePayload }).annotate(ClusterSchema.Persisted, true),
 ])
 
 export const prReviewDebounceEntityId = (orgId: OrgId, repositoryId: VcsRepositoryId, prNumber: number) =>
@@ -114,50 +84,7 @@ export const makePrReviewDebounceEntityLayer = (
 	PrReviewDebounceEntity.toLayer(
 		Effect.gen(function* () {
 			const makeClient = yield* PrReviewDebounceEntity.client
-			// Keyed by entityId (`orgId:repositoryId:prNumber`) so PRs never interfere across a shared layer.
-			const latestHeadsRef = yield* Ref.make(HashMap.empty<string, GitCommitSha | "__cancelled__">())
 			return PrReviewDebounceEntity.of({
-				SchedulePush: ({ payload }) =>
-					Effect.gen(function* () {
-						const entityId = prReviewDebounceEntityId(
-							payload.orgId,
-							payload.repositoryId,
-							payload.prNumber,
-						)
-						yield* Ref.update(latestHeadsRef, (current) =>
-							HashMap.set(current, entityId, payload.headSha),
-						)
-						const client = makeClient(entityId)
-						const accepted = yield* enqueueWithRetry(
-							"PrReviewDebounce.FlushPush",
-							{
-								orgId: payload.orgId,
-								repositoryId: payload.repositoryId,
-								prNumber: payload.prNumber,
-								headSha: payload.headSha,
-								dueAt: payload.dueAt,
-							},
-							client.FlushPush(
-								new PrReviewFlushPushPayload({
-									orgId: payload.orgId,
-									repositoryId: payload.repositoryId,
-									prNumber: payload.prNumber,
-									headSha: payload.headSha,
-									dueAt: payload.dueAt,
-									attempt: 0,
-									jobJson: payload.jobJson,
-								}),
-								{ discard: true },
-							),
-						)
-						if (!accepted) {
-							return yield* new ClusterRescheduleError({
-								entityId,
-								dueAt: payload.dueAt,
-								message: "Failed to enqueue PrReviewDebounce.FlushPush",
-							})
-						}
-					}),
 				FlushPush: ({ payload }) =>
 					Effect.gen(function* () {
 						const entityId = prReviewDebounceEntityId(
@@ -165,20 +92,8 @@ export const makePrReviewDebounceEntityLayer = (
 							payload.repositoryId,
 							payload.prNumber,
 						)
-						const latestHeads = yield* Ref.get(latestHeadsRef)
-						const latest = HashMap.get(latestHeads, entityId)
-						// If another push or close arrived while the entity stayed warm, skip this head
-						// and remove a one-shot cancel tombstone so closed PRs do not retain map entries.
-						if (Option.isSome(latest) && latest.value !== payload.headSha) {
-							if (latest.value === "__cancelled__") {
-								yield* Ref.update(latestHeadsRef, (current) =>
-									Option.contains(HashMap.get(current, entityId), "__cancelled__")
-										? HashMap.remove(current, entityId)
-										: current,
-								)
-							}
-							return
-						}
+						// Postgres `pr_reviews` is the durable authority for supersession and PR close:
+						// dispatching `FlushPush` directly avoids a 2-hop SchedulePush->FlushPush gap.
 						const { retryAfterMs } = yield* runDeferredReview(payload.orgId, payload.jobJson)
 						if (retryAfterMs !== null) {
 							if (payload.attempt < MAX_DEFERRED_REVIEW_RETRIES) {
@@ -242,25 +157,10 @@ export const makePrReviewDebounceEntityLayer = (
 								})
 							}
 						}
-						yield* Ref.update(latestHeadsRef, (current) =>
-							Option.contains(HashMap.get(current, entityId), payload.headSha)
-								? HashMap.remove(current, entityId)
-								: current,
-						)
 					}),
-				Cancel: ({ payload }) => {
-					const entityId = prReviewDebounceEntityId(
-						payload.orgId,
-						payload.repositoryId,
-						payload.prNumber,
-					)
-					return Ref.update(latestHeadsRef, (current) =>
-						HashMap.has(current, entityId) ? HashMap.set(current, entityId, "__cancelled__") : current,
-					)
-				},
 			})
 		}),
-		{ concurrency: 1, maxIdleTime: "5 minutes", disableFatalDefects: true },
+		{ concurrency: 1, disableFatalDefects: true },
 	)
 
 // ── 2. VCS Backfill Entity ───────────────────────────────────────────────────────────────────
@@ -439,44 +339,25 @@ export const dispatchApiClusterTrigger = (trigger: ApiClusterTrigger) =>
 			case "PrReviewPushDebounce": {
 				const makeClient = yield* PrReviewDebounceEntity.client
 				return yield* enqueueWithRetry(
-					"PrReviewDebounce.SchedulePush",
+					"PrReviewDebounce.FlushPush",
 					{
 						orgId: trigger.orgId,
 						repositoryId: trigger.repositoryId,
 						prNumber: trigger.prNumber,
 						headSha: trigger.headSha,
+						dueAt: trigger.dueAt,
 					},
 					makeClient(
 						prReviewDebounceEntityId(trigger.orgId, trigger.repositoryId, trigger.prNumber),
-					).SchedulePush(
-						new PrReviewSchedulePushPayload({
+					).FlushPush(
+						new PrReviewFlushPushPayload({
 							orgId: trigger.orgId,
 							repositoryId: trigger.repositoryId,
 							prNumber: trigger.prNumber,
 							headSha: trigger.headSha,
 							dueAt: trigger.dueAt,
+							attempt: 0,
 							jobJson: trigger.jobJson,
-						}),
-						{ discard: true },
-					),
-				)
-			}
-			case "PrReviewPushCancel": {
-				const makeClient = yield* PrReviewDebounceEntity.client
-				return yield* enqueueWithRetry(
-					"PrReviewDebounce.Cancel",
-					{
-						orgId: trigger.orgId,
-						repositoryId: trigger.repositoryId,
-						prNumber: trigger.prNumber,
-					},
-					makeClient(
-						prReviewDebounceEntityId(trigger.orgId, trigger.repositoryId, trigger.prNumber),
-					).Cancel(
-						new PrReviewCancelDebouncePayload({
-							orgId: trigger.orgId,
-							repositoryId: trigger.repositoryId,
-							prNumber: trigger.prNumber,
 						}),
 						{ discard: true },
 					),

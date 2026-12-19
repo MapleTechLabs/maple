@@ -151,4 +151,37 @@ describe("alerting-cluster entities", () => {
 			}).pipe(Effect.provide(layer))
 		},
 	)
+
+	it.effect("reschedules a retry wake instead of ending the chain when a handler dies with a defect", () => {
+		let attempts = 0
+		const layer = makeAlertingClusterLayers({
+			fixVerification: () => Effect.succeed({ nextAtMs: null }),
+			customDomain: () => Effect.succeed({ nextAtMs: null }),
+			alertFlowRun: () => Effect.succeed({ nextWakeAt: null }),
+			alertDelivery: () => Effect.succeed({ nextAtMs: null }),
+			alertMemberDelivery: () => Effect.succeed({ nextAtMs: null }),
+			issueEscalation: () => Effect.succeed({ nextAtMs: null }),
+			smartAlerts: () =>
+				Effect.suspend(() => {
+					attempts += 1
+					if (attempts === 1) return Effect.die(new Error("transient handler defect"))
+					return Effect.succeed({ nextAtMs: null })
+				}),
+		}).pipe(Layer.provideMerge(TestRunner.layer))
+
+		return Effect.gen(function* () {
+			yield* dispatchAlertingClusterTrigger({
+				_tag: "SmartAlertsNotify",
+				orgId: ORG_1,
+			})
+			yield* TestClock.adjust("1 second")
+			assert.strictEqual(attempts, 1)
+
+			yield* TestClock.adjust("65 seconds")
+			assert.strictEqual(attempts, 2)
+
+			yield* TestClock.adjust("5 minutes")
+			assert.strictEqual(attempts, 2)
+		}).pipe(Effect.provide(layer))
+	})
 })

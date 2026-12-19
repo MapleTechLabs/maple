@@ -166,15 +166,39 @@ export const makeScheduledEntity = <const Name extends string, A, I>(
 							})
 						}
 					})
+				const runGuarded = (entityId: string, data: A, mode: "scheduled" | "immediate") =>
+					run(data, mode).pipe(
+						Effect.catchCause((cause) =>
+							Cause.hasInterruptsOnly(cause)
+								? Effect.interrupt
+								: Effect.logError(`[Cluster] ${name} handler defect; scheduling retry`).pipe(
+										Effect.annotateLogs({
+											entityId,
+											mode,
+											cause: summarizeCause(cause),
+										}),
+										Effect.andThen(
+											Clock.currentTimeMillis.pipe(
+												Effect.map((now) => ({
+													nextAtMs: Num.sum(
+														now,
+														Num.ReducerMax.combine(60_000, options.minRescheduleMs),
+													),
+												})),
+											),
+										),
+									),
+						),
+					)
 				return entity.of({
 					Wake: ({ address, payload }) =>
-						run(payload.data, "scheduled").pipe(
+						runGuarded(address.entityId, payload.data, "scheduled").pipe(
 							Effect.flatMap(({ nextAtMs }) =>
 								scheduleNext(address.entityId, payload.data, nextAtMs, payload.slot),
 							),
 						),
 					WakeNow: ({ address, payload }) =>
-						run(payload.data, "immediate").pipe(
+						runGuarded(address.entityId, payload.data, "immediate").pipe(
 							Effect.flatMap(({ nextAtMs }) =>
 								scheduleNext(address.entityId, payload.data, nextAtMs),
 							),
