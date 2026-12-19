@@ -16,6 +16,7 @@ import {
 } from "./schedule"
 import {
 	catchPollerTickFailure,
+	isActivePollSummary,
 	layerPollerTick,
 	pollerTickNames,
 	selectLaneProgram,
@@ -80,6 +81,17 @@ describe("pollers Effect root", () => {
 		expect(MAX_CONCURRENT_HOPS).toBeLessThanOrEqual(6)
 		const lanes = Arr.flatMap(POLLERS_CRONS, (cron) => scheduleFor(cron)?.lanes ?? [])
 		expect(lanes).toContain("cluster_reconcile")
+	})
+
+	it("stops re-arming integration wakes for revoked/paused targets while keeping transient skips active", () => {
+		expect(isActivePollSummary({ skipped: null })).toBe(true)
+		expect(isActivePollSummary({ skipped: "lease held" })).toBe(true)
+		expect(isActivePollSummary({ skipped: "backoff: rate limited" })).toBe(true)
+		expect(isActivePollSummary({ skipped: "not connected" })).toBe(false)
+		expect(isActivePollSummary({ skipped: "grant revoked" })).toBe(false)
+		expect(isActivePollSummary({ skipped: "token rejected" })).toBe(false)
+		expect(isActivePollSummary({ skipped: "source paused" })).toBe(false)
+		expect(isActivePollSummary({ skipped: "disconnected" })).toBe(false)
 	})
 
 	it("bounds queued lanes to the fire's shared deadline so no lane crosses into the next fire", () => {

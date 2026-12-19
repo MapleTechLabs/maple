@@ -18,6 +18,7 @@ import {
 	type AlertingClusterTrigger,
 	type AlertingClusterWakeApi,
 } from "@maple/backend/platform/cluster-wake"
+import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
 import {
@@ -66,7 +67,7 @@ import {
 	OrgId,
 	StatusPageId,
 } from "@maple/primitives"
-import { Clock, Effect, Layer, Number as Num, Option, Record as Rec, Schema } from "effect"
+import { Cause, Clock, Effect, Layer, Number as Num, Option, Record as Rec, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { isLaneOf, scheduleFor, type TickLane } from "./schedule.ts"
 import type { AlertingWorkerEnv } from "./worker.ts"
@@ -667,10 +668,26 @@ const runLane = (
 								const triggers = yield* database
 									.execute((db) => listAlertingSeedTriggers(db, now))
 									.pipe(
-										Effect.orElseSucceed((): ReadonlyArray<AlertingClusterTrigger> => []),
+										Effect.withSpan("alerting.cluster_reconcile.list_triggers"),
+										Effect.catchCause((cause) =>
+											Cause.hasInterruptsOnly(cause)
+												? Effect.interrupt
+												: Effect.logError(
+														"Alerting cluster_reconcile failed to list seed triggers",
+													).pipe(
+														Effect.annotateLogs({
+															lane: "cluster_reconcile",
+															cause: summarizeCause(cause),
+														}),
+														Effect.as<ReadonlyArray<AlertingClusterTrigger>>([]),
+													),
+										),
 									)
+								yield* Effect.annotateCurrentSpan({
+									"maple.cluster.seed_triggers": triggers.length,
+								})
 								yield* seedCluster(triggers)
-							}),
+							}).pipe(Effect.withSpan("alerting.cluster_reconcile")),
 			})
 	}
 }

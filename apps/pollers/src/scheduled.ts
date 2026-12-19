@@ -53,13 +53,14 @@ import {
 	listIntegrationSeedTriggers,
 } from "@maple/backend/services/integrations/poller-cluster"
 import type { IntegrationPollerKind, PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
+import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
 import { makeScheduledTicks } from "@maple/backend/platform/scheduled-tick"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
 import { EmailSender, type EmailSenderClient, type MapleDbConnection } from "@maple/backend/platform/bindings"
 import { envPorts } from "@maple/backend/platform/env-ports"
 import { AwsConnectionId, CostSourceId, GcpConnectorId, OrgId, SearchConsoleSiteId } from "@maple/primitives"
-import { Clock, Duration, Effect, Layer, Number as Num, Option, Record as Rec, Schema } from "effect"
+import { Cause, Clock, Duration, Effect, Layer, Number as Num, Option, Record as Rec, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { clampDeadlineMs, isLaneOf, scheduleFor, type PollerTickLane } from "./schedule.ts"
 import type { PollersWorkerEnv } from "./worker.ts"
@@ -372,6 +373,24 @@ export const runCostSourceWake = (env: PollersWorkerEnv, orgIdRaw: string, sourc
 	)
 }
 
+const TERMINAL_INTEGRATION_SKIPS: ReadonlySet<string> = new Set([
+	"not connected",
+	"disconnected",
+	"revoked",
+	"grant revoked",
+	"token rejected",
+	"source paused",
+	"every feature off",
+	"missing analytics scopes",
+])
+
+/**
+ * Returns `false` when an integration poll summary reports that the org's connection is gone,
+ * revoked, paused, or disabled so the cluster entity stops re-arming its wake chain.
+ */
+export const isActivePollSummary = (summary: { readonly skipped: string | null }): boolean =>
+	summary.skipped === null || !TERMINAL_INTEGRATION_SKIPS.has(summary.skipped)
+
 /** Runs one single-target poll for any of the 13 leased integration pollers, returning next wake ms. */
 export const runIntegrationWake = (
 	env: PollersWorkerEnv,
@@ -403,7 +422,7 @@ export const runIntegrationWake = (
 				)
 				return yield* withPgConnectionScope(
 					CloudflareAnalyticsService.use((service) => service.pollOrg(orgId.value)).pipe(
-						Effect.flatMap(() => nextAfter(true)),
+						Effect.flatMap((summary) => nextAfter(isActivePollSummary(summary))),
 					),
 				).pipe(
 					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
@@ -456,7 +475,7 @@ export const runIntegrationWake = (
 				)
 				return yield* withPgConnectionScope(
 					RailwayMetricsService.use((service) => service.pollOrg(orgId.value)).pipe(
-						Effect.flatMap(() => nextAfter(true)),
+						Effect.flatMap((summary) => nextAfter(isActivePollSummary(summary))),
 					),
 				).pipe(
 					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
@@ -472,7 +491,7 @@ export const runIntegrationWake = (
 				)
 				return yield* withPgConnectionScope(
 					VercelIntegrationService.use((service) => service.pollOrg(orgId.value)).pipe(
-						Effect.flatMap(() => nextAfter(true)),
+						Effect.flatMap((summary) => nextAfter(isActivePollSummary(summary))),
 					),
 				).pipe(
 					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
@@ -489,7 +508,7 @@ export const runIntegrationWake = (
 				)
 				return yield* withPgConnectionScope(
 					SupabaseLogsService.use((service) => service.pollOrg(orgId.value)).pipe(
-						Effect.flatMap(() => nextAfter(true)),
+						Effect.flatMap((summary) => nextAfter(isActivePollSummary(summary))),
 					),
 				).pipe(
 					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
@@ -506,7 +525,7 @@ export const runIntegrationWake = (
 				)
 				return yield* withPgConnectionScope(
 					SupabaseInsightsService.use((service) => service.pollOrg(orgId.value)).pipe(
-						Effect.flatMap(() => nextAfter(true)),
+						Effect.flatMap((summary) => nextAfter(isActivePollSummary(summary))),
 					),
 				).pipe(
 					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
@@ -523,7 +542,7 @@ export const runIntegrationWake = (
 				)
 				return yield* withPgConnectionScope(
 					SupabaseConnectionService.use((service) => service.discoverOrg(orgId.value)).pipe(
-						Effect.flatMap(() => nextAfter(true)),
+						Effect.flatMap((summary) => nextAfter(isActivePollSummary(summary))),
 					),
 				).pipe(
 					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- entity invocation boundary
@@ -647,15 +666,45 @@ const runLane = (
 								const postMerge = yield* PrReviewPostMergeService
 								const database = yield* Database
 								// Ensure provider cost sources are reconciled before listing active rows.
-								yield* cost.reconcileAndListActiveSources.pipe(Effect.ignore)
+								yield* cost.reconcileAndListActiveSources.pipe(
+									Effect.withSpan("pollers.cluster_reconcile.cost_sources"),
+									Effect.catchCause((cause) =>
+										Cause.hasInterruptsOnly(cause)
+											? Effect.interrupt
+											: Effect.logError(
+													"Pollers cluster_reconcile failed to reconcile cost sources",
+												).pipe(
+													Effect.annotateLogs({
+														lane: "cluster_reconcile",
+														cause: summarizeCause(cause),
+													}),
+												),
+									),
+								)
 								const now = yield* Clock.currentTimeMillis
 								const triggers = yield* database
 									.execute((db) => listIntegrationSeedTriggers(db, now))
 									.pipe(
-										Effect.orElseSucceed((): ReadonlyArray<PollersClusterTrigger> => []),
+										Effect.withSpan("pollers.cluster_reconcile.list_triggers"),
+										Effect.catchCause((cause) =>
+											Cause.hasInterruptsOnly(cause)
+												? Effect.interrupt
+												: Effect.logError(
+														"Pollers cluster_reconcile failed to list seed triggers",
+													).pipe(
+														Effect.annotateLogs({
+															lane: "cluster_reconcile",
+															cause: summarizeCause(cause),
+														}),
+														Effect.as<ReadonlyArray<PollersClusterTrigger>>([]),
+													),
+										),
 									)
+								yield* Effect.annotateCurrentSpan({
+									"maple.cluster.seed_triggers": triggers.length,
+								})
 								yield* seedCluster({ triggers, postMerge })
-							}),
+							}).pipe(Effect.withSpan("pollers.cluster_reconcile")),
 			})
 	}
 }
