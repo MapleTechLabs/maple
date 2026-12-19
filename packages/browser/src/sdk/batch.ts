@@ -21,6 +21,8 @@ export interface BatchExporter<T> {
 	shutdown(): Promise<void>
 }
 
+const logExportFailure = (error: unknown) => diag.error("batch export failed", error)
+
 export class BatchQueue<T> {
 	private queue: T[] = []
 	private timer: ReturnType<typeof setTimeout> | undefined
@@ -54,8 +56,7 @@ export class BatchQueue<T> {
 	}
 
 	forceFlush(): Promise<void> {
-		if (this.shutdownPromise) return this.shutdownPromise
-		return this.flushAll()
+		return this.shutdownPromise ?? this.flushAll()
 	}
 
 	shutdown(): Promise<void> {
@@ -72,13 +73,12 @@ export class BatchQueue<T> {
 
 	/** The queued batches, and any export already in flight, whose failure that export's own caller reports. */
 	private async flushAll(): Promise<void> {
-		const inflight = [...this.inflight]
+		const pending = [...this.inflight]
 		// Reserve every batch first. A flush inside the first exporter must wait
 		// for the rest without taking them away from this caller.
-		const batches = Array.from({ length: Math.ceil(this.queue.length / MAX_BATCH) }, () =>
-			this.takeBatch(),
-		)
-		const pending = [...inflight, ...batches.map((batch) => this.exportBatch(batch))]
+		const batches = []
+		while (this.queue.length > 0) batches.push(this.takeBatch())
+		for (const batch of batches) pending.push(this.exportBatch(batch))
 		try {
 			await Promise.all(pending)
 		} catch (error) {
@@ -89,7 +89,10 @@ export class BatchQueue<T> {
 	}
 
 	private takeBatch() {
-		this.clearTimer()
+		if (this.timer !== undefined) {
+			clearTimeout(this.timer)
+			this.timer = undefined
+		}
 		return { items: this.queue.splice(0, MAX_BATCH), finish: beginExport(this.inflight) }
 	}
 
@@ -117,9 +120,7 @@ export class BatchQueue<T> {
 			batch.finish()
 		}
 		exported.then(settled, settled)
-		return this.strict
-			? exported
-			: exported.catch((error: unknown) => diag.error("batch export failed", error))
+		return this.strict ? exported : exported.catch(logExportFailure)
 	}
 
 	private maybeStartTimer(): void {
@@ -128,24 +129,15 @@ export class BatchQueue<T> {
 			if (this.queue.length === 0) return
 			this.exporting = true
 			this.exportBatch(this.takeBatch())
-				.catch((error: unknown) => diag.error("batch export failed", error))
+				.catch(logExportFailure)
 				.finally(() => {
 					this.exporting = false
-					if (this.queue.length > 0) {
-						this.clearTimer()
-						this.maybeStartTimer()
-					}
+					if (this.queue.length > 0) this.maybeStartTimer()
 				})
 		}
 		if (this.queue.length >= MAX_BATCH) return flush()
 		if (this.timer !== undefined) return
 		this.timer = setTimeout(flush, this.delayMs)
-	}
-
-	private clearTimer(): void {
-		if (this.timer === undefined) return
-		clearTimeout(this.timer)
-		this.timer = undefined
 	}
 }
 
