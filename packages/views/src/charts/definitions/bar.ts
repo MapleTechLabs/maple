@@ -110,12 +110,13 @@ export const cellsOf = (
 ): ReadonlyArray<BarCell> =>
 	Arr.flatMap(rows, (row, index) => {
 		const partial = first !== -1 && index >= first
+		const present = Arr.filter(visible, (entry) => row[entry.key] != null)
 		const topIndex = Option.getOrElse(
-			Arr.findLastIndex(visible, (entry) => asFiniteNumber(row[entry.key]) > 0),
+			Arr.findLastIndex(present, (entry) => asFiniteNumber(row[entry.key]) > 0),
 			() => -1,
 		)
-		const bases = stacked ? stackBases(row, visible) : undefined
-		return Arr.map(visible, (entry, entryIndex) => ({
+		const bases = stacked ? stackBases(row, present) : undefined
+		return Arr.map(present, (entry, entryIndex) => ({
 			row,
 			key: entry.key,
 			color: entry.color,
@@ -314,7 +315,8 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 		focusKeyOf: (point) => point.datum.row.bucket,
 		tooltipOf: (points) =>
 			Option.map(Option.fromNullishOr(points[0]?.datum.row), (row) => {
-				const ordered = spec.stacked ? stackTooltipOrder(row, visible) : visible
+				const present = Arr.filter(visible, (entry) => row[entry.key] != null)
+				const ordered = spec.stacked ? stackTooltipOrder(row, present) : present
 				const { total, positiveTotal } = stackTotals(row, visibleKeys)
 				const showStackTotals = spec.stacked && visible.length > 1
 				const isPartial = row.partial === true || partialBuckets.has(row.bucket)

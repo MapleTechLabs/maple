@@ -132,6 +132,13 @@ export function formatWarehouseDateTimeMs(epochMs: number): string {
 	return Str.replace(/Z$/, "")(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 }
 
+/** Preserve exact instants on query paths that also accept fractional bounds. */
+export function formatQueryBound(epochMs: number): string {
+	return Num.remainder(epochMs, 1000) === 0
+		? formatWarehouseDateTime(epochMs)
+		: formatWarehouseDateTimeMs(epochMs)
+}
+
 // Everything above is string plumbing any caller may skip. What follows makes
 // a *validated* warehouse timestamp its own type, so the plumbing can't be
 // skipped by accident: a `WarehouseDateTime` exists only because something
@@ -531,14 +538,6 @@ function addCalendarMonths(epochMs: number, months: number, timeZone: string | u
 	)
 }
 
-/** Midnight for the day containing `epochMs`: in `timeZone`, or the runtime's local zone. */
-function startOfDay(epochMs: number, timeZone: string | undefined): number {
-	if (timeZone !== undefined) return startOfDayInTimeZone(epochMs, timeZone)
-	const start = DateTime.toDateUtc(DateTime.makeUnsafe(epochMs))
-	start.setHours(0, 0, 0, 0)
-	return start.getTime()
-}
-
 /**
  * Midnight `daysBack` calendar days before the day containing `epochMs`.
  * Counted on the calendar, not in 24-hour steps: subtracting hours across a
@@ -598,11 +597,8 @@ export function resolveRelativeRange(
 ): { startMs: number; endMs: number } | null {
 	const trimmed = Str.toLowerCase(Str.trim(shorthand))
 
-	if (trimmed === "today") {
-		return { startMs: startOfDay(nowMs, timeZone), endMs: nowMs }
-	}
-
-	const [, amountText, unit] = RELATIVE_RANGE_PATTERN.exec(trimmed) ?? []
+	// "Today" and "1d" share the one-day ceiling, including on 25-hour days.
+	const [, amountText, unit] = RELATIVE_RANGE_PATTERN.exec(trimmed === "today" ? "1d" : trimmed) ?? []
 	if (amountText === undefined || unit === undefined) return null
 
 	const amount = Number.parseInt(amountText, 10)
@@ -630,6 +626,20 @@ export function resolveRelativeRange(
 	return { startMs: Num.subtract(nowMs, Num.multiply(amount, unitMs)), endMs: nowMs }
 }
 
+// The dashboard wire format has whole-second precision. If both instants fall
+// in the same second, cover that second without turning invalid bounds valid.
+function warehouseWindow(startMs: number, endMs: number) {
+	const startTime = formatWarehouseDateTime(startMs)
+	const endTime = formatWarehouseDateTime(endMs)
+	return {
+		startTime,
+		endTime:
+			endMs > startMs && startTime === endTime
+				? formatWarehouseDateTime(Num.sum(endMs, 1000))
+				: endTime,
+	}
+}
+
 /**
  * `resolveRelativeRange` rendered straight into warehouse DateTime strings —
  * the shape every query path actually wants.
@@ -640,11 +650,7 @@ export function resolveRelativeRangeToWarehouse(
 	timeZone?: string,
 ): { startTime: string; endTime: string } | null {
 	const resolved = resolveRelativeRange(shorthand, nowMs, timeZone)
-	if (!resolved) return null
-	return {
-		startTime: formatWarehouseDateTime(resolved.startMs),
-		endTime: formatWarehouseDateTime(resolved.endMs),
-	}
+	return resolved === null ? null : warehouseWindow(resolved.startMs, resolved.endMs)
 }
 
 // A relative preset ("12h") has no absolute endpoint in the URL, so every fresh
@@ -731,10 +737,7 @@ export function snapRangeForCache(
 		? startMs
 		: Num.subtract(snappedEndMs, Num.subtract(endMs, startMs))
 	return {
-		startTime:
-			Num.remainder(snappedStartMs, 1000) === 0
-				? formatWarehouseDateTime(snappedStartMs)
-				: formatWarehouseDateTimeMs(snappedStartMs),
+		startTime: formatQueryBound(snappedStartMs),
 		endTime: formatWarehouseDateTime(snappedEndMs),
 	}
 }
@@ -778,7 +781,7 @@ export interface ResolveTimeRangeWindowOptions {
 	/** Injectable clock for tests. */
 	readonly nowMs?: number
 	/** The zone day-aligned presets ("today", "7d") start their day in; the runtime's local zone by default. */
-	readonly timeZone?: string
+	readonly timeZone?: string | undefined
 }
 
 /**
@@ -806,21 +809,23 @@ export function resolveTimeRangeWindow(
 		const startMs = parseWarehouseDateTime(timeRange.startTime)
 		const endMs = parseWarehouseDateTime(timeRange.endTime)
 		if (Number.isNaN(startMs) || Number.isNaN(endMs)) return null
-		return {
-			startTime: formatWarehouseDateTime(startMs),
-			endTime: formatWarehouseDateTime(endMs),
-		}
+		return warehouseWindow(startMs, endMs)
 	}
 
-	const resolved = resolveRelativeRangeToWarehouse(
+	const resolved = resolveRelativeRange(
 		timeRange.value,
 		options?.nowMs ?? DateTime.nowUnsafe().epochMilliseconds,
 		options?.timeZone,
 	)
 	if (resolved === null) return null
-	return options?.snap === false
-		? resolved
-		: snapRangeForCache(resolved, { anchoredStart: isCalendarAlignedShorthand(timeRange.value) })
+	const range = warehouseWindow(resolved.startMs, resolved.endMs)
+	if (options?.snap === false) return range
+	// During the extra hour of a clock rollback the capped start moves with
+	// now. Slide it with the snapped end so the cache key stays stable.
+	const seconds = isCalendarAlignedShorthand(timeRange.value) ? relativeRangeSeconds(timeRange.value) : null
+	const anchoredStart =
+		seconds !== null && Num.subtract(resolved.endMs, resolved.startMs) < Num.multiply(seconds, 1000)
+	return snapRangeForCache(range, { anchoredStart })
 }
 
 // Both the web app and the query engine pick an auto bucket size and build
@@ -1051,15 +1056,11 @@ export function computeBucketSecondsForWidth(
 			: Arr.headNonEmpty(WIDTH_INTERVAL_LADDER)[1]
 	}
 
-	// bucketTimeline includes both aligned endpoints. At exactly 1,000
-	// intervals that can add a point beyond the width model's hard ceiling.
-	const exceedsBudget = (seconds: number) => {
-		const intervals = Num.divideUnsafe(rangeSeconds, seconds)
-		return (
-			intervals > MAX_AUTO_DATA_POINTS ||
-			(intervals === MAX_AUTO_DATA_POINTS && floorToBucketMs(startMs, seconds) === startMs)
-		)
-	}
+	// The engine includes the partial first bucket and the last endpoint.
+	// Reserve both even when a previous period has a different start offset,
+	// so equal-width windows always choose the same interval.
+	const exceedsBudget = (seconds: number) =>
+		Math.ceil(Num.divideUnsafe(rangeSeconds, seconds)) >= MAX_AUTO_DATA_POINTS
 	while (exceedsBudget(bucket) && bucket < WIDTH_INTERVAL_MAX_SECONDS) {
 		const next = Arr.findFirst(WIDTH_INTERVAL_LADDER, ([, seconds]) => seconds > bucket)
 		bucket = Option.isNone(next) ? WIDTH_INTERVAL_MAX_SECONDS : next.value[1]

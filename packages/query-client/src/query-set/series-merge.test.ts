@@ -22,6 +22,92 @@ function makeQueryResult(overrides: Partial<QueryRunResult> = {}): QueryRunResul
 }
 
 describe("mergeQueryRunResults", () => {
+	it("keeps the query and group separate when either contains the old delimiter", () => {
+		const a = makeQueryResult({
+			queryId: "q",
+			data: [{ bucket: "T", series: { "edge::api": 2 } }],
+		})
+		const b = makeQueryResult({
+			queryId: "q::edge",
+			queryName: "B",
+			data: [{ bucket: "T", series: { api: 3 } }],
+		})
+		expect(combineRows([mergeQueryRunResults([a, b], new Map())])).toEqual([
+			{ bucket: "T", "A: edge::api": 2, "B: api": 3 },
+		])
+
+		const current = mergeQueryRunResults([a], new Map())
+		const previous = mergeQueryRunResults([b], new Map(), { seriesSuffix: " (prev)" })
+		const rows = combineRows([current, previous])
+		appendPercentChangeSeries(rows, current.seriesNameByStableKey, previous.seriesNameByStableKey)
+		expect(rows).toEqual([{ bucket: "T", "edge::api": 2, "api (prev)": 3 }])
+	})
+
+	it("assigns one fallback label to a blank query across buckets", () => {
+		const result = makeQueryResult({
+			queryName: "",
+			data: [
+				{ bucket: "T", series: { all: 2 } },
+				{ bucket: "U", series: { all: 3 } },
+			],
+		})
+		const merged = mergeQueryRunResults([result], new Map())
+		expect(merged.seriesNames).toEqual(["unnamed"])
+		expect(combineRows([merged])).toEqual([
+			{ bucket: "T", unnamed: 2 },
+			{ bucket: "U", unnamed: 3 },
+		])
+	})
+
+	it("preserves literal group names in a grouped result and compares only exact matches", () => {
+		const merge = (series: Record<string, number>, seriesSuffix: string) =>
+			mergeQueryRunResults(
+				[makeQueryResult({ grouped: true, data: [{ bucket: "T", series }] })],
+				new Map(),
+				{ seriesSuffix },
+			)
+		const current = merge({ all: 2, __all__: 3, All: 4, ["__proto__"]: 5 }, "")
+		const previous = merge({ __all__: 1 }, " (prev)")
+		const rows = combineRows([current, previous])
+		appendPercentChangeSeries(rows, current.seriesNameByStableKey, previous.seriesNameByStableKey)
+		expect(rows).toEqual([
+			{
+				bucket: "T",
+				all: 2,
+				__all__: 3,
+				All: 4,
+				"__proto__ (2)": 5,
+				"__all__ (prev)": 1,
+				"__all__ (%Δ)": 200,
+			},
+		])
+	})
+
+	it("zero-fills counts only on their own grid and skips a missing comparison boundary", () => {
+		const a = makeQueryResult({
+			data: [
+				{ bucket: "00:00", series: { all: 2 } },
+				{ bucket: "00:05", series: {} },
+			],
+		})
+		const b = makeQueryResult({
+			queryId: "b",
+			queryName: "B",
+			data: [{ bucket: "00:01", series: { all: 1 } }],
+		})
+		const current = mergeQueryRunResults([a, b], new Map())
+		const previous = mergeQueryRunResults([{ ...a, data: a.data.slice(0, 1) }], new Map(), {
+			seriesSuffix: " (prev)",
+		})
+		const rows = combineRows([current, previous])
+		appendPercentChangeSeries(rows, current.seriesNameByStableKey, previous.seriesNameByStableKey)
+		expect(rows).toEqual([
+			{ bucket: "00:00", A: 2, "A (prev)": 2, "A (%Δ)": 0 },
+			{ bucket: "00:01", B: 1 },
+			{ bucket: "00:05", A: 0 },
+		])
+	})
+
 	it("reserves the timestamp and partial marker even when suffixed labels are taken", () => {
 		const bucket = "2026-01-01T00:00:00.000Z"
 		const series = { "bucket (2)": 8, bucket: 1, partial: 2 }

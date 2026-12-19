@@ -14,6 +14,7 @@ import {
 	relativeRangeSeconds,
 	resolveRelativeRange,
 	resolveRelativeRangeToWarehouse,
+	resolveTimeRangeWindow,
 	snapRangeForCache,
 	isCalendarAlignedShorthand,
 	isZoneDependentShorthand,
@@ -211,10 +212,47 @@ describe("query window boundaries", () => {
 			}),
 		).toEqual({ startTime: "2026-02-01 09:59:59.500", endTime: "2026-02-01 10:01:00" })
 	})
-	it("budgets the extra aligned endpoint without coarsening unaligned ranges", () => {
+	it.each(["today", "1d", "7d", "1w"])("keeps a stable capped %s key across clock rollback", (value) => {
+		const nowMs = Date.parse("2026-10-25T22:30:01Z")
+		const range = { type: "relative", value } as const
+		const timeZone = "Europe/Berlin"
+		const first = resolveTimeRangeWindow(range, { nowMs, timeZone })
+		expect(first).toEqual({
+			startTime: value === "today" || value === "1d" ? "2026-10-24 22:30:00" : "2026-10-18 22:30:00",
+			endTime: "2026-10-25 22:30:00",
+		})
+		expect(resolveTimeRangeWindow(range, { nowMs: nowMs + 1000, timeZone })).toEqual(first)
+		expect(resolveTimeRangeWindow(range, { nowMs, timeZone, snap: false })?.endTime).toBe(
+			"2026-10-25 22:30:01",
+		)
+	})
+	it("covers a positive subsecond interval without widening an empty one", () => {
+		const startTime = "2026-12-01T00:00:00.100Z"
+		const endTime = "2026-12-01T00:00:00.800Z"
+		const second = { startTime: "2026-12-01 00:00:00", endTime: "2026-12-01 00:00:01" }
+		expect(resolveTimeRangeWindow({ type: "absolute", startTime, endTime })).toEqual(second)
+		expect(resolveTimeRangeWindow({ type: "absolute", startTime, endTime: startTime })?.endTime).toBe(
+			second.startTime,
+		)
+		for (const snap of [true, false]) {
+			expect(
+				resolveTimeRangeWindow(
+					{ type: "relative", value: "today" },
+					{
+						nowMs: Date.parse(startTime),
+						timeZone: "UTC",
+						snap,
+					},
+				),
+			).toEqual(second)
+		}
+	})
+	it("reserves the engine's partial leading bucket as well as the inclusive endpoint", () => {
 		const options = { maxDataPoints: 1000 }
 		const bucket = computeBucketSecondsForWidth(0, 60_000_000, options)
 		expect(bucketTimeline(0, 60_000_000, bucket).length).toBeLessThanOrEqual(1000)
-		expect(computeBucketSecondsForWidth(1, 60_000_001, options)).toBe(60)
+		expect(computeBucketSecondsForWidth(1, 60_000_001, options)).toBe(120)
+		expect(computeBucketSecondsForWidth(1000, 60_000_000, options)).toBe(120)
+		expect(computeBucketSecondsForWidth(1000, 59_941_000, options)).toBe(60)
 	})
 })

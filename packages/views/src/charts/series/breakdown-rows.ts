@@ -26,10 +26,15 @@ export function cellText(value: unknown, fallback = ""): string {
 	return fallback
 }
 
-/** The first numeric column that isn't the category label. */
+/** Raw SQL may include a bucket alongside the explicit category and measure. */
+const isBucketedCategory = (row: Record<string, unknown>) =>
+	"bucket" in row && "name" in row && "value" in row
+
+/** Prefer the explicit measure on bucketed categories, otherwise the first numeric column. */
 export function pickValueField(rows: ReadonlyArray<Record<string, unknown>>): string {
 	const first = rows[0]
 	if (first === undefined) return "value"
+	if (isBucketedCategory(first)) return "value"
 	for (const key of Rec.keys(first)) {
 		if (key === "name") continue
 		if (typeof first[key] === "number") return key
@@ -49,9 +54,13 @@ export function toBreakdownRows(
 	valueField: string,
 ): BreakdownRow[] {
 	const first = source[0]
-	// A numeric "name" in a bucket row is itself a series.
+	// A numeric "name" can itself be a series. An explicit {name, value}
+	// category takes precedence, even when SQL also selected a bucket.
 	const isTimeseriesData =
-		first != null && "bucket" in first && (!("name" in first) || typeof first.name === "number")
+		first != null &&
+		"bucket" in first &&
+		!isBucketedCategory(first) &&
+		(!("name" in first) || typeof first.name === "number")
 	if (isTimeseriesData) {
 		const totals = new Map<string, number>()
 		for (const row of source) {

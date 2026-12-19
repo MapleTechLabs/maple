@@ -103,17 +103,17 @@ export function bucketTimeseries<Row extends Record<string, unknown>>(
 	const newRows = Arr.map(rows, (row) => {
 		const next: Record<string, unknown> = {}
 		next[bucketField] = row[bucketField]
-		let other = 0
+		let other: number | undefined
 		for (const key of seriesKeys) {
 			const v = row[key]
-			const num = typeof v === "number" && Number.isFinite(v) ? v : 0
+			if (typeof v !== "number" || !Number.isFinite(v)) continue
 			if (topSet.has(key)) {
-				next[key] = row[key]
+				next[key] = v
 			} else if (tailKeys.has(key)) {
-				other = Num.sum(other, num)
+				other = Num.sum(other ?? 0, v)
 			}
 		}
-		next[otherKey] = other
+		if (other !== undefined) next[otherKey] = other
 		return next as Row
 	})
 

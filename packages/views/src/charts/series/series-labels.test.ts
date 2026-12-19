@@ -1,10 +1,51 @@
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { bucketBarSeries, hoistedBarSeries } from "../bar-chart"
+import { cellsOf, visibleSeries } from "../definitions/bar"
+import { hbarBars } from "../hbar-chart"
+import { normaliseRows, scaleRates, seriesDefinitionsOf } from "../timeseries"
 import { pickValueField, toBreakdownRows } from "./breakdown-rows"
 import { bucketTimeseries } from "./bucket-series"
 
 describe("chart series labels", () => {
+	it("keeps undefined formulas absent and actual zeros present through rate scaling and bar layout", () => {
+		const data = [
+			{ bucket: "2026-01-01T00:00:00Z", A: 60, F: 30 },
+			{ bucket: "2026-01-01T00:01:00Z", A: 0 },
+		]
+		const { definitions } = seriesDefinitionsOf(data)
+		const rows = scaleRates(
+			normaliseRows(data, definitions),
+			["s1", "s2"],
+			"requests_per_sec",
+			60,
+			"per_bucket",
+		)
+		expect(rows[0]).toMatchObject({ s1: 1, s2: 0.5 })
+		expect(rows[1]).toMatchObject({ s1: 0 })
+		expect(rows[1]).not.toHaveProperty("s2")
+		const cells = cellsOf(rows, visibleSeries(definitions, {}, "red"), -1, true)
+		expect(Arr.map(cells, (cell) => [cell.key, cell.value])).toEqual([
+			["s1", 1],
+			["s2", 0.5],
+			["s1", 0],
+		])
+	})
+
+	it("does not invent an Other value when every folded series is missing", () => {
+		const data = [
+			{ bucket: "T", A: 20, B: 1, C: 1 },
+			{ bucket: "U", A: 10 },
+			{ bucket: "V", A: 5, B: 0 },
+		]
+		const { rows } = bucketTimeseries(data, ["A", "B", "C"], 2)
+		expect(rows).toEqual([
+			{ bucket: "T", A: 20, Other: 2 },
+			{ bucket: "U", A: 10 },
+			{ bucket: "V", A: 5, Other: 0 },
+		])
+	})
+
 	it("mutes only the aggregate in the dashboard legend and preserves the partial marker", () => {
 		const data = [
 			{
@@ -56,6 +97,15 @@ describe("chart series labels", () => {
 			{ name: "a", unnamed: false, value: 7 },
 			{ name: "name", unnamed: false, value: 3 },
 		])
+		expect(hbarBars(source)).toMatchObject([
+			{ name: "a", value: 7 },
+			{ name: "name", value: 3 },
+		])
+	})
+
+	it.each(["2026-01-01", 1767225600])("keeps a numeric SQL category with bucket %s", (bucket) => {
+		const bars = hbarBars([{ bucket, name: 404, value: 8 }])
+		expect(bars).toMatchObject([{ name: "404", value: 8, pctOfTotal: 1 }])
 	})
 
 	it("retains numeric category names on ordinary breakdown rows", () => {

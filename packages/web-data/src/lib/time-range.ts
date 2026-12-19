@@ -1,10 +1,5 @@
 import { TinybirdDateTime } from "@maple/domain/query-engine"
-import {
-	isCalendarAlignedShorthand,
-	resolveRelativeRangeToWarehouse,
-	snapRangeForCache,
-	WarehouseTimeInput,
-} from "@maple/query-client"
+import { resolveTimeRangeWindow, WarehouseTimeInput } from "@maple/query-client"
 import { Number as Num, Option, Schema, String as Str } from "effect"
 
 export interface TimeRange {
@@ -28,7 +23,7 @@ export function snapTimestamp(value: string): string {
 }
 
 export interface ResolveTimeRangeOptions {
-	/** The zone day-aligned presets ("today", "7d") start their day in; omitted is `resolveRelativeRangeToWarehouse`'s default. */
+	/** The zone day-aligned presets ("today", "7d") start their day in; omitted is `resolveTimeRangeWindow`'s default. */
 	readonly timeZone?: string | undefined
 	/** Floor the endpoint to the cache-key grid. Default `true`; `false` after an explicit refresh. */
 	readonly snap?: boolean | undefined
@@ -59,12 +54,15 @@ export function resolveTimeRangeAt(
 			startTime: toWarehouseBound(startTime),
 			endTime: toWarehouseBound(endTime),
 		})
-		if (Option.isSome(explicit)) return explicit.value
+		if (Option.isSome(explicit)) {
+			// Validate the wire shape first, then resolve the pair before losing
+			// fractional precision from each bound independently.
+			return resolveTimeRangeWindow({ type: "absolute", startTime, endTime }) ?? explicit.value
+		}
 	}
-	const resolved =
-		resolveRelativeRangeToWarehouse(defaultRange, nowMs, options.timeZone) ??
-		resolveRelativeRangeToWarehouse("12h", nowMs, options.timeZone)!
-	return options.snap === false
-		? resolved
-		: snapRangeForCache(resolved, { anchoredStart: isCalendarAlignedShorthand(defaultRange) })
+	const clock = { ...options, nowMs }
+	return (
+		resolveTimeRangeWindow({ type: "relative", value: defaultRange }, clock) ??
+		resolveTimeRangeWindow({ type: "relative", value: "12h" }, clock)!
+	)
 }
