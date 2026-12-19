@@ -41,7 +41,7 @@ import {
 	Array as Arr,
 	String as Str,
 } from "effect"
-import { McpProtocol, McpServer } from "effect/ai"
+import { McpProtocol, McpSchema, McpServer } from "effect/ai"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import {
@@ -119,6 +119,10 @@ const omitRouter = (
 
 const isInitializeMessage = (message: FromClientEncoded): boolean =>
 	message._tag === "Request" && message.tag === "initialize"
+
+/** How a 2026-07-28 client opens: no `initialize`, a stateless `server/discover`. */
+const isDiscoverMessage = (message: FromClientEncoded): boolean =>
+	message._tag === "Request" && message.tag === "server/discover"
 
 const isToolMessage = (message: FromClientEncoded): boolean =>
 	message._tag === "Request" && Str.startsWith("tools/")(message.tag)
@@ -390,6 +394,33 @@ export const layerStatelessMcpHttp = (options: {
 					).pipe(Option.getOrElse(() => options.protocol))
 					if (messages.length > 1 && !protocol.runtime.transport.jsonRpc.acceptsBatches) {
 						return HttpServerResponse.empty({ status: 400 })
+					}
+
+					// A 2026-07-28 client opens with `server/discover`, a revision this server does not
+					// implement. Answer with that revision's own fallback signal, the standard
+					// "unsupported protocol version" error naming what we do speak, in the shape every
+					// client decodes. Routed into the negotiated revision instead, it is an unknown method,
+					// and the RpcServer's error envelope carries a `_tag` that strict decoders such as
+					// Effect's own McpClient refuse as a malformed message — which reads as a broken server
+					// rather than a revision to step down from, so such a client never falls back.
+					const discover = Arr.findFirst(messages, isDiscoverMessage)
+					if (Option.isSome(discover)) {
+						const supported = Arr.map(
+							options.protocols ?? [options.protocol],
+							(candidate) => candidate.protocolVersion,
+						)
+						return HttpServerResponse.jsonUnsafe(
+							{
+								jsonrpc: "2.0",
+								id: (discover.value as RequestEncoded).id,
+								error: {
+									code: McpSchema.UNSUPPORTED_PROTOCOL_VERSION_ERROR_CODE,
+									message: `Unsupported protocol version: this server speaks ${Arr.join(supported, ", ")}.`,
+									data: { supported },
+								},
+							},
+							{ contentType: serialization.contentType },
+						)
 					}
 
 					const registered = Arr.some(messages, isToolMessage)

@@ -434,6 +434,79 @@ describe("MCP HTTP authorization", () => {
 			await dispose()
 		}
 	})
+	it("answers a 2026-07-28 client's server/discover with the unsupported-version error, not method-not-found", async () => {
+		// A 2026-07-28 client opens with `server/discover` and steps down to `initialize` only on
+		// the standard -32022. Effect's McpClient refuses the RpcServer's own error envelope as a
+		// malformed message (its `_tag` is an excess property), so routing the request into the
+		// negotiated revision — where it is an unknown method — left such clients unable to connect
+		// and never falling back: Executor's RemoteMcp.proxy asked, read a broken server, gave up.
+		const db = createTestDb(createdDbs)
+		const base = Layer.mergeAll(
+			db.layer,
+			Env.layer.pipe(Layer.provide(testConfig())),
+			EdgeCacheServiceLive,
+		)
+		const services = Layer.mergeAll(
+			ApiKeysService.layer,
+			ErrorActorsService.layer,
+			AuthService.layer,
+			makeMcpToolExecutorStubLayer(),
+			makeRateLimiterStubLayer(),
+		).pipe(Layer.provideMerge(base))
+		const orgId = Schema.decodeSync(OrgId)("org_test")
+		const userId = Schema.decodeSync(UserId)("user_test")
+		const key = await Effect.runPromise(
+			Effect.gen(function* () {
+				const apiKeys = yield* ApiKeysService
+				return yield* apiKeys.create(orgId, userId, { name: "Discover test", kind: "mcp" })
+			}).pipe(Effect.provide(services)),
+		)
+		const routes = McpLive.pipe(Layer.provideMerge(services))
+		const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+		try {
+			const discovered = await handler(
+				new Request("https://api.example.com/mcp", {
+					method: "POST",
+					headers: {
+						authorization: `Bearer ${key.secret}`,
+						accept: "application/json, text/event-stream",
+						"content-type": "application/json",
+						host: "api.example.com",
+						"x-forwarded-proto": "https",
+						"mcp-protocol-version": "2026-07-28",
+					},
+					body: JSON.stringify({
+						jsonrpc: "2.0",
+						id: 1,
+						method: "server/discover",
+						params: { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } },
+					}),
+				}),
+				Context.empty(),
+			)
+			const body = (await discovered.json()) as {
+				id: number
+				error: { code: number; message: string; data?: unknown; _tag?: string }
+			}
+			expect({
+				status: discovered.status,
+				id: body.id,
+				code: body.error?.code,
+				excessTag: body.error?._tag,
+				data: body.error?.data,
+			}).toEqual({
+				status: 200,
+				id: 1,
+				code: -32022,
+				excessTag: undefined,
+				data: { supported: ["2025-11-25", "2025-06-18"] },
+			})
+			expect(body.error.message).toContain("2025-11-25")
+		} finally {
+			await dispose()
+		}
+	})
+
 	it("serves every request without prior session state", async () => {
 		// Regression: Effect's HTTP transport pins each negotiated session to a map
 		// created per layer build — per isolate on Workers — and answers a session id
